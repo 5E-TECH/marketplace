@@ -9,7 +9,7 @@ import {
   ROUTE_ARGS_METADATA,
 } from '@nestjs/common/constants';
 import { ConfigService } from '@nestjs/config';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, throwError, TimeoutError } from 'rxjs';
 import {
   ReviewWholesalerChangeDto,
   Role,
@@ -244,6 +244,103 @@ describe('BE-25 13-tur (FE-25 §8): POST /admin/wholesalers/{id}/bank-change/{re
       );
       expect(identity.send).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('BE-25 13-tur: qaror — catalog javob bermasa (504 vaqt, 500) «noma’lum» audit, 503 va 4xx — auditsiz', () => {
+  const review = (
+    controller: AdminWholesalerCabinetController,
+    kind: WholesalerChangeKind,
+    decision: WholesalerChangeDecision,
+  ) =>
+    (kind === WholesalerChangeKind.BANK
+      ? controller.reviewBankChange('15', '13', { decision }, admin, '10.0.0.1')
+      : controller.reviewRequisitesChange(
+          '15',
+          '13',
+          { decision },
+          admin,
+          '10.0.0.1',
+        )
+    ).catch((e: unknown) => e);
+
+  it('bank va rekvizit: asl xato o‘zgarmay qaytadi, audit {requestId, decision, unknown: true, ip}; audit xatosi asl xatoni yashirmaydi', async () => {
+    for (const [kind, action, decision] of [
+      [
+        WholesalerChangeKind.BANK,
+        'wholesaler.bank.review',
+        WholesalerChangeDecision.APPROVE,
+      ],
+      [
+        WholesalerChangeKind.REQUISITES,
+        'wholesaler.requisites.review',
+        WholesalerChangeDecision.REJECT,
+      ],
+    ] as const)
+      for (const [fail, status, message] of [
+        [
+          () => throwError(() => new TimeoutError()),
+          504,
+          'Mikroservis belgilangan vaqtda javob bermadi',
+        ],
+        [
+          () => throwError(() => ({ statusCode: 500, message: 'uzildi' })),
+          500,
+          'Ichki xato. Birozdan so‘ng qayta urinib ko‘ring',
+        ],
+      ] as const) {
+        const { controller, identity } = make(fail);
+        const error = await review(controller, kind, decision);
+        expect(statusOf(error)).toBe(status);
+        expect((error as HttpException).message).toBe(message);
+        expect(callsOf(identity, 'identity.audit.log')).toEqual([
+          [
+            { cmd: 'identity.audit.log' },
+            {
+              actorId: '901',
+              action,
+              entityType: 'Wholesaler',
+              entityId: '15',
+              meta: {
+                requestId: '13',
+                decision,
+                unknown: true,
+                ip: '10.0.0.1',
+              },
+            },
+          ],
+        ]);
+        // ism so‘ralmaydi (javob yo‘q)
+        expect(callsOf(identity, 'identity.user.names')).toEqual([]);
+
+        // audit yozilmasa ham — asl xato
+        const failing = make(fail);
+        failing.identity.send.mockImplementation(() =>
+          throwError(() => ({ statusCode: 500, message: 'audit yo‘q' })),
+        );
+        const masked = await review(failing.controller, kind, decision);
+        expect(statusOf(masked)).toBe(status);
+        expect((masked as HttpException).message).toBe(message);
+      }
+  });
+
+  it('503 (yozilmagani aniq) va 4xx — rad: audit yo‘q', async () => {
+    for (const kind of [
+      WholesalerChangeKind.BANK,
+      WholesalerChangeKind.REQUISITES,
+    ])
+      for (const status of [503, 400, 404, 409]) {
+        const { controller, identity } = make(() =>
+          throwError(() => ({ statusCode: status, message: 'Rad etildi' })),
+        );
+        const error = await review(
+          controller,
+          kind,
+          WholesalerChangeDecision.APPROVE,
+        );
+        expect(statusOf(error)).toBe(status);
+        expect(identity.send).not.toHaveBeenCalled();
+      }
   });
 });
 

@@ -461,6 +461,60 @@ describeWithPostgres('BE-25 13-tur: qabul aktiga e’tiroz (PostgreSQL)', () => 
     expect(exact.text).toHaveLength(1000);
   });
 
+  it('qator oxiri: brauzer multipart da `\\r\\n` yuboradi — `\\n` deb sanaladi va saqlanadi (e’tiroz 1000, javob 2000); yolg‘iz `\\r` — `\\n`', async () => {
+    /** `max` belgi (`\n` bilan sanalganda), har 10-belgi — qator oxiri. */
+    const withBreaks = (max: number) =>
+      `${'ы'.repeat(9)}\n`.repeat(max / 10 - 1) + 'ы'.repeat(10);
+    const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+    const lf = withBreaks(1000);
+    expect(lf).toHaveLength(1000);
+    expect(crlf(lf)).toHaveLength(1099);
+
+    const shipment = await receive({ '41': [6, 6, 0] });
+    await expect(check(shipment.id, crlf(lf))).resolves.toEqual({
+      shipmentId: shipment.id,
+    });
+    expect((await create(shipment.id, crlf(lf))).text).toBe(lf);
+    expect((await rowsOf(shipment.id))[0].text).toBe(lf);
+
+    // bitta belgi ortiq — baribir 400
+    const other = await receive({ '42': [6, 6, 0] });
+    for (const call of [
+      () => check(other.id, `ы${crlf(lf)}`),
+      () => create(other.id, `ы${crlf(lf)}`),
+    ])
+      await expect(call()).rejects.toMatchObject(
+        textError('E’tiroz matni 1000 belgigacha'),
+      );
+    // yolg‘iz `\r` (eski Mac) va aralash; NUL `\r` bilan `\n` orasida — ikki qator
+    expect((await create(other.id, 'a\rb\r\nc\n\rd\r\u0000\ne')).text).toBe(
+      'a\nb\nc\n\nd\n\ne',
+    );
+
+    // javob: 2000 belgi `\n` bilan, `\r\n` bilan yuborilgan — o‘tadi va `\n` bilan saqlanadi
+    const answerLf = withBreaks(2000);
+    expect(answerLf).toHaveLength(2000);
+    for (const call of [
+      () =>
+        disputes.answerCheck({
+          shipmentId: shipment.id,
+          text: `ы${crlf(answerLf)}`,
+        }),
+      () => answer(shipment.id, `ы${crlf(answerLf)}`),
+    ])
+      await expect(call()).rejects.toMatchObject(
+        textError('Javob matni 2000 belgigacha'),
+      );
+    await expect(
+      disputes.answerCheck({ shipmentId: shipment.id, text: crlf(answerLf) }),
+    ).resolves.toMatchObject({ shipmentId: shipment.id });
+    expect((await answer(shipment.id, crlf(answerLf))).answer!.text).toBe(
+      answerLf,
+    );
+    expect((await rowsOf(shipment.id))[0].answerText).toBe(answerLf);
+    expect((await answer(other.id, ' a\rb\r\n ')).answer!.text).toBe('a\nb');
+  });
+
   it('fayl ma’lumoti: 6 ta, boshqa postavka papkasi, begona papka, GIF, hajm 0 va 10 MB+1, nom, takror kalit — 400; hech narsa yozilmaydi', async () => {
     const shipment = await receive({ '41': [6, 5, 0] });
     const other = await receive({ '42': [6, 6, 0] });
@@ -776,6 +830,101 @@ describeWithPostgres('BE-25 13-tur: qabul aktiga e’tiroz (PostgreSQL)', () => 
         status: 409,
         message: 'E’tirozga allaqachon javob berilgan',
       });
+  });
+
+  it('takror yetkazilgan buyruq (yozilgan, javob yo‘qolgan): o‘sha kalitlar — o‘sha natija, yozuv va hodisa yo‘q (muddat va deadline o‘tgan bo‘lsa ham); boshqa, qisman, boshqa tomon yoki faylsiz — 409', async () => {
+    const DUPLICATE = {
+      status: 409,
+      message: 'Bu aktga e’tiroz allaqachon yuborilgan',
+    };
+    const ANSWERED = {
+      status: 409,
+      message: 'E’tirozga allaqachon javob berilgan',
+    };
+    const shipment = await receive({ '41': [6, 5, 1] });
+    const files = [
+      fileOf(shipment.id, 'qopqoq.jpg', 'image/jpeg'),
+      fileOf(shipment.id, 'yuk-xati.pdf'),
+    ];
+    const created = await create(shipment.id, 'Qopqoq kam', files);
+    const stored = await filesOf(created.id);
+    const before = await counts();
+
+    // o‘sha xabar qayta: o‘sha e’tiroz (create qaytaradigan xom shakl)
+    await expect(create(shipment.id, 'Qopqoq kam', files)).resolves.toEqual(
+      created,
+    );
+    // kalitlar boshqa tartibda yoki bittasi — hammasi shu e’tirozniki (409 bo‘lsa gateway ularni o‘chirardi)
+    await expect(
+      create(shipment.id, 'Qopqoq kam', [files[1], files[0]]),
+    ).resolves.toEqual(created);
+    await expect(
+      create(shipment.id, 'Qopqoq kam', [files[1]]),
+    ).resolves.toEqual(created);
+    // takror muddat va deadline dan keyin kelsa ham — o‘sha e’tiroz (yozilmaydi)
+    await receivedAgo(shipment.id, '20 days');
+    await expect(
+      create(shipment.id, 'Qopqoq kam', files, { deadline: Date.now() - 1 }),
+    ).resolves.toEqual(created);
+    // takror emas: boshqa kalitlar (bir vaqtdagi yutqazgan so‘rov), qisman mos, faylsiz — 409 takror (muddat xabari emas)
+    for (const other of [
+      [fileOf(shipment.id, 'boshqa.pdf')],
+      [files[0], fileOf(shipment.id, 'boshqa.pdf')],
+      [],
+      null,
+    ])
+      await expect(
+        create(shipment.id, 'Qopqoq kam', other),
+      ).rejects.toMatchObject(DUPLICATE);
+    // boshqa optovik — takror emas, 404
+    await expect(
+      create(shipment.id, 'Qopqoq kam', files, { wholesalerId: OTHER }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await counts()).toEqual(before);
+    expect(await filesOf(created.id)).toEqual(stored);
+    expect(await events(INBOUND_DISPUTE_OPENED_EVENT, created.id)).toHaveLength(
+      1,
+    );
+
+    // javob takrori
+    const staffFiles = [
+      fileOf(shipment.id, 'video-kadr.png', 'image/png'),
+      fileOf(shipment.id, 'akt.pdf'),
+    ];
+    const answered = await answer(shipment.id, 'Video tekshirildi', staffFiles);
+    const afterAnswer = await counts();
+    const storedAfterAnswer = await filesOf(created.id);
+    await expect(
+      answer(shipment.id, 'Video tekshirildi', staffFiles),
+    ).resolves.toEqual(answered);
+    await expect(
+      answer(shipment.id, 'Video tekshirildi', [staffFiles[1]], {
+        deadline: Date.now() - 1,
+      }),
+    ).resolves.toEqual(answered);
+    // takror emas: boshqa kalitlar, qisman mos, optovik tomoni fayllari, faylsiz — 409
+    for (const other of [
+      [fileOf(shipment.id, 'boshqa.pdf')],
+      [staffFiles[0], fileOf(shipment.id, 'boshqa.pdf')],
+      files,
+      [],
+    ])
+      await expect(
+        answer(shipment.id, 'Boshqa javob', other),
+      ).rejects.toMatchObject(ANSWERED);
+    // optovik takrori javobdan keyin ham — o‘sha e’tiroz (javobi bilan); xodim fayllari bilan — takror emas
+    const card = await inbound.get({ id: shipment.id });
+    await expect(create(shipment.id, 'Qopqoq kam', files)).resolves.toEqual(
+      card.dispute,
+    );
+    await expect(
+      create(shipment.id, 'Qopqoq kam', staffFiles),
+    ).rejects.toMatchObject(DUPLICATE);
+    expect(await counts()).toEqual(afterAnswer);
+    expect(await filesOf(created.id)).toEqual(storedAfterAnswer);
+    expect(
+      await events(INBOUND_DISPUTE_ANSWERED_EVENT, created.id),
+    ).toHaveLength(1);
   });
 
   it('admin ro‘yxati: ochiqlari tepada, keyin yangisi; holat va optovik filtri, sahifa; qator yig‘indilari; noto‘g‘ri filtr — 400', async () => {

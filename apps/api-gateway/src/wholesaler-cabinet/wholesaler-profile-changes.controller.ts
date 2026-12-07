@@ -64,6 +64,7 @@ import {
   WholesalerRequisitesChangeViewDto,
 } from '@app/common';
 import { NOT_IMPLEMENTED } from '../leads/lead-stub';
+import { isRejected } from './dispute-uploads';
 import { ownWholesaler } from './own-wholesaler';
 import {
   WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE,
@@ -408,11 +409,25 @@ export class WholesalerProfileChangesController {
       },
     );
     // kod ishlatildi; shu orada yangi kod so‘ralgan yoki bekor qilingan bo‘lsa — catalog 410
-    const view = await sendRpc<WholesalerBankChangeViewDto>(
-      this.catalog,
-      { cmd: WHOLESALER_CHANGE_RPC.BANK_CONFIRM },
-      ref,
-    );
+    let view: WholesalerBankChangeViewDto;
+    try {
+      view = await sendRpc<WholesalerBankChangeViewDto>(
+        this.catalog,
+        { cmd: WHOLESALER_CHANGE_RPC.BANK_CONFIRM },
+        ref,
+      );
+    } catch (error) {
+      // javob kelmadi (500, 504) — so‘rov tekshiruvga tushgan bo‘lishi mumkin: holat «noma’lum» auditda
+      if (!isRejected(error))
+        this.audit(
+          user.sub,
+          'wholesaler.bank-change.request',
+          wholesaler.id,
+          ip,
+          { requestId: id, unknown: true },
+        );
+      throw error;
+    }
     this.audit(user.sub, 'wholesaler.bank-change.request', wholesaler.id, ip, {
       requestId: view.id,
       fromLast4: accountTail(wholesaler.bankAccount),
@@ -559,11 +574,27 @@ export class WholesalerProfileChangesController {
     // juda katta yoki raqam emas — identity ga yetmaydi (500 emas)
     if (!isLeadBigintId(id))
       throw new NotFoundException(WHOLESALER_CHANGE_MESSAGES.NOT_FOUND);
-    const changed = await sendRpc<PhoneChangeConfirmResult>(
-      this.identity,
-      { cmd: ACCOUNT_CHANGE_RPC.PHONE_CHANGE_CONFIRM },
-      { userId: user.sub, requestId: id, code: dto.code },
-    );
+    let changed: PhoneChangeConfirmResult;
+    try {
+      changed = await sendRpc<PhoneChangeConfirmResult>(
+        this.identity,
+        { cmd: ACCOUNT_CHANGE_RPC.PHONE_CHANGE_CONFIRM },
+        { userId: user.sub, requestId: id, code: dto.code },
+      );
+    } catch (error) {
+      // javob kelmadi (500, 504) — raqam almashgan bo‘lishi mumkin: aloqa raqami (`shop.phone`) yangilanmadi
+      if (!isRejected(error)) {
+        this.logger.warn(
+          `kirish raqami almashuvi ${id} natijasi noma’lum (foydalanuvchi ${user.sub}, optovik ${wholesaler.id}): ` +
+            `raqam almashgan bo‘lsa, optovik aloqa raqamini (shop.phone) qo‘lda tekshiring — ${(error as Error)?.message}`,
+        );
+        this.audit(user.sub, 'wholesaler.phone.change', wholesaler.id, ip, {
+          requestId: id,
+          unknown: true,
+        });
+      }
+      throw error;
+    }
     const shopPhoneUpdated = await this.syncShopPhone(user.sub, changed);
     this.audit(user.sub, 'wholesaler.phone.change', wholesaler.id, ip, {
       requestId: id,

@@ -2,12 +2,13 @@ import {
   ForbiddenException,
   HttpException,
   HttpStatus,
+  Logger,
   NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
 import { HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import { ConfigService } from '@nestjs/config';
-import { NEVER, Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError, TimeoutError } from 'rxjs';
 import {
   Role,
   ShopStatus,
@@ -764,6 +765,78 @@ describe('BE-25 13-tur (FE-23 §10): kirish raqamini almashtirish — POST /whol
     }
   });
 
+  it('2-qadam: identity javob bermasa (504 vaqt, 500) — xato o‘zgarmay, «noma’lum» audit va ogohlantirish (aloqa raqami qo‘lda); 503 — auditsiz', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      for (const [fail, status, message] of [
+        [
+          () => throwError(() => new TimeoutError()),
+          504,
+          'Mikroservis belgilangan vaqtda javob bermadi',
+        ],
+        [
+          () => rpcError(500, 'ulanish uzildi'),
+          500,
+          'Ichki xato. Birozdan so‘ng qayta urinib ko‘ring',
+        ],
+      ] as const) {
+        warn.mockClear();
+        const { controller, catalog, identity } = makePhone({
+          [ACCOUNT.CONFIRM]: fail,
+        });
+        const error = await controller
+          .confirmPhoneChange('7', { code: '305918' }, user, '10.0.0.1')
+          .catch((e: unknown) => e);
+        expect(statusOf(error)).toBe(status);
+        expect((error as HttpException).message).toBe(message);
+        // raqam almashgan-almashmagani noma’lum — aloqa raqamiga tegilmaydi
+        expect(callsOf(catalog, SYNC)).toEqual([]);
+        expect(callsOf(identity, 'identity.audit.log')).toEqual([
+          [
+            { cmd: 'identity.audit.log' },
+            {
+              actorId: '501',
+              action: 'wholesaler.phone.change',
+              entityType: 'Wholesaler',
+              entityId: '15',
+              meta: { requestId: '7', unknown: true, ip: '10.0.0.1' },
+            },
+          ],
+        ]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toMatch(
+          /foydalanuvchi 501, optovik 15.*shop\.phone/,
+        );
+
+        // audit yozilmasa ham — asl xato
+        const failingAudit = makePhone({
+          [ACCOUNT.CONFIRM]: fail,
+          'identity.audit.log': () => rpcError(500, 'audit yo‘q'),
+        });
+        const masked = await failingAudit.controller
+          .confirmPhoneChange('7', { code: '305918' }, user, '10.0.0.1')
+          .catch((e: unknown) => e);
+        expect(statusOf(masked)).toBe(status);
+        expect((masked as HttpException).message).toBe(message);
+      }
+      // 503 — rad (yozilmagani aniq): audit va ogohlantirish yo‘q
+      warn.mockClear();
+      const { controller, identity } = makePhone({
+        [ACCOUNT.CONFIRM]: () => rpcError(503, 'Kech qoldi'),
+      });
+      const error = await controller
+        .confirmPhoneChange('7', { code: '305918' }, user, '10.0.0.1')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(503);
+      expect(callsOf(identity, 'identity.audit.log')).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('IP chegarasi: 1-qadam daqiqada 3, tasdiq daqiqada 5; tasdiq — 200 (201 emas)', () => {
     const limitOf = (method: string) =>
       Reflect.getMetadata(
@@ -1250,6 +1323,73 @@ describe('BE-25 13-tur (FE-23 §10): bank hisobini o‘zgartirish — POST /whol
       .catch((e: unknown) => e);
     expect(statusOf(error)).toBe(410);
     expect(callsOf(identity, 'identity.audit.log')).toEqual([]);
+  });
+
+  it('2-qadam: catalog tasdig‘i javob bermasa (504 vaqt, 500) — xato o‘zgarmay, «noma’lum» audit (audit xatosi ham uni yashirmaydi); 503 va 4xx — auditsiz', async () => {
+    const unknownAudit = [
+      [
+        { cmd: 'identity.audit.log' },
+        {
+          actorId: '501',
+          action: 'wholesaler.bank-change.request',
+          entityType: 'Wholesaler',
+          entityId: '15',
+          meta: { requestId: '13', unknown: true, ip: '10.0.0.1' },
+        },
+      ],
+    ];
+    for (const [fail, status, message] of [
+      [
+        () => throwError(() => new TimeoutError()),
+        504,
+        'Mikroservis belgilangan vaqtda javob bermadi',
+      ],
+      [
+        () => rpcError(500, 'ulanish uzildi'),
+        500,
+        'Ichki xato. Birozdan so‘ng qayta urinib ko‘ring',
+      ],
+    ] as const) {
+      const { controller, identity } = makeBank(
+        { [RPC.PRE_CONFIRM]: awaiting, [RPC.CONFIRM]: fail },
+        { [RPC.VERIFY]: verified },
+      );
+      const error = await controller
+        .confirmBankChange('13', { code: '305918' }, user, '10.0.0.1')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(status);
+      expect((error as HttpException).message).toBe(message);
+      expect(callsOf(identity, 'identity.audit.log')).toEqual(unknownAudit);
+
+      // audit yozilmasa ham — asl xato
+      const failingAudit = makeBank(
+        { [RPC.PRE_CONFIRM]: awaiting, [RPC.CONFIRM]: fail },
+        {
+          [RPC.VERIFY]: verified,
+          'identity.audit.log': () => rpcError(500, 'audit yo‘q'),
+        },
+      );
+      const masked = await failingAudit.controller
+        .confirmBankChange('13', { code: '305918' }, user, '10.0.0.1')
+        .catch((e: unknown) => e);
+      expect(statusOf(masked)).toBe(status);
+      expect((masked as HttpException).message).toBe(message);
+    }
+    // 503 (yozilmagani aniq) va 4xx — rad: audit yo‘q
+    for (const status of [503, 404, 409, 410]) {
+      const { controller, identity } = makeBank(
+        {
+          [RPC.PRE_CONFIRM]: awaiting,
+          [RPC.CONFIRM]: () => rpcError(status, 'Rad etildi'),
+        },
+        { [RPC.VERIFY]: verified },
+      );
+      const error = await controller
+        .confirmBankChange('13', { code: '305918' }, user, '10.0.0.1')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(status);
+      expect(callsOf(identity, 'identity.audit.log')).toEqual([]);
+    }
   });
 
   it('raqam emas yoki BIGINT dan katta ID — 404 «So‘rov topilmadi», catalog tekshiruvi va identity ga bormaydi (500 emas)', async () => {

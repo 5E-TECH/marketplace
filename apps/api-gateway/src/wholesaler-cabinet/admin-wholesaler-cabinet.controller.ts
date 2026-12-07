@@ -44,6 +44,7 @@ import {
   WholesalerRecord,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
+import { isRejected } from './dispute-uploads';
 import { SignedLinkService } from './signed-link';
 import { publicDocument } from './wholesaler-cabinet.controller';
 import { adminWholesaler } from './wholesaler-views';
@@ -311,7 +312,8 @@ export class AdminWholesalerCabinetController {
 
   /**
    * BE-25 13-tur: rekvizit yoki bank so‘roviga qaror — catalog bitta tranzaksiyada qulflaydi, tekshiradi va yozadi;
-   * javob admin ko‘rinishida (holatni o‘zgartirgan xodim — ism). Audit faqat muvaffaqiyatda, to‘liq hisob raqamisiz.
+   * javob admin ko‘rinishida (holatni o‘zgartirgan xodim — ism). Audit muvaffaqiyatda, to‘liq hisob raqamisiz; javob
+   * kelmasa (500, 504) — «noma’lum» audit (qaror yozilgan bo‘lishi mumkin), xato o‘zgarmay qaytadi.
    */
   private async reviewChange(
     kind: WholesalerChangeKind,
@@ -321,34 +323,48 @@ export class AdminWholesalerCabinetController {
     admin: JwtUser,
     ip: string | undefined,
   ): Promise<WholesalerDto> {
-    const { wholesaler, audit } = await sendRpc<
-      WholesalerChangeReviewResult<WholesalerRecord>
-    >(
-      this.catalog,
-      { cmd: WHOLESALER_CHANGE_RPC.REVIEW },
-      {
-        wholesalerId: id,
-        kind,
-        requestId,
-        decision: dto.decision,
-        note: dto.note ?? null,
-        actorId: admin.sub,
-      },
-    );
+    const action =
+      kind === WholesalerChangeKind.BANK
+        ? 'wholesaler.bank.review'
+        : 'wholesaler.requisites.review';
+    let reviewed: WholesalerChangeReviewResult<WholesalerRecord>;
+    try {
+      reviewed = await sendRpc<WholesalerChangeReviewResult<WholesalerRecord>>(
+        this.catalog,
+        { cmd: WHOLESALER_CHANGE_RPC.REVIEW },
+        {
+          wholesalerId: id,
+          kind,
+          requestId,
+          decision: dto.decision,
+          note: dto.note ?? null,
+          actorId: admin.sub,
+        },
+      );
+    } catch (error) {
+      if (!isRejected(error))
+        this.audit(admin.sub, action, id, ip, {
+          requestId,
+          decision: dto.decision,
+          unknown: true,
+        });
+      throw error;
+    }
+    const { wholesaler, audit } = reviewed;
     const common = {
       decision: dto.decision,
       requestId,
       note: audit?.note ?? null,
     };
     if (kind === WholesalerChangeKind.BANK)
-      this.audit(admin.sub, 'wholesaler.bank.review', id, ip, {
+      this.audit(admin.sub, action, id, ip, {
         ...common,
         fromLast4: audit?.fromLast4 ?? null,
         toLast4: audit?.toLast4 ?? null,
         mfo: audit?.mfo ?? null,
       });
     else
-      this.audit(admin.sub, 'wholesaler.requisites.review', id, ip, {
+      this.audit(admin.sub, action, id, ip, {
         ...common,
         fields: audit?.fields ?? [],
       });

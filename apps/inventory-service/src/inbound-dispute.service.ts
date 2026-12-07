@@ -72,7 +72,8 @@ const ADMIN_DISPUTE_SELECT = `SELECT ${DISPUTE_COLUMNS}, s.status AS "shipmentSt
  * aks holda 404) → akt bor (`RECEIVED`/`DISCREPANCY`, 409) → takror yo‘q (409) → muddat (akt + 14 kun, 409 [taklif]) →
  * matn (400). Gateway fayllarni saqlashdan oldin `check` (yozuvsiz), keyin `create` — postavka qatori `FOR UPDATE`
  * ostida hammasi qaytadan (bir vaqtdagi ikki so‘rovdan biri o‘tadi; UNIQUE — ikkinchi qavat). Javob — admin yoki
- * superadmin, bitta va yakuniy; e’tiroz qatori qulflanadi. Akt o‘zgarmaydi (`actChanged` doim false).
+ * superadmin, bitta va yakuniy; e’tiroz qatori qulflanadi. Akt o‘zgarmaydi (`actChanged` doim false). Takror
+ * yetkazilgan `create`/`answer` (o‘sha fayl kalitlari bilan) — 409 o‘rniga o‘sha natija, qayta yozilmaydi.
  */
 @Injectable()
 export class InboundDisputeService {
@@ -94,6 +95,11 @@ export class InboundDisputeService {
   /**
    * E’tiroz va optovik fayllari (file-service saqlagan) bitta tranzaksiyada, outbox bilan. `deadline` — gateway shu
    * paytgacha kutadi: navbatda kechikkan buyruq yozilmaydi (503), gateway fayllarni o‘chiradi.
+   *
+   * Takror yetkazilgan buyruq (yozilgan, javob yo‘qolgan, o‘sha xabar qayta keldi): e’tiroz bor va kamida bitta fayl
+   * bilan kelgan hamma kalit allaqachon shu e’tirozning optovik fayli — 409 o‘rniga o‘sha e’tiroz (yozuv va hodisa
+   * yo‘q; muddat va `deadline` tekshirilmaydi). Aks holda gateway 409 ni rad deb fayllarni o‘chirardi — ular esa
+   * yozilgan e’tirozniki.
    */
   async create(input: {
     shipmentId: string;
@@ -108,7 +114,14 @@ export class InboundDisputeService {
     const actorId = actorIdOf(input?.actorId);
     try {
       return await this.dataSource.transaction(async (manager) => {
-        await this.disputable(manager, shipmentId, wholesalerId, true);
+        const replay = await this.disputable(
+          manager,
+          shipmentId,
+          wholesalerId,
+          true,
+          input?.files,
+        );
+        if (replay) return (await loadShipmentDispute(manager, shipmentId))!;
         const text = disputeText(input?.text);
         const files = storedFiles(input?.files, shipmentId);
         onTime(input?.deadline);
@@ -159,7 +172,11 @@ export class InboundDisputeService {
     return { shipmentId, disputeId: dispute.id };
   }
 
-  /** Javob — faqat ADMIN, SUPERADMIN; e’tiroz qatori qulflanadi, ikkinchi javob — 409. */
+  /**
+   * Javob — faqat ADMIN, SUPERADMIN; e’tiroz qatori qulflanadi, ikkinchi javob — 409. Takror yetkazilgan javob
+   * (e’tiroz `ANSWERED`, kamida bitta fayl va hamma kalit allaqachon shu e’tirozning xodim fayli) — 409 o‘rniga o‘sha
+   * natija, yozuv va hodisa yo‘q (`create` dagi kabi: gateway yozilgan fayllarni o‘chirmasin).
+   */
   async answer(input: {
     shipmentId: string;
     actorId: string;
@@ -178,7 +195,13 @@ export class InboundDisputeService {
       );
     try {
       return await this.dataSource.transaction(async (manager) => {
-        const dispute = await this.answerable(manager, shipmentId, true);
+        const dispute = await this.answerable(
+          manager,
+          shipmentId,
+          true,
+          input?.files,
+        );
+        if (dispute.replay) return this.adminDispute(manager, dispute.id);
         const text = answerText(input?.text);
         const files = storedFiles(input?.files, shipmentId);
         onTime(input?.deadline);
@@ -213,12 +236,7 @@ export class InboundDisputeService {
           wholesalerId: updated.wholesalerId,
           answeredAt: new Date(updated.answeredAt).toISOString(),
         });
-        const [result] = await this.adminDisputes(
-          manager,
-          (await manager.query(`${ADMIN_DISPUTE_SELECT} WHERE d.id = $1`, [
-            dispute.id,
-          ])) as AdminDisputeRow[],
-        );
+        const result = await this.adminDispute(manager, dispute.id);
         onTime(input?.deadline);
         return result;
       });
@@ -318,13 +336,18 @@ export class InboundDisputeService {
     return { ...row, size: Number(row.size) };
   }
 
-  /** Postavka o‘ziniki, akt bor, e’tiroz yo‘q, muddat o‘tmagan. `lock` — `create` da qator qulflanadi. */
+  /**
+   * Postavka o‘ziniki, akt bor, e’tiroz yo‘q, muddat o‘tmagan. `lock` — `create` da qator qulflanadi. `files` —
+   * `create` ga kelgan fayllar: e’tiroz bor va bu takror yetkazilgan buyruq bo‘lsa — `true` (409 emas; takror bosqichida,
+   * muddatdan oldin — muddat keyin o‘tgan bo‘lsa ham). Qolgan hamma holatda — `false`.
+   */
   private async disputable(
     manager: EntityManager,
     shipmentId: string,
     wholesalerId: string,
     lock = false,
-  ): Promise<void> {
+    files?: unknown,
+  ): Promise<boolean> {
     const [shipment] = (await manager.query(
       `SELECT status, wholesaler_id::text AS "wholesalerId", received_at AS "receivedAt"
          FROM inventory.inbound_shipment WHERE id = $1${lock ? ' FOR UPDATE' : ''}`,
@@ -339,21 +362,37 @@ export class InboundDisputeService {
     if (!ACT_STATUSES.includes(shipment.status))
       throw new ConflictException(M.NOT_RECEIVED);
     const [existing] = (await manager.query(
-      'SELECT id FROM inventory.inbound_dispute WHERE shipment_id = $1',
+      'SELECT id::text FROM inventory.inbound_dispute WHERE shipment_id = $1',
       [shipmentId],
     )) as Array<{ id: string }>;
-    if (existing) throw new ConflictException(M.DUPLICATE);
+    if (existing) {
+      if (
+        await replayed(
+          manager,
+          existing.id,
+          InboundDisputeFileSide.WHOLESALER,
+          files,
+        )
+      )
+        return true;
+      throw new ConflictException(M.DUPLICATE);
+    }
     const until = inboundDisputeUntil(shipment.receivedAt);
     if (!until || Date.now() >= until.getTime())
       throw new ConflictException(M.WINDOW_PASSED);
+    return false;
   }
 
-  /** Postavka bor, e’tiroz bor va hali javobsiz. `lock` — `answer` da e’tiroz qatori qulflanadi. */
+  /**
+   * Postavka bor, e’tiroz bor va hali javobsiz. `lock` — `answer` da e’tiroz qatori qulflanadi. `files` — `answer` ga
+   * kelgan fayllar: e’tiroz javobli va bu takror yetkazilgan javob bo‘lsa — `replay: true` (409 emas).
+   */
   private async answerable(
     manager: EntityManager,
     shipmentId: string,
     lock = false,
-  ): Promise<{ id: string }> {
+    files?: unknown,
+  ): Promise<{ id: string; replay: boolean }> {
     const [shipment] = (await manager.query(
       'SELECT id FROM inventory.inbound_shipment WHERE id = $1',
       [shipmentId],
@@ -364,9 +403,34 @@ export class InboundDisputeService {
       [shipmentId],
     )) as Array<{ id: string; status: InboundDisputeStatus }>;
     if (!dispute) throw new NotFoundException(M.DISPUTE_NOT_FOUND);
-    if (dispute.status !== InboundDisputeStatus.OPEN)
+    if (dispute.status !== InboundDisputeStatus.OPEN) {
+      if (
+        dispute.status === InboundDisputeStatus.ANSWERED &&
+        (await replayed(
+          manager,
+          dispute.id,
+          InboundDisputeFileSide.STAFF,
+          files,
+        ))
+      )
+        return { id: dispute.id, replay: true };
       throw new ConflictException(M.ALREADY_ANSWERED);
-    return dispute;
+    }
+    return { id: dispute.id, replay: false };
+  }
+
+  /** Bitta e’tirozning admin ko‘rinishi (javob natijasi). */
+  private async adminDispute(
+    manager: EntityManager,
+    disputeId: string,
+  ): Promise<AdminShipmentDisputeDto> {
+    const [result] = await this.adminDisputes(
+      manager,
+      (await manager.query(`${ADMIN_DISPUTE_SELECT} WHERE d.id = $1`, [
+        disputeId,
+      ])) as AdminDisputeRow[],
+    );
+    return result;
   }
 
   /** Admin ko‘rinishi: fayllar va postavka qatorlari yig‘indisi (e’lon, kelgan, brak) — sahifaga ikki so‘rov. */
@@ -436,7 +500,11 @@ function actorIdOf(value: unknown): string {
   return id;
 }
 
-/** NUL olib tashlanadi (PostgreSQL qabul qilmaydi), bo‘shliqlar qirqiladi; matn emas — bo‘sh kabi. */
+/**
+ * Qator oxiri `\n` ga keltiriladi: brauzer multipart matn maydonidagi har `\n` ni `\r\n` qilib yuboradi — aks holda
+ * 1000 belgili matn N ta qator bilan 1000 + N bo‘lib, chegaradan o‘tmay qoladi; yolg‘iz `\r` ham `\n`. Keyin NUL olib
+ * tashlanadi (PostgreSQL qabul qilmaydi), bo‘shliqlar qirqiladi; saqlanadigani — shu matn. Matn emas — bo‘sh kabi.
+ */
 function textOf(
   value: unknown,
   max: number,
@@ -444,8 +512,13 @@ function textOf(
   tooLong: string,
 ): string {
   const text =
-    // eslint-disable-next-line no-control-regex
-    typeof value === 'string' ? value.replace(/\u0000/g, '').trim() : '';
+    typeof value === 'string'
+      ? value
+          .replace(/\r\n?/g, '\n')
+          // eslint-disable-next-line no-control-regex
+          .replace(/\u0000/g, '')
+          .trim()
+      : '';
   if (!text) throw fieldError('text', required);
   if (text.length > max) throw fieldError('text', tooLong);
   return text;
@@ -507,6 +580,39 @@ function storedFiles(
       size,
     };
   });
+}
+
+/**
+ * Takror yetkazilgan buyruqmi: kamida bitta fayl va kelgan hamma kalit allaqachon shu e’tirozning shu tomonidagi fayli.
+ * Kalitlar har yuklashda yangi (UUID): bir vaqtdagi boshqa so‘rov (boshqa kalitlar) yoki qisman mos kelgani takror
+ * emas — 409 qoladi, gateway o‘z fayllarini o‘chiradi. Faylsiz takror ham 409 (gateway o‘chiradigan narsa yo‘q).
+ */
+async function replayed(
+  manager: EntityManager,
+  disputeId: string,
+  side: InboundDisputeFileSide,
+  files: unknown,
+): Promise<boolean> {
+  const keys = objectKeysOf(files);
+  if (!keys.length) return false;
+  const [{ found }] = (await manager.query(
+    `SELECT count(*)::int AS found FROM inventory.inbound_dispute_file
+      WHERE dispute_id = $1 AND side = $2 AND object_key = ANY($3::text[])`,
+    [disputeId, side, keys],
+  )) as Array<{ found: number }>;
+  return Number(found) === keys.length;
+}
+
+/** Kelgan fayllar kalitlari (takrorsiz); massiv emas, bo‘sh yoki kalitsiz element bor — bo‘sh (takror emas). */
+function objectKeysOf(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length) return [];
+  const keys = new Set<string>();
+  for (const item of value) {
+    const key = (item as { objectKey?: unknown } | null)?.objectKey;
+    if (typeof key !== 'string' || !key) return [];
+    keys.add(key);
+  }
+  return [...keys];
 }
 
 async function insertFiles(
