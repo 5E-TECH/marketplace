@@ -94,8 +94,16 @@ export class WholesalerCabinetService {
     if (existing) {
       Object.assign(existing, {
         name: input.name.trim(),
+        directorName: input.directorName?.trim() || null,
         description: input.description ?? null,
         status: ShopStatus.PENDING,
+        // qayta yuborish — holat optovikning o‘zi tomonidan o‘zgardi (REJECTED → PENDING)
+        statusChangedAt: new Date(),
+        statusChangedBy: ownerUserId,
+        suspendReason: null,
+        documentRequestNote: null,
+        documentRequestAt: null,
+        documentRequestBy: null,
         phone: input.phone,
         address: input.address ?? null,
         legalType: input.legalType,
@@ -116,9 +124,11 @@ export class WholesalerCabinetService {
       const shop = repo.create({
         ownerUserId,
         name: input.name.trim(),
+        directorName: input.directorName?.trim() || null,
         slug: `optovik-${randomUUID()}`,
         description: input.description ?? null,
         status: ShopStatus.PENDING,
+        statusChangedAt: new Date(),
         phone: input.phone,
         address: input.address ?? null,
         legalType: input.legalType,
@@ -180,14 +190,37 @@ export class WholesalerCabinetService {
   }
 
   /**
-   * Admin: o‘zi ro‘yxatdan o‘tgan optovik — tasdiq (ACTIVE) yoki rad (REJECTED, izoh majburiy). Faqat elektron
-   * shartnomali PENDING ariza (eski marketplace do‘konlari bu yo‘l bilan faollashmaydi); qator qulfi bilan — ikki
-   * admin bir vaqtda qaror qilsa, ikkinchisi 409.
+   * Admin: o‘zi ro‘yxatdan o‘tgan optovik — tasdiq (ACTIVE), rad (REJECTED, izoh majburiy) yoki qo‘shimcha hujjat
+   * so‘rash (BE-25, FE-23 §2: holat PENDING qoladi, takror — matn va vaqt yangilanadi). Faqat elektron shartnomali
+   * PENDING ariza (eski marketplace do‘konlari bu yo‘l bilan faollashmaydi); qator qulfi bilan — ikki admin bir vaqtda
+   * qaror qilsa, ikkinchisi 409. Tasdiq va radda holat tarixi yoziladi, hujjat so‘rovi yopiladi.
    */
   async review(input: ReviewWholesalerInput): Promise<WholesalerProfileDto> {
     const note = input?.note?.trim() || null;
-    if (input?.decision === 'REJECT' && !note)
-      throw new BadRequestException('Rad etish sababi majburiy');
+    const decision = input?.decision;
+    if (!['APPROVE', 'REJECT', 'REQUEST_DOCUMENTS'].includes(decision))
+      throw new BadRequestException({
+        message: 'decision noto‘g‘ri',
+        details: [{ field: 'decision', error: 'decision noto‘g‘ri' }],
+      });
+    if (decision !== 'APPROVE' && !note) {
+      const error =
+        decision === 'REJECT'
+          ? 'Rad etish sababi majburiy'
+          : 'Qaysi hujjat kerakligini yozing';
+      throw new BadRequestException({
+        message: error,
+        details: [{ field: 'note', error }],
+      });
+    }
+    if (note && note.length > 1000)
+      throw new BadRequestException({
+        message: 'Izoh 1000 belgidan oshmasin',
+        details: [{ field: 'note', error: 'Izoh 1000 belgidan oshmasin' }],
+      });
+    const actorId = /^\d+$/.test(String(input?.actorId ?? ''))
+      ? String(input.actorId)
+      : null;
     const id = (await this.byId(input?.wholesalerId)).id;
     await this.dataSource.transaction(async (manager) => {
       const [row] = (await manager.query(
@@ -199,18 +232,31 @@ export class WholesalerCabinetService {
         throw new ConflictException(
           `${row?.status ?? '—'} holatidagi yozuvni ko‘rib bo‘lmaydi — faqat o‘zi ro‘yxatdan o‘tgan PENDING optovik`,
         );
+      if (decision === 'REQUEST_DOCUMENTS') {
+        await manager.query(
+          `UPDATE catalog.shop
+              SET document_request_note = $2, document_request_at = now(), document_request_by = $3,
+                  updated_at = now()
+            WHERE id = $1`,
+          [id, note, actorId],
+        );
+        return;
+      }
       await manager.query(
-        `UPDATE catalog.shop SET status = $2, moderation_note = $3, updated_at = now() WHERE id = $1`,
+        `UPDATE catalog.shop
+            SET status = $2, moderation_note = $3, status_changed_at = now(), status_changed_by = $4,
+                suspend_reason = NULL, document_request_note = NULL, document_request_at = NULL,
+                document_request_by = NULL, updated_at = now()
+          WHERE id = $1`,
         [
           id,
-          input.decision === 'APPROVE'
-            ? ShopStatus.ACTIVE
-            : ShopStatus.REJECTED,
-          input.decision === 'REJECT' ? note : null,
+          decision === 'APPROVE' ? ShopStatus.ACTIVE : ShopStatus.REJECTED,
+          decision === 'REJECT' ? note : null,
+          actorId,
         ],
       );
     });
-    return this.profileView(await this.byId(id));
+    return this.adminView(await this.byId(id));
   }
 
   /**
@@ -254,7 +300,7 @@ export class WholesalerCabinetService {
         );
       throw error;
     }
-    return this.profileView(await this.byId(id));
+    return this.adminView(await this.byId(id));
   }
 
   async me(ownerUserId: string): Promise<WholesalerProfileDto> {
@@ -478,23 +524,35 @@ export class WholesalerCabinetService {
         throw new BadRequestException('Sertifikat uchun productId majburiy');
       productId = String((await this.ownProduct(shop, input.productId)).id);
     }
-    const [row] = (await this.dataSource.query(
-      `INSERT INTO catalog.wholesaler_document
-         (shop_id, kind, product_id, object_key, file_name, content_type, size_bytes, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (object_key) DO NOTHING
-       RETURNING ${DOCUMENT_COLUMNS}`,
-      [
-        shop.id,
-        input.kind,
-        productId,
-        input.objectKey,
-        input.fileName,
-        input.contentType,
-        input.size,
-        input.ownerUserId,
-      ],
-    )) as DocumentRow[];
+    const row = await this.dataSource.transaction(async (manager) => {
+      const [inserted] = (await manager.query(
+        `INSERT INTO catalog.wholesaler_document
+           (shop_id, kind, product_id, object_key, file_name, content_type, size_bytes, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (object_key) DO NOTHING
+         RETURNING ${DOCUMENT_COLUMNS}`,
+        [
+          shop.id,
+          input.kind,
+          productId,
+          input.objectKey,
+          input.fileName,
+          input.contentType,
+          input.size,
+          input.ownerUserId,
+        ],
+      )) as DocumentRow[];
+      // BE-25 (FE-23 §2): ariza ko‘rilayotganda yangi KYC hujjat — admin so‘rovi bajarildi, «Hujjat so‘raldi» yopiladi
+      if (inserted && input.kind === WholesalerDocumentKind.KYC)
+        await manager.query(
+          `UPDATE catalog.shop
+              SET document_request_note = NULL, document_request_at = NULL, document_request_by = NULL,
+                  updated_at = now()
+            WHERE id = $1 AND status = $2 AND document_request_at IS NOT NULL`,
+          [shop.id, ShopStatus.PENDING],
+        );
+      return inserted;
+    });
     if (row) return documentRecord(row);
     // qayta tasdiq (javob yetib kelmagan) — o‘sha yozuv; kalit optovik papkasida, shuning uchun boshqa optovikniki emas
     const [existing] = (await this.dataSource.query(
@@ -525,6 +583,36 @@ export class WholesalerCabinetService {
       : [];
     if (!rows.length) throw new NotFoundException('Hujjat topilmadi');
     return documentRecord(rows[0]);
+  }
+
+  /**
+   * BE-25 (FE-23 §2): admin hujjat havolasini ochdi — «Admin ko‘rgan». Faqat birinchi marta yoziladi (keyingi ochish
+   * vaqtni o‘zgartirmaydi); hujjat shu optovikniki bo‘lmasa — 404 (yozilmaydi).
+   */
+  async markDocumentReviewed(input: {
+    wholesalerId: string;
+    documentId: string;
+    reviewerId: string;
+  }): Promise<WholesalerDocumentRecord> {
+    const valid = (v: unknown) => /^[1-9]\d{0,18}$/.test(String(v ?? ''));
+    if (!valid(input?.wholesalerId) || !valid(input?.documentId))
+      throw new NotFoundException('Hujjat topilmadi');
+    await this.dataSource.query(
+      `UPDATE catalog.wholesaler_document
+          SET reviewed_at = now(), reviewed_by = $3
+        WHERE id = $1 AND shop_id = $2 AND reviewed_at IS NULL`,
+      [
+        String(input.documentId),
+        String(input.wholesalerId),
+        valid(input.reviewerId) ? String(input.reviewerId) : null,
+      ],
+    );
+    const [row] = (await this.dataSource.query(
+      `SELECT ${DOCUMENT_COLUMNS} FROM catalog.wholesaler_document WHERE id = $1 AND shop_id = $2`,
+      [String(input.documentId), String(input.wholesalerId)],
+    )) as DocumentRow[];
+    if (!row) throw new NotFoundException('Hujjat topilmadi');
+    return documentRecord(row);
   }
 
   // ------------------------------------------------------------------ yordamchilar
@@ -599,24 +687,38 @@ export class WholesalerCabinetService {
     }
   }
 
-  /** Optovik profili (rekvizitlar va shartnoma bilan). */
+  /** Optovik profili (rekvizitlar va shartnoma bilan) — shartnoma PDF uchun. */
   async profile(shop: Shop): Promise<WholesalerProfileDto> {
-    return this.profileView(shop);
+    return this.adminView(shop);
   }
 
+  /** Optovik kabineti javobi: holatni kim o‘zgartirgani (xodim ID si ham) berilmaydi. */
   private profileView(shop: Shop): WholesalerProfileDto {
-    return toWholesalerDto(shop);
+    return toWholesalerDto(shop, 'cabinet');
+  }
+
+  /** Admin javobi (review, kabinet egasi): ichki `statusChangedById` bilan — gateway ismga almashtiradi. */
+  private adminView(shop: Shop): WholesalerProfileDto {
+    return toWholesalerDto(shop, 'admin');
   }
 }
 
 const DOCUMENT_COLUMNS = `id::text AS id, shop_id::text AS "wholesalerId", kind, product_id::text AS "productId",
   object_key AS "objectKey", file_name AS "fileName", content_type AS "contentType", size_bytes AS size,
-  created_at AS "createdAt"`;
+  created_at AS "createdAt", reviewed_at AS "reviewedAt"`;
 
-type DocumentRow = Omit<WholesalerDocumentRecord, 'createdAt'> & {
+type DocumentRow = Omit<
+  WholesalerDocumentRecord,
+  'createdAt' | 'reviewedAt'
+> & {
   createdAt: Date;
+  reviewedAt: Date | null;
 };
 
 function documentRecord(row: DocumentRow): WholesalerDocumentRecord {
-  return { ...row, createdAt: new Date(row.createdAt).toISOString() };
+  return {
+    ...row,
+    createdAt: new Date(row.createdAt).toISOString(),
+    reviewedAt: row.reviewedAt ? new Date(row.reviewedAt).toISOString() : null,
+  };
 }

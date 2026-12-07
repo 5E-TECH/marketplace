@@ -32,6 +32,9 @@ import {
   SendOtpDto,
   UpdateAffiliateProfileDto,
   VerifyOtpDto,
+  WHOLESALER_CABINET_INFO_LIMIT,
+  WholesalerCabinetInfo,
+  WholesalerCabinetInfoInput,
 } from '@app/common';
 import { User } from '../entities/user.entity';
 import { AuthService } from '../auth/auth.service';
@@ -320,6 +323,57 @@ export class AffiliateAuthService {
       contractVersion: contract.version,
       consentVersion: consent.version,
     };
+  }
+
+  /**
+   * BE-25 (FE-23 §1, FE-25 §4): optovik kabineti — kirish raqami (foydalanuvchining o‘z raqami), admin taklif qilgan
+   * vaqt (audit `wholesaler.owner.link` — shu optovik va shu egaga birinchi yozuv; o‘zi ro‘yxatdan o‘tganda yo‘q →
+   * null [taklif]), birinchi va oxirgi kirish (`auth_session`: har kirish va token yangilanishi yangi qator, «nomidan
+   * kirish» sessiya ochmaydi). Bir so‘rovda `WHOLESALER_CABINET_INFO_LIMIT` tagacha; WHOLESALER bo‘lmagan yoki
+   * topilmagan foydalanuvchi — qator yo‘q.
+   */
+  async wholesalerCabinetInfo(
+    items: WholesalerCabinetInfoInput[],
+  ): Promise<WholesalerCabinetInfo[]> {
+    const valid = (v: unknown) => /^[1-9]\d{0,18}$/.test(String(v ?? ''));
+    const rows = new Map<string, string>();
+    for (const item of Array.isArray(items) ? items : [])
+      if (valid(item?.wholesalerId) && valid(item?.userId))
+        rows.set(String(item.wholesalerId), String(item.userId));
+    if (rows.size > WHOLESALER_CABINET_INFO_LIMIT)
+      throw new BadRequestException(
+        `Bir so‘rovda ${WHOLESALER_CABINET_INFO_LIMIT} tadan ko‘p optovik bo‘lmaydi`,
+      );
+    if (!rows.size) return [];
+    // indekslar: activity_log (entity_type, entity_id), auth_session (user_id) — to‘liq skan yo‘q
+    const found = (await this.dataSource.query(
+      `SELECT r.w AS "wholesalerId", u.id::text AS "userId", u.phone,
+              (SELECT min(l.created_at) FROM identity.activity_log l
+                WHERE l.entity_type = 'Wholesaler' AND l.entity_id = r.w
+                  AND l.action = 'wholesaler.owner.link'
+                  AND l.meta ->> 'ownerUserId' = u.id::text) AS "invitedAt",
+              (SELECT min(s.created_at) FROM identity.auth_session s WHERE s.user_id = u.id) AS "openedAt",
+              (SELECT max(s.created_at) FROM identity.auth_session s WHERE s.user_id = u.id) AS "lastActiveAt"
+         FROM unnest($1::text[], $2::bigint[]) AS r(w, uid)
+         JOIN identity.users u ON u.id = r.uid AND u.role = $3`,
+      [[...rows.keys()], [...rows.values()], Role.WHOLESALER],
+    )) as Array<{
+      wholesalerId: string;
+      userId: string;
+      phone: string;
+      invitedAt: Date | null;
+      openedAt: Date | null;
+      lastActiveAt: Date | null;
+    }>;
+    const iso = (at: Date | null) => (at ? new Date(at).toISOString() : null);
+    return found.map((row) => ({
+      wholesalerId: row.wholesalerId,
+      userId: row.userId,
+      phone: row.phone,
+      invitedAt: iso(row.invitedAt),
+      openedAt: iso(row.openedAt),
+      lastActiveAt: iso(row.lastActiveAt),
+    }));
   }
 
   private async registerWithDocuments(

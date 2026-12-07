@@ -11,6 +11,7 @@ import {
   UpdateAffiliateProfileDto,
   VerifyOtpDto,
   WHOLESALER_CABINET_RPC,
+  WholesalerCabinetInfoInput,
   type RegisterWholesalerUserInput,
 } from '@app/common';
 import { AffiliateAuthService } from './affiliate-auth.service';
@@ -66,6 +67,14 @@ export class AffiliateAuthController {
       data,
       data?.ip ?? null,
     );
+  }
+
+  /** BE-25 (FE-23 §1, FE-25 §4): kabinet — raqam, taklif, birinchi va oxirgi kirish (gateway, ≤ 100 optovik). */
+  @MessagePattern({ cmd: WHOLESALER_CABINET_RPC.CABINET_INFO })
+  wholesalerCabinetInfo(
+    @Payload() data: { items?: WholesalerCabinetInfoInput[] },
+  ) {
+    return this.svc.wholesalerCabinetInfo(data?.items ?? []);
   }
 
   @MessagePattern({ cmd: AFFILIATE_AUTH_RPC.LEGAL_GET })

@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiExtraModels,
@@ -37,6 +38,7 @@ import {
   WholesalerAttentionShipmentDefectDto,
   WholesalerDto,
   WholesalerPageDto,
+  WholesalerRecord,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import {
@@ -44,6 +46,10 @@ import {
   WHOLESALER_ATTENTION_EXAMPLE,
 } from './admin-m1.examples';
 import { WholesalerAttentionService } from './wholesaler-attention.service';
+import {
+  adminWholesaler,
+  adminWholesalers,
+} from '../wholesaler-cabinet/wholesaler-views';
 import {
   pickFields,
   seesFullView,
@@ -73,10 +79,13 @@ export class AdminWholesalersController {
     @CurrentUser() admin: JwtUser,
     @Ip() ip: string,
   ) {
-    const wholesaler = await sendRpc<WholesalerDto>(
-      this.catalog,
-      { cmd: 'catalog.wholesaler.admin-create' },
-      dto,
+    const wholesaler = await adminWholesaler(
+      this.identity,
+      await sendRpc<WholesalerRecord>(
+        this.catalog,
+        { cmd: 'catalog.wholesaler.admin-create' },
+        dto,
+      ),
     );
     this.audit(admin.sub, 'wholesaler.create', wholesaler.id, ip, {
       after: wholesaler,
@@ -90,21 +99,25 @@ export class AdminWholesalersController {
   @ApiOperation({
     summary: 'Optoviklar ro‘yxati (nom yoki STIR bo‘yicha qidiruv)',
     description:
-      'Omborchiga faqat `id`, `name`, `status`, `tin`, `contractNumber`, `contractDate` — bank rekvizitlari, telefon va kabinet egasisiz.',
+      'Omborchiga faqat `id`, `name`, `status`, `tin`, `contractNumber`, `contractDate` — bank rekvizitlari, telefon va kabinet egasisiz. ' +
+      'Admin javobida `cabinet` (identity dan, sahifaga bitta so‘rov; javob bermasa — null) va `statusChangedBy` (ism).',
   })
   @ApiOkResponse({ type: WholesalerPageDto })
   async list(
     @Query() query: AdminWholesalersQueryDto,
     @CurrentUser() user: JwtUser,
   ) {
-    const page = await sendRpc<WholesalerPageDto>(
-      this.catalog,
-      { cmd: 'catalog.wholesaler.admin-list' },
-      query,
-    );
-    return seesFullView(user)
-      ? page
-      : pickFields(page, WAREHOUSE_WHOLESALER_FIELDS);
+    const page = await sendRpc<
+      Omit<WholesalerPageDto, 'items'> & { items: WholesalerRecord[] }
+    >(this.catalog, { cmd: 'catalog.wholesaler.admin-list' }, query);
+    if (!seesFullView(user))
+      return pickFields(page, WAREHOUSE_WHOLESALER_FIELDS);
+    return {
+      ...page,
+      items: await adminWholesalers(this.identity, page.items, {
+        cabinet: true,
+      }),
+    };
   }
 
   // `:id` dan oldin — aks holda «attention» optovik ID si deb olinadi
@@ -178,32 +191,49 @@ export class AdminWholesalersController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Optovik' })
+  @ApiOperation({
+    summary: 'Optovik',
+    description:
+      '`cabinet` — identity dan (javob bermasa null), `statusChangedBy` — holatni o‘zgartirgan foydalanuvchi ismi.',
+  })
   @ApiOkResponse({ type: WholesalerDto })
-  get(@Param('id') id: string) {
-    return sendRpc(
-      this.catalog,
-      { cmd: 'catalog.wholesaler.admin-get' },
-      { id },
+  async get(@Param('id') id: string): Promise<WholesalerDto> {
+    return adminWholesaler(
+      this.identity,
+      await sendRpc<WholesalerRecord>(
+        this.catalog,
+        { cmd: 'catalog.wholesaler.admin-get' },
+        { id },
+      ),
+      { cabinet: true },
     );
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Optovik rekvizitlari va shartnomasini tahrirlash' })
+  @ApiOperation({
+    summary: 'Optovik rekvizitlari va shartnomasini tahrirlash',
+    description:
+      'Holat o‘zgarsa — `statusChangedAt`, `statusChangedBy` (shu admin). `SUSPENDED` ga o‘tishda `reason` majburiy ' +
+      '(400 `details[reason]`), u `suspendReason` ga yoziladi; `ACTIVE` ga qaytishda tozalanadi. Holat o‘zgarmasa ' +
+      '`reason` e’tiborsiz. `directorName: ""` — o‘chiradi.',
+  })
   @ApiOkResponse({ type: WholesalerDto })
+  @ApiBadRequestResponse({
+    description: 'Validatsiya; to‘xtatishda sabab yo‘q — `details[reason]`',
+  })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateWholesalerDto,
     @CurrentUser() admin: JwtUser,
     @Ip() ip: string,
-  ) {
-    const wholesaler = await sendRpc<WholesalerDto>(
+  ): Promise<WholesalerDto> {
+    const wholesaler = await sendRpc<WholesalerRecord>(
       this.catalog,
       { cmd: 'catalog.wholesaler.admin-update' },
-      { id, dto },
+      { id, dto, actorId: admin.sub },
     );
     this.audit(admin.sub, 'wholesaler.update', id, ip, { changes: dto });
-    return wholesaler;
+    return adminWholesaler(this.identity, wholesaler);
   }
 
   private audit(

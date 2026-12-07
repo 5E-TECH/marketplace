@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -16,9 +17,9 @@ import {
   CreateWholesalerDto,
   ShopStatus,
   UpdateWholesalerDto,
-  WholesalerDto,
   WholesalerPageDto,
   WholesalerPaymentDetails,
+  WholesalerRecord,
 } from '@app/common';
 import { Shop, WHOLESALER_PRIVATE_COLUMNS } from './entities/shop.entity';
 
@@ -32,14 +33,16 @@ export class WholesalerService {
     @InjectRepository(Shop) private readonly shops: Repository<Shop>,
   ) {}
 
-  async create(dto: CreateWholesalerDto): Promise<WholesalerDto> {
+  async create(dto: CreateWholesalerDto): Promise<WholesalerRecord> {
     const shop = this.shops.create({
       ownerUserId: null,
       name: dto.name,
+      directorName: dto.directorName?.trim() || null,
       // Vaqtinchalik; ID ma’lum bo‘lgach `<nom>-<id>` (STIR slugga yozilmaydi — u ochiq sahifa manzilida ko‘rinardi)
       slug: `optovik-${randomUUID()}`,
       description: dto.description ?? null,
       status: ShopStatus.ACTIVE, // admin kiritdi — tasdiq shu
+      statusChangedAt: new Date(),
       phone: dto.phone ?? null,
       address: dto.address ?? null,
       legalType: dto.legalType,
@@ -91,12 +94,32 @@ export class WholesalerService {
     };
   }
 
-  async get(id: string): Promise<WholesalerDto> {
+  async get(id: string): Promise<WholesalerRecord> {
     return this.view(await this.find(id));
   }
 
-  async update(id: string, dto: UpdateWholesalerDto): Promise<WholesalerDto> {
-    const shop = await this.find(id);
+  /**
+   * Rekvizitlar va holat. Holat o‘zgarsa (BE-25, FE-25 §8) — qachon va kim yoziladi; `SUSPENDED` ga o‘tishda sabab
+   * majburiy, qayta faollashtirishda tozalanadi. Holat o‘zgarmasa `reason` e’tiborsiz [taklif]. Qator qulfi bilan — ikki
+   * admin bir vaqtda o‘zgartirsa, holat tarixi aralashmaydi.
+   */
+  async update(
+    id: string,
+    dto: UpdateWholesalerDto,
+    actorId: string | null = null,
+  ): Promise<WholesalerRecord> {
+    return this.shops.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Shop);
+      const shop = await this.find(id, repo, true);
+      return this.view(await this.save(this.apply(shop, dto, actorId), repo));
+    });
+  }
+
+  private apply(
+    shop: Shop,
+    dto: UpdateWholesalerDto,
+    actorId: string | null,
+  ): Shop {
     // Holat faqat faol ↔ to‘xtatilgan: eski PENDING/REJECTED do‘kon bu yo‘l bilan faollashmaydi
     if (
       dto.status !== undefined &&
@@ -105,6 +128,18 @@ export class WholesalerService {
       throw new ConflictException(
         `${shop.status} holatidagi yozuvni bu yerda o‘zgartirib bo‘lmaydi`,
       );
+    const changed = dto.status !== undefined && dto.status !== shop.status;
+    const reason = typeof dto.reason === 'string' ? dto.reason.trim() : '';
+    if (changed && dto.status === ShopStatus.SUSPENDED && !reason)
+      throw new BadRequestException({
+        message: 'To‘xtatish sababi majburiy',
+        details: [{ field: 'reason', error: 'To‘xtatish sababi majburiy' }],
+      });
+    if (reason.length > 500)
+      throw new BadRequestException({
+        message: 'Sabab 500 belgidan oshmasin',
+        details: [{ field: 'reason', error: 'Sabab 500 belgidan oshmasin' }],
+      });
     const fields = [
       'name',
       'legalType',
@@ -122,7 +157,17 @@ export class WholesalerService {
     for (const field of fields)
       if (dto[field] !== undefined)
         (shop as unknown as Record<string, unknown>)[field] = dto[field];
-    return this.view(await this.save(shop));
+    // frontend o‘chirishda `''` yuboradi
+    if (dto.directorName !== undefined)
+      shop.directorName = String(dto.directorName ?? '').trim() || null;
+    if (changed) {
+      shop.statusChangedAt = new Date();
+      shop.statusChangedBy = /^\d+$/.test(String(actorId ?? ''))
+        ? String(actorId)
+        : null;
+      shop.suspendReason = dto.status === ShopStatus.SUSPENDED ? reason : null;
+    }
+    return shop;
   }
 
   /**
@@ -151,12 +196,19 @@ export class WholesalerService {
     }));
   }
 
-  private async find(id: string): Promise<Shop> {
+  private async find(
+    id: string,
+    repo = this.shops,
+    lock = false,
+  ): Promise<Shop> {
     if (!/^\d+$/.test(String(id ?? '')))
       throw new NotFoundException('Optovik topilmadi');
-    const shop = await this.withPrivate(this.shops.createQueryBuilder('shop'))
-      .where('shop.id = :id AND shop.is_deleted = FALSE', { id: String(id) })
-      .getOne();
+    const qb = this.withPrivate(repo.createQueryBuilder('shop')).where(
+      'shop.id = :id AND shop.is_deleted = FALSE',
+      { id: String(id) },
+    );
+    if (lock) qb.setLock('pessimistic_write');
+    const shop = await qb.getOne();
     if (!shop) throw new NotFoundException('Optovik topilmadi');
     return shop;
   }
@@ -181,14 +233,24 @@ export class WholesalerService {
     }
   }
 
-  private view(shop: Shop): WholesalerDto {
-    return toWholesalerDto(shop);
+  private view(shop: Shop): WholesalerRecord {
+    return toWholesalerDto(shop, 'admin');
   }
 }
 
-/** Optovik javobi (admin va optovik kabineti — BE-30): rekvizitlar bilan, shuning uchun faqat yopiq API larda. */
-export function toWholesalerDto(shop: Shop): WholesalerDto {
-  return {
+const iso = (value: Date | string | null | undefined) =>
+  value ? new Date(value).toISOString() : null;
+
+/**
+ * Optovik javobi (admin va optovik kabineti — BE-30): rekvizitlar bilan, shuning uchun faqat yopiq API larda.
+ * `statusChangedBy` (ism) — gateway admin javobida to‘ldiradi; admin ko‘rinishida ichki `statusChangedById` bilan,
+ * kabinetda ID umuman berilmaydi (optovik xodim ismini ham, ID sini ham ko‘rmaydi).
+ */
+export function toWholesalerDto(
+  shop: Shop,
+  view: 'admin' | 'cabinet',
+): WholesalerRecord {
+  const dto: WholesalerRecord = {
     id: String(shop.id),
     name: shop.name,
     slug: shop.slug,
@@ -210,7 +272,22 @@ export function toWholesalerDto(shop: Shop): WholesalerDto {
       : null,
     moderationNote: shop.moderationNote ?? null,
     createdAt: shop.createdAt,
+    directorName: shop.directorName ?? null,
+    statusChangedAt: iso(shop.statusChangedAt),
+    statusChangedBy: null,
+    suspendReason: shop.suspendReason ?? null,
+    documentRequest:
+      shop.documentRequestNote && shop.documentRequestAt
+        ? {
+            note: shop.documentRequestNote,
+            at: new Date(shop.documentRequestAt).toISOString(),
+          }
+        : null,
   };
+  if (view === 'admin')
+    dto.statusChangedById =
+      shop.statusChangedBy == null ? null : String(shop.statusChangedBy);
+  return dto;
 }
 
 /** OPT-1: komissiya shartnomasi kiritilganmi (raqami va sanasi). Shartnomasiz mahsulot qo‘shib bo‘lmaydi. */

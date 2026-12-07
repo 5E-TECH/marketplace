@@ -97,6 +97,7 @@ export class AdminShopService {
       return shop; // idempotent
     }
     shop.status = ShopStatus.ACTIVE;
+    stampStatus(shop);
     return this.shops.save(shop);
   }
 
@@ -116,6 +117,7 @@ export class AdminShopService {
       );
     }
     shop.status = ShopStatus.SUSPENDED;
+    stampStatus(shop);
     return this.shops.save(shop);
   }
 
@@ -127,6 +129,7 @@ export class AdminShopService {
       );
     }
     shop.status = ShopStatus.ACTIVE;
+    stampStatus(shop);
     return this.shops.save(shop);
   }
 
@@ -166,6 +169,7 @@ export class AdminShopService {
   async adminReject(shopId: string, reason?: string): Promise<Shop> {
     const shop = await this.getById(shopId);
     shop.status = ShopStatus.REJECTED;
+    stampStatus(shop);
     const saved = await this.shops.save(shop);
 
     await this.emit(this.notifications, 'shop.rejected', {
@@ -201,4 +205,14 @@ export class AdminShopService {
       );
     }
   }
+}
+
+/**
+ * BE-25 (FE-23 §1): holat o‘zgargan vaqt — eski do‘kon yo‘llarida ham (gateway da yo‘li yo‘q, ichki RPC). Kim
+ * o‘zgartirgani bu RPC larga berilmaydi — null; to‘xtatish sababi bu yo‘lda yozilmaydi.
+ */
+function stampStatus(shop: Shop): void {
+  shop.statusChangedAt = new Date();
+  shop.statusChangedBy = null;
+  shop.suspendReason = null;
 }

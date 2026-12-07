@@ -460,7 +460,11 @@ describeWithPostgres('BE-07 optovik va CPA mahsulot (PostgreSQL)', () => {
   });
 
   it('to‘xtatilgan optovik offeri sotuvdan olinadi; qayta faollashtirish — qaytadi', async () => {
-    await wholesalers.update(wholesalerId, { status: 'SUSPENDED' as never });
+    // BE-25: to‘xtatishda sabab majburiy
+    await wholesalers.update(wholesalerId, {
+      status: 'SUSPENDED' as never,
+      reason: 'Sertifikat muddati o‘tgan',
+    });
     await expect(offers.get(productId)).resolves.toMatchObject({
       cpaAvailable: false,
       withdrawn: true,

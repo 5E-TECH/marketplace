@@ -8,6 +8,7 @@ import { ProductBlockReason1797379200000 } from './migrations/1797379200000-prod
 import { CategoryFlags1798502400000 } from './migrations/1798502400000-category-flags';
 import { ProductMarketSource1798588800000 } from './migrations/1798588800000-product-market-source';
 import { ProductUpsellPair1799366400000 } from './migrations/1799366400000-product-upsell-pair';
+import { WholesalerProfileFields1800000000100 } from './migrations/1800000000100-wholesaler-profile-fields';
 import { Creative } from './entities/creative.entity';
 import { ProductFiscalCodes1797033600000 } from './migrations/1797033600000-product-fiscal-codes';
 import {
@@ -73,5 +74,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     CategoryFlags1798502400000,
     ProductMarketSource1798588800000,
     ProductUpsellPair1799366400000,
+    WholesalerProfileFields1800000000100,
   ],
 };

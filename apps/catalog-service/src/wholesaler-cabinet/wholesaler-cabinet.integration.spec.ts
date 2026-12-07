@@ -557,6 +557,362 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     });
   });
 
+  /** Servis bergan 400 javobi: `details` maydonlari (RPC orqali gateway javobigacha yetadi). */
+  const detailsOf = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      const e = error as { getStatus(): number; getResponse(): unknown };
+      const body = e.getResponse() as { details?: Array<{ field: string }> };
+      return {
+        status: e.getStatus(),
+        fields: (body.details ?? []).map((d) => d.field),
+      };
+    }
+    throw new Error('xato kutilgan edi');
+  };
+
+  it('BE-25 (FE-23 §1): rahbar F.I.Sh. — admin kiritish, PATCH (bo‘sh satr — o‘chiradi), ro‘yxat va qayta yuborish; ochiq so‘rovga chiqmaydi', async () => {
+    const admin = await wholesalers.create({
+      ...PROFILE,
+      tin: '305999201',
+      contractNumber: 'K-2026/201',
+      contractDate: '2026-11-20',
+      directorName: '  Karimov Akmal Botirovich ',
+    });
+    expect(admin).toMatchObject({
+      directorName: 'Karimov Akmal Botirovich',
+      statusChangedBy: null,
+      statusChangedById: null,
+      suspendReason: null,
+      documentRequest: null,
+    });
+    expect(admin.statusChangedAt).toEqual(expect.any(String));
+    await expect(
+      wholesalers.update(admin.id, { directorName: '' }),
+    ).resolves.toMatchObject({ directorName: null });
+    await expect(
+      wholesalers.update(admin.id, { directorName: ' Rahimova Gulnora ' }),
+    ).resolves.toMatchObject({ directorName: 'Rahimova Gulnora' });
+    // rekvizit (`select: false`) — oddiy o‘qishda (ochiq storefront, mahsulot bog‘lanishi) yo‘q
+    const plain = await ds
+      .getRepository(Shop)
+      .findOne({ where: { id: admin.id } });
+    expect(plain).not.toHaveProperty('directorName');
+    expect(plain).not.toHaveProperty('suspendReason');
+    expect(plain).not.toHaveProperty('statusChangedBy');
+
+    const own = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999202',
+      directorName: 'Nazarov Botir',
+      ownerUserId: '7201',
+      phone: '+998901117201',
+      contractVersion: '1.0',
+    });
+    expect(own).toMatchObject({
+      directorName: 'Nazarov Botir',
+      statusChangedBy: null,
+    });
+    // kabinet javobida xodim (holatni o‘zgartirgan) ID si umuman yo‘q
+    expect(own).not.toHaveProperty('statusChangedById');
+    expect(await cabinet.me('7201')).not.toHaveProperty('statusChangedById');
+    await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'REJECT',
+      note: 'STIR mos emas',
+      actorId: '901',
+    });
+    const resubmitted = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999203',
+      ownerUserId: '7201',
+      phone: '+998901117201',
+      contractVersion: '1.0',
+    });
+    expect(resubmitted).toMatchObject({
+      status: ShopStatus.PENDING,
+      directorName: null,
+    });
+    // qayta yuborish — holatni optovikning o‘zi o‘zgartirdi
+    await expect(wholesalers.get(own.id)).resolves.toMatchObject({
+      statusChangedById: '7201',
+    });
+  });
+
+  it('BE-25 (FE-25 §8): to‘xtatish — sabab majburiy (400 details[reason]); kim va qachon; o‘sha holat — tarix o‘zgarmaydi; sabab holatsiz — e’tiborsiz; qayta faollashtirish sababni tozalaydi', async () => {
+    const created = await wholesalers.create({
+      ...PROFILE,
+      tin: '305999211',
+      contractNumber: 'K-2026/211',
+      contractDate: '2026-11-20',
+    });
+    await expect(
+      detailsOf(
+        wholesalers.update(created.id, { status: ShopStatus.SUSPENDED }, '901'),
+      ),
+    ).resolves.toEqual({ status: 400, fields: ['reason'] });
+    await expect(
+      detailsOf(
+        wholesalers.update(
+          created.id,
+          { status: ShopStatus.SUSPENDED, reason: '   ' },
+          '901',
+        ),
+      ),
+    ).resolves.toEqual({ status: 400, fields: ['reason'] });
+    // DTO ni chetlab kelgan uzun sabab ustun chegarasiga (500) yetmay to‘xtaydi
+    await expect(
+      detailsOf(
+        wholesalers.update(
+          created.id,
+          { status: ShopStatus.SUSPENDED, reason: 'x'.repeat(501) },
+          '901',
+        ),
+      ),
+    ).resolves.toEqual({ status: 400, fields: ['reason'] });
+    await expect(wholesalers.get(created.id)).resolves.toMatchObject({
+      status: ShopStatus.ACTIVE,
+      statusChangedAt: created.statusChangedAt,
+    });
+    const suspended = await wholesalers.update(
+      created.id,
+      { status: ShopStatus.SUSPENDED, reason: ' Sertifikat muddati o‘tgan ' },
+      '901',
+    );
+    expect(suspended).toMatchObject({
+      status: ShopStatus.SUSPENDED,
+      suspendReason: 'Sertifikat muddati o‘tgan',
+      statusChangedById: '901',
+    });
+    expect(Date.parse(suspended.statusChangedAt!)).toBeGreaterThanOrEqual(
+      Date.parse(created.statusChangedAt!),
+    );
+    // takror o‘sha holat va holatsiz sabab — tarix va sabab o‘zgarmaydi
+    for (const dto of [
+      { status: ShopStatus.SUSPENDED, reason: 'boshqa sabab' },
+      { reason: 'holatsiz sabab' },
+    ] as const)
+      await expect(
+        wholesalers.update(created.id, { ...dto }, '902'),
+      ).resolves.toMatchObject({
+        suspendReason: 'Sertifikat muddati o‘tgan',
+        statusChangedById: '901',
+        statusChangedAt: suspended.statusChangedAt,
+      });
+    const resumed = await wholesalers.update(
+      created.id,
+      { status: ShopStatus.ACTIVE },
+      '903',
+    );
+    expect(resumed).toMatchObject({
+      status: ShopStatus.ACTIVE,
+      suspendReason: null,
+      statusChangedById: '903',
+    });
+    // PENDING ariza bu yo‘l bilan faollashmaydi — 409, sabab tekshiruvidan oldin
+    const pending = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999212',
+      ownerUserId: '7211',
+      phone: '+998901117211',
+      contractVersion: '1.0',
+    });
+    await expect(
+      wholesalers.update(pending.id, { status: ShopStatus.SUSPENDED }, '901'),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('BE-25 (FE-23 §2): hujjat so‘rash — izoh majburiy, holat PENDING qoladi, takror yangilaydi; yangi KYC hujjat yopadi; tasdiq tozalaydi va holat tarixini yozadi; PENDING bo‘lmasa — 409', async () => {
+    const own = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999221',
+      ownerUserId: '7221',
+      phone: '+998901117221',
+      contractVersion: '1.0',
+    });
+    for (const note of [undefined, '   '])
+      await expect(
+        detailsOf(
+          cabinet.review({
+            wholesalerId: own.id,
+            decision: 'REQUEST_DOCUMENTS',
+            note,
+            actorId: '901',
+          }),
+        ),
+      ).resolves.toEqual({ status: 400, fields: ['note'] });
+    await expect(
+      detailsOf(cabinet.review({ wholesalerId: own.id, decision: 'REJECT' })),
+    ).resolves.toEqual({ status: 400, fields: ['note'] });
+    const requested = await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'REQUEST_DOCUMENTS',
+      note: ' Guvohnomaning 2-beti ',
+      actorId: '901',
+    });
+    expect(requested).toMatchObject({
+      status: ShopStatus.PENDING,
+      documentRequest: { note: 'Guvohnomaning 2-beti' },
+      statusChangedAt: own.statusChangedAt,
+    });
+    const mine = await cabinet.me('7221');
+    expect(mine.documentRequest).toEqual(requested.documentRequest);
+    const again = await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'REQUEST_DOCUMENTS',
+      note: 'Litsenziya ham kerak',
+      actorId: '902',
+    });
+    expect(again.documentRequest!.note).toBe('Litsenziya ham kerak');
+    expect(Date.parse(again.documentRequest!.at)).toBeGreaterThanOrEqual(
+      Date.parse(requested.documentRequest!.at),
+    );
+    const [by] = (await ds.query(
+      'SELECT document_request_by::text AS by FROM catalog.shop WHERE id = $1',
+      [own.id],
+    )) as Array<{ by: string }>;
+    expect(by.by).toBe('902');
+    // optovik yangi KYC hujjat yukladi — so‘rov yopildi
+    await cabinet.addDocument({
+      ownerUserId: '7221',
+      kind: WholesalerDocumentKind.KYC,
+      objectKey: `private/wholesaler/${own.id}/00000000-0000-0000-0000-000000000221.pdf`,
+      fileName: 'guvohnoma-2.pdf',
+      contentType: 'application/pdf',
+      size: 2048,
+    });
+    await expect(cabinet.me('7221')).resolves.toMatchObject({
+      status: ShopStatus.PENDING,
+      documentRequest: null,
+    });
+    // yana so‘raldi, keyin tasdiq — so‘rov tozalanadi, kim va qachon yoziladi
+    await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'REQUEST_DOCUMENTS',
+      note: 'Yana bitta',
+      actorId: '901',
+    });
+    const approved = await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'APPROVE',
+      actorId: '903',
+    });
+    expect(approved).toMatchObject({
+      status: ShopStatus.ACTIVE,
+      documentRequest: null,
+      statusChangedById: '903',
+    });
+    expect(Date.parse(approved.statusChangedAt!)).toBeGreaterThanOrEqual(
+      Date.parse(own.statusChangedAt!),
+    );
+    // tasdiqlangan va admin kiritgan (elektron shartnomasiz) — 409
+    const legacy = await wholesalers.create({
+      ...PROFILE,
+      tin: '305999222',
+      contractNumber: 'K-2026/222',
+      contractDate: '2026-11-20',
+    });
+    for (const id of [own.id, legacy.id])
+      await expect(
+        cabinet.review({
+          wholesalerId: id,
+          decision: 'REQUEST_DOCUMENTS',
+          note: 'x',
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      cabinet.review({
+        wholesalerId: '999999',
+        decision: 'REQUEST_DOCUMENTS',
+        note: 'x',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    // rad etish ham kim va qachonni yozadi
+    const other = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999223',
+      ownerUserId: '7222',
+      phone: '+998901117222',
+      contractVersion: '1.0',
+    });
+    await expect(
+      cabinet.review({
+        wholesalerId: other.id,
+        decision: 'REJECT',
+        note: 'STIR topilmadi',
+        actorId: '904',
+      }),
+    ).resolves.toMatchObject({
+      status: ShopStatus.REJECTED,
+      statusChangedById: '904',
+    });
+  });
+
+  it('BE-25 (FE-23 §2): «Admin ko‘rgan» — birinchi ochish yoziladi, keyingisi o‘zgartirmaydi; boshqa optovik hujjati — 404', async () => {
+    const own = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999231',
+      ownerUserId: '7231',
+      phone: '+998901117231',
+      contractVersion: '1.0',
+    });
+    const other = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999232',
+      ownerUserId: '7232',
+      phone: '+998901117232',
+      contractVersion: '1.0',
+    });
+    const doc = await cabinet.addDocument({
+      ownerUserId: '7231',
+      kind: WholesalerDocumentKind.KYC,
+      objectKey: `private/wholesaler/${own.id}/00000000-0000-0000-0000-000000000231.pdf`,
+      fileName: 'guvohnoma.pdf',
+      contentType: 'application/pdf',
+      size: 1024,
+    });
+    expect(doc.reviewedAt).toBeNull();
+    await expect(
+      cabinet.markDocumentReviewed({
+        wholesalerId: other.id,
+        documentId: doc.id,
+        reviewerId: '901',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect((await cabinet.getDocument(doc.id)).reviewedAt).toBeNull();
+    const first = await cabinet.markDocumentReviewed({
+      wholesalerId: own.id,
+      documentId: doc.id,
+      reviewerId: '901',
+    });
+    expect(first.reviewedAt).toEqual(expect.any(String));
+    await expect(
+      cabinet.markDocumentReviewed({
+        wholesalerId: own.id,
+        documentId: doc.id,
+        reviewerId: '902',
+      }),
+    ).resolves.toMatchObject({ reviewedAt: first.reviewedAt });
+    const [row] = (await ds.query(
+      'SELECT reviewed_by::text AS by FROM catalog.wholesaler_document WHERE id = $1',
+      [doc.id],
+    )) as Array<{ by: string }>;
+    expect(row.by).toBe('901');
+    await expect(cabinet.listDocuments(own.id)).resolves.toEqual([
+      expect.objectContaining({ id: doc.id, reviewedAt: first.reviewedAt }),
+    ]);
+    // ko‘rib chiqish belgisi ichki: javobda kim ochgani yo‘q
+    expect(first).not.toHaveProperty('reviewedBy');
+    await expect(
+      cabinet.markDocumentReviewed({
+        wholesalerId: own.id,
+        documentId: 'abc',
+        reviewerId: '901',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it('shartnoma PDF: rekvizitlar va qabul qilingan versiya matni (kirill ham)', async () => {
     const own = await cabinet.selfRegister({
       ...PROFILE,

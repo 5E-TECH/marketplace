@@ -673,4 +673,121 @@ describeWithPostgres('BE-06 sotuvchi SMS ro‘yxati (PostgreSQL)', () => {
       ),
     ).resolves.toMatchObject({ status: 400 });
   });
+
+  it('BE-25 (FE-23 §1): kabinet — raqam, admin taklifi (shu egaga birinchi `wholesaler.owner.link`), birinchi va oxirgi kirish; o‘zi ro‘yxatdan o‘tgan — taklif null; WHOLESALER emas — qator yo‘q; 100 dan ko‘p — 400', async () => {
+    const invited = await svc.ensureWholesalerUser({
+      phone: '+998901119301',
+      name: 'Taklif qilingan',
+    });
+    const self = await svc.ensureWholesalerUser({
+      phone: '+998901119302',
+      name: 'O‘zi kelgan',
+    });
+    const [seller] = (await ds.query(
+      `INSERT INTO identity.users (role, name, phone, password_hash, is_active)
+       VALUES ('AFFILIATE', 'Sotuvchi', '+998901119303', 'x', TRUE) RETURNING id::text AS id`,
+    )) as Array<{ id: string }>;
+    const audit = (
+      entityId: string,
+      action: string,
+      ownerUserId: string,
+      at: string,
+    ) =>
+      ds.query(
+        `INSERT INTO identity.activity_log (actor_id, action, entity_type, entity_id, meta, created_at)
+         VALUES (1, $1, 'Wholesaler', $2, $3::jsonb, $4)`,
+        [action, entityId, JSON.stringify({ ownerUserId }), at],
+      );
+    await audit(
+      '9301',
+      'wholesaler.owner.link',
+      invited.userId,
+      '2026-11-28T05:05:00Z',
+    );
+    // takror bog‘lash (o‘sha ega) — birinchisi olinadi; boshqa amal va boshqa ega — hisobga olinmaydi
+    await audit(
+      '9301',
+      'wholesaler.owner.link',
+      invited.userId,
+      '2026-11-29T05:05:00Z',
+    );
+    await audit(
+      '9301',
+      'wholesaler.update',
+      invited.userId,
+      '2026-11-27T05:05:00Z',
+    );
+    await audit(
+      '9302',
+      'wholesaler.owner.link',
+      '999999',
+      '2026-11-27T05:05:00Z',
+    );
+
+    const items = [
+      { wholesalerId: '9301', userId: invited.userId },
+      { wholesalerId: '9302', userId: self.userId },
+      { wholesalerId: '9303', userId: seller.id },
+      { wholesalerId: '9304', userId: '987654321' },
+      { wholesalerId: 'x', userId: invited.userId },
+    ];
+    const before = await svc.wholesalerCabinetInfo(items);
+    expect(before).toEqual(
+      expect.arrayContaining([
+        {
+          wholesalerId: '9301',
+          userId: invited.userId,
+          phone: '+998901119301',
+          invitedAt: '2026-11-28T05:05:00.000Z',
+          openedAt: null,
+          lastActiveAt: null,
+        },
+        {
+          wholesalerId: '9302',
+          userId: self.userId,
+          phone: '+998901119302',
+          invitedAt: null,
+          openedAt: null,
+          lastActiveAt: null,
+        },
+      ]),
+    );
+    expect(before).toHaveLength(2);
+
+    // taklif qilingan optovik SMS kod bilan kirdi — sessiya; keyin token yangilandi (yangi sessiya qatori)
+    await svc.sendOtp({ phone: '+998901119301', purpose: OtpPurpose.LOGIN });
+    await svc.verifyOtp({
+      phone: '+998901119301',
+      purpose: OtpPurpose.LOGIN,
+      code: lastCode('+998901119301'),
+    });
+    await ds.query(
+      `INSERT INTO identity.auth_session (id, user_id, token_hash, expires_at, created_at)
+       VALUES (gen_random_uuid(), $1, 'h', now() + interval '1 day', now() + interval '1 hour')`,
+      [invited.userId],
+    );
+    const [sessions] = (await ds.query(
+      `SELECT min(created_at) AS first, max(created_at) AS last FROM identity.auth_session WHERE user_id = $1`,
+      [invited.userId],
+    )) as Array<{ first: Date; last: Date }>;
+    const [after] = await svc.wholesalerCabinetInfo([items[0]]);
+    expect(after).toMatchObject({
+      invitedAt: '2026-11-28T05:05:00.000Z',
+      openedAt: new Date(sessions.first).toISOString(),
+      lastActiveAt: new Date(sessions.last).toISOString(),
+    });
+    expect(after.openedAt).not.toBe(after.lastActiveAt);
+
+    await expect(svc.wholesalerCabinetInfo([])).resolves.toEqual([]);
+    await expect(
+      errorOf(
+        svc.wholesalerCabinetInfo(
+          Array.from({ length: 101 }, (_, i) => ({
+            wholesalerId: String(10_000 + i),
+            userId: invited.userId,
+          })),
+        ),
+      ),
+    ).resolves.toMatchObject({ status: 400 });
+  });
 });
