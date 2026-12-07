@@ -45,6 +45,8 @@ import { ProductUpsellService } from './product-upsell.service';
 import { AdminProductListService } from './admin-product-list.service';
 import { WholesalerCabinetController } from './wholesaler-cabinet/wholesaler-cabinet.controller';
 import { WholesalerCabinetService } from './wholesaler-cabinet/wholesaler-cabinet.service';
+import { WholesalerChangeRequestController } from './wholesaler-cabinet/wholesaler-change-request.controller';
+import { WholesalerChangeRequestService } from './wholesaler-cabinet/wholesaler-change-request.service';
 
 const entities = CATALOG_DB.entities;
 
@@ -117,6 +119,7 @@ const entities = CATALOG_DB.entities;
     BannerController,
     WholesalerController,
     WholesalerCabinetController,
+    WholesalerChangeRequestController,
     CatalogOfferController,
     CreativeController,
     PricingController,
@@ -139,6 +142,7 @@ const entities = CATALOG_DB.entities;
     CatalogOfferService,
     PricingService,
     WholesalerCabinetService,
+    WholesalerChangeRequestService,
     CreativeService,
   ],
 })

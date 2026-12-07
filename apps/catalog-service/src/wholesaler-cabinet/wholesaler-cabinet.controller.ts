@@ -41,9 +41,13 @@ export class WholesalerCabinetController {
     return this.svc.linkOwner(data);
   }
 
+  /** `withChanges: true` — rekvizit va bank so‘rovlari bilan (BE-25 13-tur; `GET/POST /wholesaler/profile`). */
   @MessagePattern({ cmd: RPC.ME })
-  me(@Payload() data: { ownerUserId: string }) {
-    return this.svc.me(String(data?.ownerUserId ?? ''));
+  me(@Payload() data: { ownerUserId: string; withChanges?: boolean }) {
+    return this.svc.me(
+      String(data?.ownerUserId ?? ''),
+      data?.withChanges === true,
+    );
   }
 
   @MessagePattern({ cmd: RPC.PRODUCT_CREATE })

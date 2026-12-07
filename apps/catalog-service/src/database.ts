@@ -10,6 +10,7 @@ import { ProductMarketSource1798588800000 } from './migrations/1798588800000-pro
 import { ProductUpsellPair1799366400000 } from './migrations/1799366400000-product-upsell-pair';
 import { WholesalerProfileFields1800000000100 } from './migrations/1800000000100-wholesaler-profile-fields';
 import { ProductStatusHistory1800000000200 } from './migrations/1800000000200-product-status-history';
+import { WholesalerChangeRequest1800000000900 } from './migrations/1800000000900-wholesaler-change-request';
 import { Creative } from './entities/creative.entity';
 import { ProductFiscalCodes1797033600000 } from './migrations/1797033600000-product-fiscal-codes';
 import {
@@ -77,5 +78,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     ProductUpsellPair1799366400000,
     WholesalerProfileFields1800000000100,
     ProductStatusHistory1800000000200,
+    WholesalerChangeRequest1800000000900,
   ],
 };

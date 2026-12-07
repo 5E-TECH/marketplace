@@ -78,7 +78,9 @@ export class WholesalerCabinetController {
       'Optovik profili: rekvizitlar, holat (PENDING — admin ko‘rmoqda), shartnoma',
     description:
       '`cabinet` — kirish raqami, admin taklifi, birinchi va oxirgi kirish (identity; javob bermasa null). ' +
-      '`statusChangedBy` — doim null (xodim ismi kabinetga chiqmaydi). `documentRequest` — admin so‘ragan hujjat.',
+      '`statusChangedBy` — doim null (xodim ismi kabinetga chiqmaydi). `documentRequest` — admin so‘ragan hujjat. ' +
+      '`requisitesChangeRequest`, `bankChangeRequest` — rekvizit va bank o‘zgarishi so‘rovi (`PENDING` yoki rad ' +
+      'etilgan, 30 kun); kalitlar doim bor, so‘rov yo‘q — null.',
   })
   @ApiOkResponse({ type: WholesalerProfileDto })
   @ApiNotFoundResponse({
@@ -90,7 +92,8 @@ export class WholesalerCabinetController {
       await sendRpc<WholesalerRecord>(
         this.catalog,
         { cmd: RPC.ME },
-        { ownerUserId: user.sub },
+        // BE-25 13-tur (FE-23 §10): rekvizit va bank so‘rovlari bilan (kalitlar doim, yo‘q — null)
+        { ownerUserId: user.sub, withChanges: true },
       ),
     );
   }
@@ -130,7 +133,7 @@ export class WholesalerCabinetController {
     const existing = await sendRpc<WholesalerRecord>(
       this.catalog,
       { cmd: RPC.ME },
-      { ownerUserId: user.sub },
+      { ownerUserId: user.sub, withChanges: true },
     ).catch((e: unknown) => {
       if (e instanceof HttpException && e.getStatus() === 404) return null;
       throw e;

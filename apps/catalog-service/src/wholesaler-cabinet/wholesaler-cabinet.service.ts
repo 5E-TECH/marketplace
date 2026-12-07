@@ -38,6 +38,10 @@ import { Shop, WHOLESALER_PRIVATE_COLUMNS } from '../entities/shop.entity';
 import { PricingContext, PricingService } from '../pricing.service';
 import { ProductService } from '../product.service';
 import { hasContract, slugify, toWholesalerDto } from '../wholesaler.service';
+import {
+  loadShopChanges,
+  NO_WHOLESALER_CHANGES,
+} from './wholesaler-change-request.views';
 
 /** Kabinetda mahsulot taklif qilib bo‘lmaydigan optovik holatlari (OPT-2). */
 const BLOCKED: ReadonlySet<ShopStatus> = new Set([
@@ -184,7 +188,12 @@ export class WholesalerCabinetService {
       const saved = await this.save(shop, repo);
       saved.slug = `${slugify(saved.name)}-${saved.id}`;
       saved.contractNumber = `${SELF_CONTRACT_PREFIX}${saved.id}`;
-      return this.profileView(await this.save(saved, repo));
+      // yangi optovikda o‘zgarish so‘rovi bo‘lmaydi
+      return toWholesalerDto(
+        await this.save(saved, repo),
+        'cabinet',
+        NO_WHOLESALER_CHANGES,
+      );
     });
   }
 
@@ -342,8 +351,18 @@ export class WholesalerCabinetService {
     return this.adminView(await this.byId(id));
   }
 
-  async me(ownerUserId: string): Promise<WholesalerProfileDto> {
-    return this.profileView(await this.requireOwnShop(ownerUserId));
+  /**
+   * `withChanges` — BE-25 13-tur (FE-23 §10): rekvizit va bank so‘rovlari bilan (`GET/POST /wholesaler/profile`).
+   * Har kabinet so‘rovidagi `ownWholesaler` bayroqsiz chaqiradi — ortiqcha so‘rov yo‘q, kalitlar javobda bo‘lmaydi.
+   */
+  async me(
+    ownerUserId: string,
+    withChanges = false,
+  ): Promise<WholesalerProfileDto> {
+    const shop = await this.requireOwnShop(ownerUserId);
+    return withChanges
+      ? this.profileView(shop)
+      : toWholesalerDto(shop, 'cabinet');
   }
 
   // ------------------------------------------------------------------ mahsulot taklifi (OPT-2)
@@ -835,19 +854,33 @@ export class WholesalerCabinetService {
     }
   }
 
-  /** Optovik profili (rekvizitlar va shartnoma bilan) — shartnoma PDF uchun. */
+  /** Optovik profili (rekvizitlar va shartnoma bilan) — shartnoma PDF uchun (o‘zgarish so‘rovlarisiz). */
   async profile(shop: Shop): Promise<WholesalerProfileDto> {
-    return this.adminView(shop);
-  }
-
-  /** Optovik kabineti javobi: holatni kim o‘zgartirgani (xodim ID si ham) berilmaydi. */
-  private profileView(shop: Shop): WholesalerProfileDto {
-    return toWholesalerDto(shop, 'cabinet');
-  }
-
-  /** Admin javobi (review, kabinet egasi): ichki `statusChangedById` bilan — gateway ismga almashtiradi. */
-  private adminView(shop: Shop): WholesalerProfileDto {
     return toWholesalerDto(shop, 'admin');
+  }
+
+  /**
+   * Optovik kabineti javobi: holatni kim o‘zgartirgani (xodim ID si ham) berilmaydi. BE-25 13-tur: rekvizit va bank
+   * so‘rovi — `PENDING` yoki rad etilgani (kalitlar doim, yo‘q — null).
+   */
+  private async profileView(shop: Shop): Promise<WholesalerProfileDto> {
+    return toWholesalerDto(
+      shop,
+      'cabinet',
+      await loadShopChanges(this.dataSource.manager, shop.id, 'cabinet'),
+    );
+  }
+
+  /**
+   * Admin javobi (review, kabinet egasi): ichki `statusChangedById` bilan — gateway ismga almashtiradi. Ochiq
+   * (`PENDING`) rekvizit va bank so‘rovlari bilan.
+   */
+  private async adminView(shop: Shop): Promise<WholesalerProfileDto> {
+    return toWholesalerDto(
+      shop,
+      'admin',
+      await loadShopChanges(this.dataSource.manager, shop.id, 'admin'),
+    );
   }
 }
 

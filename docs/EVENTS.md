@@ -34,6 +34,8 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
+| `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service (handler — keyingi qism) |
+| `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service (handler — keyingi qism) |
 | `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | api-gateway (qo‘lda «To‘landi», BE-24); finance-service (kartaga avtomatik, BE-32) — to‘g‘ridan-to‘g‘ri | notification-service |
 | `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
 | `finance.withdrawal.overdue` | `WITHDRAWAL_OVERDUE_EVENT` | finance-service (soatlik, to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (moliya) |
@@ -45,7 +47,8 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `auth.verification-code.requested` | — (satr) | identity-service (to‘g‘ridan-to‘g‘ri, BE-06) | notification-service |
 
 Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER_EVENTS` —
-`libs/common/src/dto/order-events.dto.ts`, `LOT_BLOCKED_EVENT` — `libs/common/src/dto/warehouse-inbound.dto.ts`.
+`libs/common/src/dto/order-events.dto.ts`, `LOT_BLOCKED_EVENT` — `libs/common/src/dto/warehouse-inbound.dto.ts`,
+`WHOLESALER_CHANGE_*_EVENT` va `ACCOUNT_PHONE_CHANGED_EVENT` — `libs/common/src/dto/wholesaler-change-request.dto.ts`.
 
 ## Yetkazish qoidalari
 
@@ -478,6 +481,41 @@ Outbox, so‘rov bilan bitta tranzaksiyada, agregat `lot_return_request`; relay 
 **Qabul qiluvchi:** notification-service, `CabinetMessagesController.onLotReturnRequested` — admin va superadminlarga
 kabinet xabari (SMS yo‘q), optovik nomi katalogdan (javob bermasa `Optovik #<id>`); bir so‘rovga har qabul qiluvchiga
 bitta (`dedupeKey` = `lot-return-request:<requestId>:user:<userId>`).
+
+### `catalog.wholesaler.change-requested`
+
+**Qachon:** optovik kabinetdan rekvizit (nom, rahbar, manzil) yoki bank hisobini o‘zgartirishni so‘radi va so‘rov
+admin tekshiruviga tushdi (`PENDING`; BE-25 13-tur, FE-23 §10): rekvizit — `POST /wholesaler/profile/requisites-change`
+da darhol, bank — SMS kod tasdiqlanganda (`POST /wholesaler/profile/bank-change/{id}/confirm`). Kod kutilayotgan
+(`AWAITING_CODE`) so‘rov va takroriy tasdiq hodisa bermaydi.
+
+**Yuboruvchi:** catalog-service, `WholesalerChangeRequestService` (`apps/catalog-service/src/wholesaler-cabinet/
+wholesaler-change-request.service.ts`) — commitdan keyin `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit` (3 s
+kutish). **Outboxsiz** [taklif]: catalog da outbox yo‘q, yuborilmasa faqat log — admin so‘rovni optovik kartasida
+ko‘radi.
+
+**Maydonlar** — `WholesalerChangeRequestedEvent`: `requestId`, `wholesalerId`, `wholesalerName`, `kind`
+(`REQUISITES` | `BANK`), `requestedAt` (ISO 8601). Hisob raqami, hujjat va so‘ragan foydalanuvchi ID si yo‘q.
+
+**Qabul qiluvchi (keyingi qism):** admin va superadminlarga kabinet xabari, har qabul qiluvchiga alohida dedupe kaliti
+(`wholesaler-change:<requestId>:requested:user:<userId>`), `data` — `{wholesalerId, requestId, kind}`.
+
+### `catalog.wholesaler.change-reviewed`
+
+**Qachon:** admin (ADMIN, SUPERADMIN) rekvizit yoki bank so‘rovini tasdiqladi yoki rad etdi
+(`POST /admin/wholesalers/{id}/bank-change|requisites-change/{requestId}/review`). Tasdiqda qiymat optovik yozuviga shu
+hodisadan oldin, bitta tranzaksiyada yozilgan.
+
+**Yuboruvchi:** catalog-service, `WholesalerChangeRequestService.review` — commitdan keyin to‘g‘ridan-to‘g‘ri `emit`,
+outboxsiz (yuqoridagi kabi).
+
+**Maydonlar** — `WholesalerChangeReviewedEvent`: `requestId`, `wholesalerId`, `ownerUserId` (kabinet egasi, yo‘q — null),
+`kind`, `decision` (`APPROVE` | `REJECT`), `note` (admin izohi yoki null), `bankAccountLast4` (faqat bank tasdig‘ida —
+yangi hisobning oxirgi 4 raqami, SMS uchun; boshqa holda null), `decidedAt` (ISO 8601). To‘liq hisob raqami va qaror
+qilgan xodim yo‘q.
+
+**Qabul qiluvchi (keyingi qism):** optovikka kabinet xabari (`wholesaler-change:<requestId>:<decision>:user:<userId>`);
+SMS faqat bank tasdig‘ida [taklif].
 
 ### `finance.withdrawal.paid`
 
