@@ -18,6 +18,7 @@ import {
 } from '@app/common';
 import { InventoryService } from './inventory.service';
 import { InboundController } from './inbound.controller';
+import { InboundDisputeService } from './inbound-dispute.service';
 import { InboundService } from './inbound.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
@@ -89,6 +90,7 @@ const entities = INVENTORY_DB.entities;
     ReturnInspectionService,
     WholesalerStockService,
     LotReturnRequestService,
+    InboundDisputeService,
     WholesalerAttentionService,
     InventoryService,
     ReservationSweeperService,

@@ -1,6 +1,7 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  INBOUND_DISPUTE_RPC,
   INBOUND_RPC,
   INVENTORY_VARIANT_CELLS,
   LOT_RETURN_REQUEST_RPC,
@@ -10,6 +11,7 @@ import {
   WHOLESALER_STOCK_RPC,
   WholesalerMovementsInput,
 } from '@app/common';
+import { InboundDisputeService } from './inbound-dispute.service';
 import { InboundService } from './inbound.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
@@ -24,7 +26,50 @@ export class InboundController {
     private readonly returns: ReturnInspectionService,
     private readonly wholesalerStock: WholesalerStockService,
     private readonly lotReturns: LotReturnRequestService,
+    private readonly disputes: InboundDisputeService,
   ) {}
+
+  /** BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz — fayllar saqlanishidan oldingi tekshiruv (yozuvsiz). */
+  @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.CHECK })
+  disputeCheck(@Payload() data: Parameters<InboundDisputeService['check']>[0]) {
+    return this.disputes.check(data);
+  }
+
+  /** BE-25 13-tur (FE-23 §6.5): e’tiroz va optovik fayllari (postavka qulfi ostida, outbox bilan). */
+  @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.CREATE })
+  disputeCreate(
+    @Payload() data: Parameters<InboundDisputeService['create']>[0],
+  ) {
+    return this.disputes.create(data);
+  }
+
+  /** BE-25 13-tur (FE-23 §6.5): javob fayllari saqlanishidan oldingi tekshiruv (yozuvsiz). */
+  @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.ANSWER_CHECK })
+  disputeAnswerCheck(
+    @Payload() data: Parameters<InboundDisputeService['answerCheck']>[0],
+  ) {
+    return this.disputes.answerCheck(data);
+  }
+
+  /** BE-25 13-tur (FE-23 §6.5): javob — ADMIN, SUPERADMIN; bitta va yakuniy. */
+  @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.ANSWER })
+  disputeAnswer(
+    @Payload() data: Parameters<InboundDisputeService['answer']>[0],
+  ) {
+    return this.disputes.answer(data);
+  }
+
+  /** BE-25 13-tur (FE-23 §6.5): admin ro‘yxati — ochiqlari tepada. */
+  @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.LIST })
+  disputeList(@Payload() data: Parameters<InboundDisputeService['list']>[0]) {
+    return this.disputes.list(data ?? {});
+  }
+
+  /** BE-25 13-tur (FE-23 §6.5): e’tiroz fayli (imzolangan havola uchun). */
+  @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.FILE_GET })
+  disputeFile(@Payload() data: Parameters<InboundDisputeService['file']>[0]) {
+    return this.disputes.file(data);
+  }
 
   /** BE-30 (OPT-3): optovik paneli — ombor raqamlari. */
   @MessagePattern({ cmd: WHOLESALER_CABINET_RPC.STOCK_SUMMARY })

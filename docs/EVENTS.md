@@ -34,6 +34,8 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
+| `inventory.inbound.dispute-opened` | `INBOUND_DISPUTE_OPENED_EVENT` | inventory-service (outbox, BE-25 13-tur) | notification-service |
+| `inventory.inbound.dispute-answered` | `INBOUND_DISPUTE_ANSWERED_EVENT` | inventory-service (outbox, BE-25 13-tur) | notification-service |
 | `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
 | `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
 | `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
@@ -82,7 +84,7 @@ marta: hodisa takror kelishi mumkin.
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; boshqa nom — `FAILED` |
 | lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed` → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
-| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested` → notification; boshqalari → catalog |
+| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered` → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 
 - checkout va elchi relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat hodisalari tartib bilan
@@ -482,6 +484,37 @@ Outbox, so‘rov bilan bitta tranzaksiyada, agregat `lot_return_request`; relay 
 **Qabul qiluvchi:** notification-service, `CabinetMessagesController.onLotReturnRequested` — admin va superadminlarga
 kabinet xabari (SMS yo‘q), optovik nomi katalogdan (javob bermasa `Optovik #<id>`); bir so‘rovga har qabul qiluvchiga
 bitta (`dedupeKey` = `lot-return-request:<requestId>:user:<userId>`).
+
+### `inventory.inbound.dispute-opened`
+
+**Qachon:** optovik qabul aktiga e’tiroz bildirdi (`POST /wholesaler/shipments/{id}/disputes`, BE-25 13-tur, FE-23
+§6.5): `RECEIVED`/`DISCREPANCY` postavka, bitta aktga bitta, akt tuzilganidan 14 kun ichida [taklif]. Akt o‘zgarmaydi.
+
+**Yuboruvchi:** inventory-service, `recordInboundDisputeOpened` (`apps/inventory-service/src/inventory.helpers.ts`).
+Outbox, e’tiroz bilan bitta tranzaksiyada (`InboundDisputeService.create`), agregat `inbound_dispute`; relay
+`notification_queue_v2` ga.
+
+**Maydonlar** — `InboundDisputeOpenedEvent` (`libs/common/src/dto/inbound-dispute.dto.ts`): `disputeId`, `number`
+(`E-000012`), `shipmentId`, `shipmentNumber` (`PS-…`), `wholesalerId`, `files` (ilova soni), `createdAt` (ISO 8601).
+E’tiroz matni hodisaga kirmaydi (kartada va admin ro‘yxatida bor). `eventId` yo‘q — takrorni `dedupeKey` ushlaydi.
+
+**Qabul qiluvchi:** notification-service — admin, superadmin va omborchilarga kabinet xabari (SMS yo‘q); handler
+13-turning notification qismida.
+
+### `inventory.inbound.dispute-answered`
+
+**Qachon:** admin yoki superadmin qabul aktiga e’tirozga javob berdi (`POST /admin/inventory/shipments/{id}/dispute/answer`,
+BE-25 13-tur, FE-23 §6.5). Javob bitta va yakuniy (`OPEN` → `ANSWERED`), `actChanged` doim false.
+
+**Yuboruvchi:** inventory-service, `recordInboundDisputeAnswered` (`apps/inventory-service/src/inventory.helpers.ts`).
+Outbox, javob bilan bitta tranzaksiyada (`InboundDisputeService.answer`), agregat `inbound_dispute`; relay
+`notification_queue_v2` ga.
+
+**Maydonlar** — `InboundDisputeAnsweredEvent` (`libs/common/src/dto/inbound-dispute.dto.ts`): `disputeId`, `number`,
+`shipmentId`, `shipmentNumber`, `wholesalerId`, `answeredAt` (ISO 8601). Javob matni va xodim ismi hodisaga kirmaydi.
+
+**Qabul qiluvchi:** notification-service — optovik kabineti egasiga kabinet xabari (SMS yo‘q); handler 13-turning
+notification qismida.
 
 ### `catalog.wholesaler.change-requested`
 

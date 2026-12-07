@@ -15,6 +15,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import {
   CATALOG_INVENTORY_PRODUCTS,
   CatalogInventoryProduct,
+  inboundDisputeUntil,
   InboundShipmentDto,
   InboundShipmentItemDto,
   InboundShipmentPageDto,
@@ -31,11 +32,13 @@ import {
   runAsLeader,
   sendRpc,
   StockLotDto,
+  ShipmentDisputeDto,
   StockMovementType,
   WarehouseOwnerType,
   WholesalerPageDto,
 } from '@app/common';
 import { Stock } from './entities/stock.entity';
+import { loadShipmentDispute } from './inbound-dispute.queries';
 import { blockedByVariant } from './stock-lots';
 import {
   lockStock,
@@ -450,7 +453,10 @@ export class InboundService {
     )) as InventoryVariantCell[];
   }
 
-  /** `wholesalerId` berilsa (optovik kabineti) — boshqa optovik postavkasi 404 (borligi oshkor qilinmaydi). */
+  /**
+   * `wholesalerId` berilsa (optovik kabineti) — boshqa optovik postavkasi 404 (borligi oshkor qilinmaydi). BE-25 13-tur
+   * (FE-23 §6.5): kartada qabul aktiga e’tiroz (xom — ID lar bilan; kabinetda gateway yashiradi) yoki null.
+   */
   async get(input: {
     id: string;
     wholesalerId?: string;
@@ -466,7 +472,8 @@ export class InboundService {
     )
       throw new NotFoundException('Postavka topilmadi');
     const items = await this.itemsOf(this.dataSource.manager, [id]);
-    return this.toDto(row, items.get(id) ?? []);
+    const dispute = await loadShipmentDispute(this.dataSource.manager, id);
+    return this.toDto(row, items.get(id) ?? [], dispute);
   }
 
   /**
@@ -1026,10 +1033,15 @@ export class InboundService {
     return hq.id;
   }
 
+  /** `dispute` — faqat kartada (`get`) beriladi; ro‘yxatda kalit yo‘q. `disputeUntil` — doim (akt yo‘q — null). */
   private toDto(
     row: ShipmentRow,
     items: Array<InboundShipmentItemDto & { shipmentId?: string }>,
+    dispute?: ShipmentDisputeDto | null,
   ): InboundShipmentDto {
+    const act =
+      row.status === InboundShipmentStatus.RECEIVED ||
+      row.status === InboundShipmentStatus.DISCREPANCY;
     return {
       id: row.id,
       number: shipmentNumber(row.id),
@@ -1048,11 +1060,10 @@ export class InboundService {
       cancelledBy: row.cancelledBy,
       cancelReason: row.cancelReason,
       // BE-25 (FE-23 §6.6): akt qabul yakunida tuziladi — alohida vaqt yo‘q
-      actAt:
-        row.status === InboundShipmentStatus.RECEIVED ||
-        row.status === InboundShipmentStatus.DISCREPANCY
-          ? row.receivedAt
-          : null,
+      actAt: act ? row.receivedAt : null,
+      // BE-25 13-tur (FE-23 §6.5): e’tiroz muddati — akt + 14 kun [taklif]
+      disputeUntil: act ? inboundDisputeUntil(row.receivedAt) : null,
+      ...(dispute !== undefined ? { dispute } : {}),
       items: items.map((item) => {
         const copy = { ...item };
         delete copy.shipmentId;
