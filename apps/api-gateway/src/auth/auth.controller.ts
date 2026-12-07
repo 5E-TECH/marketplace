@@ -48,6 +48,7 @@ import {
   CurrentUserDto,
   OtpPurpose,
   OtpSendResultDto,
+  PHONE_CHANGE_MESSAGES,
   RegisterAffiliateDto,
   RegisterWholesalerDto,
   SendOtpDto,
@@ -65,6 +66,7 @@ import {
   Public,
   RegisterDto,
   RmqClient,
+  Role,
   UpdateProfileDto,
   VerifyPhoneDto,
   rawResponse,
@@ -690,6 +692,12 @@ export class AuthController {
     description: 'Yangilangan profil (parol xeshi qaytmaydi)',
     type: CurrentUserDto,
   })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description:
+      'Impersonation rejimida parol yoki telefon; optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat ' +
+      '`POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi',
+  })
   updateProfile(@CurrentUser() user: JwtUser, @Body() dto: UpdateProfileDto) {
     // Telefon ham: yangi telefonga parol tiklash orqali hisob egallanardi (BE-05 tekshiruvi)
     if (
@@ -700,6 +708,10 @@ export class AuthController {
         'Impersonation rejimida parol yoki telefonni o‘zgartirish taqiqlangan',
       );
     }
+    // BE-25 13-tur: optovik kirish raqamini faqat `POST /wholesaler/profile/phone-change` (yangi raqamga SMS kod) bilan
+    // almashtiradi — bu yerda kodsiz almashtirilsa, o‘g‘irlangan sessiya bank hisobini ham o‘zgartira olardi
+    if (user.role === Role.WHOLESALER && dto.phone !== undefined)
+      throw new ForbiddenException(PHONE_CHANGE_MESSAGES.VIA_PROFILE);
     return sendRpc(
       this.identity,
       { cmd: 'auth.profile.update' },

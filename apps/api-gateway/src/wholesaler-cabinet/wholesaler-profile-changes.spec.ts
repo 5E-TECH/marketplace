@@ -1,28 +1,37 @@
 import {
   ForbiddenException,
   HttpException,
+  HttpStatus,
   NotFoundException,
+  ValidationPipe,
 } from '@nestjs/common';
+import { HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import { ConfigService } from '@nestjs/config';
-import { Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import {
   Role,
   ShopStatus,
+  WholesalerChangeCodeDto,
   WholesalerChangeKind,
   WholesalerChangeStatus,
+  WholesalerPhoneChangeDto,
 } from '@app/common';
 import { SignedLinkService } from './signed-link';
 import { WholesalerCabinetController } from './wholesaler-cabinet.controller';
 import {
   changedRequisites,
+  phoneTail,
   PROFILE_IMPERSONATION_MESSAGE,
   REQUISITES_CHANGE_DISABLED_MESSAGE,
   requisitesChangeEnabled,
+  SHOP_PHONE_SYNC_TIMEOUT_MS,
   WholesalerProfileChangesController,
 } from './wholesaler-profile-changes.controller';
 import {
   WHOLESALER_BANK_CHANGE_EXAMPLE,
   WHOLESALER_CHANGE_CANCEL_EXAMPLE,
+  WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE,
+  WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE,
   WHOLESALER_REQUISITES_CHANGE_EXAMPLE,
 } from './wholesaler.examples';
 
@@ -414,6 +423,432 @@ describe('BE-25 13-tur (FE-23 §10): DELETE /wholesaler/profile/requisites-chang
     await expect(
       controller.cancelBankChange('13', user, ''),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('BE-25 13-tur (FE-23 §10): kirish raqamini almashtirish — POST /wholesaler/profile/phone-change[/{id}/confirm]', () => {
+  const OLD = '+998901110015';
+  const NEW = '+998935554433';
+  const challenge = {
+    requestId: '7',
+    sentTo: NEW,
+    expiresAt: '2026-12-07T09:20:00.000Z',
+  };
+  const ACCOUNT = {
+    REQUEST: 'identity.phone-change.request',
+    CONFIRM: 'identity.phone-change.confirm',
+  };
+  const SYNC = 'catalog.wholesaler.login-phone-changed';
+
+  /** identity va catalog — buyruq bo‘yicha javob; ko‘rsatilmagani (audit dan boshqa) — xato. */
+  function makePhone(
+    identityHandlers: Record<string, Handler> = {},
+    catalogHandlers: Record<string, Handler> = {},
+    status: ShopStatus = ShopStatus.ACTIVE,
+  ) {
+    const catalog = {
+      send: jest.fn((pattern: { cmd: string }, data: any) =>
+        catalogHandlers[pattern.cmd]
+          ? catalogHandlers[pattern.cmd](data)
+          : pattern.cmd === 'catalog.wholesaler.me'
+            ? of(shop(status))
+            : throwError(() => new Error(`kutilmagan ${pattern.cmd}`)),
+      ),
+    };
+    const identity = {
+      send: jest.fn((pattern: { cmd: string }, data: any) =>
+        identityHandlers[pattern.cmd]
+          ? identityHandlers[pattern.cmd](data)
+          : pattern.cmd === 'identity.audit.log'
+            ? of(undefined)
+            : throwError(() => new Error(`kutilmagan ${pattern.cmd}`)),
+      ),
+    };
+    return {
+      controller: new WholesalerProfileChangesController(
+        catalog as never,
+        identity as never,
+        config({}),
+      ),
+      catalog,
+      identity,
+    };
+  }
+  const confirmed = () => of({ phone: NEW, previousPhone: OLD });
+  const synced =
+    (updated = true) =>
+    () =>
+      of({ updated });
+
+  it('1-qadam: raqam identity ga (foydalanuvchi JWT dan), javob — faqat requestId/sentTo/expiresAt (frontend CHALLENGE_KEYS); auditsiz', async () => {
+    const { controller, catalog, identity } = makePhone({
+      [ACCOUNT.REQUEST]: () => of({ ...challenge, code: '305918' }),
+    });
+    const result = await controller.requestPhoneChange({ phone: NEW }, user);
+    // ortiqcha maydon (masalan ichki kod) javobga o‘tmaydi
+    expect(result).toEqual(challenge);
+    expect(Object.keys(result).sort()).toEqual([
+      'expiresAt',
+      'requestId',
+      'sentTo',
+    ]);
+    expect(catalog.send.mock.calls).toEqual([
+      [{ cmd: 'catalog.wholesaler.me' }, { ownerUserId: '501' }],
+    ]);
+    expect(identity.send.mock.calls).toEqual([
+      [{ cmd: ACCOUNT.REQUEST }, { userId: '501', phone: NEW }],
+    ]);
+  });
+
+  it('optovikning har qanday holatida ishlaydi (hisob xavfsizligi), faqat o‘z yozuvi bo‘lsa — yozuv yo‘q — 403', async () => {
+    for (const status of [
+      ShopStatus.PENDING,
+      ShopStatus.SUSPENDED,
+      ShopStatus.REJECTED,
+    ]) {
+      const { controller } = makePhone(
+        {
+          [ACCOUNT.REQUEST]: () => of(challenge),
+          [ACCOUNT.CONFIRM]: confirmed,
+        },
+        { [SYNC]: synced() },
+        status,
+      );
+      await expect(
+        controller.requestPhoneChange({ phone: NEW }, user),
+      ).resolves.toEqual(challenge);
+      await expect(
+        controller.confirmPhoneChange('7', { code: '305918' }, user, ''),
+      ).resolves.toEqual({ phone: NEW });
+    }
+    const none = makePhone(
+      {},
+      { 'catalog.wholesaler.me': () => rpcError(404, 'Optovik topilmadi') },
+    );
+    await expect(
+      none.controller.requestPhoneChange({ phone: NEW }, user),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      none.controller.confirmPhoneChange('7', { code: '305918' }, user, ''),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(none.identity.send).not.toHaveBeenCalled();
+  });
+
+  it('«nomidan kirish» — 403, hech qanday RPC yo‘q (ikkala qadam)', async () => {
+    const { controller, catalog, identity } = makePhone();
+    await expect(
+      controller.requestPhoneChange({ phone: NEW }, impersonated),
+    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
+    await expect(
+      controller.confirmPhoneChange('7', { code: '305918' }, impersonated, ''),
+    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
+    expect(catalog.send).not.toHaveBeenCalled();
+    expect(identity.send).not.toHaveBeenCalled();
+  });
+
+  it('1-qadam xatolari identity dan o‘zgarmay: 400 details[phone], 409 band, 423 blok, 429', async () => {
+    const cases: Array<[number, string, string, Record<string, unknown>]> = [
+      [
+        400,
+        'Bu hozirgi raqam — yangisini yozing',
+        'VALIDATION_ERROR',
+        {
+          details: [
+            { field: 'phone', error: 'Bu hozirgi raqam — yangisini yozing' },
+          ],
+        },
+      ],
+      [
+        400,
+        'Raqam O‘zbekiston mobil operatoriniki emas',
+        'PHONE_OPERATOR_INVALID',
+        {
+          details: [
+            {
+              field: 'phone',
+              error: 'Raqam O‘zbekiston mobil operatoriniki emas',
+            },
+          ],
+        },
+      ],
+      [
+        409,
+        'Bu raqam boshqa hisobga biriktirilgan',
+        'PHONE_ALREADY_REGISTERED',
+        {},
+      ],
+      [
+        423,
+        '3 marta noto‘g‘ri kod — 15 daqiqadan keyin qayta urining',
+        'OTP_BLOCKED',
+        { extra: { retryAfterSeconds: 900 } },
+      ],
+      [
+        429,
+        'So‘rovlar juda ko‘p — 1 soatdan keyin qayta urining',
+        'RATE_LIMITED',
+        {},
+      ],
+    ];
+    for (const [statusCode, message, errorCode, more] of cases) {
+      const { controller } = makePhone({
+        [ACCOUNT.REQUEST]: () =>
+          throwError(() => ({ statusCode, message, errorCode, ...more })),
+      });
+      const error = await controller
+        .requestPhoneChange({ phone: NEW }, user)
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(statusCode);
+      expect((error as HttpException).getResponse()).toEqual({
+        message,
+        errorCode,
+        ...more,
+      });
+    }
+  });
+
+  it('2-qadam: kod identity ga; aloqa raqami catalogda (eski kirish raqamiga teng bo‘lsa); javob — faqat {phone}; audit oxirgi 4 raqam bilan', async () => {
+    const { controller, catalog, identity } = makePhone(
+      { [ACCOUNT.CONFIRM]: confirmed },
+      { [SYNC]: synced(true) },
+    );
+    const result = await controller.confirmPhoneChange(
+      '7',
+      { code: '305918' },
+      user,
+      '10.0.0.1',
+    );
+    // frontend readDto(['phone']); eski raqam javobga chiqmaydi
+    expect(result).toEqual({ phone: NEW });
+    expect(callsOf(identity, ACCOUNT.CONFIRM)).toEqual([
+      [
+        { cmd: ACCOUNT.CONFIRM },
+        { userId: '501', requestId: '7', code: '305918' },
+      ],
+    ]);
+    expect(
+      catalog.send.mock.calls.map(([pattern, data]) => [pattern.cmd, data]),
+    ).toEqual([
+      ['catalog.wholesaler.me', { ownerUserId: '501' }],
+      [SYNC, { ownerUserId: '501', oldPhone: OLD, newPhone: NEW }],
+    ]);
+    const audits = callsOf(identity, 'identity.audit.log');
+    expect(audits).toEqual([
+      [
+        { cmd: 'identity.audit.log' },
+        {
+          actorId: '501',
+          action: 'wholesaler.phone.change',
+          entityType: 'Wholesaler',
+          entityId: '15',
+          meta: {
+            requestId: '7',
+            fromTail: '0015',
+            toTail: '4433',
+            shopPhoneUpdated: true,
+            ip: '10.0.0.1',
+          },
+        },
+      ],
+    ]);
+    // to‘liq raqamlar auditga yozilmaydi
+    expect(JSON.stringify(audits)).not.toContain(OLD);
+    expect(JSON.stringify(audits)).not.toContain(NEW);
+  });
+
+  it('aloqa raqami yangilanmadi (admin yozgan boshqa raqam), catalog xato berdi yoki javob bermadi — tasdiq baribir 200', async () => {
+    const notEqual = makePhone(
+      { [ACCOUNT.CONFIRM]: confirmed },
+      { [SYNC]: synced(false) },
+    );
+    await expect(
+      notEqual.controller.confirmPhoneChange('7', { code: '305918' }, user, ''),
+    ).resolves.toEqual({ phone: NEW });
+    expect(
+      callsOf(notEqual.identity, 'identity.audit.log')[0][1].meta,
+    ).toMatchObject({ shopPhoneUpdated: false });
+
+    const failing = makePhone(
+      { [ACCOUNT.CONFIRM]: confirmed },
+      { [SYNC]: () => rpcError(500, 'Ichki xato') },
+    );
+    await expect(
+      failing.controller.confirmPhoneChange('7', { code: '305918' }, user, ''),
+    ).resolves.toEqual({ phone: NEW });
+    expect(
+      callsOf(failing.identity, 'identity.audit.log')[0][1].meta,
+    ).toMatchObject({ shopPhoneUpdated: null });
+
+    jest.useFakeTimers();
+    try {
+      const silent = makePhone(
+        { [ACCOUNT.CONFIRM]: confirmed },
+        { [SYNC]: () => NEVER },
+      );
+      const pending = silent.controller.confirmPhoneChange(
+        '7',
+        { code: '305918' },
+        user,
+        '',
+      );
+      await jest.advanceTimersByTimeAsync(SHOP_PHONE_SYNC_TIMEOUT_MS);
+      await expect(pending).resolves.toEqual({ phone: NEW });
+      expect(
+        callsOf(silent.identity, 'identity.audit.log')[0][1].meta,
+      ).toMatchObject({ shopPhoneUpdated: null });
+    } finally {
+      jest.useRealTimers();
+    }
+    // frontend 15 s ichida javob olsin: catalog kutishi qisqa
+    expect(SHOP_PHONE_SYNC_TIMEOUT_MS).toBeLessThanOrEqual(3_000);
+  });
+
+  it('raqam emas yoki BIGINT dan katta ID — 404 «So‘rov topilmadi», identity ga bormaydi (500 emas)', async () => {
+    const { controller, identity } = makePhone({
+      [ACCOUNT.CONFIRM]: confirmed,
+    });
+    for (const id of ['9999999999999999999', 'abc', 'PC-1', '0', '-1', ' 7'])
+      await expect([
+        id,
+        await controller
+          .confirmPhoneChange(id, { code: '305918' }, user, '')
+          .catch((e: unknown) => e),
+      ]).toEqual([id, new NotFoundException('So‘rov topilmadi')]);
+    expect(identity.send).not.toHaveBeenCalled();
+  });
+
+  it('2-qadam xatolari o‘zgarmay (400 noto‘g‘ri kod, 410, 404, 409, 423); aloqa raqami va audit — yo‘q', async () => {
+    const cases: Array<[number, string, string, Record<string, unknown>]> = [
+      [400, 'Kod noto‘g‘ri', 'OTP_INVALID', { extra: { attemptsLeft: 2 } }],
+      [
+        410,
+        'Kod muddati o‘tgan yoki so‘ralmagan — yangi kod so‘rang',
+        'OTP_EXPIRED',
+        {},
+      ],
+      [404, 'So‘rov topilmadi', 'NOT_FOUND', {}],
+      [
+        409,
+        'Bu raqam boshqa hisobga biriktirilgan',
+        'PHONE_ALREADY_REGISTERED',
+        {},
+      ],
+      [
+        423,
+        '3 marta noto‘g‘ri kod — 15 daqiqadan keyin qayta urining',
+        'OTP_BLOCKED',
+        { extra: { retryAfterSeconds: 900 } },
+      ],
+    ];
+    for (const [statusCode, message, errorCode, more] of cases) {
+      const { controller, catalog, identity } = makePhone({
+        [ACCOUNT.CONFIRM]: () =>
+          throwError(() => ({ statusCode, message, errorCode, ...more })),
+      });
+      const error = await controller
+        .confirmPhoneChange('7', { code: '305918' }, user, '')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(statusCode);
+      expect((error as HttpException).getResponse()).toMatchObject({
+        message,
+        errorCode,
+        ...more,
+      });
+      expect(callsOf(catalog, SYNC)).toEqual([]);
+      expect(callsOf(identity, 'identity.audit.log')).toEqual([]);
+    }
+  });
+
+  it('IP chegarasi: 1-qadam daqiqada 3, tasdiq daqiqada 5; tasdiq — 200 (201 emas)', () => {
+    const limitOf = (method: string) =>
+      Reflect.getMetadata(
+        'THROTTLER:LIMITdefault',
+        (WholesalerProfileChangesController.prototype as any)[method],
+      ) as number | undefined;
+    const ttlOf = (method: string) =>
+      Reflect.getMetadata(
+        'THROTTLER:TTLdefault',
+        (WholesalerProfileChangesController.prototype as any)[method],
+      ) as number | undefined;
+    expect([
+      limitOf('requestPhoneChange'),
+      ttlOf('requestPhoneChange'),
+    ]).toEqual([3, 60_000]);
+    expect([
+      limitOf('confirmPhoneChange'),
+      ttlOf('confirmPhoneChange'),
+    ]).toEqual([5, 60_000]);
+    expect(
+      Reflect.getMetadata(
+        HTTP_CODE_METADATA,
+        WholesalerProfileChangesController.prototype.confirmPhoneChange,
+      ),
+    ).toBe(HttpStatus.OK);
+    // 1-qadam — Nest sukuti (POST → 201), frontend hujjati bilan bir xil
+    expect(
+      Reflect.getMetadata(
+        HTTP_CODE_METADATA,
+        WholesalerProfileChangesController.prototype.requestPhoneChange,
+      ),
+    ).toBeUndefined();
+  });
+
+  it('tana: raqam +998 va 9 raqam (bo‘shliq kesiladi), kod 6 raqam; ortiqcha maydon — 400 (gateway ValidationPipe)', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+    const body = (metatype: unknown, value: unknown) =>
+      pipe.transform(value, { type: 'body', metatype: metatype as never });
+    await expect(
+      body(WholesalerPhoneChangeDto, { phone: ` ${NEW} ` }),
+    ).resolves.toEqual({ phone: NEW });
+    for (const phone of ['901234567', '+99890123456', '+998 90 123 45 67', 5])
+      await expect(
+        body(WholesalerPhoneChangeDto, { phone }).catch((e: HttpException) =>
+          e.getResponse(),
+        ),
+      ).resolves.toMatchObject({
+        message: ['Raqam +998 va 9 raqam bo‘lishi kerak'],
+      });
+    await expect(
+      body(WholesalerPhoneChangeDto, { phone: NEW, userId: '1' }).catch(
+        (e: HttpException) => e.getStatus(),
+      ),
+    ).resolves.toBe(400);
+    await expect(
+      body(WholesalerChangeCodeDto, { code: '305918' }),
+    ).resolves.toEqual({ code: '305918' });
+    for (const code of ['12345', 'abcdef', '1234567', 305918])
+      await expect(
+        body(WholesalerChangeCodeDto, { code }).catch((e: HttpException) =>
+          e.getResponse(),
+        ),
+      ).resolves.toMatchObject({ message: ['Kod 6 raqamdan iborat'] });
+  });
+
+  it('phoneTail: faqat oxirgi 4 raqam; yo‘q — null', () => {
+    expect(phoneTail(NEW)).toBe('4433');
+    expect(phoneTail(null)).toBeNull();
+    expect(phoneTail(undefined)).toBeNull();
+  });
+
+  it('Swagger misollari — frontend o‘quvchilari shakli', () => {
+    expect(
+      Object.keys(WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE).sort(),
+    ).toEqual(['expiresAt', 'requestId', 'sentTo']);
+    expect(WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE.sentTo).toMatch(
+      /^\+998\d{9}$/,
+    );
+    expect(
+      Number.isNaN(
+        Date.parse(WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE.expiresAt),
+      ),
+    ).toBe(false);
+    expect(WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE).toEqual({
+      phone: WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE.sentTo,
+    });
   });
 });
 

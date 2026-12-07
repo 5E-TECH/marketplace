@@ -5,6 +5,7 @@ import {
   Role,
   WholesalerBankChangeViewDto,
   WholesalerChangeCancelResultDto,
+  WholesalerChangeChallengeDto,
   WholesalerChangeStatus,
   WholesalerDefectOrigin,
   WholesalerLotReturnRequestResultDto,
@@ -12,6 +13,7 @@ import {
   WholesalerMovementActKind,
   WholesalerMovementSourceKind,
   WholesalerMovementType,
+  WholesalerPhoneChangeResultDto,
   WholesalerProductCounts,
   WholesalerProductReturnsDto,
   WholesalerProductReturnState,
@@ -423,4 +425,21 @@ export const WHOLESALER_CHANGE_CANCEL_EXAMPLE: WholesalerChangeCancelResultDto =
   {
     id: '12',
     status: WholesalerChangeStatus.CANCELLED,
+  };
+
+/**
+ * BE-25 13-tur (FE-23 §10): `POST /wholesaler/profile/phone-change` — 201. Kod YANGI raqamga (`sentTo` — o‘sha raqam,
+ * to‘liq), `expiresAt` — kod muddati (5 daqiqa; frontend teskari sanog‘i shundan).
+ */
+export const WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE: WholesalerChangeChallengeDto =
+  {
+    requestId: '7',
+    sentTo: '+998935554433',
+    expiresAt: '2026-12-07T09:20:00.000Z',
+  };
+
+/** BE-25 13-tur (FE-23 §10): `POST /wholesaler/profile/phone-change/{id}/confirm` — 200, yangi kirish raqami. */
+export const WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE: WholesalerPhoneChangeResultDto =
+  {
+    phone: '+998935554433',
   };

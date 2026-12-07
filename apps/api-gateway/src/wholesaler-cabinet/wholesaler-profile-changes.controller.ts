@@ -3,9 +3,11 @@ import {
   Controller,
   Delete,
   ForbiddenException,
+  HttpCode,
   HttpStatus,
   Inject,
   Ip,
+  Logger,
   NotFoundException,
   NotImplementedException,
   Param,
@@ -19,6 +21,7 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiGoneResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -26,10 +29,14 @@ import {
   ApiTags,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { firstValueFrom, timeout } from 'rxjs';
 import {
+  ACCOUNT_CHANGE_RPC,
   CurrentUser,
   isLeadBigintId,
   JwtUser,
+  PhoneChangeConfirmResult,
   RmqClient,
   Role,
   Roles,
@@ -37,7 +44,12 @@ import {
   WHOLESALER_CHANGE_MESSAGES,
   WHOLESALER_CHANGE_RPC,
   WholesalerChangeCancelResultDto,
+  WholesalerChangeChallengeDto,
+  WholesalerChangeCodeDto,
   WholesalerChangeKind,
+  WholesalerLoginPhoneChangedResult,
+  WholesalerPhoneChangeDto,
+  WholesalerPhoneChangeResultDto,
   WholesalerProfileDto,
   WholesalerRequisitesChangeDto,
   WholesalerRequisitesChangeViewDto,
@@ -46,6 +58,8 @@ import { NOT_IMPLEMENTED } from '../leads/lead-stub';
 import { ownWholesaler } from './own-wholesaler';
 import {
   WHOLESALER_CHANGE_CANCEL_EXAMPLE,
+  WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE,
+  WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE,
   WHOLESALER_REQUISITES_CHANGE_EXAMPLE,
 } from './wholesaler.examples';
 
@@ -82,6 +96,16 @@ export function rejectProfileImpersonation(user: JwtUser): void {
     throw new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE);
 }
 
+/**
+ * Kirish raqami almashgach optovik yozuvidagi aloqa raqami (catalog `shop.phone`) best-effort yangilanadi — faqat eski
+ * kirish raqamiga teng bo‘lsa [taklif]. catalog shu vaqtda javob bermasa — log, tasdiq javobi baribir 200.
+ */
+export const SHOP_PHONE_SYNC_TIMEOUT_MS = 3_000;
+
+/** Audit uchun telefonning oxirgi 4 raqami (to‘liq raqam auditga yozilmaydi). */
+export const phoneTail = (phone: string | null | undefined): string | null =>
+  phone ? String(phone).slice(-4) : null;
+
 /** Audit uchun: so‘rovda hozirgidan boshqacha maydonlar (manzil null — o‘zgarmaydi). */
 export function changedRequisites(
   view: Pick<
@@ -107,12 +131,16 @@ export function changedRequisites(
  * (`entityType: Wholesaler`), to‘liq hisob raqamisiz.
  *
  * Holat: profil javobidagi `requisitesChangeRequest` / `bankChangeRequest` (kalitlar doim, yo‘q — null).
+ *
+ * Kirish raqami (`phone-change`) — identity: kod yangi raqamga, tasdiqda hamma sessiyalar yopiladi; admin tasdig‘i yo‘q.
  */
 @ApiTags('wholesaler')
 @ApiBearerAuth()
 @Roles(Role.WHOLESALER)
 @Controller('wholesaler/profile')
 export class WholesalerProfileChangesController {
+  private readonly logger = new Logger(WholesalerProfileChangesController.name);
+
   constructor(
     @Inject(RmqClient.CATALOG) private readonly catalog: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
@@ -241,6 +269,161 @@ export class WholesalerProfileChangesController {
     @Ip() ip: string,
   ): Promise<WholesalerChangeCancelResultDto> {
     return this.cancel(WholesalerChangeKind.BANK, id, user, ip);
+  }
+
+  @Post('phone-change')
+  // SMS pul turadi: `POST /auth/otp/send` bilan bir xil IP chegarasi; identity da yana soatiga 5 so‘rov
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Kirish raqamini almashtirish, 1-qadam: yangi raqamga SMS kod (FE-23 §10)',
+    description:
+      'Kod YANGI raqamga (5 daqiqa), `sentTo` — o‘sha raqam. Optovikning har qanday holatida (hisob xavfsizligi), ' +
+      'lekin superadmin «nomidan kirish» rejimida — 403. Raqam `+998` va 9 raqam; operator ro‘yxatda bo‘lmasa — 400 ' +
+      '`PHONE_OPERATOR_INVALID`; hozirgi raqam — 400; boshqa hisobniki — 409 `PHONE_ALREADY_REGISTERED`. Kutayotgan ' +
+      'eski so‘rov (va uning kodi) bekor bo‘ladi — «Qayta yuborish» shu yo‘lni qayta chaqiradi. Shu raqamga 3 marta ' +
+      'xato kod — 15 daqiqa 423. Bir soatda 5 tadan ortiq so‘rov — 429. Kod faqat shu foydalanuvchiniki: boshqa ' +
+      'hisob shu raqamni so‘rasa ham kodi va xato hisobi alohida. [taklif, 99-savol] Eski raqamga kod so‘ralmaydi ' +
+      '(frontendda bitta kod oynasi).',
+  })
+  @ApiCreatedResponse({
+    type: WholesalerChangeChallengeDto,
+    example: WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Raqam formati, operator (`PHONE_OPERATOR_INVALID`) yoki hozirgi raqam — `details[phone]`',
+  })
+  @ApiForbiddenResponse({
+    description: 'Optovik yozuvi yo‘q; «nomidan kirish» rejimi',
+  })
+  @ApiConflictResponse({
+    description:
+      'Raqam boshqa hisobga biriktirilgan (`PHONE_ALREADY_REGISTERED`)',
+  })
+  @ApiResponse({
+    status: HttpStatus.LOCKED,
+    description:
+      '`OTP_BLOCKED` — shu raqamga 3 xato koddan keyin 15 daqiqa; `retryAfterSeconds`, `Retry-After`',
+  })
+  @ApiTooManyRequestsResponse({
+    description:
+      'Daqiqada 3 tadan yoki soatda 5 tadan ortiq so‘rov (`RATE_LIMITED`)',
+  })
+  async requestPhoneChange(
+    @Body() dto: WholesalerPhoneChangeDto,
+    @CurrentUser() user: JwtUser,
+  ): Promise<WholesalerChangeChallengeDto> {
+    rejectProfileImpersonation(user);
+    await ownWholesaler(this.catalog, user);
+    const challenge = await sendRpc<WholesalerChangeChallengeDto>(
+      this.identity,
+      { cmd: ACCOUNT_CHANGE_RPC.PHONE_CHANGE_REQUEST },
+      { userId: user.sub, phone: dto.phone },
+    );
+    return {
+      requestId: challenge.requestId,
+      sentTo: challenge.sentTo,
+      expiresAt: challenge.expiresAt,
+    };
+  }
+
+  @Post('phone-change/:id/confirm')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Kirish raqamini almashtirish, 2-qadam: SMS kod — raqam almashadi, hamma sessiyalar yopiladi',
+    description:
+      'Kod to‘g‘ri — kirish raqami almashadi, eski raqam bilan kirib bo‘lmaydi; `auth_version` +1 (hamma access ' +
+      'token, shu so‘rovniki ham, darhol yaroqsiz) va hamma refresh sessiyalar (shu qurilma ham) yopiladi. Javobdan ' +
+      'keyin frontend `POST /auth/logout` (eskirgan token bilan ham ishlaydi) va `/login`. Javob yo‘qolib, tasdiq ' +
+      'qayta yuborilsa — 401 (token o‘lgan): bu kutilgan holat, raqam almashgan — yangi raqam bilan kiring. ' +
+      'Optovik yozuvidagi aloqa raqami (`phone`) eski kirish raqamiga teng bo‘lsa, u ham yangilanadi [taklif]. ' +
+      'Xatolar: boshqaning, noma’lum yoki noto‘g‘ri ID — 404; kod noto‘g‘ri — 400 `OTP_INVALID` (`attemptsLeft`); ' +
+      'muddati o‘tgan yoki yangi kod so‘ralgan — 410 `OTP_EXPIRED`; 3-xato — 423; raqam shu orada boshqa hisobga ' +
+      'biriktirilgan — 409 `PHONE_ALREADY_REGISTERED` (kod ishlatilmaydi). «Nomidan kirish» — 403. Audit ' +
+      '`wholesaler.phone.change` (raqamlarning faqat oxirgi 4 raqami).',
+  })
+  @ApiOkResponse({
+    type: WholesalerPhoneChangeResultDto,
+    example: WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE,
+  })
+  @ApiBadRequestResponse({
+    description: 'Kod noto‘g‘ri (`OTP_INVALID`, `attemptsLeft`)',
+  })
+  @ApiForbiddenResponse({
+    description: 'Optovik yozuvi yo‘q; «nomidan kirish» rejimi',
+  })
+  @ApiNotFoundResponse({ description: 'So‘rov topilmadi' })
+  @ApiConflictResponse({
+    description:
+      'Raqam shu orada boshqa hisobga biriktirilgan (`PHONE_ALREADY_REGISTERED`)',
+  })
+  @ApiGoneResponse({
+    description:
+      'Kod muddati o‘tgan yoki yangi kod so‘ralgan (`OTP_EXPIRED`) — qayta so‘rang',
+  })
+  @ApiResponse({
+    status: HttpStatus.LOCKED,
+    description: '`OTP_BLOCKED` — 3 xato koddan keyin 15 daqiqa',
+  })
+  @ApiTooManyRequestsResponse({ description: 'Daqiqada 5 tadan ortiq urinish' })
+  async confirmPhoneChange(
+    @Param('id') id: string,
+    @Body() dto: WholesalerChangeCodeDto,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<WholesalerPhoneChangeResultDto> {
+    rejectProfileImpersonation(user);
+    const wholesaler = await ownWholesaler(this.catalog, user);
+    // juda katta yoki raqam emas — identity ga yetmaydi (500 emas)
+    if (!isLeadBigintId(id))
+      throw new NotFoundException(WHOLESALER_CHANGE_MESSAGES.NOT_FOUND);
+    const changed = await sendRpc<PhoneChangeConfirmResult>(
+      this.identity,
+      { cmd: ACCOUNT_CHANGE_RPC.PHONE_CHANGE_CONFIRM },
+      { userId: user.sub, requestId: id, code: dto.code },
+    );
+    const shopPhoneUpdated = await this.syncShopPhone(user.sub, changed);
+    this.audit(user.sub, 'wholesaler.phone.change', wholesaler.id, ip, {
+      requestId: id,
+      fromTail: phoneTail(changed.previousPhone),
+      toTail: phoneTail(changed.phone),
+      shopPhoneUpdated,
+    });
+    return { phone: changed.phone };
+  }
+
+  /**
+   * [taklif] Optovik yozuvidagi aloqa raqami — faqat eski kirish raqamiga teng bo‘lsa (o‘zi ro‘yxatdan o‘tganda shu
+   * raqam ko‘chirilgan; eski SIM boshqaga o‘tgan bo‘lsa to‘lov SMS lari begonaga ketmasin). Admin alohida yozgan
+   * raqamga tegilmaydi. Natija: yangilandimi; null — catalog javob bermadi (log).
+   */
+  private async syncShopPhone(
+    ownerUserId: string,
+    changed: PhoneChangeConfirmResult,
+  ): Promise<boolean | null> {
+    try {
+      const result = await firstValueFrom(
+        this.catalog
+          .send<WholesalerLoginPhoneChangedResult>(
+            { cmd: WHOLESALER_CHANGE_RPC.LOGIN_PHONE_CHANGED },
+            {
+              ownerUserId,
+              oldPhone: changed.previousPhone,
+              newPhone: changed.phone,
+            },
+          )
+          .pipe(timeout(SHOP_PHONE_SYNC_TIMEOUT_MS)),
+      );
+      return result?.updated === true;
+    } catch (error) {
+      this.logger.warn(
+        `optovik aloqa raqami yangilanmadi (foydalanuvchi ${ownerUserId}): ${(error as Error)?.message}`,
+      );
+      return null;
+    }
   }
 
   /** Qaytarib olish: ochiq so‘rov — bekor, rad etilgani — yopiladi (catalog). To‘xtatilgan optovik ham qila oladi. */
