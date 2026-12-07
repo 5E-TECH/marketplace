@@ -420,6 +420,17 @@ export const WHOLESALER_BANK_CHANGE_EXAMPLE: WholesalerBankChangeViewDto = {
   decidedAt: null,
 };
 
+/**
+ * BE-25 13-tur (FE-23 §10): `POST /wholesaler/profile/bank-change` — 201. Kod optovikning o‘z kirish raqamiga
+ * (`sentTo` — to‘liq), `expiresAt` — kod muddati (5 daqiqa); `requestId` — tasdiq yo‘li uchun.
+ */
+export const WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE: WholesalerChangeChallengeDto =
+  {
+    requestId: '13',
+    sentTo: '+998901110015',
+    expiresAt: '2026-12-07T09:20:00.000Z',
+  };
+
 /** BE-25 13-tur (FE-23 §10): `DELETE /wholesaler/profile/requisites-change|bank-change/{id}` — 200. */
 export const WHOLESALER_CHANGE_CANCEL_EXAMPLE: WholesalerChangeCancelResultDto =
   {

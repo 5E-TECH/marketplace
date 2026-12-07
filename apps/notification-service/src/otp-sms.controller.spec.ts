@@ -117,7 +117,7 @@ describe('BE-06 TC4: SMS kod hodisasi notification-service ga yetadi', () => {
     }
   });
 
-  it('BE-25 13-tur: kirish raqamini almashtirish kodi — o‘z matni (yangi raqamga); noma’lum maqsad — umumiy matn', async () => {
+  it('BE-25 13-tur: kirish raqamini almashtirish va bank hisobi kodlari — o‘z matni; noma’lum maqsad — umumiy matn', async () => {
     const sms = {
       isConfigured: () => true,
       send: jest.fn(async () => undefined),
@@ -131,6 +131,17 @@ describe('BE-06 TC4: SMS kod hodisasi notification-service ga yetadi', () => {
       recipient: '+998935554433',
       title: 'Elchi',
       body: '481516 — kirish raqamini almashtirish kodi. 5 daqiqa amal qiladi. Kodni hech kimga aytmang.',
+    });
+    // bank hisobi kodi — kirish raqamiga, o‘z matni; hisob raqami SMS da yo‘q
+    await new OtpSmsController(sms as never, config({})).onCode({
+      phone: '+998901110015',
+      code: '271828',
+      purpose: 'BANK_CHANGE',
+    });
+    expect(sms.send).toHaveBeenLastCalledWith({
+      recipient: '+998901110015',
+      title: 'Elchi',
+      body: '271828 — bank hisobini o‘zgartirish kodi. 5 daqiqa amal qiladi. Kodni hech kimga aytmang.',
     });
     // bazadagi foydalanuvchi maqsadi (`PC:<id>`) SMS ga hech qachon chiqmaydi — matn faqat `PHONE_CHANGE` dan
     expect(otpText('481516', 'PC:501')).toBe(

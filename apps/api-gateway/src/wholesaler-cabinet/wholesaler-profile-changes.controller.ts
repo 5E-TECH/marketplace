@@ -33,6 +33,9 @@ import { Throttle } from '@nestjs/throttler';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
   ACCOUNT_CHANGE_RPC,
+  ACCOUNT_OTP_PURPOSE,
+  AccountOtpIssueResult,
+  AccountOtpVerifyResult,
   CurrentUser,
   isLeadBigintId,
   JwtUser,
@@ -43,10 +46,16 @@ import {
   sendRpc,
   WHOLESALER_CHANGE_MESSAGES,
   WHOLESALER_CHANGE_RPC,
+  WholesalerBankAbortResult,
+  WholesalerBankChangeDto,
+  WholesalerBankChangeViewDto,
+  WholesalerBankPreConfirmResult,
+  WholesalerBankPrepareResult,
   WholesalerChangeCancelResultDto,
   WholesalerChangeChallengeDto,
   WholesalerChangeCodeDto,
   WholesalerChangeKind,
+  WholesalerChangeStatus,
   WholesalerLoginPhoneChangedResult,
   WholesalerPhoneChangeDto,
   WholesalerPhoneChangeResultDto,
@@ -57,6 +66,8 @@ import {
 import { NOT_IMPLEMENTED } from '../leads/lead-stub';
 import { ownWholesaler } from './own-wholesaler';
 import {
+  WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE,
+  WHOLESALER_BANK_CHANGE_EXAMPLE,
   WHOLESALER_CHANGE_CANCEL_EXAMPLE,
   WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE,
   WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE,
@@ -106,6 +117,17 @@ export const SHOP_PHONE_SYNC_TIMEOUT_MS = 3_000;
 export const phoneTail = (phone: string | null | undefined): string | null =>
   phone ? String(phone).slice(-4) : null;
 
+/** Audit uchun hisob raqamining oxirgi 4 raqami (to‘liq hisob raqami auditga yozilmaydi). */
+export const accountTail = (
+  account: string | null | undefined,
+): string | null => (account ? String(account).slice(-4) : null);
+
+/**
+ * Bank kodi yuborilmagach so‘rovni bekor qilish (best-effort) shuncha kutadi: asl xato tezroq qaytsin (frontend so‘rov
+ * vaqti 15 s; uch RPC dan keyin).
+ */
+export const BANK_ABORT_TIMEOUT_MS = 3_000;
+
 /** Audit uchun: so‘rovda hozirgidan boshqacha maydonlar (manzil null — o‘zgarmaydi). */
 export function changedRequisites(
   view: Pick<
@@ -131,6 +153,10 @@ export function changedRequisites(
  * (`entityType: Wholesaler`), to‘liq hisob raqamisiz.
  *
  * Holat: profil javobidagi `requisitesChangeRequest` / `bankChangeRequest` (kalitlar doim, yo‘q — null).
+ *
+ * Bank hisobi — ikki qadam: so‘rov (catalog, `AWAITING_CODE`) va kirish raqamiga SMS kod (identity), keyin kod bilan
+ * tasdiq — so‘rov admin tekshiruviga (`PENDING`). Gatewayda tartib: catalog → identity (xato bo‘lsa catalog so‘rovi
+ * bekor) va catalog tekshiruvi → identity kodi → catalog tasdig‘i.
  *
  * Kirish raqami (`phone-change`) — identity: kod yangi raqamga, tasdiqda hamma sessiyalar yopiladi; admin tasdig‘i yo‘q.
  */
@@ -241,6 +267,159 @@ export class WholesalerProfileChangesController {
     @Ip() ip: string,
   ): Promise<WholesalerChangeCancelResultDto> {
     return this.cancel(WholesalerChangeKind.REQUISITES, id, user, ip);
+  }
+
+  @Post('bank-change')
+  // SMS pul turadi: `POST /auth/otp/send` bilan bir xil IP chegarasi; catalog da yana soatiga 5 so‘rov
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Bank hisobini o‘zgartirish, 1-qadam: yangi hisob va bank xati — kirish raqamiga SMS kod (FE-23 §10)',
+    description:
+      'Faqat faol optovik. Avval so‘rov tekshiriladi (SMS sarflanmasin): MFO 5 raqam, hisob 20 raqam, hozirgi hisob ' +
+      'bilan bir xil — 400 `details[bankAccount]`; `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan ' +
+      'yuklangan o‘z yopiq hujjati, yo‘q yoki boshqasi — 400 `details[documentId]`; tekshiruvdagi (`PENDING`) bank ' +
+      'so‘rovi bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — 429. Keyin 6 raqamli kod optovikning ' +
+      'o‘z kirish raqamiga (5 daqiqa, `sentTo` — o‘sha raqam to‘liq). Kod kutayotgan eski so‘rov (va uning kodi) ' +
+      'almashtiriladi — «Qayta yuborish» va «Orqaga → Davom» shu yo‘lni qayta chaqiradi (409 emas). Kod yuborilmasa ' +
+      '(identity xatosi) so‘rov bekor bo‘ladi va xato o‘zgarmay qaytadi. [taklif] Kirish raqami oxirgi 72 soatda ' +
+      'almashtirilgan — 409 `RECENT_PHONE_CHANGE`. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Superadmin ' +
+      '«nomidan kirish» — 403. Hisob hali o‘zgarmaydi: tasdiqlangan kod bilan so‘rov admin tekshiruviga tushadi, ' +
+      'to‘lovlar admin tasdiqlaguncha eski hisobga.',
+  })
+  @ApiCreatedResponse({
+    type: WholesalerChangeChallengeDto,
+    example: WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Bank nomi, MFO yoki hisob formati; hozirgi hisob (`details[bankAccount]`); bank xati yo‘q yoki topilmadi ' +
+      '(`details[documentId]`)',
+  })
+  @ApiForbiddenResponse({
+    description: 'Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi',
+  })
+  @ApiConflictResponse({
+    description:
+      'Oldingi bank so‘rovi hali tekshiruvda (`CHANGE_REQUEST_PENDING`); kirish raqami yaqinda almashtirilgan ' +
+      '(`RECENT_PHONE_CHANGE`)',
+  })
+  @ApiResponse({
+    status: HttpStatus.LOCKED,
+    description:
+      '`OTP_BLOCKED` — 3 xato koddan keyin 15 daqiqa; `retryAfterSeconds`, `Retry-After`',
+  })
+  @ApiTooManyRequestsResponse({
+    description:
+      'Daqiqada 3 tadan yoki soatda 5 tadan ortiq so‘rov (`RATE_LIMITED`)',
+  })
+  async requestBankChange(
+    @Body() dto: WholesalerBankChangeDto,
+    @CurrentUser() user: JwtUser,
+  ): Promise<WholesalerChangeChallengeDto> {
+    rejectProfileImpersonation(user);
+    await ownWholesaler(this.catalog, user, { active: true });
+    // avval catalog: 400/409/429 SMS sarflamaydi
+    const { requestId } = await sendRpc<WholesalerBankPrepareResult>(
+      this.catalog,
+      { cmd: WHOLESALER_CHANGE_RPC.BANK_PREPARE },
+      { ownerUserId: user.sub, dto },
+    );
+    let sent: AccountOtpIssueResult;
+    try {
+      sent = await sendRpc<AccountOtpIssueResult>(
+        this.identity,
+        { cmd: ACCOUNT_CHANGE_RPC.OTP_ISSUE },
+        { userId: user.sub, purpose: ACCOUNT_OTP_PURPOSE.BANK_CHANGE },
+      );
+    } catch (error) {
+      // kod yuborilmadi (409, 423, identity javob bermadi) — so‘rov kod kutib qolmasin
+      await this.abortBankChange(user.sub, requestId);
+      throw error;
+    }
+    return { requestId, sentTo: sent.sentTo, expiresAt: sent.expiresAt };
+  }
+
+  @Post('bank-change/:id/confirm')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Bank hisobini o‘zgartirish, 2-qadam: SMS kod — so‘rov admin tekshiruviga (PENDING)',
+    description:
+      'Kod to‘g‘ri — so‘rov admin tekshiruviga tushadi (`PENDING`), adminlarga kabinet xabari; javob — profil ' +
+      '`bankChangeRequest` shakli. Hisob admin tasdiqlaguncha o‘zgarmaydi (to‘lovlar eski hisobga). Kod ' +
+      'tekshirilishidan oldin so‘rov tekshiriladi (kod behuda sarflanmasin): boshqa optovikniki, noma’lum yoki ' +
+      'noto‘g‘ri ID — 404; bekor qilingan yoki yangi kod so‘ralgan — 410; ko‘rib chiqilgan — 409. Allaqachon `PENDING` ' +
+      '(javob yo‘qolib, tasdiq qayta yuborilgan) — o‘sha so‘rov, kod qayta tekshirilmaydi. Kod noto‘g‘ri — 400 ' +
+      '`OTP_INVALID` (`attemptsLeft`); muddati o‘tgan — 410 `OTP_EXPIRED`; 3-xato — 423. Faqat faol optovik; ' +
+      '«nomidan kirish» — 403. Audit `wholesaler.bank-change.request` (hisobning faqat oxirgi 4 raqami).',
+  })
+  @ApiCreatedResponse({
+    type: WholesalerBankChangeViewDto,
+    example: WHOLESALER_BANK_CHANGE_EXAMPLE,
+  })
+  @ApiBadRequestResponse({
+    description: 'Kod noto‘g‘ri (`OTP_INVALID`, `attemptsLeft`)',
+  })
+  @ApiForbiddenResponse({
+    description: 'Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi',
+  })
+  @ApiNotFoundResponse({ description: 'So‘rov topilmadi' })
+  @ApiConflictResponse({
+    description: 'So‘rov allaqachon ko‘rib chiqilgan (`CHANGE_REQUEST_CLOSED`)',
+  })
+  @ApiGoneResponse({
+    description:
+      'Kod muddati o‘tgan, yangi kod so‘ralgan yoki so‘rov bekor qilingan (`OTP_EXPIRED`) — qayta so‘rang',
+  })
+  @ApiResponse({
+    status: HttpStatus.LOCKED,
+    description: '`OTP_BLOCKED` — 3 xato koddan keyin 15 daqiqa',
+  })
+  @ApiTooManyRequestsResponse({ description: 'Daqiqada 5 tadan ortiq urinish' })
+  async confirmBankChange(
+    @Param('id') id: string,
+    @Body() dto: WholesalerChangeCodeDto,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<WholesalerBankChangeViewDto> {
+    rejectProfileImpersonation(user);
+    const wholesaler = await ownWholesaler(this.catalog, user, {
+      active: true,
+    });
+    // juda katta yoki raqam emas — catalog ga yetmaydi (500 emas)
+    if (!isLeadBigintId(id))
+      throw new NotFoundException(WHOLESALER_CHANGE_MESSAGES.NOT_FOUND);
+    const ref = { ownerUserId: user.sub, requestId: id };
+    const pre = await sendRpc<WholesalerBankPreConfirmResult>(
+      this.catalog,
+      { cmd: WHOLESALER_CHANGE_RPC.BANK_PRE_CONFIRM },
+      ref,
+    );
+    // javob yo‘qolib qayta yuborilgan tasdiq: kod allaqachon ishlatilgan — o‘sha so‘rov, auditsiz
+    if (pre?.state === WholesalerChangeStatus.PENDING) return pre.view;
+    await sendRpc<AccountOtpVerifyResult>(
+      this.identity,
+      { cmd: ACCOUNT_CHANGE_RPC.OTP_VERIFY },
+      {
+        userId: user.sub,
+        purpose: ACCOUNT_OTP_PURPOSE.BANK_CHANGE,
+        code: dto.code,
+      },
+    );
+    // kod ishlatildi; shu orada yangi kod so‘ralgan yoki bekor qilingan bo‘lsa — catalog 410
+    const view = await sendRpc<WholesalerBankChangeViewDto>(
+      this.catalog,
+      { cmd: WHOLESALER_CHANGE_RPC.BANK_CONFIRM },
+      ref,
+    );
+    this.audit(user.sub, 'wholesaler.bank-change.request', wholesaler.id, ip, {
+      requestId: view.id,
+      fromLast4: accountTail(wholesaler.bankAccount),
+      toLast4: accountTail(view.bankAccount),
+      mfo: view.bankMfo,
+    });
+    return view;
   }
 
   @Delete('bank-change/:id')
@@ -423,6 +602,31 @@ export class WholesalerProfileChangesController {
         `optovik aloqa raqami yangilanmadi (foydalanuvchi ${ownerUserId}): ${(error as Error)?.message}`,
       );
       return null;
+    }
+  }
+
+  /**
+   * Bank kodi yuborilmadi — kod kutayotgan so‘rov bekor (`OTP_NOT_SENT`). Best-effort, qisqa kutish: asl xato
+   * foydalanuvchiga qaytadi; bekor bo‘lmasa ham keyingi so‘rov uni almashtiradi, kechikib kelgan kod esa catalog
+   * tekshiruvida 410 oladi (bu so‘rov ochiq qolsa ham kodsiz tasdiqlanmaydi).
+   */
+  private async abortBankChange(
+    ownerUserId: string,
+    requestId: string,
+  ): Promise<void> {
+    try {
+      await firstValueFrom(
+        this.catalog
+          .send<WholesalerBankAbortResult>(
+            { cmd: WHOLESALER_CHANGE_RPC.BANK_ABORT },
+            { ownerUserId, requestId },
+          )
+          .pipe(timeout(BANK_ABORT_TIMEOUT_MS)),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `bank so‘rovi ${requestId} bekor qilinmadi (kod yuborilmagan): ${(error as Error)?.message}`,
+      );
     }
   }
 

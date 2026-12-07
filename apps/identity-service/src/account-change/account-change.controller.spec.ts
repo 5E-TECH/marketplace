@@ -8,6 +8,8 @@ describe('AccountChangeController', () => {
   const routes: Array<
     [keyof AccountChangeController, string, keyof AccountChangeService]
   > = [
+    ['issueAccountOtp', ACCOUNT_CHANGE_RPC.OTP_ISSUE, 'issueAccountOtp'],
+    ['verifyAccountOtp', ACCOUNT_CHANGE_RPC.OTP_VERIFY, 'verifyAccountOtp'],
     [
       'requestPhoneChange',
       ACCOUNT_CHANGE_RPC.PHONE_CHANGE_REQUEST,
@@ -20,7 +22,7 @@ describe('AccountChangeController', () => {
     ],
   ];
 
-  it('kirish raqami: har RPC o‘z nomi bilan, to‘lov o‘zgarmay xizmatga', async () => {
+  it('bank kodi va kirish raqami: har RPC o‘z nomi bilan, to‘lov o‘zgarmay xizmatga', async () => {
     const svc = Object.fromEntries(
       routes.map(([, , method]) => [method, jest.fn(async () => ({ method }))]),
     );

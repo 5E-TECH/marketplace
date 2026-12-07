@@ -119,6 +119,8 @@ export const WHOLESALER_CHANGE_MESSAGES = {
   APPROVED_CANCEL: 'So‘rov tasdiqlangan — bekor qilib bo‘lmaydi',
   STALE:
     'Rekvizit so‘rovdan keyin o‘zgargan — rad eting, optovik qayta so‘rasin',
+  /** 409 `RECENT_PHONE_CHANGE` [taklif]: o‘g‘irlangan sessiya raqamni almashtirib, darhol to‘lovni burib ololmasin. */
+  RECENT_PHONE_CHANGE: `Kirish raqami yaqinda almashtirilgan — bank hisobini ${BANK_CHANGE_AFTER_PHONE_COOLDOWN_HOURS} soatdan keyin o‘zgartirish mumkin`,
 } as const;
 
 /** Kirish raqamini almashtirish — xato matnlari (identity va gateway; frontend mock bilan bir xil). */
@@ -625,6 +627,11 @@ export interface AccountOtpVerifyInput {
   userId: string;
   purpose: typeof ACCOUNT_OTP_PURPOSE.BANK_CHANGE;
   code: string;
+}
+
+/** Kod to‘g‘ri (ishlatildi). Noto‘g‘ri — 400 `OTP_INVALID`, muddati o‘tgan — 410, blok — 423 (xato sifatida). */
+export interface AccountOtpVerifyResult {
+  ok: true;
 }
 
 export interface PhoneChangeRequestInput {

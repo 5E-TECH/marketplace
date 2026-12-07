@@ -5,11 +5,14 @@ import { Client } from 'pg';
 import { of } from 'rxjs';
 import { DataSource, QueryFailedError } from 'typeorm';
 import {
+  ACCOUNT_OTP_PURPOSE,
   ActivityLog,
+  BANK_CHANGE_AFTER_PHONE_COOLDOWN_HOURS,
   OtpPurpose,
   PHONE_CHANGE_HOURLY_CAP,
   PHONE_CHANGE_MESSAGES,
   Role,
+  WHOLESALER_CHANGE_MESSAGES,
 } from '@app/common';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
@@ -18,6 +21,8 @@ import { IDENTITY_DB } from '../database';
 import { AffiliateAuthService } from '../affiliate-auth/affiliate-auth.service';
 import { OtpGuardService } from '../affiliate-auth/otp-guard.service';
 import {
+  ACCOUNT_OTP_PURPOSE_MESSAGE,
+  ACCOUNT_OTP_WHOLESALER_ONLY_MESSAGE,
   AccountChangeService,
   PHONE_CHANGE_WHOLESALER_ONLY_MESSAGE,
 } from './account-change.service';
@@ -57,7 +62,8 @@ async function sqlErrorOf(promise: Promise<unknown>) {
 
 /**
  * BE-25 13-tur (FE-23 §10): optovik kirish raqamini almashtirish — haqiqiy PostgreSQL (`phone_change_request`, OTP
- * jadvallari, sessiyalar). Kod yangi raqamga, foydalanuvchiga bog‘langan (`PC:<userId>`).
+ * jadvallari, sessiyalar). Kod yangi raqamga, foydalanuvchiga bog‘langan (`PC:<userId>`). Bank hisobi kodi
+ * (`BANK_CHANGE`) — kirish raqamiga, raqam almashtirilgandan keyin 72 soat berilmaydi.
  */
 describeWithPostgres(
   'BE-25 13-tur: kirish raqamini almashtirish (PostgreSQL)',
@@ -817,6 +823,285 @@ describeWithPostgres(
       await expect(
         auth.updateProfile(seller.id, { phone: target }),
       ).resolves.toMatchObject({ phone: target });
+    });
+
+    // ---------------------------------------------------------------- bank hisobi kodi (BANK_CHANGE)
+
+    const BANK = ACCOUNT_OTP_PURPOSE.BANK_CHANGE;
+    const bankCodes = (phone: string) =>
+      codes(phone).filter((e) => e.data.purpose === BANK);
+    const unusedBankCodes = async (phone: string) =>
+      (
+        (await ds.query(
+          `SELECT count(*)::int AS n FROM identity.verification_code
+            WHERE phone = $1 AND purpose = $2 AND used_at IS NULL`,
+          [phone, BANK],
+        )) as Array<{ n: number }>
+      )[0].n;
+
+    it('bank kodi: kirish raqamiga (maqsad BANK_CHANGE), sentTo — o‘z raqami to‘liq, muddat bazadagi kod bilan bir xil', async () => {
+      const user = await createUser();
+      events.length = 0;
+      const before = Date.now();
+      const result = await svc.issueAccountOtp({
+        userId: user.id,
+        purpose: BANK,
+      });
+      expect(Object.keys(result).sort()).toEqual(['expiresAt', 'sentTo']);
+      expect(result.sentTo).toBe(user.phone);
+      const ttl = Date.parse(result.expiresAt) - before;
+      expect(ttl).toBeGreaterThan(290_000);
+      expect(ttl).toBeLessThanOrEqual(305_000);
+      // SMS hodisasi — faqat kirish raqamiga, matn uchun BANK_CHANGE
+      expect(
+        events.map((e) => [e.pattern, e.data.phone, e.data.purpose]),
+      ).toEqual([['auth.verification-code.requested', user.phone, BANK]]);
+      expect(lastCode(user.phone)).toMatch(/^\d{6}$/);
+      const [stored] = (await ds.query(
+        `SELECT purpose, expires_at AS "expiresAt", code_hash AS "codeHash"
+           FROM identity.verification_code WHERE phone = $1`,
+        [user.phone],
+      )) as Array<{ purpose: string; expiresAt: Date; codeHash: string }>;
+      expect(stored.purpose).toBe(BANK);
+      expect(stored.codeHash).not.toBe(lastCode(user.phone));
+      expect(result.expiresAt).toBe(new Date(stored.expiresAt).toISOString());
+      // qayta so‘rov — eski kod bekor, ishlatilmagan bitta
+      await svc.issueAccountOtp({ userId: user.id, purpose: BANK });
+      expect(await unusedBankCodes(user.phone)).toBe(1);
+      expect(bankCodes(user.phone)).toHaveLength(2);
+    });
+
+    it('bank kodi: faqat BANK_CHANGE (LOGIN, PHONE_CHANGE, PC:<id>, yo‘q — 400); optovik bo‘lmagan, bloklangan, faol emas, o‘chirilgan — 403; kod yozilmaydi', async () => {
+      const user = await createUser();
+      events.length = 0;
+      for (const purpose of [
+        'LOGIN',
+        'REGISTER',
+        'PHONE_CHANGE',
+        `PC:${user.id}`,
+        'bank_change',
+        undefined,
+      ]) {
+        await expect(
+          errorOf(svc.issueAccountOtp({ userId: user.id, purpose } as never)),
+        ).resolves.toMatchObject({
+          status: 400,
+          message: ACCOUNT_OTP_PURPOSE_MESSAGE,
+          details: [{ field: 'purpose', error: ACCOUNT_OTP_PURPOSE_MESSAGE }],
+        });
+        await expect(
+          errorOf(
+            svc.verifyAccountOtp({
+              userId: user.id,
+              purpose,
+              code: '123456',
+            } as never),
+          ),
+        ).resolves.toMatchObject({ status: 400 });
+      }
+      const seller = await createUser(Role.AFFILIATE);
+      await expect(
+        errorOf(svc.issueAccountOtp({ userId: seller.id, purpose: BANK })),
+      ).resolves.toMatchObject({
+        status: 403,
+        message: ACCOUNT_OTP_WHOLESALER_ONLY_MESSAGE,
+      });
+      for (const extra of [
+        { blocked: true },
+        { active: false },
+        { deleted: true },
+      ]) {
+        const other = await createUser(Role.WHOLESALER, extra);
+        await expect(
+          errorOf(svc.issueAccountOtp({ userId: other.id, purpose: BANK })),
+        ).resolves.toMatchObject({ status: 403, message: 'Hisob faol emas' });
+        await expect(
+          errorOf(
+            svc.verifyAccountOtp({
+              userId: other.id,
+              purpose: BANK,
+              code: '123456',
+            }),
+          ),
+        ).resolves.toMatchObject({ status: 403 });
+      }
+      for (const userId of ['', 'abc', '9999999999999999999', undefined])
+        await expect(
+          errorOf(svc.issueAccountOtp({ userId, purpose: BANK } as never)),
+        ).resolves.toMatchObject({ status: 403 });
+      expect(events).toEqual([]);
+      const [{ n }] = (await ds.query(
+        `SELECT count(*)::int AS n FROM identity.verification_code WHERE phone = $1`,
+        [user.phone],
+      )) as Array<{ n: number }>;
+      expect(n).toBe(0);
+      // bu tekshiruvlarda xato hisobi yo‘q
+      expect(await failedCount(user.phone, BANK)).toBe(0);
+    });
+
+    it('bank kodi tekshiruvi: to‘g‘ri — ok, takror — 410; noto‘g‘ri — 400 attemptsLeft 2, 1; 3-xato — 423; blokda yangi kod — 423, yozilmaydi', async () => {
+      const user = await createUser();
+      await svc.issueAccountOtp({ userId: user.id, purpose: BANK });
+      const code = lastCode(user.phone);
+      await expect(
+        svc.verifyAccountOtp({ userId: user.id, purpose: BANK, code }),
+      ).resolves.toEqual({ ok: true });
+      await expect(
+        errorOf(svc.verifyAccountOtp({ userId: user.id, purpose: BANK, code })),
+      ).resolves.toMatchObject({ status: 410, errorCode: 'OTP_EXPIRED' });
+
+      await svc.issueAccountOtp({ userId: user.id, purpose: BANK });
+      const fresh = lastCode(user.phone);
+      const wrong = wrongCode(fresh);
+      for (const attemptsLeft of [2, 1])
+        await expect(
+          errorOf(
+            svc.verifyAccountOtp({
+              userId: user.id,
+              purpose: BANK,
+              code: wrong,
+            }),
+          ),
+        ).resolves.toMatchObject({
+          status: 400,
+          errorCode: 'OTP_INVALID',
+          extra: { attemptsLeft },
+        });
+      expect(await failedCount(user.phone, BANK)).toBe(2);
+      await expect(
+        errorOf(
+          svc.verifyAccountOtp({ userId: user.id, purpose: BANK, code: wrong }),
+        ),
+      ).resolves.toMatchObject({ status: 423, errorCode: 'OTP_BLOCKED' });
+      // blokda to‘g‘ri kod ham, yangi kod ham — 423
+      await expect(
+        errorOf(
+          svc.verifyAccountOtp({ userId: user.id, purpose: BANK, code: fresh }),
+        ),
+      ).resolves.toMatchObject({ status: 423 });
+      const sent = bankCodes(user.phone).length;
+      await expect(
+        errorOf(svc.issueAccountOtp({ userId: user.id, purpose: BANK })),
+      ).resolves.toMatchObject({
+        status: 423,
+        errorCode: 'OTP_BLOCKED',
+        extra: { retryAfterSeconds: expect.any(Number) },
+      });
+      expect(bankCodes(user.phone)).toHaveLength(sent);
+      expect(await unusedBankCodes(user.phone)).toBe(0);
+      // bank kodi bloki SMS kirishni bloklamaydi (holat raqam va maqsad bo‘yicha)
+      await affiliate.sendOtp({ phone: user.phone, purpose: OtpPurpose.LOGIN });
+      await expect(
+        affiliate.verifyOtp({
+          phone: user.phone,
+          purpose: OtpPurpose.LOGIN,
+          code: lastCode(user.phone),
+        }),
+      ).resolves.toMatchObject({ user: { id: user.id } });
+    });
+
+    it('bank kodi va kirish kodi aralashmaydi: LOGIN kodi bank tekshiruvidan o‘tmaydi, bank kodi bilan kirib bo‘lmaydi', async () => {
+      const user = await createUser();
+      await svc.issueAccountOtp({ userId: user.id, purpose: BANK });
+      const bankCode = lastCode(user.phone);
+      await affiliate.sendOtp({ phone: user.phone, purpose: OtpPurpose.LOGIN });
+      const loginCode = lastCode(user.phone);
+      // tasodifan bir xil bo‘lsa test ma’nosiz — juda kam ehtimol
+      if (loginCode === bankCode) return;
+      await expect(
+        errorOf(
+          svc.verifyAccountOtp({
+            userId: user.id,
+            purpose: BANK,
+            code: loginCode,
+          }),
+        ),
+      ).resolves.toMatchObject({ status: 400, errorCode: 'OTP_INVALID' });
+      await expect(
+        errorOf(
+          affiliate.verifyOtp({
+            phone: user.phone,
+            purpose: OtpPurpose.LOGIN,
+            code: bankCode,
+          }),
+        ),
+      ).resolves.toMatchObject({ status: 400 });
+      // ikkala kod o‘z joyida ishlaydi
+      await expect(
+        svc.verifyAccountOtp({
+          userId: user.id,
+          purpose: BANK,
+          code: bankCode,
+        }),
+      ).resolves.toEqual({ ok: true });
+      await expect(
+        affiliate.verifyOtp({
+          phone: user.phone,
+          purpose: OtpPurpose.LOGIN,
+          code: loginCode,
+        }),
+      ).resolves.toMatchObject({ user: { id: user.id } });
+    });
+
+    it(`[taklif] kirish raqami ${BANK_CHANGE_AFTER_PHONE_COOLDOWN_HOURS} soat ichida almashtirilgan — bank kodi berilmaydi (409 RECENT_PHONE_CHANGE); muddat o‘tgach — beriladi`, async () => {
+      const user = await createUser();
+      // bank kodi eski raqamga ketgan, keyin raqam almashdi — eski kod endi o‘tmaydi (tekshiruv yangi raqam bilan)
+      await svc.issueAccountOtp({ userId: user.id, purpose: BANK });
+      const oldBankCode = lastCode(user.phone);
+      const target = nextPhone();
+      const { requestId } = await svc.requestPhoneChange({
+        userId: user.id,
+        phone: target,
+      });
+      await svc.confirmPhoneChange({
+        userId: user.id,
+        requestId,
+        code: lastCode(target),
+      });
+      await expect(
+        errorOf(
+          svc.verifyAccountOtp({
+            userId: user.id,
+            purpose: BANK,
+            code: oldBankCode,
+          }),
+        ),
+      ).resolves.toMatchObject({ status: 410, errorCode: 'OTP_EXPIRED' });
+      const sent = events.length;
+      await expect(
+        errorOf(svc.issueAccountOtp({ userId: user.id, purpose: BANK })),
+      ).resolves.toMatchObject({
+        status: 409,
+        errorCode: 'RECENT_PHONE_CHANGE',
+        message: WHOLESALER_CHANGE_MESSAGES.RECENT_PHONE_CHANGE,
+      });
+      expect(events).toHaveLength(sent);
+      expect(await unusedBankCodes(target)).toBe(0);
+      // 71 soat oldin — hali ham 409
+      await ds.query(
+        `UPDATE identity.phone_change_request SET confirmed_at = now() - interval '71 hours' WHERE id = $1`,
+        [requestId],
+      );
+      await expect(
+        errorOf(svc.issueAccountOtp({ userId: user.id, purpose: BANK })),
+      ).resolves.toMatchObject({ status: 409 });
+      // bekor qilingan yoki kutayotgan so‘rov cheklamaydi; 73 soat oldin tasdiqlangan — kod yangi raqamga
+      await svc.requestPhoneChange({ userId: user.id, phone: nextPhone() });
+      await ds.query(
+        `UPDATE identity.phone_change_request SET confirmed_at = now() - interval '73 hours' WHERE id = $1`,
+        [requestId],
+      );
+      await expect(
+        svc.issueAccountOtp({ userId: user.id, purpose: BANK }),
+      ).resolves.toMatchObject({ sentTo: target });
+      expect(bankCodes(target)).toHaveLength(1);
+      await expect(
+        svc.verifyAccountOtp({
+          userId: user.id,
+          purpose: BANK,
+          code: lastCode(target),
+        }),
+      ).resolves.toEqual({ ok: true });
     });
   },
 );

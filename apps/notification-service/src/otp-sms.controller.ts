@@ -6,7 +6,7 @@ import { SmsAdapter } from './adapters/sms.adapter';
 export interface VerificationCodeRequestedEvent {
   phone: string;
   code: string;
-  /** REGISTER, LOGIN (BE-06), PASSWORD_RESET, PHONE_VERIFY (eski), PHONE_CHANGE (BE-25 13-tur). */
+  /** REGISTER, LOGIN (BE-06), PASSWORD_RESET, PHONE_VERIFY (eski), BANK_CHANGE va PHONE_CHANGE (BE-25 13-tur). */
   purpose: string;
 }
 
@@ -92,6 +92,8 @@ const OTP_PURPOSE_TEXT: Record<string, string> = {
   LOGIN: 'kabinetga kirish kodi',
   PHONE_VERIFY: 'yangi raqamni tasdiqlash kodi',
   PASSWORD_RESET: 'parolni tiklash kodi',
+  // BE-25 13-tur: optovik bank hisobini o‘zgartirish — kod kirish raqamiga (hisob raqami SMS ga yozilmaydi)
+  BANK_CHANGE: 'bank hisobini o‘zgartirish kodi',
   // BE-25 13-tur: optovik kirish raqamini almashtirish — kod YANGI raqamga
   PHONE_CHANGE: 'kirish raqamini almashtirish kodi',
 };

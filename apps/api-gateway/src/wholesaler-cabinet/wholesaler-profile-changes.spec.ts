@@ -11,6 +11,7 @@ import { NEVER, Observable, of, throwError } from 'rxjs';
 import {
   Role,
   ShopStatus,
+  WholesalerBankChangeDto,
   WholesalerChangeCodeDto,
   WholesalerChangeKind,
   WholesalerChangeStatus,
@@ -19,6 +20,8 @@ import {
 import { SignedLinkService } from './signed-link';
 import { WholesalerCabinetController } from './wholesaler-cabinet.controller';
 import {
+  accountTail,
+  BANK_ABORT_TIMEOUT_MS,
   changedRequisites,
   phoneTail,
   PROFILE_IMPERSONATION_MESSAGE,
@@ -28,6 +31,7 @@ import {
   WholesalerProfileChangesController,
 } from './wholesaler-profile-changes.controller';
 import {
+  WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE,
   WHOLESALER_BANK_CHANGE_EXAMPLE,
   WHOLESALER_CHANGE_CANCEL_EXAMPLE,
   WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE,
@@ -36,8 +40,9 @@ import {
 } from './wholesaler.examples';
 
 /**
- * BE-25 13-tur (FE-23 §10): optovik profilidan rekvizit so‘rovi (bayroq bilan), rekvizit va bank so‘rovini qaytarib
- * olish; profil javoblarida so‘rov kalitlari. catalog va identity — soxta ClientProxy.
+ * BE-25 13-tur (FE-23 §10): optovik profilidan rekvizit so‘rovi (bayroq bilan), bank hisobi so‘rovi (SMS kod bilan),
+ * rekvizit va bank so‘rovini qaytarib olish, kirish raqami; profil javoblarida so‘rov kalitlari. catalog va identity —
+ * soxta ClientProxy.
  */
 const user = { sub: '501', role: Role.WHOLESALER } as never;
 const impersonated = {
@@ -849,6 +854,538 @@ describe('BE-25 13-tur (FE-23 §10): kirish raqamini almashtirish — POST /whol
     expect(WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE).toEqual({
       phone: WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE.sentTo,
     });
+  });
+});
+
+describe('BE-25 13-tur (FE-23 §10): bank hisobini o‘zgartirish — POST /wholesaler/profile/bank-change[/{id}/confirm]', () => {
+  const LOGIN = '+998901110015';
+  const OLD_ACCOUNT = '20208000405128730000';
+  const NEW_ACCOUNT = '20208000405128739001';
+  const dto = {
+    bankName: 'Kapitalbank',
+    bankMfo: '00873',
+    bankAccount: NEW_ACCOUNT,
+    documentId: '18',
+  };
+  const challenge = {
+    sentTo: LOGIN,
+    expiresAt: '2026-12-07T09:20:00.000Z',
+  };
+  const view = { ...WHOLESALER_BANK_CHANGE_EXAMPLE };
+  const RPC = {
+    PREPARE: 'catalog.wholesaler.bank-change.prepare',
+    ABORT: 'catalog.wholesaler.bank-change.abort',
+    PRE_CONFIRM: 'catalog.wholesaler.bank-change.pre-confirm',
+    CONFIRM: 'catalog.wholesaler.bank-change.confirm',
+    ISSUE: 'identity.account-otp.issue',
+    VERIFY: 'identity.account-otp.verify',
+  };
+  const bankShop = (status: ShopStatus = ShopStatus.ACTIVE) => ({
+    ...shop(status),
+    bankName: 'Ipoteka bank',
+    bankMfo: '00419',
+    bankAccount: OLD_ACCOUNT,
+  });
+
+  /** catalog va identity — buyruq bo‘yicha javob; ko‘rsatilmagani (audit dan boshqa) — xato. */
+  function makeBank(
+    catalogHandlers: Record<string, Handler> = {},
+    identityHandlers: Record<string, Handler> = {},
+    status: ShopStatus = ShopStatus.ACTIVE,
+  ) {
+    const catalog = {
+      send: jest.fn((pattern: { cmd: string }, data: any) =>
+        catalogHandlers[pattern.cmd]
+          ? catalogHandlers[pattern.cmd](data)
+          : pattern.cmd === 'catalog.wholesaler.me'
+            ? of(bankShop(status))
+            : throwError(() => new Error(`kutilmagan ${pattern.cmd}`)),
+      ),
+    };
+    const identity = {
+      send: jest.fn((pattern: { cmd: string }, data: any) =>
+        identityHandlers[pattern.cmd]
+          ? identityHandlers[pattern.cmd](data)
+          : pattern.cmd === 'identity.audit.log'
+            ? of(undefined)
+            : throwError(() => new Error(`kutilmagan ${pattern.cmd}`)),
+      ),
+    };
+    return {
+      controller: new WholesalerProfileChangesController(
+        catalog as never,
+        identity as never,
+        config({}),
+      ),
+      catalog,
+      identity,
+    };
+  }
+  const cmds = (client: { send: jest.Mock }) =>
+    client.send.mock.calls.map(([pattern, data]) => [pattern.cmd, data]);
+  const prepared = () => of({ requestId: '13' });
+  const awaiting = () => of({ state: WholesalerChangeStatus.AWAITING_CODE });
+  const verified = () => of({ ok: true });
+  const confirmedView = () => of({ ...view });
+
+  it('1-qadam: avval catalog (so‘rov), keyin identity (kod kirish raqamiga); javob — faqat requestId/sentTo/expiresAt; auditsiz', async () => {
+    const { controller, catalog, identity } = makeBank(
+      { [RPC.PREPARE]: prepared },
+      { [RPC.ISSUE]: () => of({ ...challenge, code: '305918' }) },
+    );
+    const result = await controller.requestBankChange(dto, user);
+    // ortiqcha maydon (masalan ichki kod) javobga o‘tmaydi; frontend CHALLENGE_KEYS
+    expect(result).toEqual({ requestId: '13', ...challenge });
+    expect(Object.keys(result).sort()).toEqual([
+      'expiresAt',
+      'requestId',
+      'sentTo',
+    ]);
+    expect(cmds(catalog)).toEqual([
+      ['catalog.wholesaler.me', { ownerUserId: '501' }],
+      [RPC.PREPARE, { ownerUserId: '501', dto }],
+    ]);
+    expect(cmds(identity)).toEqual([
+      [RPC.ISSUE, { userId: '501', purpose: 'BANK_CHANGE' }],
+    ]);
+  });
+
+  it('1-qadam: catalog xatosi (400 hozirgi hisob / hujjat, 409 ochiq so‘rov, 429) — o‘zgarmay, SMS yo‘q (identity ga bormaydi)', async () => {
+    const cases: Array<[number, string, string, Record<string, unknown>]> = [
+      [
+        400,
+        'Bu hozirgi hisob — yangisini yozing',
+        'VALIDATION_ERROR',
+        {
+          details: [
+            {
+              field: 'bankAccount',
+              error: 'Bu hozirgi hisob — yangisini yozing',
+            },
+          ],
+        },
+      ],
+      [
+        400,
+        'Bank xati topilmadi — qayta yuklang',
+        'VALIDATION_ERROR',
+        {
+          details: [
+            {
+              field: 'documentId',
+              error: 'Bank xati topilmadi — qayta yuklang',
+            },
+          ],
+        },
+      ],
+      [
+        409,
+        'Oldingi bank so‘rovi hali tekshiruvda',
+        'CHANGE_REQUEST_PENDING',
+        {},
+      ],
+      [
+        429,
+        'So‘rovlar juda ko‘p — 1 soatdan keyin qayta urining',
+        'RATE_LIMITED',
+        {},
+      ],
+    ];
+    for (const [statusCode, message, errorCode, more] of cases) {
+      const { controller, catalog, identity } = makeBank({
+        [RPC.PREPARE]: () =>
+          throwError(() => ({ statusCode, message, errorCode, ...more })),
+      });
+      const error = await controller
+        .requestBankChange(dto, user)
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(statusCode);
+      expect((error as HttpException).getResponse()).toEqual({
+        message,
+        errorCode,
+        ...more,
+      });
+      expect(identity.send).not.toHaveBeenCalled();
+      expect(callsOf(catalog, RPC.ABORT)).toEqual([]);
+    }
+  });
+
+  it('1-qadam: kod yuborilmadi (409 RECENT_PHONE_CHANGE, 423, 403, identity javob bermadi) — catalog so‘rovi bekor, xato o‘zgarmay', async () => {
+    const cases: Array<[number, string, string, Record<string, unknown>]> = [
+      [
+        409,
+        'Kirish raqami yaqinda almashtirilgan — bank hisobini 72 soatdan keyin o‘zgartirish mumkin',
+        'RECENT_PHONE_CHANGE',
+        {},
+      ],
+      [
+        423,
+        '3 marta noto‘g‘ri kod — 15 daqiqadan keyin qayta urining',
+        'OTP_BLOCKED',
+        { extra: { retryAfterSeconds: 600 } },
+      ],
+      [403, 'Hisob faol emas', 'FORBIDDEN', {}],
+    ];
+    for (const [statusCode, message, errorCode, more] of cases) {
+      const { controller, catalog } = makeBank(
+        { [RPC.PREPARE]: prepared, [RPC.ABORT]: () => of({ aborted: true }) },
+        {
+          [RPC.ISSUE]: () =>
+            throwError(() => ({ statusCode, message, errorCode, ...more })),
+        },
+      );
+      const error = await controller
+        .requestBankChange(dto, user)
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(statusCode);
+      expect((error as HttpException).getResponse()).toEqual({
+        message,
+        errorCode,
+        ...more,
+      });
+      expect(callsOf(catalog, RPC.ABORT)).toEqual([
+        [{ cmd: RPC.ABORT }, { ownerUserId: '501', requestId: '13' }],
+      ]);
+    }
+    // identity ishlamadi (500) — foydalanuvchiga umumiy xabar, so‘rov baribir bekor
+    const down = makeBank(
+      { [RPC.PREPARE]: prepared, [RPC.ABORT]: () => of({ aborted: true }) },
+      { [RPC.ISSUE]: () => throwError(() => new Error('navbat yo‘q')) },
+    );
+    const error = await down.controller
+      .requestBankChange(dto, user)
+      .catch((e: unknown) => e);
+    expect(statusOf(error)).toBe(500);
+    expect(callsOf(down.catalog, RPC.ABORT)).toHaveLength(1);
+  });
+
+  it('1-qadam: bekor qilish ham xato bersa yoki javob bermasa — asl xato qaytadi, kutish qisqa', async () => {
+    const failing = makeBank(
+      {
+        [RPC.PREPARE]: prepared,
+        [RPC.ABORT]: () => rpcError(500, 'Ichki xato'),
+      },
+      { [RPC.ISSUE]: () => rpcError(423, 'blok', 'OTP_BLOCKED') },
+    );
+    expect(
+      statusOf(
+        await failing.controller
+          .requestBankChange(dto, user)
+          .catch((e: unknown) => e),
+      ),
+    ).toBe(423);
+
+    jest.useFakeTimers();
+    try {
+      const silent = makeBank(
+        { [RPC.PREPARE]: prepared, [RPC.ABORT]: () => NEVER },
+        { [RPC.ISSUE]: () => rpcError(423, 'blok', 'OTP_BLOCKED') },
+      );
+      const pending = silent.controller
+        .requestBankChange(dto, user)
+        .catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(BANK_ABORT_TIMEOUT_MS);
+      expect(statusOf(await pending)).toBe(423);
+    } finally {
+      jest.useRealTimers();
+    }
+    // frontend 15 s ichida javob olsin
+    expect(BANK_ABORT_TIMEOUT_MS).toBeLessThanOrEqual(3_000);
+  });
+
+  it('2-qadam: catalog tekshiruvi → identity kodi → catalog tasdig‘i; javob — profil `bankChangeRequest` shakli; audit faqat oxirgi 4 raqam', async () => {
+    const { controller, catalog, identity } = makeBank(
+      {
+        [RPC.PRE_CONFIRM]: awaiting,
+        [RPC.CONFIRM]: confirmedView,
+      },
+      { [RPC.VERIFY]: verified },
+    );
+    const result = await controller.confirmBankChange(
+      '13',
+      { code: '305918' },
+      user,
+      '10.0.0.1',
+    );
+    expect(result).toEqual(view);
+    // frontend readBankChange: id, bankAccount, file.fileName / fileName
+    expect(readableBank(result)).toBe(true);
+    expect(cmds(catalog)).toEqual([
+      ['catalog.wholesaler.me', { ownerUserId: '501' }],
+      [RPC.PRE_CONFIRM, { ownerUserId: '501', requestId: '13' }],
+      [RPC.CONFIRM, { ownerUserId: '501', requestId: '13' }],
+    ]);
+    expect(callsOf(identity, RPC.VERIFY)).toEqual([
+      [
+        { cmd: RPC.VERIFY },
+        { userId: '501', purpose: 'BANK_CHANGE', code: '305918' },
+      ],
+    ]);
+    const audits = callsOf(identity, 'identity.audit.log');
+    expect(audits).toEqual([
+      [
+        { cmd: 'identity.audit.log' },
+        {
+          actorId: '501',
+          action: 'wholesaler.bank-change.request',
+          entityType: 'Wholesaler',
+          entityId: '15',
+          meta: {
+            requestId: '13',
+            fromLast4: '0000',
+            toLast4: '9001',
+            mfo: '00873',
+            ip: '10.0.0.1',
+          },
+        },
+      ],
+    ]);
+    // to‘liq hisob raqamlari auditga yozilmaydi
+    expect(JSON.stringify(audits)).not.toContain(OLD_ACCOUNT);
+    expect(JSON.stringify(audits)).not.toContain(NEW_ACCOUNT);
+    // identity tekshiruvi catalog tasdig‘idan oldin
+    const order = [...catalog.send.mock.invocationCallOrder];
+    const verifyAt = identity.send.mock.invocationCallOrder[0];
+    expect(order[1]).toBeLessThan(verifyAt);
+    expect(verifyAt).toBeLessThan(order[2]);
+  });
+
+  it('2-qadam takrori (so‘rov allaqachon PENDING — javob yo‘qolgan): o‘sha ko‘rinish, kod qayta tekshirilmaydi, audit yo‘q', async () => {
+    const { controller, catalog, identity } = makeBank({
+      [RPC.PRE_CONFIRM]: () =>
+        of({ state: WholesalerChangeStatus.PENDING, view }),
+    });
+    await expect(
+      controller.confirmBankChange('13', { code: '000000' }, user, ''),
+    ).resolves.toEqual(view);
+    expect(identity.send).not.toHaveBeenCalled();
+    expect(callsOf(catalog, RPC.CONFIRM)).toEqual([]);
+  });
+
+  it('2-qadam: catalog tekshiruvi rad etsa (404 boshqaniki, 410 bekor/almashtirilgan, 409 ko‘rib chiqilgan) — kod sarflanmaydi', async () => {
+    const cases: Array<[number, string, string]> = [
+      [404, 'So‘rov topilmadi', 'NOT_FOUND'],
+      [
+        410,
+        'Kod muddati o‘tgan yoki so‘ralmagan — yangi kod so‘rang',
+        'OTP_EXPIRED',
+      ],
+      [
+        409,
+        'So‘rov allaqachon ko‘rib chiqilgan yoki bekor qilingan',
+        'CHANGE_REQUEST_CLOSED',
+      ],
+    ];
+    for (const [statusCode, message, errorCode] of cases) {
+      const { controller, catalog, identity } = makeBank(
+        { [RPC.PRE_CONFIRM]: () => rpcError(statusCode, message, errorCode) },
+        { [RPC.VERIFY]: verified },
+      );
+      const error = await controller
+        .confirmBankChange('13', { code: '305918' }, user, '')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(statusCode);
+      expect((error as HttpException).getResponse()).toEqual({
+        message,
+        errorCode,
+      });
+      expect(identity.send).not.toHaveBeenCalled();
+      expect(callsOf(catalog, RPC.CONFIRM)).toEqual([]);
+    }
+  });
+
+  it('2-qadam: kod xatolari o‘zgarmay (400 attemptsLeft — frontend «kod noto‘g‘ri», 410 — «muddati o‘tgan», 423); catalog tasdig‘i va audit yo‘q', async () => {
+    const cases: Array<[number, string, string, Record<string, unknown>]> = [
+      [400, 'Kod noto‘g‘ri', 'OTP_INVALID', { extra: { attemptsLeft: 2 } }],
+      [
+        410,
+        'Kod muddati o‘tgan yoki so‘ralmagan — yangi kod so‘rang',
+        'OTP_EXPIRED',
+        {},
+      ],
+      [
+        423,
+        '3 marta noto‘g‘ri kod — 15 daqiqadan keyin qayta urining',
+        'OTP_BLOCKED',
+        { extra: { retryAfterSeconds: 900 } },
+      ],
+    ];
+    for (const [statusCode, message, errorCode, more] of cases) {
+      const { controller, catalog, identity } = makeBank(
+        { [RPC.PRE_CONFIRM]: awaiting, [RPC.CONFIRM]: confirmedView },
+        {
+          [RPC.VERIFY]: () =>
+            throwError(() => ({ statusCode, message, errorCode, ...more })),
+        },
+      );
+      const error = await controller
+        .confirmBankChange('13', { code: '305918' }, user, '')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(statusCode);
+      expect((error as HttpException).getResponse()).toEqual({
+        message,
+        errorCode,
+        ...more,
+      });
+      expect(callsOf(catalog, RPC.CONFIRM)).toEqual([]);
+      expect(callsOf(identity, 'identity.audit.log')).toEqual([]);
+    }
+  });
+
+  it('2-qadam: kod to‘g‘ri, lekin shu orada yangi kod so‘ralgan (catalog 410) — 410, audit yo‘q', async () => {
+    const { controller, identity } = makeBank(
+      {
+        [RPC.PRE_CONFIRM]: awaiting,
+        [RPC.CONFIRM]: () =>
+          rpcError(
+            410,
+            'Kod muddati o‘tgan yoki so‘ralmagan — yangi kod so‘rang',
+            'OTP_EXPIRED',
+          ),
+      },
+      { [RPC.VERIFY]: verified },
+    );
+    const error = await controller
+      .confirmBankChange('13', { code: '305918' }, user, '')
+      .catch((e: unknown) => e);
+    expect(statusOf(error)).toBe(410);
+    expect(callsOf(identity, 'identity.audit.log')).toEqual([]);
+  });
+
+  it('raqam emas yoki BIGINT dan katta ID — 404 «So‘rov topilmadi», catalog tekshiruvi va identity ga bormaydi (500 emas)', async () => {
+    const { controller, catalog, identity } = makeBank();
+    for (const id of ['9999999999999999999', 'abc', '0', '-1', ' 13', '1e3'])
+      await expect([
+        id,
+        await controller
+          .confirmBankChange(id, { code: '305918' }, user, '')
+          .catch((e: unknown) => e),
+      ]).toEqual([id, new NotFoundException('So‘rov topilmadi')]);
+    expect(
+      catalog.send.mock.calls.every(
+        ([pattern]) => pattern.cmd === 'catalog.wholesaler.me',
+      ),
+    ).toBe(true);
+    expect(identity.send).not.toHaveBeenCalled();
+  });
+
+  it('«nomidan kirish» — 403, hech qanday RPC yo‘q; faol bo‘lmagan optovik — 403, so‘rov catalog va identity ga yetmaydi; yozuv yo‘q — 403', async () => {
+    const { controller, catalog, identity } = makeBank();
+    await expect(
+      controller.requestBankChange(dto, impersonated),
+    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
+    await expect(
+      controller.confirmBankChange('13', { code: '305918' }, impersonated, ''),
+    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
+    expect(catalog.send).not.toHaveBeenCalled();
+    expect(identity.send).not.toHaveBeenCalled();
+
+    for (const status of [
+      ShopStatus.PENDING,
+      ShopStatus.SUSPENDED,
+      ShopStatus.REJECTED,
+    ]) {
+      const inactive = makeBank({}, {}, status);
+      await expect(
+        inactive.controller.requestBankChange(dto, user),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        inactive.controller.confirmBankChange(
+          '13',
+          { code: '305918' },
+          user,
+          '',
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(
+        inactive.catalog.send.mock.calls.map(([pattern]) => pattern.cmd),
+      ).toEqual(['catalog.wholesaler.me', 'catalog.wholesaler.me']);
+      expect(inactive.identity.send).not.toHaveBeenCalled();
+    }
+
+    const none = makeBank({
+      'catalog.wholesaler.me': () => rpcError(404, 'Optovik topilmadi'),
+    });
+    await expect(
+      none.controller.requestBankChange(dto, user),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      none.controller.confirmBankChange('13', { code: '305918' }, user, ''),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(none.identity.send).not.toHaveBeenCalled();
+  });
+
+  it('IP chegarasi: 1-qadam daqiqada 3, tasdiq daqiqada 5; ikkalasi 201 (frontend hujjati)', () => {
+    const meta = (key: string, method: string) =>
+      Reflect.getMetadata(
+        key,
+        (WholesalerProfileChangesController.prototype as any)[method],
+      ) as number | undefined;
+    expect([
+      meta('THROTTLER:LIMITdefault', 'requestBankChange'),
+      meta('THROTTLER:TTLdefault', 'requestBankChange'),
+    ]).toEqual([3, 60_000]);
+    expect([
+      meta('THROTTLER:LIMITdefault', 'confirmBankChange'),
+      meta('THROTTLER:TTLdefault', 'confirmBankChange'),
+    ]).toEqual([5, 60_000]);
+    // Nest sukuti (POST → 201)
+    expect(meta(HTTP_CODE_METADATA, 'requestBankChange')).toBeUndefined();
+    expect(meta(HTTP_CODE_METADATA, 'confirmBankChange')).toBeUndefined();
+  });
+
+  it('tana: MFO 5, hisob 20 raqam, bank xati majburiy — frontend birinchi xabarni ko‘rsatadi; ortiqcha maydon — 400', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+    const body = (value: unknown) =>
+      pipe
+        .transform(value, {
+          type: 'body',
+          metatype: WholesalerBankChangeDto as never,
+        })
+        .catch((e: HttpException) => e.getResponse());
+    await expect(body({ ...dto, bankName: '  Kapitalbank ' })).resolves.toEqual(
+      dto,
+    );
+    await expect(body({ ...dto, bankMfo: '0087' })).resolves.toMatchObject({
+      message: ['MFO 5 raqamdan iborat bo‘lishi kerak'],
+    });
+    await expect(
+      body({ ...dto, bankAccount: NEW_ACCOUNT.slice(1) }),
+    ).resolves.toMatchObject({
+      message: ['Hisob raqami 20 raqamdan iborat bo‘lishi kerak'],
+    });
+    await expect(
+      body({ ...dto, documentId: undefined }),
+    ).resolves.toMatchObject({ message: ['Bank xatini yuklang'] });
+    await expect(body({ ...dto, bankName: ' ' })).resolves.toMatchObject({
+      message: ['Bank nomini yozing'],
+    });
+    await expect(body({ ...dto, userId: '1' })).resolves.toMatchObject({
+      statusCode: 400,
+    });
+  });
+
+  it('accountTail va Swagger misoli: faqat oxirgi 4 raqam; challenge — uch kalit, o‘z raqami', () => {
+    expect(accountTail(NEW_ACCOUNT)).toBe('9001');
+    expect(accountTail(null)).toBeNull();
+    expect(
+      Object.keys(WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE).sort(),
+    ).toEqual(['expiresAt', 'requestId', 'sentTo']);
+    expect(WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE.sentTo).toMatch(
+      /^\+998\d{9}$/,
+    );
+    expect(
+      Number.isNaN(
+        Date.parse(WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE.expiresAt),
+      ),
+    ).toBe(false);
+    expect(WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE.requestId).toBe(
+      WHOLESALER_BANK_CHANGE_EXAMPLE.id,
+    );
   });
 });
 
