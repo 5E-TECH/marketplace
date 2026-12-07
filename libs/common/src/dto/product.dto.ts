@@ -21,7 +21,7 @@ import {
   IntersectionType,
   PartialType,
 } from '@nestjs/swagger';
-import { ProductStatus } from '../enums';
+import { ProductStatus, Role } from '../enums';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
 
 /** Og‘irlik (g) va o‘lcham (mm) uchun texnik yuqori chegara — INTEGER ustuni (2^31 − 1). */
@@ -387,6 +387,67 @@ export class ProductDto {
   })
   packageCode: string | null;
   @ApiProperty({ example: 4.75 }) rating: number;
+  @ApiPropertyOptional({
+    example: '2026-08-14T10:00:00.000Z',
+    nullable: true,
+    type: String,
+    description:
+      'BE-25 (FE-12 §1, FE-23 §4): moderatsiyaga yuborilgan vaqt (`PENDING_REVIEW` ga kirgan); qoralamada — null. ' +
+      'Eski yozuvlarda — yaratilgan vaqt',
+  })
+  submittedAt?: Date | null;
+  @ApiPropertyOptional({
+    example: '2026-08-15T09:30:00.000Z',
+    nullable: true,
+    type: String,
+    description:
+      'BE-25 (FE-12 §1, FE-23 §4): joriy holatga o‘tgan vaqt — holat yoki to‘xtatish (`isBlocked`) o‘zgarganda; oddiy ' +
+      'tahrirda o‘zgarmaydi. Eski yozuvlarda — `updatedAt`',
+  })
+  statusChangedAt?: Date | null;
+  @ApiPropertyOptional({
+    enum: Role,
+    example: Role.ADMIN,
+    nullable: true,
+    description:
+      'BE-25 (FE-23 §4, FE-25 §9): kim kiritgan — optovikning o‘zi (`WHOLESALER`) yoki xodim (`ADMIN`, `SUPERADMIN`); ' +
+      'eski yozuvlarda — null',
+  })
+  createdByRole?: Role | null;
+  @ApiPropertyOptional({
+    example: '9',
+    nullable: true,
+    type: String,
+    description:
+      'BE-25: holatni o‘zgartirgan foydalanuvchi ID si (tizim — null). Faqat admin javoblarida; optovik kabinetida yo‘q',
+  })
+  statusChangedById?: string | null;
+  @ApiPropertyOptional({
+    example: '9',
+    nullable: true,
+    type: String,
+    description:
+      'BE-25: kiritgan foydalanuvchi ID si (eski yozuvlarda — null). Faqat admin javoblarida; optovik kabinetida yo‘q',
+  })
+  createdById?: string | null;
+  @ApiPropertyOptional({
+    example: 'Nodira Karimova',
+    nullable: true,
+    type: String,
+    description:
+      'BE-25 (FE-12 §1): holatni o‘zgartirgan xodim ismi — faqat `GET /admin/products` va `GET /admin/products/{id}`; ' +
+      'identity javob bermasa yoki tizim o‘zgartirgan bo‘lsa — null',
+  })
+  statusChangedBy?: string | null;
+  @ApiPropertyOptional({
+    example: 'Nodira Karimova',
+    nullable: true,
+    type: String,
+    description:
+      'BE-25 (FE-25 §9): kiritgan foydalanuvchi ismi — faqat `GET /admin/products` va `GET /admin/products/{id}`; ' +
+      'identity javob bermasa yoki eski yozuv — null',
+  })
+  createdByName?: string | null;
   @ApiProperty({ example: '2026-08-14T10:00:00.000Z' }) createdAt: Date;
   @ApiProperty({ example: '2026-08-14T10:00:00.000Z' }) updatedAt: Date;
 }

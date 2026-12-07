@@ -8,6 +8,7 @@ import {
   MyProductsQueryDto,
   CATALOG_UPSELL_RPC,
   PRODUCT_ARCHIVE_RPC,
+  Role,
   RpcHttpExceptionFilter,
   UpdateProductDto,
 } from '@app/common';
@@ -31,9 +32,20 @@ export class ProductController {
     return this.products.create(data.ownerUserId, data.dto);
   }
 
+  /** BE-25: `actorId`, `actorRole` — kim kiritgani (admin JWT dan). */
   @MessagePattern({ cmd: 'catalog.product.admin-create' })
-  adminCreate(@Payload() data: { dto: AdminCreateProductDto }) {
-    return this.products.adminCreate(String(data.dto.wholesalerId), data.dto);
+  adminCreate(
+    @Payload()
+    data: {
+      dto: AdminCreateProductDto;
+      actorId?: string | null;
+      actorRole?: Role | null;
+    },
+  ) {
+    return this.products.adminCreate(String(data.dto.wholesalerId), data.dto, {
+      id: data.actorId ?? null,
+      role: data.actorRole ?? null,
+    });
   }
 
   @MessagePattern({ cmd: 'catalog.product.admin-update' })
@@ -43,14 +55,21 @@ export class ProductController {
     return this.products.adminUpdate(String(data.productId), data.dto);
   }
 
+  /** BE-25: holat amallarida `actorId` — holat tarixi (`statusChangedById`) uchun. */
   @MessagePattern({ cmd: 'catalog.product.admin-approve' })
-  adminApprove(@Payload() data: { productId: string }) {
-    return this.products.adminApprove(String(data.productId));
+  adminApprove(@Payload() data: { productId: string; actorId?: string }) {
+    return this.products.adminApprove(String(data.productId), data.actorId);
   }
 
   @MessagePattern({ cmd: 'catalog.product.admin-reject' })
-  adminReject(@Payload() data: { productId: string; reason: string }) {
-    return this.products.adminReject(String(data.productId), data.reason);
+  adminReject(
+    @Payload() data: { productId: string; reason: string; actorId?: string },
+  ) {
+    return this.products.adminReject(
+      String(data.productId),
+      data.reason,
+      data.actorId,
+    );
   }
 
   @MessagePattern({ cmd: 'product.get-mine' })
@@ -112,24 +131,30 @@ export class ProductController {
   }
 
   @MessagePattern({ cmd: 'catalog.product.admin-suspend' })
-  adminSuspend(@Payload() data: { productId: string }) {
-    return this.products.adminSuspend(String(data.productId));
+  adminSuspend(@Payload() data: { productId: string; actorId?: string }) {
+    return this.products.adminSuspend(String(data.productId), data.actorId);
   }
 
   @MessagePattern({ cmd: 'catalog.product.admin-hide' })
-  adminHide(@Payload() data: { productId: string; reason: string }) {
-    return this.products.adminHide(String(data.productId), data.reason);
+  adminHide(
+    @Payload() data: { productId: string; reason: string; actorId?: string },
+  ) {
+    return this.products.adminHide(
+      String(data.productId),
+      data.reason,
+      data.actorId,
+    );
   }
 
   @MessagePattern({ cmd: 'catalog.product.admin-reactivate' })
-  adminReactivate(@Payload() data: { productId: string }) {
-    return this.products.adminReactivate(String(data.productId));
+  adminReactivate(@Payload() data: { productId: string; actorId?: string }) {
+    return this.products.adminReactivate(String(data.productId), data.actorId);
   }
 
   /** BE-25 (FE-25): arxivlash — qoldiq va ochiq buyurtma tekshiriladi. */
   @MessagePattern({ cmd: PRODUCT_ARCHIVE_RPC.ARCHIVE })
-  adminArchive(@Payload() data: { productId: string }) {
-    return this.archives.archive(String(data?.productId ?? ''));
+  adminArchive(@Payload() data: { productId: string; actorId?: string }) {
+    return this.archives.archive(String(data?.productId ?? ''), data?.actorId);
   }
 
   /** BE-45: upsell juftligi (null — olib tashlash). */

@@ -1,6 +1,11 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { AdminCreateProductDto, AdminUpdateProductDto } from './product.dto';
 import { CreateWholesalerDto, UpdateWholesalerDto } from './wholesaler.dto';
+import {
+  CompleteWholesalerProfileDto,
+  RegisterWholesalerDto,
+  ReviewWholesalerDto,
+} from './wholesaler-cabinet.dto';
 
 describe('BE-07 DTO: optovik va mahsulot', () => {
   const pipe = new ValidationPipe({ transform: true, whitelist: true });
@@ -118,5 +123,100 @@ describe('BE-07 DTO: optovik va mahsulot', () => {
     await expect(
       check(UpdateWholesalerDto, { status: 'SUSPENDED' }),
     ).resolves.toMatchObject({ status: 'SUSPENDED' });
+  });
+
+  /** `main.ts` dagi kabi: noma’lum maydon — 400 («should not exist»). */
+  const strict = new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  });
+  const strictCheck = (metatype: new () => object, body: object) =>
+    strict.transform(body, { type: 'body', metatype });
+  const fieldsOf = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      const response = (error as BadRequestException).getResponse() as {
+        message: string[];
+      };
+      return response.message;
+    }
+    throw new Error('400 kutilgan edi');
+  };
+
+  it('BE-25 (FE-23 §1): rahbar F.I.Sh. — kiritish, ro‘yxat, kabinetda yakunlash va PATCH da qabul qilinadi; bo‘sh satr — o‘chirish; 255 dan uzun — 400', async () => {
+    await expect(
+      strictCheck(CreateWholesalerDto, {
+        ...wholesaler,
+        directorName: '  Karimov Akmal  ',
+      }),
+    ).resolves.toMatchObject({ directorName: 'Karimov Akmal' });
+    const register = {
+      name: 'Termos Savdo',
+      legalType: 'LEGAL_ENTITY',
+      tin: '305999001',
+      bankName: 'Ipotekabank',
+      bankAccount: '20208000900999000001',
+      bankMfo: '00873',
+      contractVersion: '1.0',
+      consentVersion: '1.0',
+      directorName: 'Nazarov Botir',
+    };
+    await expect(
+      strictCheck(CompleteWholesalerProfileDto, register),
+    ).resolves.toMatchObject({ directorName: 'Nazarov Botir' });
+    await expect(
+      strictCheck(RegisterWholesalerDto, {
+        ...register,
+        registrationToken:
+          'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXRlc3Q',
+      }),
+    ).resolves.toMatchObject({ directorName: 'Nazarov Botir' });
+    await expect(
+      strictCheck(UpdateWholesalerDto, { directorName: '' }),
+    ).resolves.toMatchObject({ directorName: '' });
+    await expect(
+      fieldsOf(
+        strictCheck(UpdateWholesalerDto, { directorName: 'x'.repeat(256) }),
+      ),
+    ).resolves.toEqual([expect.stringContaining('directorName')]);
+  });
+
+  it('BE-25 (FE-25 §8): PATCH `reason` — 1…500, bo‘shliqlar olinadi; bo‘sh yoki uzun — 400', async () => {
+    await expect(
+      strictCheck(UpdateWholesalerDto, {
+        status: 'SUSPENDED',
+        reason: '  Sertifikat muddati o‘tgan ',
+      }),
+    ).resolves.toMatchObject({ reason: 'Sertifikat muddati o‘tgan' });
+    // `null` — sababsiz bilan bir xil: to‘xtatishda servis 400 `details[reason]` beradi
+    for (const reason of ['   ', 'x'.repeat(501)])
+      await expect(
+        fieldsOf(
+          strictCheck(UpdateWholesalerDto, { status: 'SUSPENDED', reason }),
+        ),
+      ).resolves.toEqual(
+        expect.arrayContaining([expect.stringContaining('reason')]),
+      );
+  });
+
+  it('BE-25 (FE-23 §2): ko‘rib chiqish qarori `REQUEST_DOCUMENTS` qabul qilinadi; noma’lum qaror yoki 1000 dan uzun izoh — 400', async () => {
+    await expect(
+      strictCheck(ReviewWholesalerDto, {
+        decision: 'REQUEST_DOCUMENTS',
+        note: ' Guvohnoma 2-bet ',
+      }),
+    ).resolves.toMatchObject({
+      decision: 'REQUEST_DOCUMENTS',
+      note: 'Guvohnoma 2-bet',
+    });
+    for (const body of [
+      { decision: 'ASK' },
+      { decision: 'REQUEST_DOCUMENTS', note: 'x'.repeat(1001) },
+    ])
+      await expect(
+        strictCheck(ReviewWholesalerDto, body),
+      ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

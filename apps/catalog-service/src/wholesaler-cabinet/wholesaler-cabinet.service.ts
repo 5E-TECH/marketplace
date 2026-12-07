@@ -3,14 +3,21 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
-import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import {
+  DataSource,
+  QueryFailedError,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import {
   CreateProductDto,
   ReviewWholesalerInput,
+  Role,
   SELF_CONTRACT_PREFIX,
   SelfRegisterWholesalerInput,
   ShopStatus,
@@ -21,12 +28,14 @@ import {
   WholesalerDocumentKind,
   WholesalerDocumentRecord,
   WholesalerPricingQueryDto,
+  WholesalerProductCounts,
   WholesalerProductsQueryDto,
+  WholesalerProductTab,
   WholesalerProfileDto,
 } from '@app/common';
 import { Product } from '../entities/product.entity';
 import { Shop, WHOLESALER_PRIVATE_COLUMNS } from '../entities/shop.entity';
-import { PricingService } from '../pricing.service';
+import { PricingContext, PricingService } from '../pricing.service';
 import { ProductService } from '../product.service';
 import { hasContract, slugify, toWholesalerDto } from '../wholesaler.service';
 
@@ -38,19 +47,47 @@ const BLOCKED: ReadonlySet<ShopStatus> = new Set([
 
 export type WholesalerProductView = Omit<
   Product,
-  'marketTotal' | 'marketSource' | 'marketCheckedAt'
+  | 'marketTotal'
+  | 'marketSource'
+  | 'marketCheckedAt'
+  | 'statusChangedById'
+  | 'createdById'
 >;
 
-/** Bozor narxi (raqobatchi summasi, manbasi, vaqti) optovikka berilmaydi — narx hisobidagi kabi. */
+/**
+ * Bozor narxi (raqobatchi summasi, manbasi, vaqti) optovikka berilmaydi — narx hisobidagi kabi. BE-25: holatni kim
+ * o‘zgartirgani va kim kiritgani (xodim ID si) ham — faqat rol (`createdByRole`) va vaqtlar.
+ */
 function withoutMarket(product: Product): WholesalerProductView {
   const {
     marketTotal: _total,
     marketSource: _source,
     marketCheckedAt: _at,
+    statusChangedById: _changedBy,
+    createdById: _createdBy,
     ...view
   } = product;
   return view as WholesalerProductView;
 }
+
+/** BE-25 (FE-23 §4, §7): kabinet mahsuloti — mijoz narxi va sotuvchi qo‘ya oladigan eng yuqori narx bilan. */
+export type WholesalerCabinetProduct = WholesalerProductView & {
+  listPrice: ReturnType<PricingService['listPrice']>;
+  maxSalePrice: number | null;
+};
+
+/**
+ * BE-25 (FE-23 §4): mahsulot qaysi yorliqda — kabinet tablari bilan bir qoida. Arxiv — har doim «Arxiv»; to‘xtatilgan
+ * (`is_blocked`) holatdan ustun; qoldig‘i tugagan — «Sotuvda». Filtr va sonlar shu bitta ifodadan.
+ */
+const PRODUCT_TAB_SQL = `CASE
+  WHEN product.status = '${ProductStatus.ARCHIVED}' THEN '${WholesalerProductTab.ARCHIVED}'
+  WHEN product.is_blocked THEN '${WholesalerProductTab.BLOCKED}'
+  WHEN product.status IN ('${ProductStatus.ACTIVE}', '${ProductStatus.OUT_OF_STOCK}') THEN '${WholesalerProductTab.ACTIVE}'
+  ELSE product.status END`;
+
+const PRODUCT_TABS = Object.values(WholesalerProductTab);
+const CATEGORY_ID = /^[1-9]\d{0,18}$/;
 
 /**
  * BE-30 (TZ 6.9 OPT-1–4, NRX-2): optovik kabineti — catalog tomoni. Optovik JWT foydalanuvchisi bo‘yicha
@@ -58,6 +95,8 @@ function withoutMarket(product: Product): WholesalerProductView {
  */
 @Injectable()
 export class WholesalerCabinetService {
+  private readonly logger = new Logger(WholesalerCabinetService.name);
+
   constructor(
     @InjectRepository(Shop) private readonly shops: Repository<Shop>,
     @InjectRepository(Product) private readonly products: Repository<Product>,
@@ -94,8 +133,16 @@ export class WholesalerCabinetService {
     if (existing) {
       Object.assign(existing, {
         name: input.name.trim(),
+        directorName: input.directorName?.trim() || null,
         description: input.description ?? null,
         status: ShopStatus.PENDING,
+        // qayta yuborish — holat optovikning o‘zi tomonidan o‘zgardi (REJECTED → PENDING)
+        statusChangedAt: new Date(),
+        statusChangedBy: ownerUserId,
+        suspendReason: null,
+        documentRequestNote: null,
+        documentRequestAt: null,
+        documentRequestBy: null,
         phone: input.phone,
         address: input.address ?? null,
         legalType: input.legalType,
@@ -116,9 +163,11 @@ export class WholesalerCabinetService {
       const shop = repo.create({
         ownerUserId,
         name: input.name.trim(),
+        directorName: input.directorName?.trim() || null,
         slug: `optovik-${randomUUID()}`,
         description: input.description ?? null,
         status: ShopStatus.PENDING,
+        statusChangedAt: new Date(),
         phone: input.phone,
         address: input.address ?? null,
         legalType: input.legalType,
@@ -180,14 +229,37 @@ export class WholesalerCabinetService {
   }
 
   /**
-   * Admin: o‘zi ro‘yxatdan o‘tgan optovik — tasdiq (ACTIVE) yoki rad (REJECTED, izoh majburiy). Faqat elektron
-   * shartnomali PENDING ariza (eski marketplace do‘konlari bu yo‘l bilan faollashmaydi); qator qulfi bilan — ikki
-   * admin bir vaqtda qaror qilsa, ikkinchisi 409.
+   * Admin: o‘zi ro‘yxatdan o‘tgan optovik — tasdiq (ACTIVE), rad (REJECTED, izoh majburiy) yoki qo‘shimcha hujjat
+   * so‘rash (BE-25, FE-23 §2: holat PENDING qoladi, takror — matn va vaqt yangilanadi). Faqat elektron shartnomali
+   * PENDING ariza (eski marketplace do‘konlari bu yo‘l bilan faollashmaydi); qator qulfi bilan — ikki admin bir vaqtda
+   * qaror qilsa, ikkinchisi 409. Tasdiq va radda holat tarixi yoziladi, hujjat so‘rovi yopiladi.
    */
   async review(input: ReviewWholesalerInput): Promise<WholesalerProfileDto> {
     const note = input?.note?.trim() || null;
-    if (input?.decision === 'REJECT' && !note)
-      throw new BadRequestException('Rad etish sababi majburiy');
+    const decision = input?.decision;
+    if (!['APPROVE', 'REJECT', 'REQUEST_DOCUMENTS'].includes(decision))
+      throw new BadRequestException({
+        message: 'decision noto‘g‘ri',
+        details: [{ field: 'decision', error: 'decision noto‘g‘ri' }],
+      });
+    if (decision !== 'APPROVE' && !note) {
+      const error =
+        decision === 'REJECT'
+          ? 'Rad etish sababi majburiy'
+          : 'Qaysi hujjat kerakligini yozing';
+      throw new BadRequestException({
+        message: error,
+        details: [{ field: 'note', error }],
+      });
+    }
+    if (note && note.length > 1000)
+      throw new BadRequestException({
+        message: 'Izoh 1000 belgidan oshmasin',
+        details: [{ field: 'note', error: 'Izoh 1000 belgidan oshmasin' }],
+      });
+    const actorId = /^\d+$/.test(String(input?.actorId ?? ''))
+      ? String(input.actorId)
+      : null;
     const id = (await this.byId(input?.wholesalerId)).id;
     await this.dataSource.transaction(async (manager) => {
       const [row] = (await manager.query(
@@ -199,18 +271,31 @@ export class WholesalerCabinetService {
         throw new ConflictException(
           `${row?.status ?? '—'} holatidagi yozuvni ko‘rib bo‘lmaydi — faqat o‘zi ro‘yxatdan o‘tgan PENDING optovik`,
         );
+      if (decision === 'REQUEST_DOCUMENTS') {
+        await manager.query(
+          `UPDATE catalog.shop
+              SET document_request_note = $2, document_request_at = now(), document_request_by = $3,
+                  updated_at = now()
+            WHERE id = $1`,
+          [id, note, actorId],
+        );
+        return;
+      }
       await manager.query(
-        `UPDATE catalog.shop SET status = $2, moderation_note = $3, updated_at = now() WHERE id = $1`,
+        `UPDATE catalog.shop
+            SET status = $2, moderation_note = $3, status_changed_at = now(), status_changed_by = $4,
+                suspend_reason = NULL, document_request_note = NULL, document_request_at = NULL,
+                document_request_by = NULL, updated_at = now()
+          WHERE id = $1`,
         [
           id,
-          input.decision === 'APPROVE'
-            ? ShopStatus.ACTIVE
-            : ShopStatus.REJECTED,
-          input.decision === 'REJECT' ? note : null,
+          decision === 'APPROVE' ? ShopStatus.ACTIVE : ShopStatus.REJECTED,
+          decision === 'REJECT' ? note : null,
+          actorId,
         ],
       );
     });
-    return this.profileView(await this.byId(id));
+    return this.adminView(await this.byId(id));
   }
 
   /**
@@ -254,7 +339,7 @@ export class WholesalerCabinetService {
         );
       throw error;
     }
-    return this.profileView(await this.byId(id));
+    return this.adminView(await this.byId(id));
   }
 
   async me(ownerUserId: string): Promise<WholesalerProfileDto> {
@@ -263,11 +348,14 @@ export class WholesalerCabinetService {
 
   // ------------------------------------------------------------------ mahsulot taklifi (OPT-2)
 
-  /** Shartnomasiz — 403 (TC1); rad etilgan yoki to‘xtatilgan optovik — 403. Mahsulot admin tasdig‘igacha sotilmaydi. */
+  /**
+   * Shartnomasiz — 403 (TC1); rad etilgan yoki to‘xtatilgan optovik — 403. Mahsulot admin tasdig‘igacha sotilmaydi.
+   * BE-25: kiritgan — optovikning o‘zi (`createdByRole: WHOLESALER`).
+   */
   async createProduct(
     ownerUserId: string,
     dto: CreateProductDto,
-  ): Promise<WholesalerProductView> {
+  ): Promise<WholesalerCabinetProduct> {
     const shop = await this.requireOwnShop(ownerUserId);
     if (BLOCKED.has(shop.status))
       throw new ForbiddenException(
@@ -293,39 +381,145 @@ export class WholesalerCabinetService {
       images: dto.images,
       attributes: dto.attributes,
     };
-    return withoutMarket(
-      await this.productService.adminCreate(String(shop.id), proposal as never),
+    const product = await this.productService.adminCreate(
+      String(shop.id),
+      proposal as never,
+      { id: ownerUserId, role: Role.WHOLESALER },
     );
+    return this.cabinetProduct(product, await this.pricingContext());
   }
 
+  /**
+   * BE-25 (FE-23 §4): filtrlar — yorliq (`status`), qidiruv (`q`: nom, shtrix-kod, SKU), kategoriya (aynan). Yorliq
+   * berilmasa — avvalgidek hammasi, arxiv ham (frontend nom manbasi). `counts` — `q` va kategoriya bo‘yicha, yorliqsiz
+   * (postavkalar ro‘yxati kabi); har kalit doim bor. Qatorda mijoz narxi va eng yuqori narx: sozlama bitta so‘rovda
+   * o‘qiladi, hisoblab bo‘lmasa — null (ro‘yxat yiqilmaydi).
+   */
   async listProducts(
     ownerUserId: string,
     query: WholesalerProductsQueryDto = {},
   ) {
     const shop = await this.requireOwnShop(ownerUserId);
+    const filter = productFilter(query);
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
-    const [items, total] = await this.products.findAndCount({
-      where: { shopId: shop.id, isDeleted: false },
-      order: { id: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    const listed = this.productQuery(shop, filter);
+    // `status` siz — avvalgidek hamma mahsulot, arxiv ham: frontend `dev` shu ro‘yxatdan nom va rasm oladi
+    // (sertifikatlar, qoldiq sahifasi); «Hammasi» yorlig‘i soni (`counts.ALL`) arxivsiz.
+    if (filter.tab)
+      listed.andWhere(`(${PRODUCT_TAB_SQL}) = :tab`, { tab: filter.tab });
+    const [[items, total], counts] = await Promise.all([
+      listed
+        .orderBy('product.id', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount(),
+      this.productCounts(this.productQuery(shop, filter)),
+    ]);
+    const ctx = items.length ? await this.pricingContext() : null;
     return {
-      items: items.map(withoutMarket),
+      items: items.map((item) => this.cabinetProduct(item, ctx)),
       total,
       page,
       limit,
       totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+      counts,
     };
   }
 
   async getProduct(
     ownerUserId: string,
     productId: string,
-  ): Promise<WholesalerProductView> {
+  ): Promise<WholesalerCabinetProduct> {
     const shop = await this.requireOwnShop(ownerUserId);
-    return withoutMarket(await this.ownProduct(shop, productId));
+    const product = await this.ownProduct(shop, productId);
+    return this.cabinetProduct(product, await this.pricingContext());
+  }
+
+  /** O‘z mahsulotlari (o‘chirilmagan) va umumiy filtrlar — ro‘yxat va sonlar uchun bir xil. */
+  private productQuery(
+    shop: Shop,
+    filter: ProductFilter,
+  ): SelectQueryBuilder<Product> {
+    const qb = this.products
+      .createQueryBuilder('product')
+      .where('product.shop_id = :shopId AND product.is_deleted = FALSE', {
+        shopId: shop.id,
+      });
+    if (filter.categoryId)
+      qb.andWhere('product.category_id = :categoryId', {
+        categoryId: filter.categoryId,
+      });
+    if (filter.q)
+      // nom (qismi) yoki variant: shtrix-kod (aniq), SKU (qismi); `%`, `_`, `\` foydalanuvchi matnida joker emas
+      qb.andWhere(
+        `(product.name ILIKE :like OR EXISTS (
+           SELECT 1 FROM catalog.product_variant v
+            WHERE v.product_id = product.id AND v.is_deleted = FALSE
+              AND (v.barcode = :exact OR v.sku ILIKE :like)))`,
+        {
+          like: `%${filter.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`,
+          exact: filter.q,
+        },
+      );
+    return qb;
+  }
+
+  /** Yorliqlar soni: hamma kalit 0 bilan; `ALL` — arxivsiz (kabinetning «Hammasi» yorlig‘i). */
+  private async productCounts(
+    qb: SelectQueryBuilder<Product>,
+  ): Promise<WholesalerProductCounts> {
+    const rows = await qb
+      .select(PRODUCT_TAB_SQL, 'tab')
+      .addSelect('COUNT(*)::int', 'count')
+      .groupBy('tab')
+      .getRawMany<{ tab: string; count: number }>();
+    const counts = { ALL: 0 } as WholesalerProductCounts;
+    for (const tab of PRODUCT_TABS) counts[tab] = 0;
+    for (const row of rows) {
+      if (!(PRODUCT_TABS as string[]).includes(row.tab)) continue;
+      counts[row.tab as WholesalerProductTab] = Number(row.count);
+      if (row.tab !== WholesalerProductTab.ARCHIVED)
+        counts.ALL += Number(row.count);
+    }
+    return counts;
+  }
+
+  /** Narx sozlamasi bir so‘rovga bir marta; o‘qilmasa — narx maydonlari null (ro‘yxat va karta baribir ochiladi). */
+  private async pricingContext(): Promise<PricingContext | null> {
+    try {
+      return await this.pricing.context();
+    } catch (error) {
+      this.logger.warn(
+        `Kabinet narxi: sozlama o‘qilmadi — ${(error as Error)?.message}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * BE-25 (FE-23 §4, §7): `listPrice` — admin ro‘yxatidagi bilan bir xil (tasdiqlangan yoki tavsiya, ko‘rinadigan
+   * yetkazish, rejim); `maxSalePrice` — sotuvchi offerda qo‘ya oladigan eng yuqori narx (offer qoidasi: joriy tasdiq
+   * bo‘lmasa — null). Ichki sozlama, tarif va bozor narxi berilmaydi.
+   */
+  private cabinetProduct(
+    product: Product,
+    ctx: PricingContext | null,
+  ): WholesalerCabinetProduct {
+    let maxSalePrice: number | null = null;
+    if (ctx)
+      try {
+        maxSalePrice = this.pricing.offerPricing(product, ctx).maxSalePrice;
+      } catch (error) {
+        this.logger.warn(
+          `Kabinet narxi: ${product.id} eng yuqori narxi hisoblanmadi — ${(error as Error)?.message}`,
+        );
+      }
+    return {
+      ...withoutMarket(product),
+      listPrice: ctx ? this.pricing.listPrice(product, ctx) : null,
+      maxSalePrice,
+    };
   }
 
   // ------------------------------------------------------------------ narx hisobi (NRX-2)
@@ -478,23 +672,35 @@ export class WholesalerCabinetService {
         throw new BadRequestException('Sertifikat uchun productId majburiy');
       productId = String((await this.ownProduct(shop, input.productId)).id);
     }
-    const [row] = (await this.dataSource.query(
-      `INSERT INTO catalog.wholesaler_document
-         (shop_id, kind, product_id, object_key, file_name, content_type, size_bytes, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (object_key) DO NOTHING
-       RETURNING ${DOCUMENT_COLUMNS}`,
-      [
-        shop.id,
-        input.kind,
-        productId,
-        input.objectKey,
-        input.fileName,
-        input.contentType,
-        input.size,
-        input.ownerUserId,
-      ],
-    )) as DocumentRow[];
+    const row = await this.dataSource.transaction(async (manager) => {
+      const [inserted] = (await manager.query(
+        `INSERT INTO catalog.wholesaler_document
+           (shop_id, kind, product_id, object_key, file_name, content_type, size_bytes, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (object_key) DO NOTHING
+         RETURNING ${DOCUMENT_COLUMNS}`,
+        [
+          shop.id,
+          input.kind,
+          productId,
+          input.objectKey,
+          input.fileName,
+          input.contentType,
+          input.size,
+          input.ownerUserId,
+        ],
+      )) as DocumentRow[];
+      // BE-25 (FE-23 §2): ariza ko‘rilayotganda yangi KYC hujjat — admin so‘rovi bajarildi, «Hujjat so‘raldi» yopiladi
+      if (inserted && input.kind === WholesalerDocumentKind.KYC)
+        await manager.query(
+          `UPDATE catalog.shop
+              SET document_request_note = NULL, document_request_at = NULL, document_request_by = NULL,
+                  updated_at = now()
+            WHERE id = $1 AND status = $2 AND document_request_at IS NOT NULL`,
+          [shop.id, ShopStatus.PENDING],
+        );
+      return inserted;
+    });
     if (row) return documentRecord(row);
     // qayta tasdiq (javob yetib kelmagan) — o‘sha yozuv; kalit optovik papkasida, shuning uchun boshqa optovikniki emas
     const [existing] = (await this.dataSource.query(
@@ -525,6 +731,36 @@ export class WholesalerCabinetService {
       : [];
     if (!rows.length) throw new NotFoundException('Hujjat topilmadi');
     return documentRecord(rows[0]);
+  }
+
+  /**
+   * BE-25 (FE-23 §2): admin hujjat havolasini ochdi — «Admin ko‘rgan». Faqat birinchi marta yoziladi (keyingi ochish
+   * vaqtni o‘zgartirmaydi); hujjat shu optovikniki bo‘lmasa — 404 (yozilmaydi).
+   */
+  async markDocumentReviewed(input: {
+    wholesalerId: string;
+    documentId: string;
+    reviewerId: string;
+  }): Promise<WholesalerDocumentRecord> {
+    const valid = (v: unknown) => /^[1-9]\d{0,18}$/.test(String(v ?? ''));
+    if (!valid(input?.wholesalerId) || !valid(input?.documentId))
+      throw new NotFoundException('Hujjat topilmadi');
+    await this.dataSource.query(
+      `UPDATE catalog.wholesaler_document
+          SET reviewed_at = now(), reviewed_by = $3
+        WHERE id = $1 AND shop_id = $2 AND reviewed_at IS NULL`,
+      [
+        String(input.documentId),
+        String(input.wholesalerId),
+        valid(input.reviewerId) ? String(input.reviewerId) : null,
+      ],
+    );
+    const [row] = (await this.dataSource.query(
+      `SELECT ${DOCUMENT_COLUMNS} FROM catalog.wholesaler_document WHERE id = $1 AND shop_id = $2`,
+      [String(input.documentId), String(input.wholesalerId)],
+    )) as DocumentRow[];
+    if (!row) throw new NotFoundException('Hujjat topilmadi');
+    return documentRecord(row);
   }
 
   // ------------------------------------------------------------------ yordamchilar
@@ -599,24 +835,66 @@ export class WholesalerCabinetService {
     }
   }
 
-  /** Optovik profili (rekvizitlar va shartnoma bilan). */
+  /** Optovik profili (rekvizitlar va shartnoma bilan) — shartnoma PDF uchun. */
   async profile(shop: Shop): Promise<WholesalerProfileDto> {
-    return this.profileView(shop);
+    return this.adminView(shop);
   }
 
+  /** Optovik kabineti javobi: holatni kim o‘zgartirgani (xodim ID si ham) berilmaydi. */
   private profileView(shop: Shop): WholesalerProfileDto {
-    return toWholesalerDto(shop);
+    return toWholesalerDto(shop, 'cabinet');
   }
+
+  /** Admin javobi (review, kabinet egasi): ichki `statusChangedById` bilan — gateway ismga almashtiradi. */
+  private adminView(shop: Shop): WholesalerProfileDto {
+    return toWholesalerDto(shop, 'admin');
+  }
+}
+
+interface ProductFilter {
+  tab: WholesalerProductTab | null;
+  q: string | null;
+  categoryId: string | null;
+}
+
+/**
+ * Gateway DTO tekshiradi; bu yerda — boshqa chaqiruvchidan himoya (xom SQL ga noto‘g‘ri qiymat yetmasin): xato — 400
+ * `details` bilan.
+ */
+function productFilter(query: WholesalerProductsQueryDto): ProductFilter {
+  const fail = (field: string, error: string) =>
+    new BadRequestException({ message: error, details: [{ field, error }] });
+  const status = query?.status ?? null;
+  if (status !== null && !PRODUCT_TABS.includes(status))
+    throw fail('status', `status — ${PRODUCT_TABS.join(', ')} dan biri`);
+  const rawQ = query?.q;
+  if (rawQ != null && typeof rawQ !== 'string')
+    throw fail('q', 'q matn bo‘lishi kerak');
+  const q = rawQ?.trim() || null;
+  if (q && q.length > 255) throw fail('q', 'q 255 belgidan oshmasin');
+  const categoryId =
+    query?.categoryId == null ? null : String(query.categoryId);
+  if (categoryId !== null && !CATEGORY_ID.test(categoryId))
+    throw fail('categoryId', 'categoryId musbat son bo‘lishi kerak');
+  return { tab: status, q, categoryId };
 }
 
 const DOCUMENT_COLUMNS = `id::text AS id, shop_id::text AS "wholesalerId", kind, product_id::text AS "productId",
   object_key AS "objectKey", file_name AS "fileName", content_type AS "contentType", size_bytes AS size,
-  created_at AS "createdAt"`;
+  created_at AS "createdAt", reviewed_at AS "reviewedAt"`;
 
-type DocumentRow = Omit<WholesalerDocumentRecord, 'createdAt'> & {
+type DocumentRow = Omit<
+  WholesalerDocumentRecord,
+  'createdAt' | 'reviewedAt'
+> & {
   createdAt: Date;
+  reviewedAt: Date | null;
 };
 
 function documentRecord(row: DocumentRow): WholesalerDocumentRecord {
-  return { ...row, createdAt: new Date(row.createdAt).toISOString() };
+  return {
+    ...row,
+    createdAt: new Date(row.createdAt).toISOString(),
+    reviewedAt: row.reviewedAt ? new Date(row.reviewedAt).toISOString() : null,
+  };
 }

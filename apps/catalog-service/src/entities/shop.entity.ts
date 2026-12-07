@@ -138,6 +138,69 @@ export class Shop extends BaseEntity {
   })
   moderationNote: string | null;
 
+  /** BE-25 (FE-23 §1): rahbar F.I.Sh. */
+  @Column({
+    name: 'director_name',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+    select: false,
+  })
+  directorName: string | null;
+
+  /** BE-25 (FE-23 §1, FE-25 §8): holat oxirgi o‘zgargan vaqt va kim (foydalanuvchi ID; kiritishda — null). */
+  @Column({
+    name: 'status_changed_at',
+    type: 'timestamptz',
+    nullable: true,
+    select: false,
+  })
+  statusChangedAt: Date | null;
+
+  @Column({
+    name: 'status_changed_by',
+    type: 'bigint',
+    nullable: true,
+    select: false,
+  })
+  statusChangedBy: string | null;
+
+  /** BE-25: to‘xtatish sababi (`SUSPENDED` da); qayta faollashtirilganda null. */
+  @Column({
+    name: 'suspend_reason',
+    type: 'varchar',
+    length: 500,
+    nullable: true,
+    select: false,
+  })
+  suspendReason: string | null;
+
+  /** BE-25 (FE-23 §2): admin so‘ragan qo‘shimcha hujjat (`PENDING` ariza) — matn, vaqt va kim. */
+  @Column({
+    name: 'document_request_note',
+    type: 'varchar',
+    length: 1000,
+    nullable: true,
+    select: false,
+  })
+  documentRequestNote: string | null;
+
+  @Column({
+    name: 'document_request_at',
+    type: 'timestamptz',
+    nullable: true,
+    select: false,
+  })
+  documentRequestAt: Date | null;
+
+  @Column({
+    name: 'document_request_by',
+    type: 'bigint',
+    nullable: true,
+    select: false,
+  })
+  documentRequestBy: string | null;
+
   @Column({
     type: 'numeric',
     precision: 3,
@@ -172,4 +235,11 @@ export const WHOLESALER_PRIVATE_COLUMNS = [
   'contractVersion',
   'contractAcceptedAt',
   'moderationNote',
+  'directorName',
+  'statusChangedAt',
+  'statusChangedBy',
+  'suspendReason',
+  'documentRequestNote',
+  'documentRequestAt',
+  'documentRequestBy',
 ] as const;

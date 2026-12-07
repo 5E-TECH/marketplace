@@ -44,6 +44,7 @@ import {
   WholesalerDocumentRecord,
   WholesalerMoneyDto,
   WholesalerProfileDto,
+  WholesalerRecord,
   WholesalerSoldUnit,
   WholesalerStockRowDto,
   WholesalerStockTotals,
@@ -51,6 +52,7 @@ import {
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { ownWholesaler } from './own-wholesaler';
 import { SignedLinkService } from './signed-link';
+import { cabinetProfile } from './wholesaler-views';
 
 /**
  * BE-30 (TZ 6.9 OPT-1, OPT-3): optovik kabineti — profil (rekvizitlar, shartnoma), panel (ombor va pul), yopiq
@@ -74,13 +76,23 @@ export class WholesalerCabinetController {
   @ApiOperation({
     summary:
       'Optovik profili: rekvizitlar, holat (PENDING — admin ko‘rmoqda), shartnoma',
+    description:
+      '`cabinet` — kirish raqami, admin taklifi, birinchi va oxirgi kirish (identity; javob bermasa null). ' +
+      '`statusChangedBy` — doim null (xodim ismi kabinetga chiqmaydi). `documentRequest` — admin so‘ragan hujjat.',
   })
   @ApiOkResponse({ type: WholesalerProfileDto })
   @ApiNotFoundResponse({
     description: 'Optovik yozuvi yo‘q — POST /wholesaler/profile',
   })
-  profile(@CurrentUser() user: JwtUser): Promise<WholesalerProfileDto> {
-    return sendRpc(this.catalog, { cmd: RPC.ME }, { ownerUserId: user.sub });
+  async profile(@CurrentUser() user: JwtUser): Promise<WholesalerProfileDto> {
+    return cabinetProfile(
+      this.identity,
+      await sendRpc<WholesalerRecord>(
+        this.catalog,
+        { cmd: RPC.ME },
+        { ownerUserId: user.sub },
+      ),
+    );
   }
 
   @Post('profile')
@@ -115,7 +127,7 @@ export class WholesalerCabinetController {
       { cmd: RPC.TIN_FREE },
       { tin: dto.tin },
     );
-    const existing = await sendRpc<WholesalerProfileDto>(
+    const existing = await sendRpc<WholesalerRecord>(
       this.catalog,
       { cmd: RPC.ME },
       { ownerUserId: user.sub },
@@ -124,18 +136,22 @@ export class WholesalerCabinetController {
       throw e;
     });
     // rad etilgan ariza — yangi rekvizitlar bilan qayta yuboriladi (catalog yana PENDING qiladi)
-    if (existing && existing.status !== ShopStatus.REJECTED) return existing;
+    if (existing && existing.status !== ShopStatus.REJECTED)
+      return cabinetProfile(this.identity, existing);
     if (!free)
       throw new ConflictException('Bu STIR bilan optovik allaqachon bor');
-    return sendRpc(
-      this.catalog,
-      { cmd: RPC.SELF_REGISTER },
-      {
-        ...dto,
-        ownerUserId: user.sub,
-        phone: me.phone ?? null,
-        contractVersion: accepted.contractVersion,
-      },
+    return cabinetProfile(
+      this.identity,
+      await sendRpc<WholesalerRecord>(
+        this.catalog,
+        { cmd: RPC.SELF_REGISTER },
+        {
+          ...dto,
+          ownerUserId: user.sub,
+          phone: me.phone ?? null,
+          contractVersion: accepted.contractVersion,
+        },
+      ),
     );
   }
 
@@ -226,10 +242,13 @@ export class WholesalerCabinetController {
         ip: ip ?? null,
       },
     );
-    const profile = await sendRpc<WholesalerProfileDto>(
-      this.catalog,
-      { cmd: RPC.CONTRACT_ACCEPT },
-      { ownerUserId: user.sub, contractVersion: accepted.contractVersion },
+    const profile = await cabinetProfile(
+      this.identity,
+      await sendRpc<WholesalerRecord>(
+        this.catalog,
+        { cmd: RPC.CONTRACT_ACCEPT },
+        { ownerUserId: user.sub, contractVersion: accepted.contractVersion },
+      ),
     );
     void sendRpc(
       this.identity,
@@ -320,7 +339,11 @@ export class WholesalerCabinetController {
   }
 
   @Get('documents')
-  @ApiOperation({ summary: 'O‘z hujjatlarim' })
+  @ApiOperation({
+    summary: 'O‘z hujjatlarim',
+    description:
+      '`reviewedAt` — admin hujjatni birinchi ochgan vaqt («Admin ko‘rgan»), ochmagan — null.',
+  })
   @ApiOkResponse({ type: [WholesalerDocumentDto] })
   async documents(
     @CurrentUser() user: JwtUser,

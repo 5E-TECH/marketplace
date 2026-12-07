@@ -20,6 +20,7 @@ import {
 } from 'class-validator';
 import { CreateWholesalerDto, WholesalerDto } from './wholesaler.dto';
 import { DeclareInboundDto } from './warehouse-inbound.dto';
+import { IsLeadBigintId, trimLeadText } from './lead.dto';
 import { MAX_MONEY } from '../database/money.transformer';
 
 /**
@@ -34,6 +35,11 @@ export const WHOLESALER_CABINET_RPC = {
   ENSURE_USER: 'identity.wholesaler.ensure-user',
   /** identity: kabinetda ro‘yxatni yakunlash — shartnoma va rozilikni qabul qilish (joriy versiyalar). */
   ACCEPT_DOCUMENTS: 'identity.wholesaler.accept-documents',
+  /**
+   * BE-25 (FE-23 §1, FE-25 §4): kabinet ma’lumoti — kirish raqami, admin taklifi, birinchi va oxirgi kirish. Bir so‘rovda
+   * `WHOLESALER_CABINET_INFO_LIMIT` tagacha.
+   */
+  CABINET_INFO: 'identity.wholesaler.cabinet-info',
   TIN_FREE: 'catalog.wholesaler.tin-free',
   SELF_REGISTER: 'catalog.wholesaler.self-register',
   REVIEW: 'catalog.wholesaler.admin-review',
@@ -49,6 +55,8 @@ export const WHOLESALER_CABINET_RPC = {
   DOCUMENT_ADD: 'catalog.wholesaler.document.add',
   DOCUMENT_LIST: 'catalog.wholesaler.document.list',
   DOCUMENT_GET: 'catalog.wholesaler.document.get',
+  /** BE-25 (FE-23 §2): admin hujjat havolasini birinchi ochgani — `reviewedAt` (bir marta yoziladi). */
+  DOCUMENT_REVIEWED: 'catalog.wholesaler.document.reviewed',
   CONTRACT_PDF: 'catalog.wholesaler.contract-pdf',
   /** BE-25 (FE-23 §3): kabinetda joriy elektron shartnomani imzolash (admin kiritgan yoki yangi versiya). */
   CONTRACT_ACCEPT: 'catalog.wholesaler.contract-accept',
@@ -60,6 +68,25 @@ export const WHOLESALER_CABINET_RPC = {
   /** finance: panel «sotilgan» — yetkazilgan va teskari yozilmagan dona (mahsulot bo‘yicha), pul bilan bir hisob. */
   SOLD_UNITS: 'finance.wholesaler.sold-units',
 } as const;
+
+/** Ichki: `identity.wholesaler.cabinet-info` bir so‘rovdagi eng ko‘p qator (admin ro‘yxati sahifasi ≤ 100). */
+export const WHOLESALER_CABINET_INFO_LIMIT = 100;
+
+/** Ichki: gateway → identity — optovik va uning kabinet egasi. */
+export interface WholesalerCabinetInfoInput {
+  wholesalerId: string;
+  userId: string;
+}
+
+/** Ichki: identity javobi qatori; foydalanuvchi topilmasa — qator yo‘q (kabinet null). */
+export interface WholesalerCabinetInfo {
+  wholesalerId: string;
+  userId: string;
+  phone: string;
+  invitedAt: string | null;
+  openedAt: string | null;
+  lastActiveAt: string | null;
+}
 
 /** Ichki: `finance.wholesaler.sold-units` javobi qatori — mahsulot bo‘yicha sotilgan dona. */
 export interface WholesalerSoldUnit {
@@ -95,6 +122,7 @@ const trim = ({ value }: { value: unknown }) =>
 /** Optovik o‘zi kiritadigan rekvizitlar (OPT-1) — admin kiritishdagi maydonlar, shartnomasiz (u elektron). */
 export class WholesalerProfileInputDto extends PickType(CreateWholesalerDto, [
   'name',
+  'directorName',
   'legalType',
   'tin',
   'bankName',
@@ -153,14 +181,33 @@ export interface SelfRegisterWholesalerInput extends WholesalerProfileInputDto {
   contractVersion: string;
 }
 
+/**
+ * Arizani ko‘rib chiqish qarori. `REQUEST_DOCUMENTS` (BE-25, FE-23 §2) — qo‘shimcha hujjat so‘rash: holat `PENDING`
+ * qoladi, optovik kabinetida `documentRequest` chiqadi.
+ */
+export const WHOLESALER_REVIEW_DECISIONS = [
+  'APPROVE',
+  'REJECT',
+  'REQUEST_DOCUMENTS',
+] as const;
+export type WholesalerReviewDecision =
+  (typeof WHOLESALER_REVIEW_DECISIONS)[number];
+
 export class ReviewWholesalerDto {
-  @ApiProperty({ enum: ['APPROVE', 'REJECT'], example: 'APPROVE' })
-  @IsIn(['APPROVE', 'REJECT'])
-  decision: 'APPROVE' | 'REJECT';
+  @ApiProperty({
+    enum: WHOLESALER_REVIEW_DECISIONS,
+    example: 'APPROVE',
+    description:
+      '`APPROVE` — ACTIVE, `REJECT` — REJECTED, `REQUEST_DOCUMENTS` — qo‘shimcha hujjat so‘rash (holat PENDING qoladi; takror — matn va vaqt yangilanadi)',
+  })
+  @IsIn(WHOLESALER_REVIEW_DECISIONS as unknown as string[])
+  decision: WholesalerReviewDecision;
 
   @ApiPropertyOptional({
     example: 'STIR soliq bazasida topilmadi',
-    description: 'Rad etishda majburiy',
+    maxLength: 1000,
+    description:
+      'Rad etishda va hujjat so‘rashda majburiy (400 `details[note]`)',
   })
   @IsOptional()
   @Transform(trim)
@@ -267,6 +314,14 @@ export class WholesalerDocumentDto {
   @ApiProperty({ enum: PRIVATE_DOCUMENT_TYPES }) contentType: string;
   @ApiProperty({ example: 524288 }) size: number;
   @ApiProperty() createdAt: string;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2026-12-07T06:30:00.000Z',
+    description:
+      'Admin (ADMIN/SUPERADMIN) hujjatni birinchi ochgan vaqt (imzolangan havola); hali ko‘rmagan — null [taklif]',
+  })
+  reviewedAt: string | null;
 }
 
 /** Ichki (gateway ↔ catalog): havola uchun saqlash kaliti. */
@@ -311,6 +366,27 @@ export class WholesalerShipmentCancelDto {
   reason: string;
 }
 
+/**
+ * BE-25 (FE-23 §4): optovik mahsulotlar ro‘yxati yorlig‘i — kabinet tablari bilan bir qoida. To‘xtatilgan (`isBlocked`)
+ * holatdan ustun (arxivdagidan tashqari); qoldig‘i tugagan (`OUT_OF_STOCK`) — «Sotuvda».
+ */
+export enum WholesalerProductTab {
+  PENDING_REVIEW = 'PENDING_REVIEW',
+  /** `ACTIVE` yoki `OUT_OF_STOCK`, to‘xtatilmagan. */
+  ACTIVE = 'ACTIVE',
+  REJECTED = 'REJECTED',
+  /** Admin to‘xtatgan yoki yashirgan (`isBlocked`), arxivda emas. */
+  BLOCKED = 'BLOCKED',
+  DRAFT = 'DRAFT',
+  ARCHIVED = 'ARCHIVED',
+}
+
+/** Yorliqlar soni: har kalit doim bor (0 bilan); `ALL` — arxivsiz hammasi. */
+export type WholesalerProductCounts = Record<
+  'ALL' | WholesalerProductTab,
+  number
+>;
+
 export class WholesalerProductsQueryDto {
   @ApiPropertyOptional({ example: 1, minimum: 1 })
   @IsOptional()
@@ -326,6 +402,38 @@ export class WholesalerProductsQueryDto {
   @Min(1)
   @Max(100)
   limit?: number;
+
+  @ApiPropertyOptional({
+    enum: WholesalerProductTab,
+    description:
+      'BE-25 (FE-23 §4): yorliq. `ACTIVE` — sotuvda va qoldig‘i tugagan (to‘xtatilmagan); `BLOCKED` — admin ' +
+      'to‘xtatgan (arxivdan tashqari); qolganlari — o‘sha holat, to‘xtatilmagan. Berilmasa — hammasi, arxiv ham (avvalgidek; «Hammasi» soni `counts.ALL` — arxivsiz)',
+  })
+  @IsOptional()
+  @IsEnum(WholesalerProductTab, {
+    message: `status — ${Object.values(WholesalerProductTab).join(', ')} dan biri`,
+  })
+  status?: WholesalerProductTab;
+
+  @ApiPropertyOptional({
+    example: 'termos',
+    maxLength: 255,
+    description:
+      'Qidiruv: nomi (qismi), shtrix-kod (aniq) yoki SKU (qismi); bo‘sh — filtrsiz',
+  })
+  @IsOptional()
+  @Transform(trimLeadText)
+  @IsString({ message: 'q matn bo‘lishi kerak' })
+  @MaxLength(255, { message: 'q 255 belgidan oshmasin' })
+  q?: string;
+
+  @ApiPropertyOptional({
+    example: '3',
+    description: 'Aynan shu kategoriya (ichki kategoriyalarsiz)',
+  })
+  @IsOptional()
+  @IsLeadBigintId('categoryId')
+  categoryId?: string;
 }
 
 /** Panel: bitta variant bo‘yicha ombor raqamlari (OPT-3). */
@@ -403,9 +511,10 @@ export class WholesalerDashboardDto {
 /** Ichki: gateway → identity admin bog‘lashi. */
 export type EnsureWholesalerUserInput = LinkWholesalerOwnerDto;
 
-/** Ichki: gateway → catalog rad/tasdiq. */
+/** Ichki: gateway → catalog rad/tasdiq/hujjat so‘rash; `actorId` — admin (holat va so‘rov tarixi uchun). */
 export type ReviewWholesalerInput = ReviewWholesalerDto & {
   wholesalerId: string;
+  actorId?: string | null;
 };
 
 /** BE-25 (FE-23 §5): taklif formasidagi narx hisobi — mahsulot hali yo‘q. */

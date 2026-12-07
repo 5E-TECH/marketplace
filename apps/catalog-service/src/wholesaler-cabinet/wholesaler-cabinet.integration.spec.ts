@@ -2,12 +2,15 @@ import { Client } from 'pg';
 import { of } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
+  AdminProductsQueryDto,
   DeliveryDisplayMode,
   ProductStatus,
+  Role,
   ShopStatus,
   tashkentDate,
   WholesalerDocumentKind,
   WholesalerLegalType,
+  WholesalerProductTab,
 } from '@app/common';
 import { CATALOG_DB } from '../database';
 import { Category } from '../entities/category.entity';
@@ -555,6 +558,845 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     await expect(cabinet.getDocument(kyc.id)).resolves.toMatchObject({
       objectKey: `private/wholesaler/${own.id}/00000000-0000-0000-0000-000000000002.pdf`,
     });
+  });
+
+  /** Servis bergan 400 javobi: `details` maydonlari (RPC orqali gateway javobigacha yetadi). */
+  const detailsOf = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (error) {
+      const e = error as { getStatus(): number; getResponse(): unknown };
+      const body = e.getResponse() as { details?: Array<{ field: string }> };
+      return {
+        status: e.getStatus(),
+        fields: (body.details ?? []).map((d) => d.field),
+      };
+    }
+    throw new Error('xato kutilgan edi');
+  };
+
+  it('BE-25 (FE-23 §1): rahbar F.I.Sh. — admin kiritish, PATCH (bo‘sh satr — o‘chiradi), ro‘yxat va qayta yuborish; ochiq so‘rovga chiqmaydi', async () => {
+    const admin = await wholesalers.create({
+      ...PROFILE,
+      tin: '305999201',
+      contractNumber: 'K-2026/201',
+      contractDate: '2026-11-20',
+      directorName: '  Karimov Akmal Botirovich ',
+    });
+    expect(admin).toMatchObject({
+      directorName: 'Karimov Akmal Botirovich',
+      statusChangedBy: null,
+      statusChangedById: null,
+      suspendReason: null,
+      documentRequest: null,
+    });
+    expect(admin.statusChangedAt).toEqual(expect.any(String));
+    await expect(
+      wholesalers.update(admin.id, { directorName: '' }),
+    ).resolves.toMatchObject({ directorName: null });
+    await expect(
+      wholesalers.update(admin.id, { directorName: ' Rahimova Gulnora ' }),
+    ).resolves.toMatchObject({ directorName: 'Rahimova Gulnora' });
+    // rekvizit (`select: false`) — oddiy o‘qishda (ochiq storefront, mahsulot bog‘lanishi) yo‘q
+    const plain = await ds
+      .getRepository(Shop)
+      .findOne({ where: { id: admin.id } });
+    expect(plain).not.toHaveProperty('directorName');
+    expect(plain).not.toHaveProperty('suspendReason');
+    expect(plain).not.toHaveProperty('statusChangedBy');
+
+    const own = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999202',
+      directorName: 'Nazarov Botir',
+      ownerUserId: '7201',
+      phone: '+998901117201',
+      contractVersion: '1.0',
+    });
+    expect(own).toMatchObject({
+      directorName: 'Nazarov Botir',
+      statusChangedBy: null,
+    });
+    // kabinet javobida xodim (holatni o‘zgartirgan) ID si umuman yo‘q
+    expect(own).not.toHaveProperty('statusChangedById');
+    expect(await cabinet.me('7201')).not.toHaveProperty('statusChangedById');
+    await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'REJECT',
+      note: 'STIR mos emas',
+      actorId: '901',
+    });
+    const resubmitted = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999203',
+      ownerUserId: '7201',
+      phone: '+998901117201',
+      contractVersion: '1.0',
+    });
+    expect(resubmitted).toMatchObject({
+      status: ShopStatus.PENDING,
+      directorName: null,
+    });
+    // qayta yuborish — holatni optovikning o‘zi o‘zgartirdi
+    await expect(wholesalers.get(own.id)).resolves.toMatchObject({
+      statusChangedById: '7201',
+    });
+  });
+
+  it('BE-25 (FE-25 §8): to‘xtatish — sabab majburiy (400 details[reason]); kim va qachon; o‘sha holat — tarix o‘zgarmaydi; sabab holatsiz — e’tiborsiz; qayta faollashtirish sababni tozalaydi', async () => {
+    const created = await wholesalers.create({
+      ...PROFILE,
+      tin: '305999211',
+      contractNumber: 'K-2026/211',
+      contractDate: '2026-11-20',
+    });
+    await expect(
+      detailsOf(
+        wholesalers.update(created.id, { status: ShopStatus.SUSPENDED }, '901'),
+      ),
+    ).resolves.toEqual({ status: 400, fields: ['reason'] });
+    await expect(
+      detailsOf(
+        wholesalers.update(
+          created.id,
+          { status: ShopStatus.SUSPENDED, reason: '   ' },
+          '901',
+        ),
+      ),
+    ).resolves.toEqual({ status: 400, fields: ['reason'] });
+    // DTO ni chetlab kelgan uzun sabab ustun chegarasiga (500) yetmay to‘xtaydi
+    await expect(
+      detailsOf(
+        wholesalers.update(
+          created.id,
+          { status: ShopStatus.SUSPENDED, reason: 'x'.repeat(501) },
+          '901',
+        ),
+      ),
+    ).resolves.toEqual({ status: 400, fields: ['reason'] });
+    await expect(wholesalers.get(created.id)).resolves.toMatchObject({
+      status: ShopStatus.ACTIVE,
+      statusChangedAt: created.statusChangedAt,
+    });
+    const suspended = await wholesalers.update(
+      created.id,
+      { status: ShopStatus.SUSPENDED, reason: ' Sertifikat muddati o‘tgan ' },
+      '901',
+    );
+    expect(suspended).toMatchObject({
+      status: ShopStatus.SUSPENDED,
+      suspendReason: 'Sertifikat muddati o‘tgan',
+      statusChangedById: '901',
+    });
+    expect(Date.parse(suspended.statusChangedAt!)).toBeGreaterThanOrEqual(
+      Date.parse(created.statusChangedAt!),
+    );
+    // takror o‘sha holat va holatsiz sabab — tarix va sabab o‘zgarmaydi
+    for (const dto of [
+      { status: ShopStatus.SUSPENDED, reason: 'boshqa sabab' },
+      { reason: 'holatsiz sabab' },
+    ] as const)
+      await expect(
+        wholesalers.update(created.id, { ...dto }, '902'),
+      ).resolves.toMatchObject({
+        suspendReason: 'Sertifikat muddati o‘tgan',
+        statusChangedById: '901',
+        statusChangedAt: suspended.statusChangedAt,
+      });
+    const resumed = await wholesalers.update(
+      created.id,
+      { status: ShopStatus.ACTIVE },
+      '903',
+    );
+    expect(resumed).toMatchObject({
+      status: ShopStatus.ACTIVE,
+      suspendReason: null,
+      statusChangedById: '903',
+    });
+    // PENDING ariza bu yo‘l bilan faollashmaydi — 409, sabab tekshiruvidan oldin
+    const pending = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999212',
+      ownerUserId: '7211',
+      phone: '+998901117211',
+      contractVersion: '1.0',
+    });
+    await expect(
+      wholesalers.update(pending.id, { status: ShopStatus.SUSPENDED }, '901'),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('BE-25 (FE-23 §2): hujjat so‘rash — izoh majburiy, holat PENDING qoladi, takror yangilaydi; yangi KYC hujjat yopadi; tasdiq tozalaydi va holat tarixini yozadi; PENDING bo‘lmasa — 409', async () => {
+    const own = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999221',
+      ownerUserId: '7221',
+      phone: '+998901117221',
+      contractVersion: '1.0',
+    });
+    for (const note of [undefined, '   '])
+      await expect(
+        detailsOf(
+          cabinet.review({
+            wholesalerId: own.id,
+            decision: 'REQUEST_DOCUMENTS',
+            note,
+            actorId: '901',
+          }),
+        ),
+      ).resolves.toEqual({ status: 400, fields: ['note'] });
+    await expect(
+      detailsOf(cabinet.review({ wholesalerId: own.id, decision: 'REJECT' })),
+    ).resolves.toEqual({ status: 400, fields: ['note'] });
+    const requested = await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'REQUEST_DOCUMENTS',
+      note: ' Guvohnomaning 2-beti ',
+      actorId: '901',
+    });
+    expect(requested).toMatchObject({
+      status: ShopStatus.PENDING,
+      documentRequest: { note: 'Guvohnomaning 2-beti' },
+      statusChangedAt: own.statusChangedAt,
+    });
+    const mine = await cabinet.me('7221');
+    expect(mine.documentRequest).toEqual(requested.documentRequest);
+    const again = await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'REQUEST_DOCUMENTS',
+      note: 'Litsenziya ham kerak',
+      actorId: '902',
+    });
+    expect(again.documentRequest!.note).toBe('Litsenziya ham kerak');
+    expect(Date.parse(again.documentRequest!.at)).toBeGreaterThanOrEqual(
+      Date.parse(requested.documentRequest!.at),
+    );
+    const [by] = (await ds.query(
+      'SELECT document_request_by::text AS by FROM catalog.shop WHERE id = $1',
+      [own.id],
+    )) as Array<{ by: string }>;
+    expect(by.by).toBe('902');
+    // optovik yangi KYC hujjat yukladi — so‘rov yopildi
+    await cabinet.addDocument({
+      ownerUserId: '7221',
+      kind: WholesalerDocumentKind.KYC,
+      objectKey: `private/wholesaler/${own.id}/00000000-0000-0000-0000-000000000221.pdf`,
+      fileName: 'guvohnoma-2.pdf',
+      contentType: 'application/pdf',
+      size: 2048,
+    });
+    await expect(cabinet.me('7221')).resolves.toMatchObject({
+      status: ShopStatus.PENDING,
+      documentRequest: null,
+    });
+    // yana so‘raldi, keyin tasdiq — so‘rov tozalanadi, kim va qachon yoziladi
+    await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'REQUEST_DOCUMENTS',
+      note: 'Yana bitta',
+      actorId: '901',
+    });
+    const approved = await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'APPROVE',
+      actorId: '903',
+    });
+    expect(approved).toMatchObject({
+      status: ShopStatus.ACTIVE,
+      documentRequest: null,
+      statusChangedById: '903',
+    });
+    expect(Date.parse(approved.statusChangedAt!)).toBeGreaterThanOrEqual(
+      Date.parse(own.statusChangedAt!),
+    );
+    // tasdiqlangan va admin kiritgan (elektron shartnomasiz) — 409
+    const legacy = await wholesalers.create({
+      ...PROFILE,
+      tin: '305999222',
+      contractNumber: 'K-2026/222',
+      contractDate: '2026-11-20',
+    });
+    for (const id of [own.id, legacy.id])
+      await expect(
+        cabinet.review({
+          wholesalerId: id,
+          decision: 'REQUEST_DOCUMENTS',
+          note: 'x',
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      cabinet.review({
+        wholesalerId: '999999',
+        decision: 'REQUEST_DOCUMENTS',
+        note: 'x',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    // rad etish ham kim va qachonni yozadi
+    const other = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999223',
+      ownerUserId: '7222',
+      phone: '+998901117222',
+      contractVersion: '1.0',
+    });
+    await expect(
+      cabinet.review({
+        wholesalerId: other.id,
+        decision: 'REJECT',
+        note: 'STIR topilmadi',
+        actorId: '904',
+      }),
+    ).resolves.toMatchObject({
+      status: ShopStatus.REJECTED,
+      statusChangedById: '904',
+    });
+  });
+
+  it('BE-25 (FE-23 §2): «Admin ko‘rgan» — birinchi ochish yoziladi, keyingisi o‘zgartirmaydi; boshqa optovik hujjati — 404', async () => {
+    const own = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999231',
+      ownerUserId: '7231',
+      phone: '+998901117231',
+      contractVersion: '1.0',
+    });
+    const other = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999232',
+      ownerUserId: '7232',
+      phone: '+998901117232',
+      contractVersion: '1.0',
+    });
+    const doc = await cabinet.addDocument({
+      ownerUserId: '7231',
+      kind: WholesalerDocumentKind.KYC,
+      objectKey: `private/wholesaler/${own.id}/00000000-0000-0000-0000-000000000231.pdf`,
+      fileName: 'guvohnoma.pdf',
+      contentType: 'application/pdf',
+      size: 1024,
+    });
+    expect(doc.reviewedAt).toBeNull();
+    await expect(
+      cabinet.markDocumentReviewed({
+        wholesalerId: other.id,
+        documentId: doc.id,
+        reviewerId: '901',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect((await cabinet.getDocument(doc.id)).reviewedAt).toBeNull();
+    const first = await cabinet.markDocumentReviewed({
+      wholesalerId: own.id,
+      documentId: doc.id,
+      reviewerId: '901',
+    });
+    expect(first.reviewedAt).toEqual(expect.any(String));
+    await expect(
+      cabinet.markDocumentReviewed({
+        wholesalerId: own.id,
+        documentId: doc.id,
+        reviewerId: '902',
+      }),
+    ).resolves.toMatchObject({ reviewedAt: first.reviewedAt });
+    const [row] = (await ds.query(
+      'SELECT reviewed_by::text AS by FROM catalog.wholesaler_document WHERE id = $1',
+      [doc.id],
+    )) as Array<{ by: string }>;
+    expect(row.by).toBe('901');
+    await expect(cabinet.listDocuments(own.id)).resolves.toEqual([
+      expect.objectContaining({ id: doc.id, reviewedAt: first.reviewedAt }),
+    ]);
+    // ko‘rib chiqish belgisi ichki: javobda kim ochgani yo‘q
+    expect(first).not.toHaveProperty('reviewedBy');
+    await expect(
+      cabinet.markDocumentReviewed({
+        wholesalerId: own.id,
+        documentId: 'abc',
+        reviewerId: '901',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('BE-25 (FE-23 §4): ro‘yxat filtrlari — yorliq, qidiruv (nom, shtrix-kod, SKU), kategoriya; sonlar yorliqsiz, arxiv «Hammasi» da yo‘q; boshqa optovik mahsuloti chiqmaydi', async () => {
+    await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999301',
+      ownerUserId: '7301',
+      phone: '+998901117301',
+      contractVersion: '1.0',
+    });
+    const categories = ds.getRepository(Category);
+    const catA = String(
+      (await categories.save({ name: 'Idishlar', slug: 'be25-filter-a' })).id,
+    );
+    const catB = String(
+      (await categories.save({ name: 'Termoslar', slug: 'be25-filter-b' })).id,
+    );
+    const make = async (
+      ownerUserId: string,
+      name: string,
+      status: ProductStatus,
+      extra: {
+        blocked?: boolean;
+        categoryId?: string;
+        deleted?: boolean;
+      } = {},
+    ) => {
+      const product = await cabinet.createProduct(ownerUserId, {
+        ...PRODUCT,
+        name,
+      });
+      await ds.query(
+        `UPDATE catalog.product SET status = $2, is_blocked = $3, category_id = $4, is_deleted = $5 WHERE id = $1`,
+        [
+          product.id,
+          status,
+          extra.blocked ?? false,
+          extra.categoryId ?? null,
+          extra.deleted ?? false,
+        ],
+      );
+      return String(product.id);
+    };
+    const pending = await make(
+      '7301',
+      'Termos 500 ml',
+      ProductStatus.PENDING_REVIEW,
+      { categoryId: catA },
+    );
+    const active = await make('7301', 'Choynak elektr', ProductStatus.ACTIVE, {
+      categoryId: catA,
+    });
+    const outOfStock = await make(
+      '7301',
+      'Termos 1 l',
+      ProductStatus.OUT_OF_STOCK,
+      { categoryId: catB },
+    );
+    const rejected = await make('7301', 'Krujka', ProductStatus.REJECTED);
+    const draft = await make('7301', 'Qoralama termos', ProductStatus.DRAFT);
+    const blockedActive = await make('7301', 'Blender', ProductStatus.ACTIVE, {
+      blocked: true,
+      categoryId: catA,
+    });
+    const blockedPending = await make(
+      '7301',
+      'Mikser s_5',
+      ProductStatus.PENDING_REVIEW,
+      { blocked: true },
+    );
+    // arxivdagi — to‘xtatilgan bo‘lsa ham «Arxiv»
+    const archived = await make('7301', 'Eski termos', ProductStatus.ARCHIVED, {
+      blocked: true,
+    });
+    const percent = await make(
+      '7301',
+      '50% chegirma idish',
+      ProductStatus.PENDING_REVIEW,
+    );
+    await make('7301', 'O‘chirilgan termos', ProductStatus.PENDING_REVIEW, {
+      deleted: true,
+    });
+    await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999302',
+      ownerUserId: '7302',
+      phone: '+998901117302',
+      contractVersion: '1.0',
+    });
+    await make('7302', 'Begona termos', ProductStatus.ACTIVE);
+    await ds.query(
+      `UPDATE catalog.product_variant SET sku = 'trm-500-XL' WHERE product_id = $1`,
+      [active],
+    );
+    await ds.query(
+      `UPDATE catalog.product_variant SET barcode = '4780000000017' WHERE product_id = $1`,
+      [rejected],
+    );
+    const ids = async (query: Record<string, unknown>, owner = '7301') =>
+      (await cabinet.listProducts(owner, query)).items.map((p) => String(p.id));
+
+    // yorliqsiz — avvalgidek hammasi, arxiv ham (frontend shu ro‘yxatdan nom oladi), yangisi tepada;
+    // «Hammasi» soni (counts.ALL) — arxivsiz; sonlar har kalit bilan
+    const all = await cabinet.listProducts('7301');
+    expect(all.items.map((p) => String(p.id))).toEqual([
+      percent,
+      archived,
+      blockedPending,
+      blockedActive,
+      draft,
+      rejected,
+      outOfStock,
+      active,
+      pending,
+    ]);
+    expect(all).toMatchObject({ total: 9, page: 1, limit: 20, totalPages: 1 });
+    expect(all.counts).toEqual({
+      ALL: 8,
+      PENDING_REVIEW: 2,
+      ACTIVE: 2,
+      REJECTED: 1,
+      BLOCKED: 2,
+      DRAFT: 1,
+      ARCHIVED: 1,
+    });
+
+    // yorliqlar: ACTIVE — qoldig‘i tugagan ham; BLOCKED — holatdan ustun; har birida to‘xtatilgan yo‘q
+    expect(await ids({ status: WholesalerProductTab.ACTIVE })).toEqual([
+      outOfStock,
+      active,
+    ]);
+    expect(await ids({ status: WholesalerProductTab.PENDING_REVIEW })).toEqual([
+      percent,
+      pending,
+    ]);
+    expect(await ids({ status: WholesalerProductTab.BLOCKED })).toEqual([
+      blockedPending,
+      blockedActive,
+    ]);
+    expect(await ids({ status: WholesalerProductTab.REJECTED })).toEqual([
+      rejected,
+    ]);
+    expect(await ids({ status: WholesalerProductTab.DRAFT })).toEqual([draft]);
+    expect(await ids({ status: WholesalerProductTab.ARCHIVED })).toEqual([
+      archived,
+    ]);
+    // yorliq sonlarni o‘zgartirmaydi
+    const tabbed = await cabinet.listProducts('7301', {
+      status: WholesalerProductTab.BLOCKED,
+    });
+    expect(tabbed.total).toBe(2);
+    expect(tabbed.counts).toEqual(all.counts);
+
+    // qidiruv: nom (qismi, katta-kichik harf), sonlar ham shu bo‘yicha
+    const termos = await cabinet.listProducts('7301', { q: '  TERMOS ' });
+    expect(termos.items.map((p) => String(p.id))).toEqual([
+      archived,
+      draft,
+      outOfStock,
+      pending,
+    ]);
+    expect(termos.counts).toEqual({
+      ALL: 3,
+      PENDING_REVIEW: 1,
+      ACTIVE: 1,
+      REJECTED: 0,
+      BLOCKED: 0,
+      DRAFT: 1,
+      ARCHIVED: 1,
+    });
+    expect(
+      await ids({ q: 'termos', status: WholesalerProductTab.ARCHIVED }),
+    ).toEqual([archived]);
+    // `%` va `_` — oddiy belgi (joker emas): aks holda «Termos 500 ml» ham chiqardi
+    expect(await ids({ q: '50%' })).toEqual([percent]);
+    expect(await ids({ q: 's_5' })).toEqual([blockedPending]);
+    // SKU (qismi) va shtrix-kod (faqat aniq)
+    expect(await ids({ q: 'TRM-500' })).toEqual([active]);
+    expect(await ids({ q: '4780000000017' })).toEqual([rejected]);
+    expect(await ids({ q: '478000' })).toEqual([]);
+    // bo‘sh qidiruv — filtrsiz
+    expect((await cabinet.listProducts('7301', { q: '   ' })).total).toBe(9);
+
+    // kategoriya — aynan; yorliq bilan birga
+    const inA = await cabinet.listProducts('7301', { categoryId: catA });
+    expect(inA.items.map((p) => String(p.id))).toEqual([
+      blockedActive,
+      active,
+      pending,
+    ]);
+    expect(inA.counts).toMatchObject({
+      ALL: 3,
+      PENDING_REVIEW: 1,
+      ACTIVE: 1,
+      BLOCKED: 1,
+      ARCHIVED: 0,
+    });
+    expect(
+      await ids({ categoryId: catA, status: WholesalerProductTab.ACTIVE }),
+    ).toEqual([active]);
+    expect(await ids({ categoryId: catB, q: 'choynak' })).toEqual([]);
+
+    // sahifalash
+    const second = await cabinet.listProducts('7301', { page: 2, limit: 3 });
+    expect(second).toMatchObject({
+      total: 9,
+      page: 2,
+      limit: 3,
+      totalPages: 3,
+    });
+    expect(second.items.map((p) => String(p.id))).toEqual([
+      blockedActive,
+      draft,
+      rejected,
+    ]);
+
+    // boshqa optovik: o‘z mahsuloti, sonlari alohida
+    expect(await ids({ q: 'begona' })).toEqual([]);
+    const other = await cabinet.listProducts('7302');
+    expect(other.total).toBe(1);
+    expect(other.counts).toMatchObject({
+      ALL: 1,
+      ACTIVE: 1,
+      PENDING_REVIEW: 0,
+    });
+
+    // noto‘g‘ri filtr (gateway DTO dan tashqari chaqiruv) — 400 `details`
+    for (const [query, field] of [
+      [{ status: 'SOLD' }, 'status'],
+      [{ q: 'x'.repeat(256) }, 'q'],
+      [{ categoryId: 'abc' }, 'categoryId'],
+      [{ categoryId: '0' }, 'categoryId'],
+    ] as const)
+      await expect(
+        cabinet.listProducts('7301', query as never),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: { details: [{ field, error: expect.any(String) }] },
+      });
+    // optovik yozuvi yo‘q — 404 (avvalgidek)
+    await expect(cabinet.listProducts('7309')).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('BE-25 (FE-23 §4, §7): listPrice — admin ro‘yxatidagi hisob; maxSalePrice — sotuvchi offeridagi (tasdiqsiz null); narx sozlamasi o‘qilmasa — null, ro‘yxat yiqilmaydi', async () => {
+    await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999311',
+      ownerUserId: '7311',
+      phone: '+998901117311',
+      contractVersion: '1.0',
+    });
+    const created = await cabinet.createProduct('7311', PRODUCT);
+    const id = String(created.id);
+    // tasdiqlanmagan — tavsiya narx, eng yuqori narx yo‘q
+    expect(created).toMatchObject({
+      listPrice: {
+        customer: expect.any(Number),
+        recommended: true,
+        delivery: expect.any(Number),
+        deliveryMode: DeliveryDisplayMode.PARTIAL,
+      },
+      maxSalePrice: null,
+    });
+    await products.adminUpdate(id, { affiliateFee: 65_000 });
+    const repo = ds.getRepository(Product);
+    const before = await cabinet.getProduct('7311', id);
+    expect(before.listPrice).toEqual(
+      pricing.listPrice(
+        await repo.findOneByOrFail({ id }),
+        await pricing.context(),
+      ),
+    );
+    expect(before.maxSalePrice).toBeNull();
+
+    // admin narxni tasdiqladi — mijoz narxi tasdiqlangan, eng yuqori narx sotuvchi offeridagi bilan bir xil
+    await pricing.decide(id, '1', { price: before.listPrice!.customer });
+    const approved = await repo.findOneByOrFail({ id });
+    const ctx = await pricing.context();
+    const card = await cabinet.getProduct('7311', id);
+    expect(card.listPrice).toEqual(pricing.listPrice(approved, ctx));
+    expect(card.listPrice).toMatchObject({
+      customer: before.listPrice!.customer,
+      recommended: false,
+    });
+    expect(card.maxSalePrice).toBe(
+      pricing.offerPricing(approved, ctx).maxSalePrice,
+    );
+    expect(card.maxSalePrice).toBeGreaterThanOrEqual(
+      before.listPrice!.customer,
+    );
+    const listed = (await cabinet.listProducts('7311')).items[0];
+    expect(listed.listPrice).toEqual(card.listPrice);
+    expect(listed.maxSalePrice).toBe(card.maxSalePrice);
+    // ichki sozlama, tarif, bozor narxi va xodim ID lari yo‘q
+    for (const key of [
+      'params',
+      'tariff',
+      'marketTotal',
+      'marketSource',
+      'marketCheckedAt',
+      'statusChangedById',
+      'createdById',
+    ]) {
+      expect(card).not.toHaveProperty(key);
+      expect(listed).not.toHaveProperty(key);
+    }
+    expect(Object.keys(card.listPrice!).sort()).toEqual(
+      ['customer', 'deliveryMode', 'delivery', 'recommended'].sort(),
+    );
+
+    // sozlama bir so‘rovga bir marta o‘qiladi
+    await cabinet.createProduct('7311', { ...PRODUCT, name: 'Termos 2 l' });
+    const contextSpy = jest.spyOn(pricing, 'context');
+    expect((await cabinet.listProducts('7311')).items).toHaveLength(2);
+    expect(contextSpy).toHaveBeenCalledTimes(1);
+    contextSpy.mockRestore();
+
+    // sozlama o‘qilmadi — narx maydonlari null, ro‘yxat va karta baribir
+    const failing = jest
+      .spyOn(pricing, 'context')
+      .mockRejectedValue(new Error('sozlama yo‘q'));
+    const soft = await cabinet.listProducts('7311');
+    expect(soft.total).toBe(2);
+    for (const item of soft.items)
+      expect(item).toMatchObject({ listPrice: null, maxSalePrice: null });
+    await expect(cabinet.getProduct('7311', id)).resolves.toMatchObject({
+      listPrice: null,
+      maxSalePrice: null,
+    });
+    failing.mockRestore();
+    // bitta mahsulotning eng yuqori narxi hisoblanmadi — faqat u null, mijoz narxi va boshqa qatorlar joyida
+    const offerPricing = pricing.offerPricing.bind(pricing);
+    const broken = jest
+      .spyOn(pricing, 'offerPricing')
+      .mockImplementation((product, context) => {
+        if (String(product.id) === id) throw new Error('hisoblanmadi');
+        return offerPricing(product, context);
+      });
+    const partial = (await cabinet.listProducts('7311')).items;
+    expect(partial).toHaveLength(2);
+    expect(partial[1]).toMatchObject({
+      id: approved.id,
+      maxSalePrice: null,
+      listPrice: card.listPrice,
+    });
+    expect(partial[0].listPrice).not.toBeNull();
+    expect(broken).toHaveBeenCalledTimes(2);
+    broken.mockRestore();
+  });
+
+  it('BE-25 (FE-23 §4, FE-12 §1): holat tarixi — yaratishda yuborilgan vaqt va rol; tasdiq, to‘xtatish, yashirish, qayta yoqish, rad — vaqt va kim; oddiy tahrir yozmaydi; kabinetda xodim ID si yo‘q', async () => {
+    const own = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999321',
+      ownerUserId: '7321',
+      phone: '+998901117321',
+      contractVersion: '1.0',
+    });
+    await cabinet.review({
+      wholesalerId: own.id,
+      decision: 'APPROVE',
+      actorId: '1',
+    });
+    const created = await cabinet.createProduct('7321', PRODUCT);
+    const id = String(created.id);
+    expect(created).toMatchObject({
+      createdByRole: Role.WHOLESALER,
+      submittedAt: expect.any(Date),
+      statusChangedAt: expect.any(Date),
+    });
+    expect(created).not.toHaveProperty('createdById');
+    expect(created).not.toHaveProperty('statusChangedById');
+    const history = async () =>
+      (
+        (await ds.query(
+          `SELECT created_by::text AS "createdBy", created_by_role AS "createdByRole",
+                  status_changed_by::text AS "changedBy", status_changed_at AS "changedAt",
+                  submitted_at AS "submittedAt"
+             FROM catalog.product WHERE id = $1`,
+          [id],
+        )) as Array<{
+          createdBy: string | null;
+          createdByRole: string | null;
+          changedBy: string | null;
+          changedAt: Date;
+          submittedAt: Date | null;
+        }>
+      )[0];
+    const initial = await history();
+    expect(initial).toMatchObject({
+      createdBy: '7321',
+      createdByRole: Role.WHOLESALER,
+      changedBy: null,
+    });
+    expect(initial.submittedAt).toEqual(initial.changedAt);
+
+    // oddiy tahrir — holat vaqti o‘zgarmaydi
+    await products.adminUpdate(id, {
+      affiliateFee: 65_000,
+      mxikCode: '08517001001000000',
+      packageCode: '1500012',
+    });
+    expect(await history()).toEqual(initial);
+
+    const stamps: Array<[string, () => Promise<unknown>, string | null]> = [
+      ['tasdiq', () => products.adminApprove(id, '901'), '901'],
+      ['to‘xtatish', () => products.adminSuspend(id, '902'), '902'],
+      // ID siz (tizim) — kim null
+      ['qayta yoqish', () => products.adminReactivate(id), null],
+      [
+        'yashirish',
+        () => products.adminHide(id, 'Sertifikat muddati tugagan', '903'),
+        '903',
+      ],
+      ['qayta yoqish', () => products.adminReactivate(id, '904'), '904'],
+      ['rad', () => products.adminReject(id, 'Rasm sifatsiz', '905'), '905'],
+    ];
+    let previous = initial.changedAt;
+    for (const [step, act, by] of stamps) {
+      await act();
+      const row = await history();
+      expect({ step, by: row.changedBy }).toEqual({ step, by });
+      expect(row.changedAt.getTime()).toBeGreaterThan(previous.getTime());
+      // yuborilgan vaqt va kiritgan — o‘zgarmaydi
+      expect(row.submittedAt).toEqual(initial.submittedAt);
+      expect(row.createdBy).toBe('7321');
+      previous = row.changedAt;
+      if (step === 'yashirish')
+        await expect(cabinet.getProduct('7321', id)).resolves.toMatchObject({
+          isBlocked: true,
+          blockReason: 'Sertifikat muddati tugagan',
+          statusChangedAt: row.changedAt,
+        });
+    }
+    // 409 — tarix yozilmaydi
+    await expect(products.adminReject(id, 'Yana', '906')).rejects.toMatchObject(
+      {
+        status: 409,
+      },
+    );
+    expect((await history()).changedBy).toBe('905');
+
+    // kabinet: vaqtlar va rol bor, xodim ID si yo‘q; admin kartasi va ro‘yxatida — ID lar
+    const card = await cabinet.getProduct('7321', id);
+    expect(card).toMatchObject({
+      status: ProductStatus.REJECTED,
+      statusChangedAt: previous,
+      submittedAt: initial.submittedAt,
+      createdByRole: Role.WHOLESALER,
+    });
+    expect(card).not.toHaveProperty('statusChangedById');
+    expect(card).not.toHaveProperty('createdById');
+    await expect(products.adminGet(id)).resolves.toMatchObject({
+      statusChangedById: '905',
+      createdById: '7321',
+      createdByRole: Role.WHOLESALER,
+    });
+
+    // admin kiritgani — rol JWT dan
+    const byAdmin = await products.adminCreate(
+      own.id,
+      { ...PRODUCT, name: 'Admin termosi', wholesalerId: own.id },
+      { id: '900', role: Role.ADMIN },
+    );
+    const adminPage = await products.adminList(
+      Object.assign(new AdminProductsQueryDto(), { shopId: own.id }),
+    );
+    expect(
+      adminPage.items.find((p) => String(p.id) === String(byAdmin.id)),
+    ).toMatchObject({
+      createdById: '900',
+      createdByRole: Role.ADMIN,
+      statusChangedById: null,
+    });
+    const listed = await cabinet.listProducts('7321');
+    const mine = listed.items.find((p) => String(p.id) === String(byAdmin.id));
+    expect(mine).toMatchObject({ createdByRole: Role.ADMIN });
+    for (const item of listed.items) {
+      expect(item).not.toHaveProperty('createdById');
+      expect(item).not.toHaveProperty('statusChangedById');
+    }
   });
 
   it('shartnoma PDF: rekvizitlar va qabul qilingan versiya matni (kirill ham)', async () => {

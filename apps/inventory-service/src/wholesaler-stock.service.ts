@@ -1,13 +1,48 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+  AttentionVariant,
   InboundShipmentStatus,
+  LOT_EXPIRY_WARNING_DAYS,
+  LOT_MIN_SHELF_DAYS,
+  ReservationStatus,
   StockMovementType,
+  WarehouseOwnerType,
+  WHOLESALER_LOTS_LIMIT,
+  WHOLESALER_RESERVED_ORDERS_LIMIT,
+  WholesalerLotStatus,
   WholesalerSoldUnit,
+  WholesalerStockLotDto,
+  WholesalerStockReservedOrdersDto,
   WholesalerStockRowDto,
   WholesalerStockTotals,
 } from '@app/common';
-import { blockedByVariant } from './stock-lots';
+import { shipmentNumber } from './inbound.service';
+import { blockedByVariant, TODAY_SQL } from './stock-lots';
+import { orderNumber } from './wholesaler-attention.service';
+
+const ID = /^[1-9]\d{0,18}$/;
+
+interface LotLineRow {
+  id: string;
+  shipmentId: string;
+  productId: string;
+  productName: string;
+  variantId: string;
+  batch: string | null;
+  receivedAt: Date;
+  declared: number;
+  received: number;
+  defective: number;
+  cell: string | null;
+  stockLotId: string | null;
+  lotQuantity: number | null;
+  expiryDate: string | null;
+  saleUntil: string | null;
+  daysLeft: number | null;
+  saleDaysLeft: number | null;
+  blocked: boolean | null;
+}
 
 type VariantRef = Pick<
   WholesalerStockRowDto,
@@ -174,6 +209,196 @@ export class WholesalerStockService {
       keys.map((key) => [key, sum(items.map((item) => item[key]))]),
     ) as WholesalerStockTotals;
     return { items, totals };
+  }
+
+  /**
+   * BE-25 (FE-23 §8): partiya = `RECEIVED` / `DISCREPANCY` postavkaning qatori (yangisi tepada, 500 tagacha). Qoldiq:
+   * muddatli qator — ombor partiyasining o‘zi (`stock_lot`, chiqim FEFO bilan kamaytiradi); muddatsiz — SKU ning HQ
+   * qoldig‘idan muddatli partiyalar ayirilib, eng yangi qatorlarga taqsimlanadi (har biri ≤ kelgan − brak): chiqim eski
+   * partiyadan boshlanadi, yangisida qoldiq qoladi. `WITHDRAWN` — band qilishni to‘sadigan shart (`blockedByVariant`)
+   * bilan bir xil. Holat faqat ombor sotuvi bo‘yicha, katalog holatisiz [taklif].
+   */
+  async lots(input: {
+    wholesalerId: string;
+    productId?: string | null;
+  }): Promise<{ items: WholesalerStockLotDto[] }> {
+    const wholesalerId = String(input?.wholesalerId ?? '');
+    if (!ID.test(wholesalerId))
+      throw new BadRequestException('Optovik ID si noto‘g‘ri');
+    const productId =
+      input?.productId === undefined || input?.productId === null
+        ? null
+        : String(input.productId);
+    if (productId !== null && !ID.test(productId))
+      throw new BadRequestException({
+        message: 'productId musbat son bo‘lishi kerak',
+        details: [
+          { field: 'productId', error: 'productId musbat son bo‘lishi kerak' },
+        ],
+      });
+    const lines = (await this.dataSource.query(
+      `SELECT i.id::text, i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId",
+              i.product_name AS "productName", i.variant_id::text AS "variantId", i.batch,
+              s.received_at AS "receivedAt", i.declared_qty AS declared,
+              COALESCE(i.received_qty, 0) AS received, COALESCE(i.defective_qty, 0) AS defective, i.cell,
+              l.id::text AS "stockLotId", l.quantity AS "lotQuantity",
+              to_char(COALESCE(l.expiry_date, i.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
+              to_char(COALESCE(l.sellable_until, i.expiry_date - $4::int), 'YYYY-MM-DD') AS "saleUntil",
+              (COALESCE(l.expiry_date, i.expiry_date) - ${TODAY_SQL})::int AS "daysLeft",
+              (COALESCE(l.sellable_until, i.expiry_date - $4::int) - ${TODAY_SQL})::int AS "saleDaysLeft",
+              l.sellable_until < ${TODAY_SQL} AS blocked
+         FROM inventory.inbound_shipment_item i
+         JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
+         LEFT JOIN inventory.stock_lot l ON l.shipment_item_id = i.id
+        WHERE s.wholesaler_id = $1 AND s.status = ANY($2::text[])
+          AND ($3::bigint IS NULL OR i.product_id = $3::bigint)
+        ORDER BY s.received_at DESC, i.id DESC
+        LIMIT $5`,
+      [
+        wholesalerId,
+        [InboundShipmentStatus.RECEIVED, InboundShipmentStatus.DISCREPANCY],
+        productId,
+        LOT_MIN_SHELF_DAYS,
+        WHOLESALER_LOTS_LIMIT,
+      ],
+    )) as LotLineRow[];
+    const pool = await this.untrackedStock(
+      lines.filter((line) => !line.stockLotId).map((line) => line.variantId),
+    );
+    return {
+      items: lines.map((line) => {
+        const accepted = Math.max(
+          0,
+          Number(line.received) - Number(line.defective),
+        );
+        let onHand: number;
+        if (line.stockLotId) onHand = Math.max(0, Number(line.lotQuantity));
+        else {
+          // eng yangi qatordan boshlab (so‘rov tartibi) — eskisi avval sotilgan
+          const left = pool.get(line.variantId) ?? 0;
+          onHand = Math.min(accepted, left);
+          pool.set(line.variantId, left - onHand);
+        }
+        const status =
+          onHand === 0
+            ? WholesalerLotStatus.EMPTY
+            : line.stockLotId && line.blocked
+              ? WholesalerLotStatus.WITHDRAWN
+              : WholesalerLotStatus.ON_SALE;
+        return {
+          id: line.id,
+          number: shipmentNumber(line.shipmentId),
+          stockLotId: line.stockLotId,
+          batch: line.batch,
+          shipmentId: line.shipmentId,
+          productId: line.productId,
+          productName: line.productName,
+          receivedAt: line.receivedAt,
+          declared: Number(line.declared),
+          received: Number(line.received),
+          defective: Number(line.defective),
+          onHand,
+          status,
+          expiryDate: line.expiryDate,
+          daysLeft: line.daysLeft === null ? null : Number(line.daysLeft),
+          saleUntil: line.saleUntil,
+          cell: line.cell,
+          expiryWarning:
+            status === WholesalerLotStatus.ON_SALE &&
+            line.saleDaysLeft !== null &&
+            Number(line.saleDaysLeft) <= LOT_EXPIRY_WARNING_DAYS,
+        };
+      }),
+    };
+  }
+
+  /**
+   * BE-25 (FE-23 §9): bandni ushlab turgan buyurtmalar — `HELD` band, qatorida shu optovik varianti (o‘chirilgan
+   * mahsulotniki ham; panel `reserved` bilan bir manba — hamma ombor). Mahsulot bo‘yicha, bir buyurtma bir marta
+   * (mahsulotning ikki varianti bo‘lsa ham), yangisi tepada, 20 tagacha [taklif]; raqam — `L-<buyurtma>`.
+   */
+  async reservedOrders(input: {
+    wholesalerId: string;
+    variants: AttentionVariant[];
+  }): Promise<{ items: WholesalerStockReservedOrdersDto[] }> {
+    const wholesalerId = String(input?.wholesalerId ?? '');
+    if (!ID.test(wholesalerId))
+      throw new BadRequestException({
+        message: 'Optovik ID si noto‘g‘ri',
+        details: [{ field: 'wholesalerId', error: 'Optovik ID si noto‘g‘ri' }],
+      });
+    const variants = (
+      Array.isArray(input?.variants) ? input.variants : []
+    ).filter(
+      (v) =>
+        String(v?.wholesalerId ?? '') === wholesalerId &&
+        ID.test(String(v?.variantId ?? '')) &&
+        ID.test(String(v?.productId ?? '')),
+    );
+    if (!variants.length) return { items: [] };
+    const rows = (await this.dataSource.query(
+      `WITH v AS (
+         SELECT * FROM unnest($1::bigint[], $2::bigint[]) AS v(variant_id, product_id)
+       ), held AS (
+         SELECT v.product_id, r.id, r.order_ref, r.created_at
+           FROM inventory.reservation r
+           JOIN inventory.reservation_item ri ON ri.reservation_id = r.id
+           JOIN v ON v.variant_id = ri.variant_id
+          WHERE r.status = $3 AND ri.quantity > 0
+          GROUP BY v.product_id, r.id
+       ), ranked AS (
+         SELECT product_id, order_ref,
+                ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY created_at DESC, id DESC) AS n
+           FROM held
+       )
+       SELECT product_id::text AS "productId", order_ref::text AS "orderRef"
+         FROM ranked
+        WHERE n <= $4
+        ORDER BY product_id, n`,
+      [
+        variants.map((v) => String(v.variantId)),
+        variants.map((v) => String(v.productId)),
+        ReservationStatus.HELD,
+        WHOLESALER_RESERVED_ORDERS_LIMIT,
+      ],
+    )) as Array<{ productId: string; orderRef: string }>;
+    const byProduct = new Map<string, string[]>();
+    for (const row of rows)
+      byProduct.set(row.productId, [
+        ...(byProduct.get(row.productId) ?? []),
+        orderNumber(row.orderRef),
+      ]);
+    return {
+      items: [...byProduct].map(([productId, orders]) => ({
+        productId,
+        orders,
+      })),
+    };
+  }
+
+  /** Muddatsiz qatorlarga taqsimlanadigan qoldiq: HQ `quantity_on_hand` − shu SKU partiyalari (variant bo‘yicha). */
+  private async untrackedStock(
+    variantIds: string[],
+  ): Promise<Map<string, number>> {
+    const result = new Map<string, number>();
+    const ids = [...new Set(variantIds)];
+    if (!ids.length) return result;
+    const rows = (await this.dataSource.query(
+      `SELECT s.variant_id::text AS "variantId",
+              s.quantity_on_hand - COALESCE((
+                SELECT SUM(l.quantity) FROM inventory.stock_lot l
+                 WHERE l.variant_id = s.variant_id AND l.warehouse_id = s.warehouse_id
+                   AND l.quantity > 0), 0) AS free
+         FROM inventory.stock s
+        WHERE s.variant_id = ANY($1::bigint[])
+          AND s.warehouse_id = (SELECT w.id FROM inventory.warehouse w
+                                 WHERE w.owner_type = $2 AND w.is_deleted = FALSE AND w.is_active = TRUE
+                                 LIMIT 1)`,
+      [ids, WarehouseOwnerType.HQ],
+    )) as Array<{ variantId: string; free: number }>;
+    for (const row of rows)
+      result.set(row.variantId, Math.max(0, Number(row.free)));
+    return result;
   }
 }
 

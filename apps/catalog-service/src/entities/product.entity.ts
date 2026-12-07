@@ -12,6 +12,7 @@ import {
   numericTransformer,
   PriceStatus,
   ProductStatus,
+  Role,
 } from '@app/common';
 import { Category } from './category.entity';
 import { ProductVariant } from './product-variant.entity';
@@ -21,6 +22,7 @@ import { Shop } from './shop.entity';
 // BE-07: slug global unikal (sotuvchi sahifasi va offerlar bitta katalogda)
 @Index('uq_catalog_product_slug', ['slug'], { unique: true })
 @Index('idx_catalog_product_category_id', ['categoryId'])
+@Index('idx_catalog_product_shop_id', ['shopId'])
 export class Product extends BaseEntity {
   @Column({ name: 'shop_id', type: 'bigint' })
   shopId: string;
@@ -85,6 +87,44 @@ export class Product extends BaseEntity {
     default: ProductStatus.PENDING_REVIEW,
   })
   status: ProductStatus;
+
+  /**
+   * BE-25 (FE-23 §4, FE-12 §1): moderatsiyaga yuborilgan vaqt — `PENDING_REVIEW` ga kirganda (hozir yaratilganda);
+   * qoralamada — null.
+   */
+  @Column({ name: 'submitted_at', type: 'timestamptz', nullable: true })
+  submittedAt: Date | null;
+
+  /**
+   * BE-25: holat yoki to‘xtatish (`isBlocked`) oxirgi o‘zgargan vaqt (`markStatusChanged`); oddiy tahrirda o‘zgarmaydi.
+   */
+  @Column({ name: 'status_changed_at', type: 'timestamptz', nullable: true })
+  statusChangedAt: Date | null;
+
+  /**
+   * Kim o‘zgartirgan (foydalanuvchi ID; tizim yoki yaratish — null). `select: false` — xodim ID si ochiq javoblarga
+   * chiqmaydi, faqat admin ro‘yxati va kartasi o‘qiydi.
+   */
+  @Column({
+    name: 'status_changed_by',
+    type: 'bigint',
+    nullable: true,
+    select: false,
+  })
+  statusChangedById: string | null;
+
+  /** BE-25 (FE-25 §9): kiritgan foydalanuvchi (eski yozuvlarda — null); `select: false` — yuqoridagi kabi. */
+  @Column({ name: 'created_by', type: 'bigint', nullable: true, select: false })
+  createdById: string | null;
+
+  /** BE-25 (FE-23 §4): kiritgan foydalanuvchi roli — optovikning o‘zi (`WHOLESALER`) yoki xodim. */
+  @Column({
+    name: 'created_by_role',
+    type: 'varchar',
+    length: 20,
+    nullable: true,
+  })
+  createdByRole: Role | null;
 
   /** Admin rad etgan sabab (`REJECTED`). */
   @Column({ name: 'moderation_note', type: 'text', nullable: true })

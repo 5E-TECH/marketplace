@@ -33,6 +33,12 @@ export enum InboundShipmentStatus {
 /** TZ OMB-3: yaroqlilik muddatiga shundan kam qolgan tovar sotuvga chiqmaydi. */
 export const LOT_MIN_SHELF_DAYS = 60;
 
+/**
+ * BE-25 (FE-23 §8 `expiryWarning`): sotuvdagi partiyaning sotuvdan chiqishiga shuncha kun (va kamroq) qolsa — optovik
+ * kabinetida ogohlantirish [taklif: FE-23 ochiq savol 4, ega savoli 87 — TZ da yo‘q].
+ */
+export const LOT_EXPIRY_WARNING_DAYS = 14;
+
 export const INBOUND_RPC = {
   DECLARE: 'inventory.inbound.declare',
   LIST: 'inventory.inbound.list',
@@ -394,7 +400,13 @@ export class InboundShipmentDto {
   })
   note: string | null;
   @ApiProperty({ example: '3' }) declaredBy: string;
-  @ApiPropertyOptional({ nullable: true, type: String, example: 'Nodira K.' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    example: 'Nodira K.',
+    description:
+      'Xodimlar panelida — to‘liq ism; optovik kabinetida doim null (kim kiritgani — `declaredByRole`)',
+  })
   declaredByName?: string | null;
   @ApiPropertyOptional({
     nullable: true,
@@ -405,7 +417,13 @@ export class InboundShipmentDto {
   declaredByRole?: Role | null;
   @ApiPropertyOptional({ type: String, nullable: true, example: '5' })
   receivedBy: string | null;
-  @ApiPropertyOptional({ nullable: true, type: String, example: 'Jasur T.' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    example: 'Jasur T.',
+    description:
+      'Xodimlar panelida — to‘liq ism; optovik kabinetida — qisqa ism («Jasur T.», qabul aktidagi kabi) [taklif]',
+  })
   receivedByName?: string | null;
   @ApiPropertyOptional({
     type: String,
@@ -442,7 +460,8 @@ export class InboundShipmentDto {
     nullable: true,
     type: String,
     example: 'Nodira K.',
-    description: 'Faqat xodimlar panelida',
+    description:
+      'Xodimlar panelida — to‘liq ism; optovik kabinetida — xodim bosgan bo‘lsa qisqa ism [taklif], optovikning o‘zi — null',
   })
   inTransitByName?: string | null;
   @ApiPropertyOptional({
@@ -460,6 +479,15 @@ export class InboundShipmentDto {
     example: 'Mahsulot ishlab chiqaruvchida tugadi',
   })
   cancelReason?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2026-12-01T06:40:00.000Z',
+    description:
+      'BE-25 (FE-23 §6.6): qabul akti tuzilgan payt — `RECEIVED`, `DISCREPANCY` da `receivedAt` (akt qabul yakunida tuziladi), qolganida null',
+  })
+  actAt?: Date | null;
   @ApiProperty({ type: [InboundShipmentItemDto] })
   items: InboundShipmentItemDto[];
   @ApiProperty({ example: '2026-11-28T10:05:00.000Z' }) createdAt: Date;

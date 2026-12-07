@@ -171,6 +171,34 @@ describe('AdminShopService (C1.7)', () => {
     });
   });
 
+  it('BE-25 (FE-23 §1): eski do‘kon yo‘llari ham holat vaqtini yozadi (kim — null, sabab yo‘q)', async () => {
+    const before = Date.now();
+    for (const [status, act] of [
+      [ShopStatus.ACTIVE, (s: AdminShopService) => s.adminSuspend('9')],
+      [ShopStatus.SUSPENDED, (s: AdminShopService) => s.adminActivate('9')],
+      [ShopStatus.PENDING, (s: AdminShopService) => s.adminApprove('9')],
+      [ShopStatus.PENDING, (s: AdminShopService) => s.adminReject('9', 'x')],
+    ] as const) {
+      const { service } = makeService({
+        id: '9',
+        status,
+        statusChangedBy: '77',
+        suspendReason: 'eski',
+      });
+      const saved = await act(service);
+      expect(saved.statusChangedAt!.getTime()).toBeGreaterThanOrEqual(before);
+      expect(saved).toMatchObject({
+        statusChangedBy: null,
+        suspendReason: null,
+      });
+    }
+    // o‘zgarmagan holat (idempotent tasdiq) — vaqt yozilmaydi
+    const same = makeService({ id: '9', status: ShopStatus.ACTIVE });
+    await expect(same.service.adminApprove('9')).resolves.not.toHaveProperty(
+      'statusChangedAt',
+    );
+  });
+
   it('C1.32 TC4: PENDING do‘konni suspend qilish 409', async () => {
     const { service, shops } = makeService({
       id: '9',

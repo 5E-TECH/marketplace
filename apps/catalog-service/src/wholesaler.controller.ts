@@ -5,7 +5,7 @@ import {
   CATALOG_WHOLESALER_PAYMENT_DETAILS,
   CreateWholesalerDto,
   RpcHttpExceptionFilter,
-  UpdateWholesalerDto,
+  UpdateWholesalerInput,
 } from '@app/common';
 import { WholesalerService } from './wholesaler.service';
 
@@ -37,7 +37,11 @@ export class WholesalerController {
   }
 
   @MessagePattern({ cmd: 'catalog.wholesaler.admin-update' })
-  update(@Payload() data: { id: string; dto: UpdateWholesalerDto }) {
-    return this.wholesalers.update(String(data.id), data.dto);
+  update(@Payload() data: UpdateWholesalerInput) {
+    return this.wholesalers.update(
+      String(data.id),
+      data.dto,
+      data.actorId ?? null,
+    );
   }
 }

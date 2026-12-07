@@ -1,4 +1,14 @@
-import { ProductStatus } from '@app/common';
+import {
+  DeliveryDisplayMode,
+  ProductStatus,
+  Role,
+  WholesalerDefectOrigin,
+  WholesalerLotStatus,
+  WholesalerProductCounts,
+  WholesalerStockDefectsDto,
+  WholesalerStockInProgressDto,
+  WholesalerStockLotsDto,
+} from '@app/common';
 import { ADMIN_PRODUCTS_PAGE_EXAMPLE } from '../admin/admin-m1.examples';
 
 /**
@@ -18,6 +28,10 @@ const {
   ...ADMIN_PRODUCT_ROW
 } = ADMIN_PRODUCTS_PAGE_EXAMPLE.items[0];
 
+/**
+ * BE-25 (FE-23 §4, §7): holat vaqtlari, kim kiritgani (faqat rol — xodim ID si va ismi yo‘q), mijoz narxi (admin
+ * ro‘yxatidagi `listPrice` bilan bir xil) va sotuvchi qo‘ya oladigan eng yuqori narx (joriy tasdiq bo‘lmasa — null).
+ */
 export const WHOLESALER_PRODUCT_EXAMPLE = {
   ...ADMIN_PRODUCT_ROW,
   status: ProductStatus.PENDING_REVIEW,
@@ -31,7 +45,28 @@ export const WHOLESALER_PRODUCT_EXAMPLE = {
   affiliateFee: null,
   approvedPrice: null,
   priceStatus: null,
+  submittedAt: ADMIN_PRODUCT_ROW.createdAt,
+  statusChangedAt: ADMIN_PRODUCT_ROW.createdAt,
+  createdByRole: Role.WHOLESALER,
   updatedAt: ADMIN_PRODUCT_ROW.createdAt,
+  // tasdiqlanmagan — tavsiya narx (`recommended: true`)
+  listPrice: {
+    customer: 251000,
+    recommended: true,
+    delivery: 30000,
+    deliveryMode: DeliveryDisplayMode.PARTIAL,
+  },
+  maxSalePrice: null,
+};
+
+export const WHOLESALER_PRODUCT_COUNTS_EXAMPLE: WholesalerProductCounts = {
+  ALL: 1,
+  PENDING_REVIEW: 1,
+  ACTIVE: 0,
+  REJECTED: 0,
+  BLOCKED: 0,
+  DRAFT: 0,
+  ARCHIVED: 0,
 };
 
 export const WHOLESALER_PRODUCTS_PAGE_EXAMPLE = {
@@ -40,4 +75,98 @@ export const WHOLESALER_PRODUCTS_PAGE_EXAMPLE = {
   page: 1,
   limit: 20,
   totalPages: 1,
+  counts: WHOLESALER_PRODUCT_COUNTS_EXAMPLE,
 };
+
+/**
+ * BE-25 (FE-23 §8): partiyalar — muddatli (sotuvdan chiqqan) va muddatsiz qator. `id` — postavka qatori, `number` —
+ * postavka raqami, `stockLotId` — admin «Muddat» ro‘yxatidagi partiya ID si (muddatsizda null).
+ */
+export const WHOLESALER_STOCK_LOTS_EXAMPLE: WholesalerStockLotsDto = {
+  items: [
+    {
+      id: '348',
+      number: 'PS-000120',
+      stockLotId: '31',
+      batch: 'P-2026-11',
+      shipmentId: '120',
+      productId: '511',
+      productName: 'Vitamin kompleksi',
+      receivedAt: new Date('2026-10-05T06:40:00.000Z'),
+      declared: 60,
+      received: 60,
+      defective: 0,
+      onHand: 60,
+      status: WholesalerLotStatus.WITHDRAWN,
+      expiryDate: '2027-02-02',
+      daysLeft: 57,
+      saleUntil: '2026-12-04',
+      cell: 'D-01-2',
+      expiryWarning: false,
+    },
+    {
+      id: '301',
+      number: 'PS-000098',
+      stockLotId: null,
+      batch: null,
+      shipmentId: '98',
+      productId: '503',
+      productName: 'Bolalar termos shishasi',
+      receivedAt: new Date('2026-09-12T05:10:00.000Z'),
+      declared: 100,
+      received: 100,
+      defective: 2,
+      onHand: 41,
+      status: WholesalerLotStatus.ON_SALE,
+      expiryDate: null,
+      daysLeft: null,
+      saleUntil: null,
+      cell: 'B-02-1',
+      expiryWarning: false,
+    },
+  ],
+};
+
+/** BE-25 (FE-23 §9): brak — qabuldagi va qaytgan posilkadagi; `returnAct` hozir doim null (OMB-6 — M2). */
+export const WHOLESALER_STOCK_DEFECTS_EXAMPLE: WholesalerStockDefectsDto = {
+  items: [
+    {
+      id: 'RET-41',
+      productId: '502',
+      productName: 'Elektr choynak',
+      quantity: 1,
+      origin: WholesalerDefectOrigin.RETURN,
+      shipmentId: null,
+      shipmentNumber: null,
+      orderNumber: 'L-1284',
+      act: { id: 'BA-001284', number: 'BA-001284' },
+      at: new Date('2026-12-06T06:05:00.000Z'),
+      comment: 'Qadog‘i ezilgan',
+    },
+    {
+      id: 'RCV-301',
+      productId: '503',
+      productName: 'Bolalar termos shishasi',
+      quantity: 2,
+      origin: WholesalerDefectOrigin.RECEIVING,
+      shipmentId: '98',
+      shipmentNumber: 'PS-000098',
+      orderNumber: null,
+      act: null,
+      at: new Date('2026-09-12T05:10:00.000Z'),
+      comment: '2 ta shishaning qopqog‘i singan',
+    },
+  ],
+  returnAct: null,
+};
+
+/** BE-25 (FE-23 §9): jarayonda — `receiving` hozir doim bo‘sh (ombor sanash jarayonini saqlamaydi). */
+export const WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE: WholesalerStockInProgressDto =
+  {
+    returning: [
+      { productId: '501', sorting: 3, atCourier: 2 },
+      { productId: '503', sorting: 1, atCourier: 0 },
+    ],
+    receiving: [],
+    reservedOrders: [{ productId: '504', orders: ['L-1232', 'L-1219'] }],
+  };

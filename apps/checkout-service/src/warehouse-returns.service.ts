@@ -1,6 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { LeadOrderStatus, WarehouseReturnView } from '@app/common';
+import {
+  LeadOrderStatus,
+  WarehouseReturnView,
+  WHOLESALER_RETURN_STAGES,
+  WholesalerReturningVariant,
+} from '@app/common';
 
 const ID = /^[1-9]\d{0,18}$/;
 
@@ -39,6 +48,63 @@ export class WarehouseReturnsService {
     )) as Array<Omit<WarehouseReturnView, 'items'>>;
     if (!orders.length) throw new NotFoundException('Buyurtma topilmadi');
     return (await this.withItems(orders))[0];
+  }
+
+  /**
+   * BE-25 (FE-23 §9): optovik kabineti «Jarayonda — qaytmoqda». Mijoz olmagan lid posilkalaridagi shu optovik qatorlari
+   * (`WHOLESALER_RETURN_STAGES`): `RETURNING` — omborda saralanmoqda, `REFUSED` — Elchi’da. Qator optovigi —
+   * `sales_order_item.wholesaler_id` (upsell bilan aralash buyurtmada har tovar o‘z optovigi), eski qatorda — posilka
+   * optovigi. Dona — `sales_order_item.quantity`, variant bo‘yicha; gateway mahsulotga yig‘adi. Variantlar — catalog dan
+   * (o‘chirilgan mahsulotlarniki ham), 0 li variant qaytmaydi. Qisman indeks `idx_checkout_sales_order_returning` —
+   * butun buyurtmalar jadvali ko‘rilmaydi.
+   */
+  async wholesalerReturning(input: {
+    wholesalerId: string;
+    variantIds: string[];
+  }): Promise<WholesalerReturningVariant[]> {
+    const wholesalerId = String(input?.wholesalerId ?? '');
+    if (!ID.test(wholesalerId))
+      throw new BadRequestException({
+        message: 'Optovik ID si noto‘g‘ri',
+        details: [{ field: 'wholesalerId', error: 'Optovik ID si noto‘g‘ri' }],
+      });
+    const variantIds = [
+      ...new Set(
+        (Array.isArray(input?.variantIds) ? input.variantIds : [])
+          .map(String)
+          .filter((id) => ID.test(id)),
+      ),
+    ];
+    if (!variantIds.length) return [];
+    const sorting: readonly string[] = WHOLESALER_RETURN_STAGES.SORTING;
+    const atCourier: readonly string[] = WHOLESALER_RETURN_STAGES.AT_COURIER;
+    const rows = (await this.dataSource.query(
+      `SELECT i.variant_id::text AS "variantId",
+              COALESCE(SUM(i.quantity) FILTER (WHERE o.status = ANY($3::text[])), 0)::int AS sorting,
+              COALESCE(SUM(i.quantity) FILTER (WHERE o.status = ANY($4::text[])), 0)::int AS "atCourier"
+         FROM checkout.sales_order o
+         JOIN checkout.parcel p ON p.sales_order_id = o.id
+         JOIN checkout.sales_order_item i ON i.sales_order_seller_id = p.id
+        WHERE o.source IS NOT NULL AND o.status = ANY($5::text[])
+          AND COALESCE(i.wholesaler_id, p.shop_id) = $1
+          AND i.variant_id = ANY($2::bigint[])
+        GROUP BY i.variant_id
+        ORDER BY i.variant_id`,
+      [
+        wholesalerId,
+        variantIds,
+        sorting,
+        atCourier,
+        [...sorting, ...atCourier],
+      ],
+    )) as WholesalerReturningVariant[];
+    return rows
+      .map((row) => ({
+        variantId: row.variantId,
+        sorting: Number(row.sorting),
+        atCourier: Number(row.atCourier),
+      }))
+      .filter((row) => row.sorting + row.atCourier > 0);
   }
 
   private async withItems(

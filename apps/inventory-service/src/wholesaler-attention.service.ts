@@ -3,11 +3,16 @@ import { MessagePattern, Payload } from '@nestjs/microservices';
 import { DataSource } from 'typeorm';
 import {
   AttentionVariant,
+  defectActNumber,
   InboundShipmentStatus,
   InventoryAttentionResult,
   RpcHttpExceptionFilter,
   WHOLESALER_ATTENTION_RPC,
+  WHOLESALER_DEFECTS_LIMIT,
+  WHOLESALER_STOCK_RPC,
   WholesalerActKind,
+  WholesalerDefectOrigin,
+  WholesalerStockDefectDto,
 } from '@app/common';
 import { shipmentNumber } from './inbound.service';
 import { InventoryService } from './inventory.service';
@@ -20,10 +25,7 @@ const MAX_ACTS = 100;
 const MAX_CODES = 20;
 
 /** Lid buyurtmasi raqami — checkout `leadOrderNumber` bilan bir xil (`L-<id>`). */
-const orderNumber = (orderRef: string) => `L-${orderRef}`;
-/** Brak akti raqami [taklif]: backendda alohida raqam yo‘q — buyurtma bo‘yicha (`BA-000123`). */
-export const defectActNumber = (orderRef: string) =>
-  `BA-${String(orderRef).padStart(6, '0')}`;
+export const orderNumber = (orderRef: string) => `L-${orderRef}`;
 
 export interface WholesalerActRow {
   id: string;
@@ -158,6 +160,117 @@ export class WholesalerAttentionService {
         };
       }),
     ];
+  }
+
+  /**
+   * BE-25 (FE-23 §9): optovik kabinetida hali qaytarilmagan brak — qatorma-qator, `defectsNotReturned` bilan bir manba:
+   * qabuldagi brak (o‘z postavkalari qatorlari) va qaytgan tovarni saralashdagi brak (o‘z variantlari, o‘chirilgan
+   * mahsulotlarniki ham). Yangisi tepada, 200 tagacha. Jami — panel `stockTotals.defective` bilan bir xil (panelda
+   * o‘chirilgan mahsulot qatori yo‘q — uning braki faqat shu ro‘yxatda).
+   */
+  async defects(input: {
+    wholesalerId: string;
+    variants: AttentionVariant[];
+  }): Promise<{ items: WholesalerStockDefectDto[] }> {
+    const wholesalerId = String(input?.wholesalerId ?? '');
+    if (!ID.test(wholesalerId)) return { items: [] };
+    const variants = new Map(
+      variantsOf(input)
+        .filter((v) => String(v.wholesalerId) === wholesalerId)
+        .map((v) => [String(v.variantId), v]),
+    );
+    const [receiving, returns] = await Promise.all([
+      this.dataSource.query(
+        `SELECT i.id::text, s.id::text AS "shipmentId", i.product_id::text AS "productId",
+                i.product_name AS "productName", i.variant_id::text AS "variantId", i.defective_qty AS qty,
+                s.received_at AS at, s.receive_comment AS comment
+           FROM inventory.inbound_shipment_item i
+           JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
+          WHERE s.wholesaler_id = $1 AND i.defective_qty > 0
+          ORDER BY s.received_at DESC, i.id DESC
+          LIMIT $2`,
+        [wholesalerId, WHOLESALER_DEFECTS_LIMIT],
+      ) as Promise<
+        Array<{
+          id: string;
+          shipmentId: string;
+          productId: string;
+          productName: string;
+          variantId: string;
+          qty: number;
+          at: Date;
+          comment: string | null;
+        }>
+      >,
+      variants.size
+        ? (this.dataSource.query(
+            // izoh posilka bo‘yicha bitta — buyurtmada boshqa optovik tovari bo‘lsa, ko‘rsatilmaydi
+            `SELECT r.id::text, r.order_ref::text AS "orderRef", r.variant_id::text AS "variantId",
+                    r.defective_qty AS qty, r.inspected_at AS at,
+                    CASE WHEN EXISTS (SELECT 1 FROM inventory.return_inspection o
+                                       WHERE o.order_ref = r.order_ref
+                                         AND o.variant_id <> ALL($1::bigint[]))
+                         THEN NULL ELSE r.comment END AS comment
+               FROM inventory.return_inspection r
+              WHERE r.defective_qty > 0 AND r.variant_id = ANY($1::bigint[])
+              ORDER BY r.inspected_at DESC, r.id DESC
+              LIMIT $2`,
+            [[...variants.keys()], WHOLESALER_DEFECTS_LIMIT],
+          ) as Promise<
+            Array<{
+              id: string;
+              orderRef: string;
+              variantId: string;
+              qty: number;
+              at: Date;
+              comment: string | null;
+            }>
+          >)
+        : Promise.resolve([]),
+    ]);
+    const items: WholesalerStockDefectDto[] = [
+      ...receiving.map((row) => ({
+        id: `RCV-${row.id}`,
+        productId: row.productId,
+        // katalogdagi joriy nom (o‘chirilgan bo‘lsa ham), topilmasa — e’londagi
+        productName:
+          variants.get(String(row.variantId))?.productName ?? row.productName,
+        quantity: Number(row.qty),
+        origin: WholesalerDefectOrigin.RECEIVING,
+        shipmentId: row.shipmentId,
+        shipmentNumber: shipmentNumber(row.shipmentId),
+        orderNumber: null,
+        act: null,
+        at: row.at,
+        comment: row.comment,
+      })),
+      ...returns.map((row) => {
+        const variant = variants.get(String(row.variantId))!;
+        const act = defectActNumber(row.orderRef);
+        return {
+          id: `RET-${row.id}`,
+          productId: String(variant.productId),
+          productName: variant.productName,
+          quantity: Number(row.qty),
+          origin: WholesalerDefectOrigin.RETURN,
+          shipmentId: null,
+          shipmentNumber: null,
+          orderNumber: orderNumber(row.orderRef),
+          act: { id: act, number: act },
+          at: row.at,
+          comment: row.comment,
+        };
+      }),
+    ];
+    return {
+      items: items
+        .sort(
+          (a, b) =>
+            new Date(b.at).getTime() - new Date(a.at).getTime() ||
+            b.id.localeCompare(a.id, undefined, { numeric: true }),
+        )
+        .slice(0, WHOLESALER_DEFECTS_LIMIT),
+    };
   }
 
   /** Qabulda farq chiqqan postavkalar (DISCREPANCY — yakuniy holat, «hal qilindi» yo‘q). */
@@ -338,5 +451,13 @@ export class WholesalerAttentionController {
     @Payload() data: { wholesalerId: string; variants: AttentionVariant[] },
   ) {
     return this.svc.acts(data);
+  }
+
+  /** BE-25 (FE-23 §9): optovik kabineti — qaytarilmagan brak qatorlari. */
+  @MessagePattern({ cmd: WHOLESALER_STOCK_RPC.DEFECTS })
+  defects(
+    @Payload() data: { wholesalerId: string; variants: AttentionVariant[] },
+  ) {
+    return this.svc.defects(data);
   }
 }

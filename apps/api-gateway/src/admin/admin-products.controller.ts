@@ -49,6 +49,7 @@ import {
   RmqClient,
   sendRpc,
   SetUpsellPairDto,
+  UserNamesClient,
 } from '@app/common';
 
 import { FileTooLargeInterceptor } from '../affiliate-account/affiliate-self-employed.controller';
@@ -58,6 +59,7 @@ import {
   PRODUCT_MEDIA_OPTIONS,
   storeProductMedia,
 } from './product-media';
+import { withProductPeople } from './product-people';
 import { ProductResultsCache } from './product-results';
 import {
   pickFields,
@@ -78,9 +80,12 @@ export class AdminProductsController {
     @Inject(RmqClient.LEAD) private readonly lead: ClientProxy,
   ) {
     this.results = new ProductResultsCache(this.lead);
+    this.names = new UserNamesClient(this.identity);
   }
 
   private readonly results: ProductResultsCache;
+  /** BE-25 (FE-12 §1): kim o‘zgartirgani va kiritgani — ism (identity). */
+  private readonly names: UserNamesClient;
 
   @Post('media')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
@@ -112,7 +117,8 @@ export class AdminProductsController {
   @ApiOperation({
     summary: 'Admin optovik nomidan mahsulot qo‘shadi (FE-25)',
     description:
-      'BE-07: og‘irlik, o‘lchamlar va bazaviy narx majburiy; optovik shartnomasisiz — 409. Holat PENDING_REVIEW: tasdiqlanmaguncha sotuvga chiqmaydi.',
+      'BE-07: og‘irlik, o‘lchamlar va bazaviy narx majburiy; optovik shartnomasisiz — 409. Holat PENDING_REVIEW: tasdiqlanmaguncha sotuvga chiqmaydi. ' +
+      'BE-25: kim kiritgani (`createdById`, `createdByRole` — JWT dagi rol) yoziladi; `submittedAt` — yaratilgan vaqt.',
   })
   @ApiCreatedResponse({ type: ProductDto })
   async create(
@@ -123,7 +129,7 @@ export class AdminProductsController {
     const product = await sendRpc<ProductDto>(
       this.catalog,
       { cmd: 'catalog.product.admin-create' },
-      { dto },
+      { dto, actorId: admin.sub, actorRole: admin.role },
     );
     this.audit(admin.sub, 'product.create', product.id, ip, {
       wholesalerId: dto.wholesalerId,
@@ -165,7 +171,7 @@ export class AdminProductsController {
     const product = await sendRpc<ProductDto>(
       this.catalog,
       { cmd: 'catalog.product.admin-approve' },
-      { productId: id },
+      { productId: id, actorId: admin.sub },
     );
     this.audit(admin.sub, 'product.approve', id, ip);
     return product;
@@ -183,7 +189,7 @@ export class AdminProductsController {
     const product = await sendRpc<ProductDto>(
       this.catalog,
       { cmd: 'catalog.product.admin-reject' },
-      { productId: id, reason: dto.reason },
+      { productId: id, reason: dto.reason, actorId: admin.sub },
     );
     this.audit(admin.sub, 'product.reject', id, ip, { reason: dto.reason });
     return product;
@@ -201,7 +207,8 @@ export class AdminProductsController {
     description:
       'Optovik rekvizitlari (STIR, bank, shartnoma) berilmaydi. BE-25 (FE-12): qatorda `stock` (HQ), `listPrice`, `hasVideo`, ' +
       '`results` (hamma sotuvchilar, oxirgi 365 kun [taklif]; 5 daqiqa kesh); javob bermagan qism `unavailable` da [taklif]. Omborchiga ' +
-      'qo‘shimchalarsiz.',
+      'qo‘shimchalarsiz. BE-25 (FE-12 §1): `submittedAt`, `statusChangedAt`, `createdByRole`, kim o‘zgartirgani va kiritgani — ' +
+      '`statusChangedBy`, `createdByName` (ism; identity javob bermasa — null) va ID lari.',
     type: AdminProductsPageDto,
   })
   @ApiServiceUnavailableResponse({
@@ -224,9 +231,10 @@ export class AdminProductsController {
       full ? this.results.get() : Promise.resolve(null),
     ]);
     if (!full || !results) return pickFields(page, WAREHOUSE_PRODUCT_FIELDS);
+    const items = await withProductPeople(this.names, page.items);
     return {
       ...page,
-      items: page.items.map((item) => ({
+      items: items.map((item) => ({
         ...item,
         results: results.value?.get(String(item.id)) ?? null,
       })),
@@ -239,13 +247,19 @@ export class AdminProductsController {
   }
 
   @Get(':id')
-  @ApiOkResponse({ type: ProductDto })
-  get(@Param('id') id: string) {
-    return sendRpc(
+  @ApiOkResponse({
+    type: ProductDto,
+    description:
+      'BE-25 (FE-12 §1, FE-25 §9): `statusChangedBy`, `createdByName` — xodim ismi (identity javob bermasa — null)',
+  })
+  async get(@Param('id') id: string) {
+    const product = await sendRpc<ProductDto>(
       this.catalog,
       { cmd: 'catalog.product.admin-get' },
       { productId: id },
     );
+    const [view] = await withProductPeople(this.names, [product]);
+    return view;
   }
 
   @Post(':id/suspend')
@@ -259,7 +273,7 @@ export class AdminProductsController {
     const product = await sendRpc(
       this.catalog,
       { cmd: 'catalog.product.admin-suspend' },
-      { productId: id },
+      { productId: id, actorId: admin.sub },
     );
     this.audit(admin.sub, 'product.suspend', id, ip);
     return product;
@@ -279,7 +293,7 @@ export class AdminProductsController {
     const product = await sendRpc(
       this.catalog,
       { cmd: 'catalog.product.admin-hide' },
-      { productId: id, reason: dto.reason },
+      { productId: id, reason: dto.reason, actorId: admin.sub },
     );
     this.audit(admin.sub, 'product.hide', id, ip, { reason: dto.reason });
     return product;
@@ -298,7 +312,7 @@ export class AdminProductsController {
     const product = await sendRpc(
       this.catalog,
       { cmd: 'catalog.product.admin-reactivate' },
-      { productId: id },
+      { productId: id, actorId: admin.sub },
     );
     this.audit(admin.sub, 'product.reactivate', id, ip);
     return product;
@@ -329,7 +343,7 @@ export class AdminProductsController {
     const product = await sendRpc(
       this.catalog,
       { cmd: PRODUCT_ARCHIVE_RPC.ARCHIVE },
-      { productId: id },
+      { productId: id, actorId: admin.sub },
     );
     this.audit(admin.sub, 'product.archive', id, ip);
     return product;

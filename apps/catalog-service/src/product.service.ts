@@ -21,6 +21,7 @@ import {
   MyProductsQueryDto,
   ProductStatus,
   RmqClient,
+  Role,
   ShopStatus,
   UpdateProductDto,
 } from '@app/common';
@@ -30,6 +31,39 @@ import { Product } from './entities/product.entity';
 import { Shop } from './entities/shop.entity';
 import { ProductVariant } from './entities/product-variant.entity';
 import { hasContract } from './wholesaler.service';
+
+/** Foydalanuvchi ID si (bigint); boshqasi — null (tizim yoki noma’lum). */
+const USER_ID = /^[1-9]\d{0,18}$/;
+const userIdOrNull = (value: unknown): string | null =>
+  USER_ID.test(String(value ?? '')) ? String(value) : null;
+
+/** BE-25: kim kiritgani — foydalanuvchi va roli (gateway JWT dan). */
+export interface ProductCreator {
+  id?: string | null;
+  role?: Role | string | null;
+}
+
+/**
+ * BE-25 (FE-23 §4, FE-12 §1): holat yoki to‘xtatish (`isBlocked`) o‘zgardi — qachon va kim (tizim — null). Faqat holat
+ * amallari chaqiradi (tasdiq, rad, to‘xtatish, yashirish, qayta yoqish, arxiv); oddiy tahrir yozmaydi.
+ */
+export function markStatusChanged(
+  product: Product,
+  actorId?: string | null,
+  at = new Date(),
+): void {
+  product.statusChangedAt = at;
+  product.statusChangedById = userIdOrNull(actorId);
+  // `updated_at` ham shu vaqt: aks holda DB soati (BEGIN) JS soatidan keyin bo‘lib, frontend «holatdan keyin
+  // tahrirlangan» deb o‘ylaydi (admin kartasi `updatedAt > statusChangedAt`).
+  product.updatedAt = at;
+}
+
+/** Admin ro‘yxati va kartasi: kim o‘zgartirgani va kiritgani (`select: false` ustunlar) — gateway ismga aylantiradi. */
+const ADMIN_PEOPLE_COLUMNS = [
+  'product.statusChangedById',
+  'product.createdById',
+];
 
 /** Admin ro‘yxati va kartasi: mahsulot va toifa belgilari (BE-25). */
 export type AdminProduct = Product & {
@@ -57,21 +91,31 @@ export class ProductService {
 
   async create(ownerUserId: string, dto: CreateProductDto): Promise<Product> {
     const shop = await this.getShop(ownerUserId);
-    return this.createForShop(shop, dto);
+    // eski sotuvchi yo‘li (gateway chaqirmaydi): roli noma’lum
+    return this.createForShop(shop, dto, {}, { id: ownerUserId });
   }
 
-  /** BE-07: admin optovik nomidan mahsulot qo‘shadi (FE-25); holat — PENDING_REVIEW. */
+  /**
+   * BE-07: admin optovik nomidan mahsulot qo‘shadi (FE-25); holat — PENDING_REVIEW. BE-25: `creator` — kim kiritgani
+   * (admin JWT dan; optovik kabineti — optovik o‘zi).
+   */
   async adminCreate(
     wholesalerId: string,
     dto: AdminCreateProductDto,
+    creator: ProductCreator = {},
   ): Promise<Product> {
     const shop = await this.getShopById(wholesalerId);
-    return this.createForShop(shop, dto, {
-      cpaEnabled: dto.cpaEnabled,
-      isBad: dto.isBad,
-      mxikCode: dto.mxikCode,
-      packageCode: dto.packageCode,
-    });
+    return this.createForShop(
+      shop,
+      dto,
+      {
+        cpaEnabled: dto.cpaEnabled,
+        isBad: dto.isBad,
+        mxikCode: dto.mxikCode,
+        packageCode: dto.packageCode,
+      },
+      creator,
+    );
   }
 
   private async createForShop(
@@ -83,6 +127,7 @@ export class ProductService {
       mxikCode?: string | null;
       packageCode?: string | null;
     } = {},
+    creator: ProductCreator = {},
   ): Promise<Product> {
     // OPT-1: shartnomasiz mahsulot qo‘shib bo‘lmaydi
     if (!hasContract(shop))
@@ -105,6 +150,8 @@ export class ProductService {
     // Ensure both fields are populated for consistency
     const imageUrl = primaryImage ?? galleryImages[0];
     const images = galleryImages.length > 0 ? galleryImages : [imageUrl];
+    // BE-25: yaratilishi bilan moderatsiyaga tushadi — yuborilgan va holat vaqti bir xil; kim o‘zgartirgani — null
+    const now = new Date();
 
     const product = this.products.create({
       shopId: shop.id,
@@ -121,6 +168,13 @@ export class ProductService {
       hasVariants: false,
       // BE-07 (OPT-2, ADM-1): admin tasdiqlamaguncha sotuvga chiqmaydi
       status: ProductStatus.PENDING_REVIEW,
+      submittedAt: now,
+      statusChangedAt: now,
+      statusChangedById: null,
+      createdById: userIdOrNull(creator.id),
+      createdByRole: Object.values(Role).includes(creator.role as Role)
+        ? (creator.role as Role)
+        : null,
       moderationNote: null,
       basePrice: dto.basePrice,
       affiliateFee: dto.affiliateFee ?? null,
@@ -250,6 +304,7 @@ export class ProductService {
     const qb = this.products
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.shop', 'shop')
+      .addSelect(ADMIN_PEOPLE_COLUMNS)
       .where('product.is_deleted = FALSE');
     if (query.status) {
       qb.andWhere('product.status = :status', { status: query.status });
@@ -352,8 +407,8 @@ export class ProductService {
     return saved;
   }
 
-  /** BE-07 (OPT-2, ADM-1): admin tasdig‘i — mahsulot sotuvga chiqadi. */
-  async adminApprove(id: string): Promise<Product> {
+  /** BE-07 (OPT-2, ADM-1): admin tasdig‘i — mahsulot sotuvga chiqadi. BE-25: `actorId` — holat tarixi uchun. */
+  async adminApprove(id: string, actorId?: string | null): Promise<Product> {
     const product = await this.getAdminProduct(id);
     if (product.status === ProductStatus.ACTIVE)
       throw new ConflictException('Mahsulot allaqachon tasdiqlangan');
@@ -393,13 +448,18 @@ export class ProductService {
       );
     product.status = ProductStatus.ACTIVE;
     product.moderationNote = null;
+    markStatusChanged(product, actorId);
     const saved = await this.save(product);
     await this.publish(saved);
     return saved;
   }
 
   /** BE-07: admin rad etadi — sabab mahsulotda saqlanadi, sotuvga chiqmaydi. */
-  async adminReject(id: string, reason: string): Promise<Product> {
+  async adminReject(
+    id: string,
+    reason: string,
+    actorId?: string | null,
+  ): Promise<Product> {
     const product = await this.getAdminProduct(id);
     if (product.status === ProductStatus.REJECTED)
       throw new ConflictException('Mahsulot allaqachon rad etilgan');
@@ -408,6 +468,7 @@ export class ProductService {
       throw new ConflictException('Mahsulot arxivda');
     product.status = ProductStatus.REJECTED;
     product.moderationNote = reason.trim();
+    markStatusChanged(product, actorId);
     const saved = await this.save(product);
     await this.publishRemoved(saved);
     return saved;
@@ -476,31 +537,37 @@ export class ProductService {
     if (shop) await this.publishChanged(product, shop);
   }
 
-  async adminSuspend(id: string): Promise<Product> {
+  async adminSuspend(id: string, actorId?: string | null): Promise<Product> {
     const product = await this.getAdminProduct(id);
     if (product.isBlocked) {
       throw new ConflictException('Mahsulot allaqachon bloklangan');
     }
     product.isBlocked = true;
+    markStatusChanged(product, actorId);
     const saved = await this.products.save(product);
     await this.publishRemoved(saved);
     return saved;
   }
 
-  async adminHide(id: string, reason: string): Promise<Product> {
+  async adminHide(
+    id: string,
+    reason: string,
+    actorId?: string | null,
+  ): Promise<Product> {
     const product = await this.getAdminProduct(id);
     if (product.isBlocked) {
       throw new ConflictException('Mahsulot allaqachon yashirilgan');
     }
     product.isBlocked = true;
     product.blockReason = reason.trim().slice(0, 500) || null;
+    markStatusChanged(product, actorId);
     const saved = await this.products.save(product);
     await this.publishRemoved(saved);
     await this.emitProductHidden(saved, reason);
     return saved;
   }
 
-  async adminReactivate(id: string): Promise<Product> {
+  async adminReactivate(id: string, actorId?: string | null): Promise<Product> {
     const product = await this.getAdminProduct(id);
     if (!product.isBlocked) {
       throw new ConflictException('Mahsulot bloklanmagan');
@@ -510,6 +577,7 @@ export class ProductService {
       throw new ConflictException('Mahsulot arxivda');
     product.isBlocked = false;
     product.blockReason = null;
+    markStatusChanged(product, actorId);
     const saved = await this.products.save(product);
     const shop = await this.shops.findOne({
       where: { id: saved.shopId, isDeleted: false },
@@ -570,11 +638,18 @@ export class ProductService {
     return product;
   }
 
+  /** Admin amallari va kartasi: kim o‘zgartirgani va kiritgani bilan (`select: false` ustunlar). */
   private async getAdminProduct(id: string): Promise<Product> {
-    const product = await this.products.findOne({
-      where: { id, isDeleted: false },
-      relations: { shop: true },
-    });
+    const product = USER_ID.test(String(id ?? ''))
+      ? await this.products
+          .createQueryBuilder('product')
+          .leftJoinAndSelect('product.shop', 'shop')
+          .addSelect(ADMIN_PEOPLE_COLUMNS)
+          .where('product.id = :id AND product.is_deleted = FALSE', {
+            id: String(id),
+          })
+          .getOne()
+      : null;
     if (!product) throw new NotFoundException('Mahsulot topilmadi');
     return product;
   }

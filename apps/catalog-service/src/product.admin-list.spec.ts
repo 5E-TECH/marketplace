@@ -47,6 +47,10 @@ describe('ProductService admin list SQL', () => {
     expect(query.mock.calls[0][0]).toContain('SELECT DISTINCT');
     expect(query.mock.calls[0][0]).toContain('"product_created_at" DESC');
     expect(query.mock.calls[0][0]).toContain('LIMIT 20');
+    // BE-25 (FE-12 §1): kim o‘zgartirgani va kiritgani (`select: false`) — faqat admin ro‘yxatida o‘qiladi
+    const pageSql = query.mock.calls.map(([text]) => String(text)).join('\n');
+    expect(pageSql).toContain('"product"."status_changed_by"');
+    expect(pageSql).toContain('"product"."created_by"');
 
     // BE-25 (FE-25): «To‘xtatilgan» (blocked=true, holatsiz) — arxivdagisiz; `status=ARCHIVED` — faqat arxiv
     query.mockClear();

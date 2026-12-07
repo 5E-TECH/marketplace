@@ -30,6 +30,21 @@ export class CreateWholesalerDto {
   @MaxLength(255)
   name: string;
 
+  /**
+   * BE-25 (FE-23 §1, FE-25 §2): rahbar F.I.Sh. Bo‘sh satr — kiritilmagan (`null`); tahrirda `''` — o‘chiradi.
+   * Kabinet foydalanuvchisi ismi (identity) bundan olinmaydi.
+   */
+  @ApiPropertyOptional({
+    example: 'Karimov Akmal Botirovich',
+    maxLength: 255,
+    description: 'Rahbar (F.I.Sh.); bo‘sh satr — yo‘q (tahrirda o‘chiradi)',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(255)
+  directorName?: string;
+
   @ApiProperty({
     enum: WholesalerLegalType,
     example: WholesalerLegalType.LEGAL_ENTITY,
@@ -112,6 +127,31 @@ export class UpdateWholesalerDto extends PartialType(CreateWholesalerDto, {
   @IsOptional()
   @IsIn([ShopStatus.ACTIVE, ShopStatus.SUSPENDED])
   status?: ShopStatus.ACTIVE | ShopStatus.SUSPENDED;
+
+  /**
+   * BE-25 (FE-25 §8, FE-23 §1): to‘xtatish sababi — `status: SUSPENDED` ga o‘tishda majburiy (400 `details[reason]`).
+   * Holat `SUSPENDED` ga o‘tmasa — e’tiborsiz [taklif]; qayta faollashtirishda sabab tozalanadi.
+   */
+  @ApiPropertyOptional({
+    example: 'Sertifikat muddati o‘tgan — yangisini kutamiz',
+    minLength: 1,
+    maxLength: 500,
+    description:
+      'To‘xtatish sababi: `status: SUSPENDED` ga o‘tishda majburiy, boshqa holda e’tiborsiz',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason?: string;
+}
+
+/** Ichki: gateway → catalog `catalog.wholesaler.admin-update` (kim o‘zgartirdi — holat tarixi uchun). */
+export interface UpdateWholesalerInput {
+  id: string;
+  dto: UpdateWholesalerDto;
+  actorId?: string | null;
 }
 
 export class AdminWholesalersQueryDto {
@@ -138,6 +178,45 @@ export class AdminWholesalersQueryDto {
   @Min(1)
   @Max(100)
   limit?: number;
+}
+
+/** BE-25 (FE-23 §1, FE-25 §4): kabinet — kirish raqami, admin taklifi, birinchi va oxirgi kirish (identity dan). */
+export class WholesalerCabinetDto {
+  @ApiProperty({
+    example: '+998901110015',
+    description: 'Kabinetga SMS kod bilan kiradigan raqam (identity)',
+  })
+  phone: string;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2026-11-28T05:05:00.000Z',
+    description:
+      'Admin kabinetga taklif qilgan vaqt (`POST …/owner`); o‘zi ro‘yxatdan o‘tganda null [taklif]',
+  })
+  invitedAt: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2026-11-28T09:12:00.000Z',
+    description: 'Birinchi kirish (sessiya) — hali kirmagan bo‘lsa null',
+  })
+  openedAt: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2026-12-07T08:40:00.000Z',
+    description:
+      'Oxirgi kirish yoki sessiya yangilanishi (aniqligi ~1 soat — access token muddati)',
+  })
+  lastActiveAt: string | null;
+}
+
+/** BE-25 (FE-23 §2): admin arizani ko‘rib chiqishda qo‘shimcha hujjat so‘radi. */
+export class WholesalerDocumentRequestDto {
+  @ApiProperty({ example: 'Guvohnomaning ikkinchi beti ham kerak' })
+  note: string;
+  @ApiProperty({ example: '2026-12-07T06:30:00.000Z' }) at: string;
 }
 
 export class WholesalerDto {
@@ -191,7 +270,61 @@ export class WholesalerDto {
   })
   moderationNote: string | null;
   @ApiProperty() createdAt: Date;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'Karimov Akmal Botirovich',
+    description: 'Rahbar (F.I.Sh.) — BE-25 (FE-23 §1)',
+  })
+  directorName: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2027-01-12T11:40:00.000Z',
+    description:
+      'Holat oxirgi marta o‘zgargan vaqt (kiritish, tasdiq/rad, to‘xtatish, qayta faollashtirish, qayta yuborish)',
+  })
+  statusChangedAt: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'Nodira Karimova',
+    description:
+      'Holatni o‘zgartirgan foydalanuvchi ismi — faqat admin javobida; optovik kabinetida doim null',
+  })
+  statusChangedBy: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: null,
+    description:
+      'To‘xtatish sababi (`SUSPENDED`); qayta faollashtirilganda null',
+  })
+  suspendReason: string | null;
+  @ApiProperty({
+    type: WholesalerDocumentRequestDto,
+    nullable: true,
+    description:
+      'Admin so‘ragan qo‘shimcha hujjat (`PENDING` ariza); yangi KYC hujjat, tasdiq yoki raddan keyin null',
+  })
+  documentRequest: WholesalerDocumentRequestDto | null;
+  @ApiPropertyOptional({
+    type: WholesalerCabinetDto,
+    nullable: true,
+    description:
+      'Kabinet (identity): `GET /wholesaler/profile`, `POST /wholesaler/profile`, `POST /wholesaler/contract/accept`, ' +
+      '`GET /admin/wholesalers`, `GET /admin/wholesalers/{id}` da. Kabinet egasi yo‘q yoki identity javob bermasa — null',
+  })
+  cabinet?: WholesalerCabinetDto | null;
 }
+
+/**
+ * Ichki (catalog → gateway, admin RPC lari): holatni o‘zgartirgan foydalanuvchi ID si. Gateway uni ismga almashtiradi
+ * (`statusChangedBy`) va javobdan olib tashlaydi.
+ */
+export type WholesalerRecord = WholesalerDto & {
+  statusChangedById?: string | null;
+};
 
 export class WholesalerPageDto {
   @ApiProperty({ type: [WholesalerDto] }) items: WholesalerDto[];

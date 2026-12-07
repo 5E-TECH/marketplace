@@ -151,6 +151,19 @@ export class WholesalerCabinetController {
     return this.svc.getDocument(String(data?.id ?? ''));
   }
 
+  /** BE-25 (FE-23 §2): admin hujjatni ochdi — `reviewedAt` (birinchi marta). */
+  @MessagePattern({ cmd: RPC.DOCUMENT_REVIEWED })
+  documentReviewed(
+    @Payload()
+    data: {
+      wholesalerId: string;
+      documentId: string;
+      reviewerId: string;
+    },
+  ) {
+    return this.svc.markDocumentReviewed(data);
+  }
+
   /** Shartnoma PDF — matn identity dan (gateway beradi), rekvizitlar shu yerdan. */
   @MessagePattern({ cmd: RPC.CONTRACT_PDF })
   async contractPdf(

@@ -82,11 +82,19 @@ describe('ProductArchiveService', () => {
   it('to‘xtatilgan, qoldiqsiz va ochiq buyurtmasiz — ARCHIVED, qidiruvdan chiqadi', async () => {
     const { service, repo, productService, inventory, checkout } =
       setup(product());
-    await expect(service.archive('10')).resolves.toMatchObject({
+    await expect(service.archive('10', '3')).resolves.toMatchObject({
       id: '10',
       status: ProductStatus.ARCHIVED,
     });
     expect(repo.save).toHaveBeenCalledTimes(1);
+    // BE-25: arxivlash — holat o‘zgarishi: kim va qachon
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: ProductStatus.ARCHIVED,
+        statusChangedById: '3',
+        statusChangedAt: expect.any(Date),
+      }),
+    );
     expect(productService.publishRemoved).toHaveBeenCalledWith(
       expect.objectContaining({ id: '10', status: ProductStatus.ARCHIVED }),
     );

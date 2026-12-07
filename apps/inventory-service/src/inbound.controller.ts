@@ -5,6 +5,7 @@ import {
   INVENTORY_VARIANT_CELLS,
   RpcHttpExceptionFilter,
   WHOLESALER_CABINET_RPC,
+  WHOLESALER_STOCK_RPC,
 } from '@app/common';
 import { InboundService } from './inbound.service';
 import { ReturnInspectionService } from './return-inspection.service';
@@ -29,6 +30,22 @@ export class InboundController {
     return this.wholesalerStock.summary(data);
   }
 
+  /** BE-25 (FE-23 §8): optovik partiyalari — qabul qilingan postavka qatorlari. */
+  @MessagePattern({ cmd: WHOLESALER_STOCK_RPC.LOTS })
+  wholesalerLots(
+    @Payload() data: Parameters<WholesalerStockService['lots']>[0],
+  ) {
+    return this.wholesalerStock.lots(data);
+  }
+
+  /** BE-25 (FE-23 §9): bandni ushlab turgan buyurtmalar — mahsulot bo‘yicha. */
+  @MessagePattern({ cmd: WHOLESALER_STOCK_RPC.RESERVED_ORDERS })
+  wholesalerReservedOrders(
+    @Payload() data: Parameters<WholesalerStockService['reservedOrders']>[0],
+  ) {
+    return this.wholesalerStock.reservedOrders(data);
+  }
+
   @MessagePattern({ cmd: INBOUND_RPC.DECLARE })
   declare(
     @Payload()
@@ -46,7 +63,7 @@ export class InboundController {
   }
 
   @MessagePattern({ cmd: INBOUND_RPC.GET })
-  get(@Payload() data: { id: string }) {
+  get(@Payload() data: Parameters<InboundService['get']>[0]) {
     return this.inbound.get(data);
   }
 
@@ -76,7 +93,7 @@ export class InboundController {
   }
 
   @MessagePattern({ cmd: INBOUND_RPC.ACT_PDF })
-  actPdf(@Payload() data: { id: string }) {
+  actPdf(@Payload() data: Parameters<InboundService['actPdf']>[0]) {
     return this.inbound.actPdf(data);
   }
 
@@ -101,8 +118,11 @@ export class InboundController {
     return this.returns.get(data);
   }
 
+  /** BE-25 (FE-23 §9): `variantIds` berilsa — optovik kabineti, faqat uning qatorlari (BA- raqami bilan). */
   @MessagePattern({ cmd: INBOUND_RPC.DEFECT_ACT_PDF })
-  defectAct(@Payload() data: { orderRef: string; shipmentId?: string | null }) {
+  defectAct(
+    @Payload() data: Parameters<ReturnInspectionService['defectActPdf']>[0],
+  ) {
     return this.returns.defectActPdf(data);
   }
 }

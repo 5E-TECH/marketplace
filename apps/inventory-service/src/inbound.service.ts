@@ -450,13 +450,21 @@ export class InboundService {
     )) as InventoryVariantCell[];
   }
 
-  async get(input: { id: string }): Promise<InboundShipmentDto> {
+  /** `wholesalerId` berilsa (optovik kabineti) — boshqa optovik postavkasi 404 (borligi oshkor qilinmaydi). */
+  async get(input: {
+    id: string;
+    wholesalerId?: string;
+  }): Promise<InboundShipmentDto> {
     const id = this.id(input?.id, 'Postavka');
     const [row] = (await this.dataSource.query(
       `${SHIPMENT_SELECT} WHERE id = $1`,
       [id],
     )) as ShipmentRow[];
-    if (!row) throw new NotFoundException('Postavka topilmadi');
+    if (
+      !row ||
+      (input?.wholesalerId && row.wholesalerId !== String(input.wholesalerId))
+    )
+      throw new NotFoundException('Postavka topilmadi');
     const items = await this.itemsOf(this.dataSource.manager, [id]);
     return this.toDto(row, items.get(id) ?? []);
   }
@@ -800,7 +808,7 @@ export class InboundService {
    * «Qabul» — yaroqlisi (kelgan − brak), «Farq» — qabul − e’lon: ekran (FE-16 `InboundActPage`) va dizayn bilan bir xil
    * (TC1: 100 keldi, 2 brak → qabul 98, farq −2). Xodim — ism bilan («Jasur T., omborchi»), identity javob bermasa `#ID`.
    */
-  async actPdf(input: { id: string }): Promise<PdfFile> {
+  async actPdf(input: { id: string; wholesalerId?: string }): Promise<PdfFile> {
     const shipment = await this.get(input);
     if (
       shipment.status !== InboundShipmentStatus.RECEIVED &&
@@ -1039,6 +1047,12 @@ export class InboundService {
       cancelledAt: row.cancelledAt,
       cancelledBy: row.cancelledBy,
       cancelReason: row.cancelReason,
+      // BE-25 (FE-23 §6.6): akt qabul yakunida tuziladi — alohida vaqt yo‘q
+      actAt:
+        row.status === InboundShipmentStatus.RECEIVED ||
+        row.status === InboundShipmentStatus.DISCREPANCY
+          ? row.receivedAt
+          : null,
       items: items.map((item) => {
         const copy = { ...item };
         delete copy.shipmentId;

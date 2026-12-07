@@ -67,9 +67,11 @@ describe('Omborchi ko‘rinishi: optoviklar va mahsulotlar', () => {
   });
 
   it('optoviklar: omborchiga nom, holat, STIR va shartnoma; adminga hammasi', async () => {
+    // identity: kabinet ma’lumoti (BE-25) — omborchi uchun so‘ralmaydi
+    const identity = { send: jest.fn(() => of([])) };
     const controller = new AdminWholesalersController(
       { send: () => of(full) } as never,
-      {} as never,
+      identity as never,
       {} as never,
     );
     await expect(
@@ -87,12 +89,18 @@ describe('Omborchi ko‘rinishi: optoviklar va mahsulotlar', () => {
         },
       ],
     });
+    expect(identity.send).not.toHaveBeenCalled();
+    // admin: hamma maydon + BE-25 `statusChangedBy` (ism) va `cabinet` (identity da yo‘q — null)
+    const adminView = {
+      ...full,
+      items: [{ ...full.items[0], statusChangedBy: null, cabinet: null }],
+    };
     await expect(
       controller.list({} as never, user(Role.ADMIN)),
-    ).resolves.toEqual(full);
+    ).resolves.toEqual(adminView);
     await expect(
       controller.list({} as never, user(Role.SUPERADMIN)),
-    ).resolves.toEqual(full);
+    ).resolves.toEqual(adminView);
   });
 
   it('mahsulotlar: omborchiga narx va sotuvchi haqi chiqmaydi', async () => {
@@ -129,9 +137,17 @@ describe('Omborchi ko‘rinishi: optoviklar va mahsulotlar', () => {
       { query, extras: false },
     );
     expect(lead.send).not.toHaveBeenCalled();
+    // BE-25 (FE-12 §1): adminga — kim o‘zgartirgani va kiritgani (ID yo‘q — null)
     await expect(controller.list(query, user(Role.ADMIN))).resolves.toEqual({
       ...page,
-      items: [{ ...product, results: null }],
+      items: [
+        {
+          ...product,
+          results: null,
+          statusChangedBy: null,
+          createdByName: null,
+        },
+      ],
       unavailable: [],
     });
     expect(send).toHaveBeenLastCalledWith(

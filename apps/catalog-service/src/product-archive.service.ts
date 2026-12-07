@@ -19,7 +19,7 @@ import {
 } from '@app/common';
 import { Product } from './entities/product.entity';
 import { ProductVariant } from './entities/product-variant.entity';
-import { ProductService } from './product.service';
+import { markStatusChanged, ProductService } from './product.service';
 
 /** Gateway catalog ni 10 s kutadi — ichki ikki so‘rov undan qisqa bo‘lsin. */
 const RPC_TIMEOUT_MS = 4_000;
@@ -47,7 +47,8 @@ export class ProductArchiveService {
     @Inject(RmqClient.CHECKOUT) private readonly checkout: ClientProxy,
   ) {}
 
-  async archive(productId: string): Promise<Product> {
+  /** BE-25: `actorId` — arxivlagan admin (holat tarixi: `statusChangedAt`, `statusChangedById`). */
+  async archive(productId: string, actorId?: string | null): Promise<Product> {
     const id = String(productId ?? '');
     if (!ID.test(id)) throw new NotFoundException('Mahsulot topilmadi');
     const product = await this.load(id);
@@ -103,6 +104,7 @@ export class ProductArchiveService {
       // tekshiruvdan keyin boshqa admin qayta yoqqan yoki arxivlagan bo‘lishi mumkin
       this.assertArchivable(locked);
       locked.status = ProductStatus.ARCHIVED;
+      markStatusChanged(locked, actorId);
       return repo.save(locked);
     });
     await this.productService.publishRemoved(saved);
