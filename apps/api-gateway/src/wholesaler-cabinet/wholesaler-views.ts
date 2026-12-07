@@ -3,6 +3,9 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
   IDENTITY_USER_NAMES,
+  InboundShipmentDto,
+  Role,
+  shortPersonName,
   UserNameRow,
   WHOLESALER_CABINET_INFO_LIMIT,
   WHOLESALER_CABINET_RPC,
@@ -135,4 +138,57 @@ export async function adminWholesaler(
 ): Promise<WholesalerDto> {
   const [view] = await adminWholesalers(identity, [item], options);
   return view;
+}
+
+/**
+ * BE-25 (FE-23 §6.6): optovik kabinetidagi postavka (ro‘yxat va karta). `declaredByRole` — kim kiritgan (optovikning
+ * o‘zi — `WHOLESALER`; aks holda kabinet o‘z arizasini «admin kiritgan» deb ko‘rsatadi). Xodim qabul qilgan yoki
+ * «Yo‘lda» belgilagan bo‘lsa — faqat qisqa ism («Jasur T.», qabul aktidagi kabi) [taklif]; to‘liq ism va kiritgan xodim
+ * ismi berilmaydi. Identity javob bermasa — ismlar null, o‘z arizasi baribir `WHOLESALER`.
+ */
+export async function cabinetShipments(
+  identity: ClientProxy,
+  ownerUserId: string,
+  shipments: InboundShipmentDto[],
+): Promise<InboundShipmentDto[]> {
+  const own = String(ownerUserId);
+  const ids = [
+    ...new Set(
+      shipments
+        .flatMap((s) => [s.declaredBy, s.receivedBy, s.inTransitBy])
+        .filter((id): id is string => !!id && String(id) !== own)
+        .map(String),
+    ),
+  ];
+  const rows = ids.length
+    ? await lookup<UserNameRow[]>(identity, IDENTITY_USER_NAMES, { ids })
+    : [];
+  const people = new Map((rows ?? []).map((row) => [String(row.id), row]));
+  const role = (id: string | null | undefined): Role | null =>
+    !id
+      ? null
+      : String(id) === own
+        ? Role.WHOLESALER
+        : (people.get(String(id))?.role ?? null);
+  const staffName = (id: string | null | undefined): string | null => {
+    const row = id ? people.get(String(id)) : undefined;
+    return row?.name && row.role !== Role.WHOLESALER
+      ? shortPersonName(row.name)
+      : null;
+  };
+  return shipments.map((shipment) => ({
+    ...shipment,
+    declaredByName: null,
+    declaredByRole: role(shipment.declaredBy),
+    receivedByName:
+      shipment.receivedBy && String(shipment.receivedBy) !== own
+        ? staffName(shipment.receivedBy)
+        : null,
+    inTransitByName:
+      shipment.inTransitBy &&
+      shipment.inTransitByRole !== Role.WHOLESALER &&
+      String(shipment.inTransitBy) !== own
+        ? staffName(shipment.inTransitBy)
+        : null,
+  }));
 }

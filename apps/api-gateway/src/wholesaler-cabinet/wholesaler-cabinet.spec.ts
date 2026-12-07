@@ -234,7 +234,7 @@ describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan
     expect(inventory.send).not.toHaveBeenCalled();
   });
 
-  it('tasdiqlanmagan optovik e’lon qila olmaydi — 403; boshqa optovik postavkasi — 403', async () => {
+  it('tasdiqlanmagan optovik e’lon qila olmaydi — 403; boshqa optovik postavkasi — 404 (BE-25: borligi oshkor qilinmaydi)', async () => {
     await expect(
       make(ShopStatus.PENDING).controller.declare(
         { expectedAt: inDays(1), items: [] } as never,
@@ -244,7 +244,7 @@ describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
       make(ShopStatus.ACTIVE, '16').controller.get('9', user),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
       make(ShopStatus.ACTIVE, '15').controller.get('9', user),
     ).resolves.toMatchObject({ id: '9' });

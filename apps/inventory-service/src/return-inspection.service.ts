@@ -10,6 +10,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import PDFDocument from 'pdfkit';
 import { DataSource } from 'typeorm';
 import {
+  defectActNumber,
   PDF_FONT,
   registerPdfFonts,
   ReservationStatus,
@@ -212,15 +213,40 @@ export class ReturnInspectionService {
     };
   }
 
-  /** Brak akti PDF — har posilka uchun [taklif] (dizayn `hujjat-brak-akti`). Brak bo‘lmasa — 409. */
+  /**
+   * Brak akti PDF — har posilka uchun [taklif] (dizayn `hujjat-brak-akti`). Brak bo‘lmasa — 409.
+   *
+   * BE-25 (FE-23 §9): `variantIds` berilsa — optovik kabineti: faqat shu variantlar qatorlari (upsell buyurtmada
+   * boshqa optovik tovari ham bo‘lishi mumkin), sarlavha va fayl nomida BA- raqami (ega savoli 83). Saralash yo‘q yoki
+   * optovikning brak qatori yo‘q — 404 (borligi oshkor qilinmaydi).
+   */
   async defectActPdf(input: {
     orderRef: string;
     shipmentId?: string | null;
+    variantIds?: string[];
   }): Promise<PdfFile> {
-    const inspection = await this.get({ orderRef: input?.orderRef });
-    const defective = inspection.items.filter((item) => item.defective > 0);
-    if (!defective.length)
+    const scoped = Array.isArray(input?.variantIds);
+    const own = new Set((input?.variantIds ?? []).map(String));
+    const inspection = await this.get({ orderRef: input?.orderRef }).catch(
+      (error: unknown) => {
+        if (scoped && error instanceof NotFoundException)
+          throw new NotFoundException('Akt topilmadi');
+        throw error;
+      },
+    );
+    const defective = inspection.items.filter(
+      (item) =>
+        item.defective > 0 && (!scoped || own.has(String(item.variantId))),
+    );
+    if (!defective.length) {
+      if (scoped) throw new NotFoundException('Akt topilmadi');
       throw new ConflictException('Bu posilkada brak yo‘q');
+    }
+    const number = scoped ? defectActNumber(inspection.orderId) : null;
+    const title = number
+      ? `Brak akti ${number} — buyurtma L-${inspection.orderId}`
+      : `Brak akti — buyurtma ${inspection.orderId}`;
+    const code = number ?? inspection.orderId;
     const details = await sendRpc<
       Array<{ variantId: string; productName: string; sku: string }>
     >(
@@ -239,7 +265,7 @@ export class ReturnInspectionService {
         margin: 40,
         compress: false,
         bufferPages: true,
-        info: { Title: `Brak akti ${inspection.orderId}` },
+        info: { Title: `Brak akti ${code}` },
       }),
     );
     const chunks: Buffer[] = [];
@@ -248,10 +274,7 @@ export class ReturnInspectionService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
     });
-    doc
-      .font(PDF_FONT.bold)
-      .fontSize(14)
-      .text(`Brak akti — buyurtma ${inspection.orderId}`);
+    doc.font(PDF_FONT.bold).fontSize(14).text(title);
     doc
       .font(PDF_FONT.regular)
       .fontSize(10)
@@ -279,13 +302,13 @@ export class ReturnInspectionService {
         'Tanishdi — optovik vakili (F.I.Sh.): ________________   Muhr o‘rni',
       );
     pageFooters(doc, (page, count) => [
-      `Brak akti ${inspection.orderId} · ${page} / ${count} bet`,
+      `Brak akti ${code} · ${page} / ${count} bet`,
       `Tuzildi ${inspectedAt} · ${inspector.short}`,
     ]);
     doc.end();
     const pdf = await completed;
     return {
-      fileName: `brak-akti_${inspection.orderId}.pdf`,
+      fileName: `brak-akti_${code}.pdf`,
       contentType: 'application/pdf',
       base64: pdf.toString('base64'),
     };
