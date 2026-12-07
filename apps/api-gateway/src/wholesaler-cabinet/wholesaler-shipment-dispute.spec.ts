@@ -815,6 +815,14 @@ describe('BE-25 13-tur (FE-23 §6.5): DisputeUploadInterceptor — multer xatola
     expect(await fail(request(multipart([]), 'multipart/form-data'))).toEqual(
       malformed,
     );
+    // multer har qanday multipart/* ni o‘tkazadi, busboy esa faqat form-data ni — oddiy Error, 500 emas
+    for (const type of [
+      'multipart/mixed; boundary=x',
+      'multipart/related; boundary=x',
+    ])
+      expect(
+        await fail(request(multipart([{ name: 'text', content: 'x' }]), type)),
+      ).toEqual(malformed);
   });
 
   it('handler, ValidationPipe va RPC xatolari tarjima qilinmaydi (faqat multer qadami)', async () => {
@@ -844,6 +852,13 @@ describe('BE-25 13-tur (FE-23 §6.5): DisputeUploadInterceptor — multer xatola
     expect(body(translateDisputeUploadError(nesting)).message).toBe(
       DISPUTE_UPLOAD_MESSAGES.MALFORMED,
     );
+    expect(
+      body(
+        translateDisputeUploadError(
+          new Error('Unsupported content type: multipart/mixed; boundary=x'),
+        ),
+      ).message,
+    ).toBe(DISPUTE_UPLOAD_MESSAGES.MALFORMED);
     const aborted = new Error('Request aborted');
     expect(translateDisputeUploadError(aborted)).toBe(aborted);
   });

@@ -6,6 +6,7 @@ import { of } from 'rxjs';
 import { DataSource, QueryFailedError } from 'typeorm';
 import {
   ACCOUNT_OTP_PURPOSE,
+  bankChangeOtpPurpose,
   ActivityLog,
   BANK_CHANGE_AFTER_PHONE_COOLDOWN_HOURS,
   OtpPurpose,
@@ -834,8 +835,8 @@ describeWithPostgres(
       (
         (await ds.query(
           `SELECT count(*)::int AS n FROM identity.verification_code
-            WHERE phone = $1 AND purpose = $2 AND used_at IS NULL`,
-          [phone, BANK],
+            WHERE phone = $1 AND purpose LIKE 'BC:%' AND used_at IS NULL`,
+          [phone],
         )) as Array<{ n: number }>
       )[0].n;
 
@@ -862,7 +863,8 @@ describeWithPostgres(
            FROM identity.verification_code WHERE phone = $1`,
         [user.phone],
       )) as Array<{ purpose: string; expiresAt: Date; codeHash: string }>;
-      expect(stored.purpose).toBe(BANK);
+      // bazada foydalanuvchiga bog‘langan maqsad
+      expect(stored.purpose).toBe(bankChangeOtpPurpose(user.id));
       expect(stored.codeHash).not.toBe(lastCode(user.phone));
       expect(result.expiresAt).toBe(new Date(stored.expiresAt).toISOString());
       // qayta so‘rov — eski kod bekor, ishlatilmagan bitta
@@ -936,7 +938,9 @@ describeWithPostgres(
       )) as Array<{ n: number }>;
       expect(n).toBe(0);
       // bu tekshiruvlarda xato hisobi yo‘q
-      expect(await failedCount(user.phone, BANK)).toBe(0);
+      expect(await failedCount(user.phone, bankChangeOtpPurpose(user.id))).toBe(
+        0,
+      );
     });
 
     it('bank kodi tekshiruvi: to‘g‘ri — ok, takror — 410; noto‘g‘ri — 400 attemptsLeft 2, 1; 3-xato — 423; blokda yangi kod — 423, yozilmaydi', async () => {
@@ -967,7 +971,9 @@ describeWithPostgres(
           errorCode: 'OTP_INVALID',
           extra: { attemptsLeft },
         });
-      expect(await failedCount(user.phone, BANK)).toBe(2);
+      expect(await failedCount(user.phone, bankChangeOtpPurpose(user.id))).toBe(
+        2,
+      );
       await expect(
         errorOf(
           svc.verifyAccountOtp({ userId: user.id, purpose: BANK, code: wrong }),
@@ -1045,7 +1051,8 @@ describeWithPostgres(
 
     it(`[taklif] kirish raqami ${BANK_CHANGE_AFTER_PHONE_COOLDOWN_HOURS} soat ichida almashtirilgan — bank kodi berilmaydi (409 RECENT_PHONE_CHANGE); muddat o‘tgach — beriladi`, async () => {
       const user = await createUser();
-      // bank kodi eski raqamga ketgan, keyin raqam almashdi — eski kod endi o‘tmaydi (tekshiruv yangi raqam bilan)
+      // bank kodi eski raqamga ketgan, keyin raqam almashdi — eski kod endi o‘tmaydi: 72 soat tekshiruvi kod
+      // tekshiruvidan oldin (kod sarflanmaydi), tasdiqda eski raqamdagi kod bekor qilingan
       await svc.issueAccountOtp({ userId: user.id, purpose: BANK });
       const oldBankCode = lastCode(user.phone);
       const target = nextPhone();
@@ -1066,7 +1073,11 @@ describeWithPostgres(
             code: oldBankCode,
           }),
         ),
-      ).resolves.toMatchObject({ status: 410, errorCode: 'OTP_EXPIRED' });
+      ).resolves.toMatchObject({
+        status: 409,
+        errorCode: 'RECENT_PHONE_CHANGE',
+      });
+      expect(await unusedBankCodes(user.phone)).toBe(0);
       const sent = events.length;
       await expect(
         errorOf(svc.issueAccountOtp({ userId: user.id, purpose: BANK })),
@@ -1095,11 +1106,81 @@ describeWithPostgres(
         svc.issueAccountOtp({ userId: user.id, purpose: BANK }),
       ).resolves.toMatchObject({ sentTo: target });
       expect(bankCodes(target)).toHaveLength(1);
+      // kod berilgandan keyin 72 soat ichida tasdiqlangan almashtirish — tekshiruv ham 409, kod sarflanmaydi
+      const fresh = lastCode(target);
+      await ds.query(
+        `UPDATE identity.phone_change_request SET confirmed_at = now() - interval '1 hour' WHERE id = $1`,
+        [requestId],
+      );
+      await expect(
+        errorOf(
+          svc.verifyAccountOtp({ userId: user.id, purpose: BANK, code: fresh }),
+        ),
+      ).resolves.toMatchObject({
+        status: 409,
+        errorCode: 'RECENT_PHONE_CHANGE',
+      });
+      expect(await failedCount(target, bankChangeOtpPurpose(user.id))).toBe(0);
+      await ds.query(
+        `UPDATE identity.phone_change_request SET confirmed_at = now() - interval '73 hours' WHERE id = $1`,
+        [requestId],
+      );
       await expect(
         svc.verifyAccountOtp({
           userId: user.id,
           purpose: BANK,
-          code: lastCode(target),
+          code: fresh,
+        }),
+      ).resolves.toEqual({ ok: true });
+    });
+
+    it('bank kodi foydalanuvchiga bog‘langan: raqam boshqa hisobga o‘tsa, oldingi egasining kodi yangi egasining so‘rovini tasdiqlamaydi', async () => {
+      const owner = await createUser();
+      const victim = await createUser();
+      const shared = owner.phone;
+      // oldingi egasi o‘z raqamiga bank kodi oldi, keyin raqamini almashtirdi — raqam bo‘shadi
+      await svc.issueAccountOtp({ userId: owner.id, purpose: BANK });
+      const foreignCode = lastCode(shared);
+      const away = nextPhone();
+      const moved = await svc.requestPhoneChange({
+        userId: owner.id,
+        phone: away,
+      });
+      await svc.confirmPhoneChange({
+        userId: owner.id,
+        requestId: moved.requestId,
+        code: lastCode(away),
+      });
+      // ikkinchi hisob shu raqamni oldi; 72 soat o‘tgan deb olamiz — faqat kod bog‘lanishi tekshiriladi
+      const taken = await svc.requestPhoneChange({
+        userId: victim.id,
+        phone: shared,
+      });
+      await svc.confirmPhoneChange({
+        userId: victim.id,
+        requestId: taken.requestId,
+        code: lastCode(shared),
+      });
+      await ds.query(
+        `UPDATE identity.phone_change_request SET confirmed_at = now() - interval '73 hours' WHERE user_id = $1`,
+        [victim.id],
+      );
+      await expect(
+        errorOf(
+          svc.verifyAccountOtp({
+            userId: victim.id,
+            purpose: BANK,
+            code: foreignCode,
+          }),
+        ),
+      ).resolves.toMatchObject({ status: 410, errorCode: 'OTP_EXPIRED' });
+      // o‘z kodi esa o‘tadi
+      await svc.issueAccountOtp({ userId: victim.id, purpose: BANK });
+      await expect(
+        svc.verifyAccountOtp({
+          userId: victim.id,
+          purpose: BANK,
+          code: lastCode(shared),
         }),
       ).resolves.toEqual({ ok: true });
     });

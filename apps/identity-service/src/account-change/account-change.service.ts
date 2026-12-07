@@ -13,6 +13,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import {
   ACCOUNT_OTP_PURPOSE,
+  bankChangeOtpPurpose,
   ACCOUNT_PHONE_CHANGED_EVENT,
   AccountOtpIssueInput,
   AccountOtpIssueResult,
@@ -117,8 +118,9 @@ type ConfirmOutcome =
  * Qulf tartibi har doim: foydalanuvchi qatori → so‘rov qatori → yangi raqam (advisory, ro‘yxat bilan bir xil kalit) —
  * so‘rov va tasdiq bir-birini deadlock qilmaydi; ro‘yxat/kabinet ochish bilan bir raqamni bir vaqtda egallab bo‘lmaydi.
  *
- * Bank hisobi kodi (`BANK_CHANGE`) ham shu yerda: kirish raqamiga, raqam va maqsad bo‘yicha (so‘rov holatini catalog
- * yuritadi); kirish raqami 72 soat ichida almashtirilgan bo‘lsa — berilmaydi.
+ * Bank hisobi kodi (`BANK_CHANGE`) ham shu yerda: kirish raqamiga, bazada `BC:<userId>` maqsadi bilan — foydalanuvchiga
+ * bog‘langan (so‘rov holatini catalog yuritadi); kirish raqami 72 soat ichida almashtirilgan bo‘lsa — berilmaydi va
+ * tekshirilmaydi.
  */
 @Injectable()
 export class AccountChangeService {
@@ -137,8 +139,9 @@ export class AccountChangeService {
   /**
    * Bank hisobini o‘zgartirish kodi — optovikning o‘z kirish raqamiga (gateway avval catalog da kod kutayotgan so‘rov
    * yaratadi va bu yerda xato bo‘lsa uni bekor qiladi). Faqat faol optovik; maqsad faqat `BANK_CHANGE` — ichki RPC
-   * orqali kirish yoki ro‘yxat kodini chiqarib bo‘lmaydi. Kod kirish raqami va maqsad bo‘yicha (BE-06 qoidasi: 5
-   * daqiqa, eski kod bekor, 3 xato — 15 daqiqa blok, blokda 423 va hech narsa yozilmaydi).
+   * orqali kirish yoki ro‘yxat kodini chiqarib bo‘lmaydi. Kod kirish raqami va `BC:<userId>` bo‘yicha (BE-06 qoidasi:
+   * 5 daqiqa, eski kod bekor, 3 xato — 15 daqiqa blok, blokda 423 va hech narsa yozilmaydi). Raqam boshqa hisobga
+   * o‘tsa, oldingi egasining kodi yangi egasining so‘rovini tasdiqlamaydi.
    *
    * [taklif] Kirish raqami oxirgi 72 soatda almashtirilgan — 409 `RECENT_PHONE_CHANGE`: o‘g‘irlangan sessiya raqamni
    * o‘ziga olib, darhol to‘lovni o‘z hisobiga burib ololmaydi. Foydalanuvchi qatori qulflanadi — raqam almashtirish
@@ -151,27 +154,11 @@ export class AccountChangeService {
     const userId = userIdOf(input?.userId);
     const issued = await this.dataSource.transaction(async (m) => {
       const user = await this.lockBankOtpUser(m, userId);
-      const [recent] = (await m.query(
-        `SELECT 1 FROM identity.phone_change_request
-          WHERE user_id = $1 AND status = $2
-            AND confirmed_at > now() - make_interval(hours => $3::int)
-          LIMIT 1`,
-        [
-          userId,
-          PhoneChangeStatus.CONFIRMED,
-          BANK_CHANGE_AFTER_PHONE_COOLDOWN_HOURS,
-        ],
-      )) as unknown[];
-      if (recent)
-        throw new BusinessException(
-          WHOLESALER_CHANGE_MESSAGES.RECENT_PHONE_CHANGE,
-          ErrorCode.RECENT_PHONE_CHANGE,
-          HttpStatus.CONFLICT,
-        );
+      await this.assertNoRecentPhoneChange(m, userId);
       const { code, expiresAt } = await this.otp.issueWithExpiry(
         m,
         user.phone,
-        purpose,
+        bankChangeOtpPurpose(userId),
       );
       return { phone: user.phone, code, expiresAt };
     });
@@ -195,13 +182,15 @@ export class AccountChangeService {
   async verifyAccountOtp(
     input: AccountOtpVerifyInput,
   ): Promise<AccountOtpVerifyResult> {
-    const purpose = accountOtpPurposeOf(input?.purpose);
+    accountOtpPurposeOf(input?.purpose);
     const userId = userIdOf(input?.userId);
     const code = typeof input?.code === 'string' ? input.code : '';
     // xato hisobi va blok tranzaksiya bilan yoziladi, xato — commitdan keyin
     const check = await this.dataSource.transaction(async (m) => {
       const user = await this.lockBankOtpUser(m, userId);
-      return this.otp.check(m, user.phone, purpose, code);
+      // kod berilgandan keyin raqam almashgan bo‘lsa ham — 72 soat (kod sarflanmaydi, xato hisobi o‘zgarmaydi)
+      await this.assertNoRecentPhoneChange(m, userId);
+      return this.otp.check(m, user.phone, bankChangeOtpPurpose(userId), code);
     });
     this.otp.throwUnlessOk(check);
     return { ok: true };
@@ -358,6 +347,8 @@ export class AccountChangeService {
             [request.id, PhoneChangeStatus.CONFIRMED, user.phone],
           ),
         );
+        // eski raqamga olingan, ishlatilmagan bank kodi — bekor (tekshiruv baribir yangi raqam bilan)
+        await this.otp.revoke(m, user.phone, bankChangeOtpPurpose(userId));
         // hamma qurilmadagi refresh sessiyalar (shu qurilma ham) — `auth.logout` bilan bir xil
         await m.query(
           `UPDATE identity.auth_session SET revoked_at = now()
@@ -417,6 +408,33 @@ export class AccountChangeService {
     if (user.role !== Role.WHOLESALER)
       throw new ForbiddenException(notWholesalerMessage);
     return user;
+  }
+
+  /**
+   * [taklif] Kirish raqami oxirgi 72 soatda almashtirilgan — 409 `RECENT_PHONE_CHANGE`. Kod berishda ham, tekshirishda
+   * ham (foydalanuvchi qatori qulfi ostida): kod raqam almashishidan oldin olingan bo‘lsa ham o‘tmaydi.
+   */
+  private async assertNoRecentPhoneChange(
+    m: EntityManager,
+    userId: string,
+  ): Promise<void> {
+    const [recent] = (await m.query(
+      `SELECT 1 FROM identity.phone_change_request
+        WHERE user_id = $1 AND status = $2
+          AND confirmed_at > now() - make_interval(hours => $3::int)
+        LIMIT 1`,
+      [
+        userId,
+        PhoneChangeStatus.CONFIRMED,
+        BANK_CHANGE_AFTER_PHONE_COOLDOWN_HOURS,
+      ],
+    )) as unknown[];
+    if (recent)
+      throw new BusinessException(
+        WHOLESALER_CHANGE_MESSAGES.RECENT_PHONE_CHANGE,
+        ErrorCode.RECENT_PHONE_CHANGE,
+        HttpStatus.CONFLICT,
+      );
   }
 
   /** Bank kodi — kirish raqamiga: optovik SMS bilan kiradi, raqamsiz (yoki eski ko‘rinishdagi) hisobga kod yo‘q. */

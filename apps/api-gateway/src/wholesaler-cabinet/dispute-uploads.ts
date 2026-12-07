@@ -116,6 +116,10 @@ export class DisputeUploadInterceptor implements NestInterceptor {
  * fayl ko‘p yoki boshqa maydonda — `details[files]`; `text` uzun — `details[text]`; qolgani (buzilgan multipart, maydon
  * nomi, qismlar soni) — umumiy 400. `lastName` — multer o‘qigan oxirgi fayl nomi (latin1 ko‘rinishida).
  */
+/** busboy `Content-Type` sarlavhasini qabul qilmaganda tashlaydigan xatolar (mijoz xatosi — 400, 500 emas). */
+const BUSBOY_HEADER_ERROR =
+  /^(Unsupported content type|Malformed content type|Missing Content-Type)/;
+
 export function translateDisputeUploadError(
   error: unknown,
   lastName?: string,
@@ -130,7 +134,17 @@ export function translateDisputeUploadError(
   const multerError =
     error instanceof Error &&
     (error as { name?: string }).name === 'MulterError';
-  if (!(error instanceof BadRequestException) && !multerError) return error;
+  // busboy konstruktori (`multipart/mixed` kabi turlar) oddiy Error tashlaydi — Nest uni 400 ga aylantirmaydi
+  const busboyHeaderError =
+    error instanceof Error &&
+    !(error instanceof HttpException) &&
+    BUSBOY_HEADER_ERROR.test(error.message);
+  if (
+    !(error instanceof BadRequestException) &&
+    !multerError &&
+    !busboyHeaderError
+  )
+    return error;
   const message = (error as Error).message;
   if (message === 'Field value too long - text')
     return new BadRequestException({

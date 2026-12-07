@@ -770,8 +770,8 @@ to‘g‘ridan-to‘g‘ri `emit`, outboxsiz. Blokdagi raqamga kod yuborilmaydi:
 
 **Maydonlar** (`VerificationCodeRequestedEvent`, `apps/notification-service/src/otp-sms.controller.ts`): `phone`
 (`+998XXXXXXXXX`), `code` (6 raqam), `purpose` (`REGISTER`, `LOGIN`, `PASSWORD_RESET`, `PHONE_VERIFY`, `PHONE_CHANGE`,
-`BANK_CHANGE`). `PHONE_CHANGE` — faqat SMS matni uchun: bazada bu kod foydalanuvchiga bog‘langan maqsad bilan
-(`PC:<userId>`) saqlanadi, hodisaga u yozilmaydi. `BANK_CHANGE` — bazada ham shu maqsad (kirish raqami bo‘yicha); SMS
+`BANK_CHANGE`). `PHONE_CHANGE` va `BANK_CHANGE` — faqat SMS matni uchun: bazada bu kodlar foydalanuvchiga bog‘langan
+maqsad bilan (`PC:<userId>`, `BC:<userId>`) saqlanadi, hodisaga u yozilmaydi. `BANK_CHANGE` kodi kirish raqamiga; SMS
 matni «bank hisobini o‘zgartirish kodi», hisob raqami SMS ga yozilmaydi.
 
 **Qabul qiluvchi:** notification-service, `OtpSmsController.onCode` — noto‘g‘ri telefon yoki kod tashlanadi; SMS adapteri

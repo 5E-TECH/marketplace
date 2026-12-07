@@ -63,8 +63,9 @@ export enum WholesalerChangeDecision {
 
 /**
  * Hisob o‘zgarishi kodlari (identity `verification_code` / `otp_state` maqsadi). Ochiq `OtpPurpose` ga qo‘shilmaydi —
- * `POST /auth/otp/send` ularni bera olmaydi. `PHONE_CHANGE` kodi foydalanuvchiga bog‘lanadi: bazada maqsad
- * `PC:<userId>` (`phoneChangeOtpPurpose`), SMS hodisasida esa `PHONE_CHANGE` (matn uchun).
+ * `POST /auth/otp/send` ularni bera olmaydi. Ikkala kod ham foydalanuvchiga bog‘lanadi: bazada maqsad `PC:<userId>`
+ * (`phoneChangeOtpPurpose`) va `BC:<userId>` (`bankChangeOtpPurpose`), SMS hodisasida esa `PHONE_CHANGE` va
+ * `BANK_CHANGE` (matn uchun).
  */
 export const ACCOUNT_OTP_PURPOSE = {
   BANK_CHANGE: 'BANK_CHANGE',
@@ -80,6 +81,14 @@ export type AccountOtpPurpose =
  */
 export const phoneChangeOtpPurpose = (userId: string | number): string =>
   `PC:${String(userId)}`;
+
+/**
+ * Bank hisobi kodi ham foydalanuvchiga bog‘lanadi: bazada maqsad `BC:<userId>`, SMS hodisasida `BANK_CHANGE`. Kod
+ * raqam bo‘yicha bo‘lsa, boshqa optovik o‘z raqamiga olgan kod shu raqam keyin boshqa hisobga o‘tganda o‘sha hisobning
+ * bank so‘rovini tasdiqlab yuborardi. `BC:` + 19 raqamgacha — 22 belgi (ustun VARCHAR(30)).
+ */
+export const bankChangeOtpPurpose = (userId: string | number): string =>
+  `BC:${String(userId)}`;
 
 /** Admin izohi — eng ko‘p belgi. */
 export const WHOLESALER_CHANGE_NOTE_MAX = 1000;
