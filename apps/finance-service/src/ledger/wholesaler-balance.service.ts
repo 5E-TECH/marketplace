@@ -2,9 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   moneyFromDb,
+  WHOLESALER_PRODUCT_RETURNS_LIMIT,
+  wholesalerReturnsInput,
   wholesalerSalesInput,
   WholesalerMoneyDto,
   WholesalerProductCreditResult,
+  WholesalerProductReversal,
   WholesalerSoldUnit,
 } from '@app/common';
 
@@ -161,5 +164,48 @@ export class WholesalerBalanceService {
         amount: moneyFromDb(lifetime?.amount ?? '0'),
       },
     };
+  }
+
+  /**
+   * BE-25 (FE-23 §7): mahsulot kartasi «Qaytganlar» — `REFUNDED`: oynada (`since` Toshkent kunidan, teskari yozuv
+   * jurnali `ORDER_REVERSAL` vaqti) shu optovik hisobida teskari yozilgan shu mahsulotning bazaviy qatorlari, buyurtma
+   * bo‘yicha (yangisi tepada, 50 tagacha). `amount` — ko‘zgu qatorlari yig‘indisining moduli (hisobda aynan teskari
+   * yozilgani; checkout narx nusxasi emas), `quantity` — asl qatorlar donasi (ko‘zgu qatorida dona yo‘q), raqam —
+   * yetkazildi jurnalidagi buyurtma raqami. Qisman qaytarish moliyada yozilmaydi (egaga savol) — bunday buyurtma bu
+   * yerda chiqmaydi. Upsell bilan aralash buyurtmada boshqa optovik qatori o‘z hisobida — bu yerga kirmaydi.
+   */
+  async productReversals(input: unknown): Promise<WholesalerProductReversal[]> {
+    const { wholesalerId, productId, since } = wholesalerReturnsInput(input);
+    const rows = (await this.dataSource.query(
+      `SELECT j.order_id AS "orderId", MAX(d.order_number) AS "orderNumber",
+              MAX(j.occurred_at) AS at,
+              COALESCE(SUM(o.quantity), 0)::int AS quantity,
+              ABS(SUM(e.amount))::text AS amount
+         FROM ${BASE_FROM}
+         JOIN finance.journal j ON j.id = e.journal_id
+         JOIN finance.ledger_entry o ON o.id = e.reverses_entry_id
+         LEFT JOIN finance.journal d ON d.id = j.reverses_journal_id
+        WHERE a.type = 'WHOLESALER' AND a.owner_id = $1
+          AND e.line_kind = 'WHOLESALER_BASE' AND e.reverses_entry_id IS NOT NULL
+          AND e.product_id = $2
+          AND j.kind = 'ORDER_REVERSAL'
+          AND j.occurred_at >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
+        GROUP BY j.order_id
+        ORDER BY MAX(j.occurred_at) DESC, j.order_id DESC
+        LIMIT $4`,
+      [wholesalerId, productId, since, WHOLESALER_PRODUCT_RETURNS_LIMIT],
+    )) as Array<{
+      orderId: string;
+      orderNumber: string | null;
+      at: Date;
+      quantity: number;
+      amount: string;
+    }>;
+    return rows.map((row) => ({
+      orderNumber: row.orderNumber || orderNumber(String(row.orderId)),
+      at: new Date(row.at).toISOString(),
+      quantity: Number(row.quantity),
+      amount: moneyFromDb(row.amount),
+    }));
   }
 }

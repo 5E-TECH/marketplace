@@ -99,6 +99,7 @@ describe('BE-25 (FE-23 §7): GET /wholesaler/products/{id}/sales — gateway', (
         files as never,
         checkout as never,
         finance as never,
+        { send: jest.fn() } as never,
       ),
       catalog,
       checkout,

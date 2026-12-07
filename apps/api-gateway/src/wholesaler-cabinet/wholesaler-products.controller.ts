@@ -41,11 +41,19 @@ import {
   WholesalerPricingQueryDto,
   WholesalerProductCreditResult,
   WholesalerProductOrdersResult,
+  WholesalerProductReturnOrdersResult,
+  WholesalerProductReturnsDto,
+  WholesalerProductReversal,
   WholesalerProductSalesDto,
   WholesalerProductSalesQueryDto,
   WholesalerProductsQueryDto,
+  WholesalerReturnInspectionsInput,
+  WholesalerReturnInspectionsResult,
+  WHOLESALER_RETURNS_RPC,
   WHOLESALER_SALES_RPC,
+  productReturnsView,
   productSalesView,
+  wholesalerReturnsSince,
   wholesalerSalesPeriod,
 } from '@app/common';
 import { WHOLESALER_PRICING_EXAMPLE } from '../admin/admin-pricing.examples';
@@ -59,6 +67,7 @@ import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { ownWholesaler } from './own-wholesaler';
 import {
   WHOLESALER_PRODUCT_EXAMPLE,
+  WHOLESALER_PRODUCT_RETURNS_EXAMPLE,
   WHOLESALER_PRODUCT_SALES_EXAMPLE,
   WHOLESALER_PRODUCTS_PAGE_EXAMPLE,
 } from './wholesaler.examples';
@@ -77,6 +86,7 @@ export class WholesalerProductsController {
     @Inject(RmqClient.FILE) private readonly files: ClientProxy,
     @Inject(RmqClient.CHECKOUT) private readonly checkout: ClientProxy,
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
+    @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
   ) {}
 
   @Post('media')
@@ -315,5 +325,88 @@ export class WholesalerProductsController {
       ),
     ]);
     return productSalesView(period, orders, credit, product.basePrice);
+  }
+
+  @Get(':id/returns')
+  @ApiOperation({
+    summary: 'Mahsulot kartasi «Qaytganlar» — hozirgi holat (FE-23 §7)',
+    description:
+      'Eng yangisi tepada, 50 tagacha. Ochiq holatlar — doim, holat bo‘yicha bitta qator (buyurtmalar yangisi tepada, ' +
+      '50 tagacha; `quantity` — hamma shu buyurtmalardagi shu mahsulot donasi, `at` — holatga eng oldin kirgani): ' +
+      '`AT_COURIER` — mijoz olmadi, posilka Elchi’da (buyurtma `REFUSED`), `SORTING` — omborning «qaytganlar» navbatida, ' +
+      'saralanmoqda (`RETURNING`); qoldiq sahifasi `GET /wholesaler/stock/in-progress` `returning` bilan bitta qoida va ' +
+      'bir son. Yopilgan voqealar — oxirgi 30 Toshkent kuni (bugun bilan), buyurtma bo‘yicha: `RESTOCKED` — saralandi, ' +
+      'yaroqli qismi omborga qaytdi (`quantity` — yaroqli dona, faqat yaroqli qismi bor bo‘lsa), `REFUNDED` — mijoz ' +
+      'qaytardi, moliyada teskari yozildi (`amount` — teskari yozilgan bazaviy summa; qisman qaytarish moliyada hozircha ' +
+      'yozilmaydi — bunday buyurtma chiqmaydi). `amount` faqat `REFUNDED` da, boshqasida null. `defective` — panel ' +
+      '`stock[].defective` bilan bir hisob. Upsell bilan aralash buyurtmada boshqa optovik tovari, puli va izohi ' +
+      'kirmaydi. Qisman javob yo‘q: checkout, ombor yoki moliya javob bermasa — xato (5xx). Arxivdagi va to‘xtatilgan ' +
+      'o‘z mahsuloti ham o‘qiladi.',
+  })
+  @ApiOkResponse({
+    type: WholesalerProductReturnsDto,
+    example: WHOLESALER_PRODUCT_RETURNS_EXAMPLE,
+  })
+  @ApiBadRequestResponse({ description: 'ID noto‘g‘ri' })
+  @ApiForbiddenResponse({ description: 'Boshqa optovikning mahsuloti' })
+  @ApiNotFoundResponse({
+    description:
+      'Mahsulot topilmadi (o‘chirilgan ham) yoki optovik yozuvi yo‘q',
+  })
+  async returns(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @CurrentUser() user: JwtUser,
+  ): Promise<WholesalerProductReturnsDto> {
+    // egalik — mahsulot kartasi bilan bir xil (yo‘q yoki o‘chirilgan — 404, boshqa optovikniki — 403); optovik —
+    // mahsulot egasi, so‘rovdan olinmaydi
+    const product = await sendRpc<{ id: string; shopId: string }>(
+      this.catalog,
+      { cmd: RPC.PRODUCT_GET },
+      { ownerUserId: user.sub, productId: id },
+    );
+    const input = {
+      wholesalerId: String(product.shopId),
+      productId: String(product.id),
+      since: wholesalerReturnsSince(),
+    };
+    // qisman javob yo‘q: manbalardan biri javob bermasa — xato (frontend blokni ko‘rsatmaydi; «0 qaytmoqda» yolg‘on son
+    // bo‘lib chiqmaydi)
+    const [orders, reversals, variants] = await Promise.all([
+      sendRpc<WholesalerProductReturnOrdersResult>(
+        this.checkout,
+        { cmd: WHOLESALER_RETURNS_RPC.ORDERS },
+        input,
+      ),
+      sendRpc<WholesalerProductReversal[]>(
+        this.finance,
+        { cmd: WHOLESALER_RETURNS_RPC.REVERSALS },
+        input,
+      ),
+      // panel variantlari (brak panel bilan bir hisob)
+      sendRpc<WholesalerReturnInspectionsInput['variants']>(
+        this.catalog,
+        { cmd: RPC.VARIANTS },
+        { wholesalerId: input.wholesalerId },
+      ),
+    ]);
+    const own = (variants ?? []).filter(
+      (v) => String(v.productId) === input.productId,
+    );
+    // saralash natijasi faqat checkout bergan juftlar bilan: buyurtmadagi shu optovik mahsulot qatorlari
+    const lines = (orders?.graded ?? []).flatMap((order) =>
+      (order.variantIds ?? []).map((variantId) => ({
+        orderRef: String(order.orderId),
+        variantId: String(variantId),
+      })),
+    );
+    const inspections =
+      own.length || lines.length
+        ? await sendRpc<WholesalerReturnInspectionsResult>(
+            this.inventory,
+            { cmd: WHOLESALER_RETURNS_RPC.INSPECTIONS },
+            { ...input, variants: own, lines },
+          )
+        : { restocked: [], defective: 0 };
+    return productReturnsView(orders, inspections, reversals);
   }
 }

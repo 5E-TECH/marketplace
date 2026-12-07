@@ -5,6 +5,7 @@ import {
   INVENTORY_VARIANT_CELLS,
   RpcHttpExceptionFilter,
   WHOLESALER_CABINET_RPC,
+  WHOLESALER_RETURNS_RPC,
   WHOLESALER_STOCK_RPC,
 } from '@app/common';
 import { InboundService } from './inbound.service';
@@ -44,6 +45,14 @@ export class InboundController {
     @Payload() data: Parameters<WholesalerStockService['reservedOrders']>[0],
   ) {
     return this.wholesalerStock.reservedOrders(data);
+  }
+
+  /** BE-25 (FE-23 §7): mahsulot kartasi «Qaytganlar» — saralanib omborga qaytgani va brak (panel hisobi). */
+  @MessagePattern({ cmd: WHOLESALER_RETURNS_RPC.INSPECTIONS })
+  wholesalerProductReturns(
+    @Payload() data: Parameters<WholesalerStockService['productReturns']>[0],
+  ) {
+    return this.wholesalerStock.productReturns(data);
   }
 
   @MessagePattern({ cmd: INBOUND_RPC.DECLARE })

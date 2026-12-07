@@ -4,7 +4,9 @@ import {
   FINANCE_SETTLEMENT_RPC,
   RpcHttpExceptionFilter,
   WHOLESALER_CABINET_RPC,
+  WHOLESALER_RETURNS_RPC,
   WHOLESALER_SALES_RPC,
+  WholesalerProductReturnsInput,
   WholesalerProductSalesInput,
   WholesalerSettlementQueryDto,
   UpdateSettlementSettingsDto,
@@ -37,6 +39,12 @@ export class SettlementController {
   @MessagePattern({ cmd: WHOLESALER_SALES_RPC.CREDITED })
   productCredited(@Payload() input: WholesalerProductSalesInput) {
     return this.balances.productCredited(input);
+  }
+
+  /** BE-25 (FE-23 §7): mahsulot kartasi «Qaytganlar» — oynada teskari yozilgan (mijoz qaytargan) buyurtmalar. */
+  @MessagePattern({ cmd: WHOLESALER_RETURNS_RPC.REVERSALS })
+  productReversals(@Payload() input: WholesalerProductReturnsInput) {
+    return this.balances.productReversals(input);
   }
 
   @MessagePattern({ cmd: FINANCE_SETTLEMENT_RPC.SETTINGS_GET })

@@ -59,7 +59,7 @@ function fieldError(field: string, error: string, message = error): never {
 }
 
 /** Haqiqiy kalendar sanasi `YYYY-MM-DD` (2027-02-30 — yo‘q). */
-function isSalesDay(value: unknown): value is string {
+export function isSalesDay(value: unknown): value is string {
   if (typeof value !== 'string' || !DAY.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return (

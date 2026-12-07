@@ -24,6 +24,8 @@ const W = '15';
 const W2 = '18';
 /** Band qilingan buyurtmalar testi optovigi (§9 in-progress). */
 const W3 = '19';
+/** Mahsulot kartasi «Qaytganlar» testi optovigi (§7). */
+const W4 = '20';
 const OTHER = '16';
 
 const inDays = (days: number) => {
@@ -35,7 +37,7 @@ const inDays = (days: number) => {
   return date.toISOString().slice(0, 10);
 };
 
-/** Mahsulot → optovik: 99 — boshqa optovik, 6x — W2, 7x — W3, qolgani — W. */
+/** Mahsulot → optovik: 99 — boshqa optovik, 6x — W2, 7x — W3, 5x — W4, qolgani — W. */
 const ownerOf = (productId: string) =>
   productId === '99'
     ? OTHER
@@ -43,7 +45,9 @@ const ownerOf = (productId: string) =>
       ? W2
       : productId.startsWith('7')
         ? W3
-        : W;
+        : productId.startsWith('5')
+          ? W4
+          : W;
 
 /**
  * BE-25 (FE-23 §8, §9, §6.6) haqiqiy PostgreSQL da: optovik partiyalari, brak, brak akti, postavka egasi, bandni
@@ -629,6 +633,150 @@ describeWithPostgres(
       expect([...p40.values()].reduce((sum, lot) => sum + lot.onHand, 0)).toBe(
         await onHand('840'),
       );
+    });
+
+    it('§7 «Qaytganlar»: saralanib omborga qaytgani — faqat berilgan (buyurtma, variant) juftlari, yaroqlisi bor, oyna Toshkent kuni bilan; brak — panel bilan aynan bir son', async () => {
+      await receive({ '51': [10, 10, 1], '52': [5, 5, 2] }, W4);
+      await receive({ '99': [3, 3, 0] }, OTHER);
+      const grade = async (
+        orderRef: string,
+        items: Array<{
+          variantId: string;
+          sellable: number;
+          defective: number;
+        }>,
+        at: string,
+      ) => {
+        await ship(
+          orderRef,
+          items.map((item) => ({
+            variantId: item.variantId,
+            quantity: item.sellable + item.defective,
+          })),
+        );
+        await returns.grade({ orderRef, items, actorId: '61' });
+        await ds.query(
+          `UPDATE inventory.return_inspection SET inspected_at = $2 WHERE order_ref = $1`,
+          [orderRef, at],
+        );
+      };
+      // yaroqli 1 + brak 1
+      await grade(
+        '8501',
+        [{ variantId: '851', sellable: 1, defective: 1 }],
+        '2026-12-05T10:00:00.000Z',
+      );
+      // aralash buyurtma: boshqa optovik tovari ham yaroqli
+      await grade(
+        '8502',
+        [
+          { variantId: '851', sellable: 1, defective: 0 },
+          { variantId: '899', sellable: 1, defective: 0 },
+        ],
+        '2026-12-06T10:00:00.000Z',
+      );
+      // hammasi brak — omborga qaytmadi
+      await grade(
+        '8503',
+        [{ variantId: '851', sellable: 0, defective: 1 }],
+        '2026-12-06T11:00:00.000Z',
+      );
+      // oyna chegarasi: 2026-11-30 23:59:59.999 Toshkent — kirmaydi, 2026-12-01 00:00 — kiradi
+      await grade(
+        '8504',
+        [{ variantId: '851', sellable: 1, defective: 0 }],
+        '2026-11-30T18:59:59.999Z',
+      );
+      await grade(
+        '8505',
+        [{ variantId: '851', sellable: 1, defective: 0 }],
+        '2026-11-30T19:00:00.000Z',
+      );
+      // juftlikda yo‘q (boshqa mahsulot yoki checkout bermagan buyurtma)
+      await grade(
+        '8506',
+        [{ variantId: '852', sellable: 1, defective: 0 }],
+        '2026-12-06T12:00:00.000Z',
+      );
+      await grade(
+        '8507',
+        [{ variantId: '851', sellable: 2, defective: 0 }],
+        '2026-12-06T13:00:00.000Z',
+      );
+
+      const variants = [v('51'), v('52'), v('99')];
+      const lines = ['8501', '8502', '8503', '8504', '8505', '8506'].map(
+        (orderRef) => ({ orderRef, variantId: '851' }),
+      );
+      const input = {
+        wholesalerId: W4,
+        productId: '51',
+        since: '2026-12-01',
+        variants,
+        // takror juft va noto‘g‘ri ID — tashlanadi
+        lines: [
+          ...lines,
+          { orderRef: '8501', variantId: '851' },
+          { orderRef: 'x', variantId: '851' },
+        ],
+      };
+      const result = await stock.productReturns(input);
+      expect(result.restocked).toEqual([
+        { orderRef: '8502', quantity: 1, at: '2026-12-06T10:00:00.000Z' },
+        { orderRef: '8501', quantity: 1, at: '2026-12-05T10:00:00.000Z' },
+        { orderRef: '8505', quantity: 1, at: '2026-11-30T19:00:00.000Z' },
+      ]);
+      // brak — panel (summary) bilan aynan bir son, faqat shu mahsulot variantlari: qabulda 1 + saralashda 2
+      const panel = await stock.summary({
+        wholesalerId: W4,
+        variants: [v('51')],
+      });
+      expect(result.defective).toBe(3);
+      expect(result.defective).toBe(panel.totals.defective);
+      // boshqa optovik qabuldagi braki kirmaydi (postavka optovigi)
+      await expect(
+        stock.productReturns({ ...input, wholesalerId: OTHER, lines: [] }),
+      ).resolves.toEqual({ restocked: [], defective: 2 });
+      // oyna bir kun oldin — chegaradan oldingisi ham
+      await expect(
+        stock.productReturns({ ...input, since: '2026-11-30' }),
+      ).resolves.toMatchObject({
+        restocked: [{}, {}, {}, { orderRef: '8504' }],
+      });
+      // saralash natijasi noyob (buyurtma, variant) indeksi bilan topiladi
+      const spy = jest.spyOn(ds, 'query');
+      await stock.productReturns({ ...input, variants: [] });
+      const [sql, params] = spy.mock.calls[0] as [string, unknown[]];
+      spy.mockRestore();
+      const plan = await ds.transaction(async (manager) => {
+        await manager.query('SET LOCAL enable_seqscan = off');
+        return (await manager.query(`EXPLAIN ${sql}`, params)) as Array<{
+          'QUERY PLAN': string;
+        }>;
+      });
+      expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain(
+        'uq_inventory_return_inspection',
+      );
+      // juft va variant yo‘q — so‘rovsiz bo‘sh
+      const query = jest.spyOn(ds, 'query');
+      await expect(
+        stock.productReturns({ ...input, variants: [], lines: [] }),
+      ).resolves.toEqual({ restocked: [], defective: 0 });
+      expect(query).not.toHaveBeenCalled();
+      // noto‘g‘ri optovik yoki oyna — 400 details
+      for (const [over, field] of [
+        [{ wholesalerId: 'x' }, 'wholesalerId'],
+        [{ productId: '' }, 'productId'],
+        [{ since: '2026-12-32' }, 'since'],
+      ] as const)
+        await expect(
+          stock.productReturns({ ...input, ...over }),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { details: [{ field }] },
+        });
+      expect(query).not.toHaveBeenCalled();
+      query.mockRestore();
     });
   },
 );

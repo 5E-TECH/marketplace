@@ -1,6 +1,7 @@
 import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import { CHECKOUT_DB } from './database';
+import { WarehouseReturnsService } from './warehouse-returns.service';
 import { WholesalerSalesController } from './wholesaler-sales.controller';
 import { WholesalerSalesService } from './wholesaler-sales.service';
 
@@ -16,6 +17,8 @@ const IN = '2027-01-10T10:00:00.000Z';
 
 interface Line {
   productId?: string;
+  /** Variant; berilmasa — mahsulot + 800. */
+  variantId?: string;
   quantity?: number;
   /** Qator optovigi; null — eski qator (posilka optovigi olinadi). */
   wholesalerId?: string | null;
@@ -24,6 +27,8 @@ interface Line {
 interface Step {
   to: string;
   accepted?: boolean;
+  /** Jurnal vaqti; berilmasa — buyurtma yaratilgan vaqt. Qabul qilingan oxirgisi — buyurtma `updated_at`. */
+  at?: string;
 }
 
 /**
@@ -99,7 +104,7 @@ describeWithPostgres(
           [
             parcel.id,
             productId,
-            String(Number(productId) + 800),
+            line.variantId ?? String(Number(productId) + 800),
             line.quantity ?? 1,
             line.wholesalerId === undefined ? parcelShop : line.wholesalerId,
             (line.wholesalerId ?? parcelShop) !== parcelShop,
@@ -107,15 +112,28 @@ describeWithPostgres(
         );
       }
       let from: string | null = null;
-      for (const step of [{ to: 'CONFIRMED' }, ...(options.history ?? [])]) {
+      let updatedAt = options.createdAt ?? IN;
+      for (const step of [
+        { to: 'CONFIRMED' } as Step,
+        ...(options.history ?? []),
+      ]) {
         const accepted = step.accepted ?? true;
+        const at = step.at ?? options.createdAt ?? IN;
         await db.query(
-          `INSERT INTO checkout.order_status_history (order_id, from_status, to_status, accepted, actor_type)
-           VALUES ($1, $2, $3, $4, 'SYSTEM')`,
-          [order.id, from, step.to, accepted],
+          `INSERT INTO checkout.order_status_history (order_id, from_status, to_status, accepted, actor_type, created_at)
+           VALUES ($1, $2, $3, $4, 'SYSTEM', $5)`,
+          [order.id, from, step.to, accepted, at],
         );
-        if (accepted) from = step.to;
+        if (accepted) {
+          from = step.to;
+          updatedAt = at;
+        }
       }
+      // o‘tish buyurtmani shu tranzaksiyada yangilaydi (`applyTransition`)
+      await db.query(
+        `UPDATE checkout.sales_order SET updated_at = $2 WHERE id = $1`,
+        [order.id, updatedAt],
+      );
       return order.id;
     };
     const sales = (
@@ -377,6 +395,302 @@ describeWithPostgres(
       expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain(
         'idx_checkout_sales_order_item_product',
       );
+    });
+
+    describe('«Qaytganlar» — qaytish yo‘lidagi buyurtmalar (FE-23 §7)', () => {
+      /** Oyna boshi — Toshkent 2027-01-01 00:00 = 2026-12-31T19:00Z. */
+      const SINCE = '2027-01-01';
+      const returns = (
+        over: Partial<
+          Record<'wholesalerId' | 'productId' | 'since', string>
+        > = {},
+      ) =>
+        service.productReturns({
+          wholesalerId: W,
+          productId: P,
+          since: SINCE,
+          ...over,
+        });
+      const SHIPPED = steps(
+        'PICKING',
+        'PACKED',
+        'HANDED_TO_ELCHI',
+        'IN_TRANSIT',
+      );
+      /** Mijoz olmadi — `at` da REFUSED. */
+      const refusedAt = (at: string): Step[] => [
+        ...SHIPPED,
+        { to: 'REFUSED', at },
+      ];
+      /** Rad → omborga qaytmoqda (`at` da RETURNING). */
+      const returningAt = (at: string): Step[] => [
+        ...SHIPPED,
+        { to: 'REFUSED', at: '2026-12-20T10:00:00.000Z' },
+        { to: 'RETURNING', at },
+      ];
+      /** Rad → qaytmoqda → `at` da saralangan. */
+      const gradedAt = (at: string): Step[] => [
+        ...returningAt('2026-12-25T10:00:00.000Z'),
+        { to: 'RETURNED_GRADED', at },
+      ];
+      const L = (id: string) => `L-${id}`;
+
+      it('ochiq holatlar: holat bo‘yicha bitta qator — buyurtmalar yangisi tepada, dona yig‘indisi, at — eng oldin kirgani (qabul qilingan o‘tish); oynasiz; qoldiq sahifasi bilan bir son', async () => {
+        const a = await addOrder('RETURNING', [{ quantity: 2 }], {
+          history: returningAt('2027-01-12T10:00:00.000Z'),
+        });
+        // BE-44: yetkazilgandan keyin mijoz qaytargan; keyingi rad etilgan o‘tish vaqtni o‘zgartirmaydi
+        const b = await addOrder('RETURNING', [{}], {
+          history: [
+            ...DELIVERY,
+            { to: 'RETURN_REQUESTED', at: '2027-01-10T08:00:00.000Z' },
+            { to: 'RETURNING', at: '2027-01-11T08:00:00.000Z' },
+            {
+              to: 'RETURNING',
+              accepted: false,
+              at: '2027-01-13T00:00:00.000Z',
+            },
+          ],
+        });
+        const c = await addOrder('REFUSED', [{}], {
+          history: refusedAt('2027-01-10T05:00:00.000Z'),
+        });
+        // oynadan oldin Elchi’da qolgan — ochiq holat doim ko‘rinadi
+        const d = await addOrder('REFUSED', [{ quantity: 3 }], {
+          history: refusedAt('2026-11-01T05:00:00.000Z'),
+        });
+        await addOrder('DELIVERED', [{}], { history: DELIVERY });
+        await addOrder('RETURN_REQUESTED', [{}], {
+          history: [...DELIVERY, { to: 'RETURN_REQUESTED' }],
+        });
+        await addOrder('CANCELLED', [{}], { history: steps('CANCELLED') });
+        await addOrder('PACKED');
+
+        await expect(returns()).resolves.toEqual({
+          open: [
+            {
+              state: 'SORTING',
+              orders: [L(a), L(b)],
+              at: '2027-01-11T08:00:00.000Z',
+              quantity: 3,
+            },
+            {
+              state: 'AT_COURIER',
+              orders: [L(c), L(d)],
+              at: '2026-11-01T05:00:00.000Z',
+              quantity: 4,
+            },
+          ],
+          graded: [],
+        });
+        // qoldiq sahifasi «Jarayonda — qaytmoqda» (WHOLESALER_RETURN_STAGES) bilan aynan bir son
+        await expect(
+          new WarehouseReturnsService(db).wholesalerReturning({
+            wholesalerId: W,
+            variantIds: [String(Number(P) + 800)],
+          }),
+        ).resolves.toEqual([
+          { variantId: String(Number(P) + 800), sorting: 3, atCourier: 4 },
+        ]);
+      });
+
+      it('saralangan — oynada (Toshkent kuni chegarasi, holat jurnali vaqti), yangisi tepada, shu mahsulot qatorlari variantlari bilan', async () => {
+        // 2026-12-31 23:59:59.999 Toshkent — oynadan tashqari; 2027-01-01 00:00 — ichida
+        await addOrder('RETURNED_GRADED', [{}], {
+          history: gradedAt('2026-12-31T18:59:59.999Z'),
+        });
+        const edge = await addOrder('RETURNED_GRADED', [{}], {
+          history: gradedAt('2026-12-31T19:00:00.000Z'),
+        });
+        const two = await addOrder(
+          'RETURNED_GRADED',
+          [{}, { variantId: '1842', quantity: 2 }, { productId: '43' }],
+          { history: gradedAt('2027-01-05T10:00:00.000Z') },
+        );
+        // oldin saralangan, keyin boshqa sabab bilan yangilangan — jurnal vaqti hal qiladi
+        const old = await addOrder('RETURNED_GRADED', [{}], {
+          history: gradedAt('2026-12-01T10:00:00.000Z'),
+        });
+        await db.query(
+          `UPDATE checkout.sales_order SET updated_at = '2027-01-06T10:00:00Z' WHERE id = $1`,
+          [old],
+        );
+
+        await expect(returns()).resolves.toEqual({
+          open: [],
+          graded: [
+            { orderId: two, orderNumber: L(two), variantIds: ['1842', '842'] },
+            { orderId: edge, orderNumber: L(edge), variantIds: ['842'] },
+          ],
+        });
+        // oyna bir kun keyin — chegaradagisi ham chiqadi
+        await expect(returns({ since: '2027-01-02' })).resolves.toMatchObject({
+          graded: [{ orderId: two }],
+        });
+        await expect(returns({ since: '2026-12-31' })).resolves.toMatchObject({
+          graded: [{ orderId: two }, { orderId: edge }, {}],
+        });
+      });
+
+      it('aralash buyurtma: qator optovigi hal qiladi — boshqa optovik tovari, donasi va varianti kirmaydi; eski qatorda posilka optovigi; manbasiz buyurtma yo‘q', async () => {
+        // o‘z posilkasi: o‘z qatori va boshqa optovikning upsell tovari
+        const m1 = await addOrder(
+          'RETURNING',
+          [
+            { quantity: 2 },
+            { productId: '43', quantity: 5, wholesalerId: OTHER },
+          ],
+          { history: returningAt('2027-01-10T10:00:00.000Z') },
+        );
+        // boshqa optovik posilkasi, ichida shu optovikning upsell qatori
+        const m2 = await addOrder(
+          'REFUSED',
+          [{ productId: '99' }, { wholesalerId: W }],
+          {
+            parcelShop: OTHER,
+            history: refusedAt('2027-01-09T10:00:00.000Z'),
+          },
+        );
+        // o‘z posilkasida shu mahsulot ID li qator — boshqa optovikniki
+        const m3 = await addOrder('RETURNING', [{ wholesalerId: OTHER }], {
+          history: returningAt('2027-01-08T10:00:00.000Z'),
+        });
+        await addOrder('REFUSED', [{}], { legacy: true });
+        // eski qator (wholesaler_id yo‘q) — posilka optovigi
+        const m5 = await addOrder('RETURNING', [{ wholesalerId: null }], {
+          history: returningAt('2027-01-11T10:00:00.000Z'),
+        });
+        const m6 = await addOrder(
+          'RETURNED_GRADED',
+          [{}, { productId: '43', wholesalerId: OTHER }],
+          { history: gradedAt('2027-01-07T10:00:00.000Z') },
+        );
+
+        await expect(returns()).resolves.toEqual({
+          open: [
+            {
+              state: 'SORTING',
+              orders: [L(m5), L(m1)],
+              at: '2027-01-10T10:00:00.000Z',
+              quantity: 3,
+            },
+            {
+              state: 'AT_COURIER',
+              orders: [L(m2)],
+              at: '2027-01-09T10:00:00.000Z',
+              quantity: 1,
+            },
+          ],
+          graded: [{ orderId: m6, orderNumber: L(m6), variantIds: ['842'] }],
+        });
+        await expect(
+          returns({ wholesalerId: OTHER, productId: '43' }),
+        ).resolves.toEqual({
+          open: [
+            {
+              state: 'SORTING',
+              orders: [L(m1)],
+              at: '2027-01-10T10:00:00.000Z',
+              quantity: 5,
+            },
+          ],
+          graded: [{ orderId: m6, orderNumber: L(m6), variantIds: ['843'] }],
+        });
+        await expect(returns({ wholesalerId: OTHER })).resolves.toEqual({
+          open: [
+            {
+              state: 'SORTING',
+              orders: [L(m3)],
+              at: '2027-01-08T10:00:00.000Z',
+              quantity: 1,
+            },
+          ],
+          graded: [],
+        });
+        await expect(returns({ productId: '44' })).resolves.toEqual({
+          open: [],
+          graded: [],
+        });
+      });
+
+      it('chegara: ochiq holatda buyurtmalar 50 tagacha (dona — hammasidan), saralanganlar 200 tagacha — eng yangisi', async () => {
+        const base = Date.UTC(2027, 0, 10, 10);
+        const at = (i: number) => new Date(base + i * 60_000).toISOString();
+        for (let i = 0; i < 51; i += 1)
+          await addOrder('REFUSED', [{}], {
+            history: [{ to: 'REFUSED', at: at(i) }],
+          });
+        const graded: string[] = [];
+        for (let i = 0; i < 201; i += 1)
+          graded.push(
+            await addOrder('RETURNED_GRADED', [{}], {
+              history: [{ to: 'RETURNED_GRADED', at: at(i) }],
+            }),
+          );
+
+        const result = await returns();
+        expect(result.open).toHaveLength(1);
+        expect(result.open[0]).toMatchObject({
+          state: 'AT_COURIER',
+          quantity: 51,
+          at: at(0),
+        });
+        expect(result.open[0].orders).toHaveLength(50);
+        expect(result.graded).toHaveLength(200);
+        expect(result.graded[0].orderId).toBe(graded[200]);
+        expect(result.graded.map((row) => row.orderId)).not.toContain(
+          graded[0],
+        );
+      }, 60_000);
+
+      it('qatorlar va holat jurnali indeks bilan topiladi', async () => {
+        await addOrder('RETURNING', [{}], {
+          history: returningAt('2027-01-10T10:00:00.000Z'),
+        });
+        const spy = jest.spyOn(db, 'query');
+        await returns();
+        const [sql, params] = spy.mock.calls[0] as [string, unknown[]];
+        spy.mockRestore();
+        // kichik test jadvalida rejalashtiruvchi baribir to‘liq o‘qishni tanlaydi — shu tranzaksiyada o‘chiriladi
+        const plan = await db.transaction(async (manager) => {
+          await manager.query('SET LOCAL enable_seqscan = off');
+          return (await manager.query(`EXPLAIN ${sql}`, params)) as Array<{
+            'QUERY PLAN': string;
+          }>;
+        });
+        const text = plan.map((row) => row['QUERY PLAN']).join('\n');
+        expect(text).toContain('idx_checkout_sales_order_item_product');
+        expect(text).toContain('idx_checkout_order_status_history_order');
+      });
+
+      it('noto‘g‘ri kirish — 400 details (RPC controller orqali ham), baza so‘ralmaydi', async () => {
+        const controller = new WholesalerSalesController(service);
+        const query = jest.spyOn(db, 'query');
+        const ok = { wholesalerId: W, productId: P, since: SINCE };
+        const cases: Array<[Record<string, unknown>, string, string]> = [
+          [{ wholesalerId: 'x' }, 'wholesalerId', 'Optovik ID si noto‘g‘ri'],
+          [{ productId: '-1' }, 'productId', 'Mahsulot ID si noto‘g‘ri'],
+          [
+            { since: '2027-13-01' },
+            'since',
+            'since YYYY-MM-DD sana bo‘lishi kerak',
+          ],
+          [
+            { since: undefined },
+            'since',
+            'since YYYY-MM-DD sana bo‘lishi kerak',
+          ],
+        ];
+        for (const [over, field, error] of cases)
+          await expect(
+            controller.productReturns({ ...ok, ...over } as never),
+          ).rejects.toMatchObject({
+            status: 400,
+            response: { details: [{ field, error }] },
+          });
+        expect(query).not.toHaveBeenCalled();
+        query.mockRestore();
+      });
     });
   },
 );

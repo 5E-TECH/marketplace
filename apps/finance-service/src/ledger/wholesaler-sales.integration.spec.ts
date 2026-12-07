@@ -64,8 +64,12 @@ describePostgres('BE-25: optovik mahsulot sotuvi — moliya (PostgreSQL)', () =>
     });
     return orderId;
   };
-  /** To‘liq qaytarish (moliya faqat to‘liqini yozadi) — asl qatorlar REVERSED. */
-  const giveBack = async (orderId: string, items: Item[] = [item()]) => {
+  /** To‘liq qaytarish (moliya faqat to‘liqini yozadi) — asl qatorlar REVERSED; `at` — teskari yozuv jurnali vaqti. */
+  const giveBack = async (
+    orderId: string,
+    items: Item[] = [item()],
+    at = '2027-01-20T10:00:00.000Z',
+  ) => {
     await ledger.onOrderReturned({
       eventId: `ret-${orderId}`,
       orderId,
@@ -74,7 +78,7 @@ describePostgres('BE-25: optovik mahsulot sotuvi — moliya (PostgreSQL)', () =>
         productId: String(i.productId),
         quantity: i.quantity,
       })),
-      occurredAt: '2027-01-20T10:00:00.000Z',
+      occurredAt: at,
     });
   };
   const remit = (orderId: string) =>
@@ -98,6 +102,17 @@ describePostgres('BE-25: optovik mahsulot sotuvi — moliya (PostgreSQL)', () =>
       wholesalerId: W,
       productId: P,
       ...PERIOD,
+      ...over,
+    });
+  /** «Qaytganlar» oynasi boshi — Toshkent 2027-01-01 00:00 = 2026-12-31T19:00Z. */
+  const SINCE = '2027-01-01';
+  const reversals = (
+    over: Partial<Record<'wholesalerId' | 'productId' | 'since', string>> = {},
+  ) =>
+    balances.productReversals({
+      wholesalerId: W,
+      productId: P,
+      since: SINCE,
       ...over,
     });
 
@@ -330,5 +345,178 @@ describePostgres('BE-25: optovik mahsulot sotuvi — moliya (PostgreSQL)', () =>
       });
     expect(query).not.toHaveBeenCalled();
     query.mockRestore();
+  });
+
+  describe('«Qaytganlar» — REFUNDED: teskari yozilgan bazaviy qatorlar (FE-23 §7)', () => {
+    it('buyurtma bo‘yicha, yangisi tepada: summa — hisobdagi ko‘zgu qatorlari moduli, dona — asl qatorlar; HOLD ham, AVAILABLE ham', async () => {
+      const r1 = await deliver('2027-01-05T10:00:00.000Z', [
+        item({ quantity: 2 }),
+        item({ productId: '43', base: 90000 }),
+      ]);
+      await giveBack(
+        r1,
+        [item({ quantity: 2 }), item({ productId: '43', base: 90000 })],
+        '2027-01-12T10:00:00.000Z',
+      );
+      const r2 = await deliver('2027-01-06T10:00:00.000Z', [
+        item({ base: 150000 }),
+      ]);
+      await remit(r2); // AVAILABLE dan teskari
+      await giveBack(r2, [item()], '2027-01-13T10:00:00.000Z');
+      // qaytarilmagan — chiqmaydi
+      await deliver('2027-01-07T10:00:00.000Z');
+
+      await expect(reversals()).resolves.toEqual([
+        {
+          orderNumber: `L-${r2}`,
+          at: '2027-01-13T10:00:00.000Z',
+          quantity: 1,
+          amount: 150000,
+        },
+        {
+          orderNumber: `L-${r1}`,
+          at: '2027-01-12T10:00:00.000Z',
+          quantity: 2,
+          amount: 2 * 140000,
+        },
+      ]);
+      // summa — hisobda aynan teskari yozilgani (ko‘zgu qatorlari)
+      const [mirror] = (await ds.query(
+        `SELECT SUM(e.amount)::text AS amount FROM finance.ledger_entry e
+           JOIN finance.journal j ON j.id = e.journal_id
+          WHERE j.kind = 'ORDER_REVERSAL' AND j.order_id = $1
+            AND e.line_kind = 'WHOLESALER_BASE' AND e.product_id = $2`,
+        [r1, P],
+      )) as Array<{ amount: string }>;
+      expect(Number(mirror.amount)).toBe(-2 * 140000);
+      await expect(reversals({ productId: '43' })).resolves.toEqual([
+        {
+          orderNumber: `L-${r1}`,
+          at: '2027-01-12T10:00:00.000Z',
+          quantity: 1,
+          amount: 90000,
+        },
+      ]);
+      // optovik hisobi indeksi bilan (butun ledger_entry ko‘rilmaydi)
+      const spy = jest.spyOn(ds, 'query');
+      await reversals();
+      const [sql, params] = spy.mock.calls[0] as [string, unknown[]];
+      spy.mockRestore();
+      const plan = await ds.transaction(async (manager) => {
+        await manager.query('SET LOCAL enable_seqscan = off');
+        return (await manager.query(`EXPLAIN ${sql}`, params)) as Array<{
+          'QUERY PLAN': string;
+        }>;
+      });
+      expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain(
+        'idx_finance_entry_account',
+      );
+    });
+
+    it('qisman qaytarish moliyada yozilmaydi (egaga savol) — qator chiqmaydi, pul joyida', async () => {
+      const part = await deliver('2027-01-05T10:00:00.000Z', [
+        item({ quantity: 3 }),
+      ]);
+      await giveBack(part, [item({ quantity: 1 })], '2027-01-12T10:00:00.000Z');
+
+      await expect(reversals()).resolves.toEqual([]);
+      await expect(credited()).resolves.toMatchObject({
+        lifetime: { units: 3 },
+      });
+      const [failure] = (await ds.query(
+        `SELECT reason FROM finance.event_failure WHERE event_id = $1`,
+        [`ret-${part}`],
+      )) as Array<{ reason: string }>;
+      expect(failure.reason).toContain('qisman qaytarish');
+    });
+
+    it('oyna — teskari yozuv vaqti, Toshkent kuni (UTC+5): 2026-12-31 23:59:59.999 kirmaydi, 2027-01-01 00:00 kiradi', async () => {
+      const before = await deliver('2026-12-20T10:00:00.000Z');
+      await giveBack(before, [item()], '2026-12-31T18:59:59.999Z');
+      const edge = await deliver('2026-12-21T10:00:00.000Z');
+      await giveBack(edge, [item()], '2026-12-31T19:00:00.000Z');
+
+      await expect(reversals()).resolves.toEqual([
+        {
+          orderNumber: `L-${edge}`,
+          at: '2026-12-31T19:00:00.000Z',
+          quantity: 1,
+          amount: 140000,
+        },
+      ]);
+      await expect(reversals({ since: '2026-12-31' })).resolves.toHaveLength(2);
+      await expect(reversals({ since: '2027-01-02' })).resolves.toEqual([]);
+    });
+
+    it('aralash buyurtma: boshqa optovik qatori va puli kirmaydi; shu mahsulot ID si boshqa optovik hisobida — o‘ziga', async () => {
+      const mixed = await deliver('2027-01-05T10:00:00.000Z', [
+        item(),
+        item({ productId: '99', wholesalerId: OTHER, base: 50000 }),
+      ]);
+      await giveBack(
+        mixed,
+        [item(), item({ productId: '99', wholesalerId: OTHER, base: 50000 })],
+        '2027-01-10T10:00:00.000Z',
+      );
+      const foreign = await deliver('2027-01-06T10:00:00.000Z', [
+        item({ wholesalerId: OTHER, quantity: 7, base: 1000 }),
+      ]);
+      await giveBack(
+        foreign,
+        [item({ wholesalerId: OTHER, quantity: 7, base: 1000 })],
+        '2027-01-11T10:00:00.000Z',
+      );
+
+      await expect(reversals()).resolves.toEqual([
+        {
+          orderNumber: `L-${mixed}`,
+          at: '2027-01-10T10:00:00.000Z',
+          quantity: 1,
+          amount: 140000,
+        },
+      ]);
+      await expect(
+        reversals({ wholesalerId: OTHER, productId: '99' }),
+      ).resolves.toEqual([
+        {
+          orderNumber: `L-${mixed}`,
+          at: '2027-01-10T10:00:00.000Z',
+          quantity: 1,
+          amount: 50000,
+        },
+      ]);
+      await expect(reversals({ wholesalerId: OTHER })).resolves.toEqual([
+        {
+          orderNumber: `L-${foreign}`,
+          at: '2027-01-11T10:00:00.000Z',
+          quantity: 7,
+          amount: 7000,
+        },
+      ]);
+    });
+
+    it('noto‘g‘ri kirish — 400 details (RPC controller orqali ham), baza so‘ralmaydi', async () => {
+      const controller = new SettlementController({} as never, balances);
+      const query = jest.spyOn(ds, 'query');
+      const ok = { wholesalerId: W, productId: P, since: SINCE };
+      const cases: Array<[Record<string, unknown>, string, string]> = [
+        [{ wholesalerId: '' }, 'wholesalerId', 'Optovik ID si noto‘g‘ri'],
+        [{ productId: 'abc' }, 'productId', 'Mahsulot ID si noto‘g‘ri'],
+        [
+          { since: '2027-02-29' },
+          'since',
+          'since YYYY-MM-DD sana bo‘lishi kerak',
+        ],
+      ];
+      for (const [over, field, error] of cases)
+        await expect(
+          controller.productReversals({ ...ok, ...over } as never),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: { details: [{ field, error }] },
+        });
+      expect(query).not.toHaveBeenCalled();
+      query.mockRestore();
+    });
   });
 });

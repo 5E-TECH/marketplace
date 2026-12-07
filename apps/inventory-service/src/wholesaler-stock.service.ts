@@ -11,6 +11,9 @@ import {
   WHOLESALER_LOTS_LIMIT,
   WHOLESALER_RESERVED_ORDERS_LIMIT,
   WholesalerLotStatus,
+  WholesalerReturnInspectionsInput,
+  WholesalerReturnInspectionsResult,
+  wholesalerReturnsInput,
   WholesalerSoldUnit,
   WholesalerStockLotDto,
   WholesalerStockReservedOrdersDto,
@@ -373,6 +376,65 @@ export class WholesalerStockService {
         productId,
         orders,
       })),
+    };
+  }
+
+  /**
+   * BE-25 (FE-23 §7): mahsulot kartasi «Qaytganlar» — inventory qismi.
+   * - `restocked` — berilgan (buyurtma, variant) juftlari (checkout: oynada saralangan buyurtmalardagi shu optovik
+   *   mahsulot qatorlari) bo‘yicha saralash natijasi: oynada (`since` Toshkent kunidan, `inspected_at`) saralangan va
+   *   yaroqli qismi bor buyurtmalar — dona Σ sotiladigan, vaqt — saralangan vaqt, yangisi tepada. Juftlik bilan:
+   *   buyurtmadagi boshqa optovik tovari kirmaydi. `uq_inventory_return_inspection (order_ref, variant_id)` bilan.
+   * - `defective` — panel (`summary`) bilan aynan bir hisob, shu mahsulot variantlari bo‘yicha (karta `returns.defective
+   *   || stock.defective` hech qachon ikki xil son ko‘rsatmaydi).
+   */
+  async productReturns(
+    input: WholesalerReturnInspectionsInput,
+  ): Promise<WholesalerReturnInspectionsResult> {
+    const { wholesalerId, productId, since } = wholesalerReturnsInput(input);
+    const variants = (
+      Array.isArray(input?.variants) ? input.variants : []
+    ).filter(
+      (v) =>
+        String(v?.productId ?? '') === productId &&
+        ID.test(String(v?.variantId ?? '')),
+    );
+    const pairs = new Map<string, { orderRef: string; variantId: string }>();
+    for (const line of Array.isArray(input?.lines) ? input.lines : []) {
+      const orderRef = String(line?.orderRef ?? '');
+      const variantId = String(line?.variantId ?? '');
+      if (ID.test(orderRef) && ID.test(variantId))
+        pairs.set(`${orderRef}:${variantId}`, { orderRef, variantId });
+    }
+    const lines = [...pairs.values()];
+    const restocked = lines.length
+      ? ((await this.dataSource.query(
+          `SELECT r.order_ref::text AS "orderRef", SUM(r.sellable_qty)::int AS quantity,
+                  MAX(r.inspected_at) AS at
+             FROM unnest($1::bigint[], $2::bigint[]) AS l(order_ref, variant_id)
+             JOIN inventory.return_inspection r
+               ON r.order_ref = l.order_ref AND r.variant_id = l.variant_id
+            WHERE r.inspected_at >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
+            GROUP BY r.order_ref
+           HAVING SUM(r.sellable_qty) > 0
+            ORDER BY MAX(r.inspected_at) DESC, r.order_ref DESC`,
+          [
+            lines.map((line) => line.orderRef),
+            lines.map((line) => line.variantId),
+            since,
+          ],
+        )) as Array<{ orderRef: string; quantity: number; at: Date }>)
+      : [];
+    const defective = variants.length
+      ? (await this.summary({ wholesalerId, variants })).totals.defective
+      : 0;
+    return {
+      restocked: restocked.map((row) => ({
+        orderRef: row.orderRef,
+        quantity: Number(row.quantity),
+        at: new Date(row.at).toISOString(),
+      })),
+      defective,
     };
   }
 

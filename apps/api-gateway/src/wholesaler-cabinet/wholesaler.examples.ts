@@ -5,6 +5,8 @@ import {
   WholesalerDefectOrigin,
   WholesalerLotStatus,
   WholesalerProductCounts,
+  WholesalerProductReturnsDto,
+  WholesalerProductReturnState,
   WholesalerProductSalesDto,
   WholesalerStockDefectsDto,
   WholesalerStockInProgressDto,
@@ -99,6 +101,44 @@ export const WHOLESALER_PRODUCT_SALES_EXAMPLE: WholesalerProductSalesDto = {
     reversedOrders: ['L-1031'],
   },
   lifetime: { units: 187, amount: 26180000 },
+};
+
+/**
+ * BE-25 (FE-23 §7): mahsulot kartasi «Qaytganlar» — eng yangisi tepada: 2 buyurtma omborda saralanmoqda, L-1031 mijoz
+ * qaytargan (teskari yozilgan), L-1029 saralanib omborga qaytgan, 2 buyurtma Elchi’da (mijoz olmagan); brak 2.
+ */
+export const WHOLESALER_PRODUCT_RETURNS_EXAMPLE: WholesalerProductReturnsDto = {
+  items: [
+    {
+      state: WholesalerProductReturnState.SORTING,
+      orders: ['L-1056', 'L-1044'],
+      at: '2027-01-14T09:43:00.000Z',
+      quantity: 2,
+      amount: null,
+    },
+    {
+      state: WholesalerProductReturnState.REFUNDED,
+      orders: ['L-1031'],
+      at: '2027-01-14T07:05:00.000Z',
+      quantity: 1,
+      amount: 140000,
+    },
+    {
+      state: WholesalerProductReturnState.RESTOCKED,
+      orders: ['L-1029'],
+      at: '2027-01-14T05:44:00.000Z',
+      quantity: 1,
+      amount: null,
+    },
+    {
+      state: WholesalerProductReturnState.AT_COURIER,
+      orders: ['L-1101', 'L-1078'],
+      at: '2027-01-13T08:10:00.000Z',
+      quantity: 2,
+      amount: null,
+    },
+  ],
+  defective: 2,
 };
 
 /**
