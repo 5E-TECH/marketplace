@@ -1,0 +1,545 @@
+import {
+  ForbiddenException,
+  HttpException,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Observable, of, throwError } from 'rxjs';
+import {
+  Role,
+  ShopStatus,
+  WholesalerChangeKind,
+  WholesalerChangeStatus,
+} from '@app/common';
+import { SignedLinkService } from './signed-link';
+import { WholesalerCabinetController } from './wholesaler-cabinet.controller';
+import {
+  changedRequisites,
+  PROFILE_IMPERSONATION_MESSAGE,
+  REQUISITES_CHANGE_DISABLED_MESSAGE,
+  requisitesChangeEnabled,
+  WholesalerProfileChangesController,
+} from './wholesaler-profile-changes.controller';
+import {
+  WHOLESALER_BANK_CHANGE_EXAMPLE,
+  WHOLESALER_CHANGE_CANCEL_EXAMPLE,
+  WHOLESALER_REQUISITES_CHANGE_EXAMPLE,
+} from './wholesaler.examples';
+
+/**
+ * BE-25 13-tur (FE-23 §10): optovik profilidan rekvizit so‘rovi (bayroq bilan), rekvizit va bank so‘rovini qaytarib
+ * olish; profil javoblarida so‘rov kalitlari. catalog va identity — soxta ClientProxy.
+ */
+const user = { sub: '501', role: Role.WHOLESALER } as never;
+const impersonated = {
+  sub: '501',
+  role: Role.WHOLESALER,
+  impersonatedBy: '1',
+} as never;
+
+const shop = (status: ShopStatus = ShopStatus.ACTIVE) => ({
+  id: '15',
+  name: 'Gadget Trade MChJ',
+  status,
+  directorName: 'Karimov Akmal',
+  address: 'Toshkent, Yunusobod 4',
+  ownerUserId: '501',
+});
+
+type Handler = (data: any) => Observable<unknown>;
+
+const config = (env: Record<string, string> = {}) =>
+  ({ get: (key: string) => env[key] }) as unknown as ConfigService;
+const ON = { WHOLESALER_REQUISITES_CHANGE_ENABLED: 'on' };
+
+const callsOf = (client: { send: jest.Mock }, cmd: string) =>
+  client.send.mock.calls.filter(([pattern]) => pattern.cmd === cmd);
+
+function make(
+  handlers: Record<string, Handler> = {},
+  env: Record<string, string> = ON,
+  status: ShopStatus = ShopStatus.ACTIVE,
+) {
+  const catalog = {
+    send: jest.fn((pattern: { cmd: string }, data: any) =>
+      handlers[pattern.cmd]
+        ? handlers[pattern.cmd](data)
+        : pattern.cmd === 'catalog.wholesaler.me'
+          ? of(shop(status))
+          : throwError(() => new Error(`kutilmagan ${pattern.cmd}`)),
+    ),
+  };
+  const identity = { send: jest.fn(() => of(undefined)) };
+  return {
+    controller: new WholesalerProfileChangesController(
+      catalog as never,
+      identity as never,
+      config(env),
+    ),
+    catalog,
+    identity,
+  };
+}
+
+/** RpcHttpExceptionFilter shakli. */
+const rpcError = (statusCode: number, message: string, errorCode?: string) =>
+  throwError(() => ({ statusCode, message, errorCode }));
+
+const statusOf = (error: unknown) =>
+  error instanceof HttpException ? error.getStatus() : undefined;
+
+/** Frontend `profileModel.ts` o‘quvchilari: rekvizit — `id`; bank — `id` va `bankAccount`; holat — PENDING|REJECTED. */
+const readableRequisites = (value: any) =>
+  !!value && typeof value.id === 'string' && !!value.id;
+const readableBank = (value: any) =>
+  readableRequisites(value) &&
+  typeof value.bankAccount === 'string' &&
+  !!value.bankAccount;
+
+describe('BE-25 13-tur: WHOLESALER_REQUISITES_CHANGE_ENABLED', () => {
+  it('sukut — o‘chiq; on/true — yoqiq (katta harf, bo‘shliq bilan ham); off/false — o‘chiq', () => {
+    expect(requisitesChangeEnabled(config())).toBe(false);
+    expect(requisitesChangeEnabled(config({ NODE_ENV: 'development' }))).toBe(
+      false,
+    );
+    for (const value of ['on', 'true', ' ON ', 'True'])
+      expect([
+        value,
+        requisitesChangeEnabled(
+          config({ WHOLESALER_REQUISITES_CHANGE_ENABLED: value }),
+        ),
+      ]).toEqual([value, true]);
+    for (const value of ['off', 'false', '', 'yes'])
+      expect([
+        value,
+        requisitesChangeEnabled(
+          config({ WHOLESALER_REQUISITES_CHANGE_ENABLED: value }),
+        ),
+      ]).toEqual([value, false]);
+  });
+
+  it('haqiqiy ConfigService dan ham o‘qiladi', () => {
+    expect(
+      requisitesChangeEnabled(
+        new ConfigService<Record<string | symbol, unknown>>(ON),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('BE-25 13-tur (FE-23 §10): POST /wholesaler/profile/requisites-change', () => {
+  const dto = {
+    name: 'Gadget Trade Group MChJ',
+    directorName: 'Karimov Akmal',
+    address: 'Toshkent, Chilonzor 5',
+    documentId: '17',
+  };
+  const created = {
+    ...WHOLESALER_REQUISITES_CHANGE_EXAMPLE,
+    directorName: 'Karimov Akmal',
+  };
+
+  it('bayroq o‘chiq (sukut) — 501 «admin orqali», hech qanday RPC yo‘q (frontend 501 ni «hali ishlamaydi» deydi)', async () => {
+    const envs: Array<Record<string, string>> = [
+      {},
+      { WHOLESALER_REQUISITES_CHANGE_ENABLED: 'off' },
+    ];
+    for (const env of envs) {
+      const { controller, catalog, identity } = make({}, env);
+      const error = await controller
+        .requestRequisitesChange(dto as never, user, '10.0.0.1')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(501);
+      expect((error as HttpException).getResponse()).toEqual({
+        message: REQUISITES_CHANGE_DISABLED_MESSAGE,
+        errorCode: 'NOT_IMPLEMENTED',
+      });
+      expect(catalog.send).not.toHaveBeenCalled();
+      expect(identity.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('faol optovik: optovik JWT dan (catalog `me` bayroqsiz), so‘rov o‘zgarmay catalogga; javob — catalog ko‘rinishi; audit o‘zgargan maydonlar bilan', async () => {
+    const { controller, catalog, identity } = make({
+      'catalog.wholesaler.requisites-change.create': () => of(created),
+    });
+    const result = await controller.requestRequisitesChange(
+      dto as never,
+      user,
+      '10.0.0.1',
+    );
+    expect(result).toEqual(created);
+    expect(readableRequisites(result)).toBe(true);
+    expect(catalog.send.mock.calls).toEqual([
+      [{ cmd: 'catalog.wholesaler.me' }, { ownerUserId: '501' }],
+      [
+        { cmd: 'catalog.wholesaler.requisites-change.create' },
+        { ownerUserId: '501', dto },
+      ],
+    ]);
+    expect(callsOf(identity, 'identity.audit.log')).toEqual([
+      [
+        { cmd: 'identity.audit.log' },
+        {
+          actorId: '501',
+          action: 'wholesaler.requisites-change.request',
+          entityType: 'Wholesaler',
+          entityId: '15',
+          meta: {
+            requestId: '12',
+            // rahbar o‘zgarmagan — yozilmaydi
+            fields: ['name', 'address'],
+            hasDocument: true,
+            ip: '10.0.0.1',
+          },
+        },
+      ],
+    ]);
+  });
+
+  it('«nomidan kirish» — 403, RPC yo‘q; faol bo‘lmagan optovik — 403, so‘rov catalogga yetmaydi', async () => {
+    const imp = make();
+    await expect(
+      imp.controller.requestRequisitesChange(dto as never, impersonated, ''),
+    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
+    expect(imp.catalog.send).not.toHaveBeenCalled();
+    expect(imp.identity.send).not.toHaveBeenCalled();
+    for (const status of [
+      ShopStatus.PENDING,
+      ShopStatus.SUSPENDED,
+      ShopStatus.REJECTED,
+    ]) {
+      const { controller, catalog, identity } = make({}, ON, status);
+      await expect(
+        controller.requestRequisitesChange(dto as never, user, ''),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(catalog.send.mock.calls.map(([pattern]) => pattern.cmd)).toEqual([
+        'catalog.wholesaler.me',
+      ]);
+      expect(identity.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('optovik yozuvi yo‘q — 403 (ro‘yxatni yakunlang)', async () => {
+    const { controller } = make({
+      'catalog.wholesaler.me': () => rpcError(404, 'Optovik topilmadi'),
+    });
+    await expect(
+      controller.requestRequisitesChange(dto as never, user, ''),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('catalog xatolari (409 ochiq so‘rov, 400 hujjat, 429) o‘zgarmay qaytadi, audit yozilmaydi', async () => {
+    for (const [status, message, errorCode] of [
+      [409, 'Oldingi so‘rov hali tekshiruvda', 'CHANGE_REQUEST_PENDING'],
+      [400, 'Asos hujjat topilmadi — qayta yuklang', undefined],
+      [
+        429,
+        'So‘rovlar juda ko‘p — 1 soatdan keyin qayta urining',
+        'RATE_LIMITED',
+      ],
+    ] as const) {
+      const { controller, identity } = make({
+        'catalog.wholesaler.requisites-change.create': () =>
+          rpcError(status, message, errorCode),
+      });
+      const error = await controller
+        .requestRequisitesChange(dto as never, user, '')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(status);
+      expect(JSON.stringify((error as HttpException).getResponse())).toContain(
+        message,
+      );
+      expect(identity.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('changedRequisites: manzil null — o‘zgarmaydi; hammasi bir xil — bo‘sh (hujjat bilan so‘rov)', () => {
+    const current = {
+      name: 'A MChJ',
+      directorName: null,
+      address: null,
+    };
+    expect(
+      changedRequisites(
+        { name: 'A MChJ', directorName: 'Karimov', address: null },
+        current,
+      ),
+    ).toEqual(['directorName']);
+    expect(
+      changedRequisites(
+        { name: 'A MChJ', directorName: 'Karimov', address: 'Toshkent' },
+        { ...current, directorName: 'Karimov', address: 'Toshkent' },
+      ),
+    ).toEqual([]);
+    expect(
+      changedRequisites(
+        { name: 'B MChJ', directorName: 'Karimov', address: 'Samarqand' },
+        { ...current, directorName: 'Karimov', address: 'Toshkent' },
+      ),
+    ).toEqual(['name', 'address']);
+  });
+});
+
+describe('BE-25 13-tur (FE-23 §10): DELETE /wholesaler/profile/requisites-change|bank-change/{id}', () => {
+  const cancelled = (data: { requestId: string }) =>
+    of({ id: data.requestId, status: WholesalerChangeStatus.CANCELLED });
+
+  it('rekvizit va bank: tur va so‘rov ID catalogga, optovik JWT dan; javob {id, status}; audit tur bo‘yicha', async () => {
+    const { controller, catalog, identity } = make({
+      'catalog.wholesaler.change-request.cancel': cancelled,
+    });
+    await expect(
+      controller.cancelRequisitesChange('12', user, '10.0.0.1'),
+    ).resolves.toEqual({ id: '12', status: WholesalerChangeStatus.CANCELLED });
+    await expect(controller.cancelBankChange('13', user, '')).resolves.toEqual({
+      id: '13',
+      status: WholesalerChangeStatus.CANCELLED,
+    });
+    expect(
+      callsOf(catalog, 'catalog.wholesaler.change-request.cancel'),
+    ).toEqual([
+      [
+        { cmd: 'catalog.wholesaler.change-request.cancel' },
+        {
+          ownerUserId: '501',
+          kind: WholesalerChangeKind.REQUISITES,
+          requestId: '12',
+        },
+      ],
+      [
+        { cmd: 'catalog.wholesaler.change-request.cancel' },
+        {
+          ownerUserId: '501',
+          kind: WholesalerChangeKind.BANK,
+          requestId: '13',
+        },
+      ],
+    ]);
+    expect(
+      callsOf(identity, 'identity.audit.log').map(([, data]) => [
+        data.action,
+        data.entityId,
+        data.meta,
+      ]),
+    ).toEqual([
+      [
+        'wholesaler.requisites-change.cancel',
+        '15',
+        { requestId: '12', status: 'CANCELLED', ip: '10.0.0.1' },
+      ],
+      [
+        'wholesaler.bank-change.cancel',
+        '15',
+        { requestId: '13', status: 'CANCELLED', ip: '' },
+      ],
+    ]);
+  });
+
+  it('rad etilganini yopish — `REJECTED` qaytadi; to‘xtatilgan optovik ham qaytarib oladi (faollik shart emas)', async () => {
+    const { controller } = make(
+      {
+        'catalog.wholesaler.change-request.cancel': (data) =>
+          of({ id: data.requestId, status: WholesalerChangeStatus.REJECTED }),
+      },
+      ON,
+      ShopStatus.SUSPENDED,
+    );
+    await expect(
+      controller.cancelRequisitesChange('12', user, ''),
+    ).resolves.toEqual({ id: '12', status: WholesalerChangeStatus.REJECTED });
+  });
+
+  it('bayroq o‘chiq bo‘lsa ham ishlaydi (oldin yuborilgan so‘rovni qaytarib olish)', async () => {
+    const { controller } = make(
+      { 'catalog.wholesaler.change-request.cancel': cancelled },
+      {},
+    );
+    await expect(
+      controller.cancelRequisitesChange('12', user, ''),
+    ).resolves.toMatchObject({ id: '12' });
+  });
+
+  it('«nomidan kirish» — 403, RPC yo‘q (ikkala yo‘l)', async () => {
+    const { controller, catalog, identity } = make();
+    await expect(
+      controller.cancelRequisitesChange('12', impersonated, ''),
+    ).rejects.toThrow(PROFILE_IMPERSONATION_MESSAGE);
+    await expect(
+      controller.cancelBankChange('13', impersonated, ''),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(catalog.send).not.toHaveBeenCalled();
+    expect(identity.send).not.toHaveBeenCalled();
+  });
+
+  it('raqam emas yoki BIGINT dan katta ID — 404 «So‘rov topilmadi», catalog so‘rovi yo‘q (500 emas)', async () => {
+    const { controller, catalog } = make();
+    for (const id of ['9999999999999999999', 'abc', 'RQ-1', '0', '-1', ' 1'])
+      await expect([
+        id,
+        await controller
+          .cancelBankChange(id, user, '')
+          .catch((e: unknown) => e),
+      ]).toEqual([id, new NotFoundException('So‘rov topilmadi')]);
+    expect(
+      callsOf(catalog, 'catalog.wholesaler.change-request.cancel'),
+    ).toEqual([]);
+  });
+
+  it('boshqa optovik so‘rovi (catalog 404) va tasdiqlangan (409) — o‘zgarmay qaytadi, audit yozilmaydi', async () => {
+    for (const [status, message, errorCode] of [
+      [404, 'So‘rov topilmadi', undefined],
+      [
+        409,
+        'So‘rov tasdiqlangan — bekor qilib bo‘lmaydi',
+        'CHANGE_REQUEST_CLOSED',
+      ],
+    ] as const) {
+      const { controller, identity } = make({
+        'catalog.wholesaler.change-request.cancel': () =>
+          rpcError(status, message, errorCode),
+      });
+      const error = await controller
+        .cancelRequisitesChange('12', user, '')
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(status);
+      expect(identity.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('optovik yozuvi yo‘q — 403', async () => {
+    const { controller } = make({
+      'catalog.wholesaler.me': () => rpcError(404, 'Optovik topilmadi'),
+    });
+    await expect(
+      controller.cancelBankChange('13', user, ''),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('BE-25 13-tur: profil javoblarida so‘rov kalitlari (frontend `in` bilan tekshiradi)', () => {
+  const links = () =>
+    new SignedLinkService(
+      new ConfigService({ JWT_SECRET: 'test-secret-0123456789abcdef' }),
+    );
+  const rejectedRequisites = {
+    ...WHOLESALER_REQUISITES_CHANGE_EXAMPLE,
+    status: WholesalerChangeStatus.REJECTED,
+    note: 'Guvohnoma eski',
+    decidedAt: '2026-12-08T10:00:00.000Z',
+  };
+  const profile = (changes: Record<string, unknown>) => ({
+    ...shop(),
+    tin: '305999001',
+    contractNumber: 'K-1',
+    contractDate: '2026-11-20',
+    statusChangedBy: null,
+    statusChangedById: '901',
+    ...changes,
+  });
+
+  const make = (changes: Record<string, unknown>) => {
+    const catalog = {
+      send: jest.fn((pattern: { cmd: string }) =>
+        pattern.cmd === 'catalog.wholesaler.tin-free'
+          ? of({ free: true })
+          : of(profile(changes)),
+      ),
+    };
+    const identity = {
+      send: jest.fn((pattern: { cmd: string }) =>
+        pattern.cmd === 'identity.wholesaler.accept-documents'
+          ? of({ contractVersion: '1.1', consentVersion: '1.1' })
+          : pattern.cmd === 'auth.me'
+            ? of({ phone: '+998901110015' })
+            : pattern.cmd === 'identity.wholesaler.cabinet-info'
+              ? of([])
+              : of(undefined),
+      ),
+    };
+    return new WholesalerCabinetController(
+      catalog as never,
+      identity as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      links(),
+    );
+  };
+
+  it('GET va POST /wholesaler/profile, shartnoma imzosi: kalitlar catalogdan o‘zgarmay (rad etilgan + null), xodim ID si yo‘q', async () => {
+    const controller = make({
+      requisitesChangeRequest: rejectedRequisites,
+      bankChangeRequest: null,
+    });
+    const versions = { contractVersion: '1.1', consentVersion: '1.1' };
+    for (const result of [
+      await controller.profile(user),
+      await controller.complete(
+        { ...versions, tin: '305999001' } as never,
+        user,
+        '',
+      ),
+      await controller.acceptContract(versions, user, ''),
+    ]) {
+      expect(result).toHaveProperty('bankChangeRequest', null);
+      expect(result).toHaveProperty(
+        'requisitesChangeRequest',
+        rejectedRequisites,
+      );
+      expect(readableRequisites(result.requisitesChangeRequest)).toBe(true);
+      expect(result).not.toHaveProperty('statusChangedById');
+    }
+  });
+
+  it('bank so‘rovi (PENDING) — frontend o‘quvchisi uchun `id`, `bankAccount`, `file.fileName`, `fileName`', async () => {
+    const result = await make({
+      requisitesChangeRequest: null,
+      bankChangeRequest: WHOLESALER_BANK_CHANGE_EXAMPLE,
+    }).profile(user);
+    expect(readableBank(result.bankChangeRequest)).toBe(true);
+    expect(result.bankChangeRequest).toMatchObject({
+      status: 'PENDING',
+      fileName: 'bank-xati.pdf',
+      file: { id: '18', fileName: 'bank-xati.pdf' },
+    });
+    expect(result).toHaveProperty('requisitesChangeRequest', null);
+  });
+});
+
+describe('BE-25 13-tur: Swagger misollari', () => {
+  const VIEW_KEYS = [
+    'id',
+    'status',
+    'file',
+    'fileName',
+    'requestedAt',
+    'note',
+    'decidedAt',
+  ];
+
+  it('rekvizit va bank ko‘rinishi: kabinet shakli, xodim (kim so‘ragan, kim qaror qilgan) yo‘q', () => {
+    expect(Object.keys(WHOLESALER_REQUISITES_CHANGE_EXAMPLE).sort()).toEqual(
+      [...VIEW_KEYS, 'name', 'directorName', 'address'].sort(),
+    );
+    expect(Object.keys(WHOLESALER_BANK_CHANGE_EXAMPLE).sort()).toEqual(
+      [...VIEW_KEYS, 'bankName', 'bankMfo', 'bankAccount'].sort(),
+    );
+    for (const example of [
+      WHOLESALER_REQUISITES_CHANGE_EXAMPLE,
+      WHOLESALER_BANK_CHANGE_EXAMPLE,
+    ]) {
+      expect(example.status).toBe('PENDING');
+      expect(example.fileName).toBe(example.file?.fileName);
+      expect(Number.isNaN(Date.parse(example.requestedAt))).toBe(false);
+    }
+    expect(readableRequisites(WHOLESALER_REQUISITES_CHANGE_EXAMPLE)).toBe(true);
+    expect(readableBank(WHOLESALER_BANK_CHANGE_EXAMPLE)).toBe(true);
+    expect(WHOLESALER_BANK_CHANGE_EXAMPLE.bankMfo).toMatch(/^\d{5}$/);
+    expect(WHOLESALER_BANK_CHANGE_EXAMPLE.bankAccount).toMatch(/^\d{20}$/);
+    expect(Object.keys(WHOLESALER_CHANGE_CANCEL_EXAMPLE).sort()).toEqual([
+      'id',
+      'status',
+    ]);
+  });
+});

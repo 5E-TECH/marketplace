@@ -100,7 +100,9 @@ export class AdminWholesalersController {
     summary: 'Optoviklar ro‘yxati (nom yoki STIR bo‘yicha qidiruv)',
     description:
       'Omborchiga faqat `id`, `name`, `status`, `tin`, `contractNumber`, `contractDate` — bank rekvizitlari, telefon va kabinet egasisiz. ' +
-      'Admin javobida `cabinet` (identity dan, sahifaga bitta so‘rov; javob bermasa — null) va `statusChangedBy` (ism).',
+      'Admin javobida `cabinet` (identity dan, sahifaga bitta so‘rov; javob bermasa — null) va `statusChangedBy` (ism). ' +
+      'BE-25 13-tur: `bankChangeRequest`, `requisitesChangeRequest` — kabinetdan so‘ralgan, tekshiruvdagi (`PENDING`) ' +
+      'bank va rekvizit o‘zgarishi; kalitlar doim, yo‘q — null (omborchiga chiqmaydi).',
   })
   @ApiOkResponse({ type: WholesalerPageDto })
   async list(
@@ -194,7 +196,9 @@ export class AdminWholesalersController {
   @ApiOperation({
     summary: 'Optovik',
     description:
-      '`cabinet` — identity dan (javob bermasa null), `statusChangedBy` — holatni o‘zgartirgan foydalanuvchi ismi.',
+      '`cabinet` — identity dan (javob bermasa null), `statusChangedBy` — holatni o‘zgartirgan foydalanuvchi ismi. ' +
+      'BE-25 13-tur (FE-25 §8): `bankChangeRequest`, `requisitesChangeRequest` — faqat tekshiruvdagi (`PENDING`) so‘rov ' +
+      '(«Ko‘rib chiqish» havolasi; rad etilgan yoki tasdiqlangani — null); qaror — `POST {id}/bank-change|requisites-change/{requestId}/review`.',
   })
   @ApiOkResponse({ type: WholesalerDto })
   async get(@Param('id') id: string): Promise<WholesalerDto> {

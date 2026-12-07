@@ -17,6 +17,7 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -25,6 +26,7 @@ import {
   CurrentUser,
   JwtUser,
   LinkWholesalerOwnerDto,
+  ReviewWholesalerChangeDto,
   ReviewWholesalerDto,
   RmqClient,
   Role,
@@ -32,8 +34,12 @@ import {
   sendRpc,
   SignedLinkDto,
   WHOLESALER_CABINET_RPC as RPC,
+  WHOLESALER_CHANGE_RPC,
+  WholesalerChangeKind,
+  WholesalerChangeReviewResult,
   WholesalerDocumentDto,
   WholesalerDocumentRecord,
+  WholesalerDto,
   WholesalerProfileDto,
   WholesalerRecord,
 } from '@app/common';
@@ -51,6 +57,7 @@ const DOCUMENT_REVIEWER_ROLES: ReadonlySet<Role> = new Set([
 /**
  * BE-30 (OPT-1): admin o‘zi ro‘yxatdan o‘tgan optovikni tasdiqlaydi yoki rad etadi, admin kiritgan optovikka kabinet
  * egasini bog‘laydi (SMS kod bilan kiradi), hujjatlar va elektron shartnomani imzolangan havola bilan ko‘radi.
+ * BE-25 13-tur (FE-23 §10, FE-25 §8): optovik kabinetdan so‘ragan bank hisobi va rekvizit o‘zgarishiga qaror.
  * Har amal audit jurnaliga yoziladi (ADM-6).
  */
 @ApiTags('admin-wholesalers')
@@ -105,6 +112,89 @@ export class AdminWholesalerCabinetController {
         note: dto.note ?? null,
       });
     return adminWholesaler(this.identity, result);
+  }
+
+  @Post(':id/bank-change/:requestId/review')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Kabinetdan so‘ralgan bank hisobi: tasdiq (yangi hisob yoziladi) yoki rad (FE-25 §8)',
+    description:
+      '`requestId` — admin javobidagi `bankChangeRequest.id` (faqat `PENDING`). `APPROVE` — bank nomi, MFO va hisob ' +
+      'optovik yozuviga bitta tranzaksiyada yoziladi; to‘lovlar shundan keyin yangi hisobga (tasdiqlanguncha — eskisiga). ' +
+      '`REJECT` — eskisi qoladi; `note` (ixtiyoriy) optovik kabinetida rad etish sababi sifatida ko‘rinadi. Kim tasdiqlaydi ' +
+      '— ADMIN va SUPERADMIN [taklif, 37-savol]. Javob — to‘liq optovik yozuvi (`bankChangeRequest` endi null). Audit ' +
+      '`wholesaler.bank.review` (`meta.decision`, eski va yangi hisobning oxirgi 4 raqami, MFO — to‘liq hisob yo‘q).',
+  })
+  @ApiOkResponse({ type: WholesalerDto })
+  @ApiBadRequestResponse({
+    description: '`id` yoki `requestId` musbat son emas; `decision` noto‘g‘ri',
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Optovik topilmadi; so‘rov topilmadi (boshqa optovikniki yoki boshqa tur)',
+  })
+  @ApiConflictResponse({
+    description:
+      'So‘rov allaqachon ko‘rib chiqilgan yoki bekor qilingan (`CHANGE_REQUEST_CLOSED`); so‘rovdan keyin optovik ' +
+      'rekviziti o‘zgargan — tasdiqlab bo‘lmaydi, rad eting (`CHANGE_REQUEST_STALE`)',
+  })
+  reviewBankChange(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Param('requestId', ParseLeadIdPipe) requestId: string,
+    @Body() dto: ReviewWholesalerChangeDto,
+    @CurrentUser() admin: JwtUser,
+    @Ip() ip: string,
+  ): Promise<WholesalerDto> {
+    return this.reviewChange(
+      WholesalerChangeKind.BANK,
+      id,
+      requestId,
+      dto,
+      admin,
+      ip,
+    );
+  }
+
+  @Post(':id/requisites-change/:requestId/review')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Kabinetdan so‘ralgan rekvizit (nom, rahbar, manzil): tasdiq yoki rad (FE-23 §10)',
+    description:
+      '`requestId` — admin javobidagi `requisitesChangeRequest.id` (faqat `PENDING`). `APPROVE` — nom, rahbar va manzil ' +
+      '(so‘ralgan bo‘lsa) optovik yozuviga yoziladi; STIR va slug o‘zgarmaydi. `REJECT` — eskisi qoladi, `note` optovikka ' +
+      'ko‘rinadi. Bank tasdig‘i bilan bir xil qoidalar. Audit `wholesaler.requisites.review` (`meta.decision`, o‘zgargan ' +
+      'maydon nomlari).',
+  })
+  @ApiOkResponse({ type: WholesalerDto })
+  @ApiBadRequestResponse({
+    description: '`id` yoki `requestId` musbat son emas; `decision` noto‘g‘ri',
+  })
+  @ApiNotFoundResponse({
+    description:
+      'Optovik topilmadi; so‘rov topilmadi (boshqa optovikniki yoki boshqa tur)',
+  })
+  @ApiConflictResponse({
+    description:
+      'So‘rov allaqachon ko‘rib chiqilgan yoki bekor qilingan (`CHANGE_REQUEST_CLOSED`); so‘rovdan keyin rekvizit ' +
+      'o‘zgargan (`CHANGE_REQUEST_STALE`)',
+  })
+  reviewRequisitesChange(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Param('requestId', ParseLeadIdPipe) requestId: string,
+    @Body() dto: ReviewWholesalerChangeDto,
+    @CurrentUser() admin: JwtUser,
+    @Ip() ip: string,
+  ): Promise<WholesalerDto> {
+    return this.reviewChange(
+      WholesalerChangeKind.REQUISITES,
+      id,
+      requestId,
+      dto,
+      admin,
+      ip,
+    );
   }
 
   @Post(':id/owner')
@@ -217,6 +307,52 @@ export class AdminWholesalerCabinetController {
         'Elektron shartnoma yo‘q — shartnoma qog‘ozda',
       );
     return this.links.sign({ t: 'contract', w: wholesaler.id });
+  }
+
+  /**
+   * BE-25 13-tur: rekvizit yoki bank so‘roviga qaror — catalog bitta tranzaksiyada qulflaydi, tekshiradi va yozadi;
+   * javob admin ko‘rinishida (holatni o‘zgartirgan xodim — ism). Audit faqat muvaffaqiyatda, to‘liq hisob raqamisiz.
+   */
+  private async reviewChange(
+    kind: WholesalerChangeKind,
+    id: string,
+    requestId: string,
+    dto: ReviewWholesalerChangeDto,
+    admin: JwtUser,
+    ip: string | undefined,
+  ): Promise<WholesalerDto> {
+    const { wholesaler, audit } = await sendRpc<
+      WholesalerChangeReviewResult<WholesalerRecord>
+    >(
+      this.catalog,
+      { cmd: WHOLESALER_CHANGE_RPC.REVIEW },
+      {
+        wholesalerId: id,
+        kind,
+        requestId,
+        decision: dto.decision,
+        note: dto.note ?? null,
+        actorId: admin.sub,
+      },
+    );
+    const common = {
+      decision: dto.decision,
+      requestId,
+      note: audit?.note ?? null,
+    };
+    if (kind === WholesalerChangeKind.BANK)
+      this.audit(admin.sub, 'wholesaler.bank.review', id, ip, {
+        ...common,
+        fromLast4: audit?.fromLast4 ?? null,
+        toLast4: audit?.toLast4 ?? null,
+        mfo: audit?.mfo ?? null,
+      });
+    else
+      this.audit(admin.sub, 'wholesaler.requisites.review', id, ip, {
+        ...common,
+        fields: audit?.fields ?? [],
+      });
+    return adminWholesaler(this.identity, wholesaler);
   }
 
   private audit(

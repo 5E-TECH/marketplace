@@ -3,6 +3,9 @@ import {
   LotReturnRequestStatus,
   ProductStatus,
   Role,
+  WholesalerBankChangeViewDto,
+  WholesalerChangeCancelResultDto,
+  WholesalerChangeStatus,
   WholesalerDefectOrigin,
   WholesalerLotReturnRequestResultDto,
   WholesalerLotStatus,
@@ -13,6 +16,7 @@ import {
   WholesalerProductReturnsDto,
   WholesalerProductReturnState,
   WholesalerProductSalesDto,
+  WholesalerRequisitesChangeViewDto,
   WholesalerStockDefectsDto,
   WholesalerStockInProgressDto,
   WholesalerStockLotsDto,
@@ -377,3 +381,46 @@ export const WHOLESALER_STOCK_MOVEMENTS_EXAMPLE: WholesalerStockMovementsDto = {
   },
   truncated: false,
 };
+
+/**
+ * BE-25 13-tur (FE-23 §10): `POST /wholesaler/profile/requisites-change` — 201; profil javobidagi
+ * `requisitesChangeRequest` ham shu shaklda (kabinetda `PENDING` yoki rad etilgani — `REJECTED`, `note`, `decidedAt`).
+ * Kim so‘ragani va kim qaror qilgani (xodim) yo‘q.
+ */
+export const WHOLESALER_REQUISITES_CHANGE_EXAMPLE: WholesalerRequisitesChangeViewDto =
+  {
+    id: '12',
+    status: WholesalerChangeStatus.PENDING,
+    name: 'Gadget Trade Group MChJ',
+    directorName: 'Karimov Akmal Botirovich',
+    address: 'Toshkent, Chilonzor 5',
+    file: { id: '17', fileName: 'guvohnoma.pdf' },
+    fileName: 'guvohnoma.pdf',
+    requestedAt: '2026-12-07T09:15:00.000Z',
+    note: null,
+    decidedAt: null,
+  };
+
+/**
+ * BE-25 13-tur (FE-23 §10, FE-25 §8): bank hisobi so‘rovi — profil javobidagi `bankChangeRequest` (admin kartasida faqat
+ * `PENDING`). Bank xati (`file`) doim bor.
+ */
+export const WHOLESALER_BANK_CHANGE_EXAMPLE: WholesalerBankChangeViewDto = {
+  id: '13',
+  status: WholesalerChangeStatus.PENDING,
+  bankName: 'Kapitalbank',
+  bankMfo: '00873',
+  bankAccount: '20208000405128739001',
+  file: { id: '18', fileName: 'bank-xati.pdf' },
+  fileName: 'bank-xati.pdf',
+  requestedAt: '2026-12-07T09:20:00.000Z',
+  note: null,
+  decidedAt: null,
+};
+
+/** BE-25 13-tur (FE-23 §10): `DELETE /wholesaler/profile/requisites-change|bank-change/{id}` — 200. */
+export const WHOLESALER_CHANGE_CANCEL_EXAMPLE: WholesalerChangeCancelResultDto =
+  {
+    id: '12',
+    status: WholesalerChangeStatus.CANCELLED,
+  };

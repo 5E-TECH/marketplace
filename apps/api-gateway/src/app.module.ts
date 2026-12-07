@@ -67,6 +67,7 @@ import { SignedFilesController } from './wholesaler-cabinet/signed-files.control
 import { SignedLinkService } from './wholesaler-cabinet/signed-link';
 import { WholesalerCabinetController } from './wholesaler-cabinet/wholesaler-cabinet.controller';
 import { WholesalerProductsController } from './wholesaler-cabinet/wholesaler-products.controller';
+import { WholesalerProfileChangesController } from './wholesaler-cabinet/wholesaler-profile-changes.controller';
 import { WholesalerShipmentsController } from './wholesaler-cabinet/wholesaler-shipments.controller';
 import { WholesalerStockController } from './wholesaler-cabinet/wholesaler-stock.controller';
 import { AdminMetricsController } from './metrics/admin-metrics.controller';
@@ -229,6 +230,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     WholesalerShipmentsController,
     // BE-25 (FE-23 §8, §9): qoldiq sahifasi — partiyalar, brak, brak akti
     WholesalerStockController,
+    // BE-25 13-tur (FE-23 §10): profildan rekvizit va bank hisobi so‘rovi
+    WholesalerProfileChangesController,
     AdminWholesalerCabinetController,
     SignedFilesController,
     AdminMetricsController,
