@@ -141,6 +141,10 @@ export * from './dto/wholesaler-change-request.dto';
 export * from './dto/wholesaler.dto';
 export * from './dto/wholesaler-cabinet.dto';
 export * from './dto/warehouse-inbound.dto';
+// BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz (admin DTO lari — postavka holati bilan, alohida faylda)
+export * from './dto/inbound-dispute.dto';
+export * from './dto/admin-inbound-dispute.dto';
+export * from './files/document-signature';
 // BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — partiyalar, brak, brak akti
 export * from './dto/wholesaler-stock.dto';
 // BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi

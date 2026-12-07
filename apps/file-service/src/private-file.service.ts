@@ -14,15 +14,23 @@ import { Readable } from 'node:stream';
 import {
   AffiliateDocumentFile,
   ErrorCode,
+  INBOUND_DISPUTE_FILE_FOLDER,
+  INBOUND_DISPUTE_FILE_KEY,
   PRIVATE_DOCUMENT_MAX_BYTES,
   PRIVATE_DOCUMENT_TYPES,
   PrivateDocumentContentType,
+  privateDocumentTypeOf,
   PrivateFileVerified,
   PrivateUploadPolicyResultDto,
   RETURN_PHOTO_MAX_BYTES,
   SelfEmployedDocumentDto,
+  signatureMatches,
+  StoredInboundDisputeFile,
   StoredReturnPhoto,
 } from '@app/common';
+
+/** Bosh baytlar qoidasi `@app/common` da (gateway ham saqlashdan oldin tekshiradi); eski import yo‘li saqlanadi. */
+export { signatureMatches } from '@app/common';
 
 /** Yopiq yuklamalar papkasi — tasdiqlanmagani 1 kunda o‘chadi (lifecycle — CreativeFileService). */
 export const PRIVATE_UPLOAD_FOLDER = 'private-uploads';
@@ -191,12 +199,19 @@ export class PrivateFileService {
     return { objectKey: finalKey, contentType, size: upload.size };
   }
 
-  /** Yopiq hujjat (faqat `private/wholesaler/…`, `private/affiliate/…` va `private/returns/…`) — base64; gateway imzoni yoki egasini tekshirgandan keyin chaqiradi. */
+  /**
+   * Yopiq hujjat (faqat `private/wholesaler/…`, `private/affiliate/…`, `private/returns/…` va
+   * `private/inbound-disputes/…`) — base64; gateway imzoni yoki egasini tekshirgandan keyin chaqiradi.
+   */
   async get(input: {
     objectKey: string;
   }): Promise<{ contentType: string; size: number; base64: string }> {
     const objectKey = String(input?.objectKey ?? '');
-    if (!DOCUMENT_KEY.test(objectKey) && !RETURN_PHOTO_KEY.test(objectKey))
+    if (
+      !DOCUMENT_KEY.test(objectKey) &&
+      !RETURN_PHOTO_KEY.test(objectKey) &&
+      !INBOUND_DISPUTE_FILE_KEY.test(objectKey)
+    )
       throw new BadRequestException('Fayl kaliti noto‘g‘ri');
     const stat = await this.statOrNull(objectKey);
     if (!stat) throw new NotFoundException('Fayl topilmadi');
@@ -236,9 +251,7 @@ export class PrivateFileService {
         errorCode: ErrorCode.FILE_TOO_LARGE,
       });
     // tur brauzer aytganidan emas, bosh baytlardan (ba’zi qurilmalar turini bo‘sh yuboradi)
-    const contentType = PRIVATE_DOCUMENT_TYPES.find((type) =>
-      signatureMatches(body.subarray(0, 16), type),
-    );
+    const contentType = privateDocumentTypeOf(body.subarray(0, 16));
     if (!contentType)
       throw new BadRequestException({
         message: 'Faqat PDF, JPG yoki PNG',
@@ -396,6 +409,78 @@ export class PrivateFileService {
     return { removed: true };
   }
 
+  // ------------------------------------------------------------------ qabul aktiga e’tiroz (BE-25 13-tur)
+
+  /**
+   * E’tiroz yoki javob fayli (FE-23 §6.5): tur bosh baytlardan (PDF, JPEG, PNG — nom va brauzer MIME hisobga olinmaydi),
+   * 10 MB gacha, nom tozalanadi va kengaytmasi aniqlangan turdan. Kalit postavka papkasida (e’tiroz ID si hali yo‘q).
+   * Hamma xato — 400 (413 emas: gateway har fayl xatosini bitta ko‘rinishda beradi).
+   */
+  async storeInboundDisputeFile(input: {
+    shipmentId: string;
+    fileName: string;
+    base64: string;
+    /** Chaqiruvchi shu vaqtgacha kutadi (epoch ms) — kechikkan yuklama egasiz qolmasin. */
+    deadline: number;
+  }): Promise<StoredInboundDisputeFile> {
+    const shipmentId = String(input?.shipmentId ?? '');
+    if (!ID.test(shipmentId))
+      throw new BadRequestException('Postavka ID si noto‘g‘ri');
+    const body = Buffer.from(String(input?.base64 ?? ''), 'base64');
+    if (!body.length)
+      throw new BadRequestException({
+        message: 'Fayl tanlanmagan',
+        errorCode: ErrorCode.FILE_REQUIRED,
+      });
+    if (body.length > PRIVATE_DOCUMENT_MAX_BYTES)
+      throw new BadRequestException({
+        message: 'Fayl 10 MB dan katta',
+        errorCode: ErrorCode.FILE_TOO_LARGE,
+      });
+    const contentType = privateDocumentTypeOf(body.subarray(0, 16));
+    if (!contentType)
+      throw new BadRequestException({
+        message: 'Faqat PDF, JPG yoki PNG',
+        errorCode: ErrorCode.FILE_TYPE_INVALID,
+      });
+    const late = () => {
+      if (!(Date.now() < Number(input?.deadline)))
+        throw new ServiceUnavailableException(
+          'Fayl kech keldi — qayta yuklang',
+        );
+    };
+    late();
+    const fileName = documentName(input?.fileName, EXTENSIONS[contentType]);
+    const objectKey = `${INBOUND_DISPUTE_FILE_FOLDER}/${shipmentId}/${randomUUID()}${EXTENSIONS[contentType]}`;
+    try {
+      await this.client.putObject(this.bucket, objectKey, body, body.length, {
+        'Content-Type': contentType,
+      });
+    } catch (error) {
+      // javob yo‘qolib, fayl yozilgan bo‘lishi mumkin
+      await this.removeQuietly(objectKey);
+      throw this.unavailable('saqlash', error);
+    }
+    try {
+      late();
+    } catch (error) {
+      await this.removeQuietly(objectKey);
+      throw error;
+    }
+    return { objectKey, fileName, contentType, size: body.length };
+  }
+
+  /** E’tirozga yozilmay qolgan fayl qolmasin. Faqat e’tiroz papkasi. */
+  async removeInboundDisputeFile(input: {
+    objectKey: string;
+  }): Promise<{ removed: boolean }> {
+    const objectKey = String(input?.objectKey ?? '');
+    if (!INBOUND_DISPUTE_FILE_KEY.test(objectKey))
+      throw new BadRequestException('Fayl kaliti noto‘g‘ri');
+    await this.removeQuietly(objectKey);
+    return { removed: true };
+  }
+
   private affiliateId(value: unknown): string {
     const id = String(value ?? '');
     if (!ID.test(id)) throw new BadRequestException('Sotuvchi ID si noto‘g‘ri');
@@ -475,41 +560,23 @@ export function photoType(head: Buffer): string | null {
     : null;
 }
 
-/** PDF — `%PDF-`, JPEG — FF D8 FF, PNG — imzosi. */
-export function signatureMatches(
-  head: Buffer,
-  contentType: PrivateDocumentContentType,
-): boolean {
-  if (contentType === 'application/pdf')
-    return head.length >= 5 && head.toString('ascii', 0, 5) === '%PDF-';
-  if (contentType === 'image/jpeg')
-    return (
-      head.length >= 3 &&
-      head[0] === 0xff &&
-      head[1] === 0xd8 &&
-      head[2] === 0xff
-    );
-  return (
-    head.length >= 8 &&
-    head
-      .subarray(0, 8)
-      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-  );
-}
-
 function mimeTypeOf(stat: ObjectStat): PrivateDocumentContentType {
   return String(
     stat.metaData?.['content-type'] ?? stat.metaData?.['Content-Type'] ?? '',
   ).toLowerCase() as PrivateDocumentContentType;
 }
 
-/** Yo‘l va boshqaruv belgilarisiz, tekshirilgan turning kengaytmasi bilan («x.html» → «x.pdf»). */
+/**
+ * Yo‘l, boshqaruv va yo‘nalish (bidi: U+200E, U+200F, U+202A–U+202E, U+2066–U+2069 — «gpj.exe» kabi aldov) belgilarisiz,
+ * tekshirilgan turning kengaytmasi bilan («x.html» → «x.pdf»).
+ */
 export function documentName(value: unknown, extension: string): string {
   const base = String(value ?? '')
     .split(/[\\/]/)
     .pop()!
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f"]/g, '')
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .replace(/\.[^.]*$/, '')
     .trim()
     .slice(0, 150);
