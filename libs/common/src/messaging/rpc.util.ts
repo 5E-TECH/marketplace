@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
-import { errorExtraOf } from '../exceptions/business.exception';
+import { errorDetailsOf, errorExtraOf } from '../exceptions/business.exception';
 import {
   catchError,
   firstValueFrom,
@@ -69,8 +69,14 @@ export function sendRpc<T = unknown>(
           ? (err?.message ?? INTERNAL_MESSAGE)
           : INTERNAL_MESSAGE;
         const extra = clientFacing ? errorExtraOf(err?.extra) : undefined;
+        const details = clientFacing ? errorDetailsOf(err?.details) : undefined;
         const response = err?.errorCode
-          ? { message, errorCode: err.errorCode, ...(extra ? { extra } : {}) }
+          ? {
+              message,
+              errorCode: err.errorCode,
+              ...(extra ? { extra } : {}),
+              ...(details ? { details } : {}),
+            }
           : message;
         return throwError(() => new HttpException(response, status));
       }),

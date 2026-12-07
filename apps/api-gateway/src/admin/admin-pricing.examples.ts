@@ -67,7 +67,11 @@ export const WHOLESALER_PRICING_EXAMPLE = {
   productId: PRICING_VIEW_EXAMPLE.productId,
   basePrice: PRODUCT.basePrice,
   affiliateFee: PRODUCT.affiliateFee,
-  calculation: wholesalerCalculation,
+  // BE-25 (FE-23 §5): yetkazish rejimi — ichki `params` siz
+  calculation: {
+    ...wholesalerCalculation,
+    deliveryMode: TZ_DEFAULT_PRICING.deliveryMode,
+  },
   evaluation: wholesalerEvaluation,
   approvedPrice,
   priceStatus: PriceStatus.GREEN,

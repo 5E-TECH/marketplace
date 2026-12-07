@@ -37,6 +37,7 @@ import {
   sendRpc,
   ShopStatus,
   WHOLESALER_CABINET_RPC as RPC,
+  WholesalerPricingPreviewQueryDto,
   WholesalerPricingQueryDto,
   WholesalerProductsQueryDto,
 } from '@app/common';
@@ -147,6 +148,39 @@ export class WholesalerProductsController {
     return sendRpc(
       this.catalog,
       { cmd: RPC.PRODUCT_LIST },
+      { ownerUserId: user.sub, query },
+    );
+  }
+
+  // `:id` dan oldin — aks holda «pricing-preview» mahsulot ID si deb o‘qiladi
+  @Get('pricing-preview')
+  @ApiOperation({
+    summary: 'Taklif formasida narx hisobi — mahsulot yaratilmasdan (FE-23 §5)',
+    description:
+      'Bazaviy narx, og‘irlik va kategoriya (narx siyosati qatlami) bo‘yicha o‘sha kalkulyator: tavsiya narx, chegaralar, taqsimot va yetkazish rejimi (`calculation.deliveryMode`). Javob `/{id}/pricing` shaklida, `productId: null`.',
+  })
+  @ApiOkResponse({
+    schema: {
+      example: {
+        ...WHOLESALER_PRICING_EXAMPLE,
+        productId: null,
+        affiliateFee: null,
+        approvedPrice: null,
+        priceStatus: null,
+      },
+    },
+  })
+  @ApiBadRequestResponse({
+    description:
+      'basePrice yoki weightGrams musbat butun emas, kategoriya topilmadi',
+  })
+  pricingPreview(
+    @Query() query: WholesalerPricingPreviewQueryDto,
+    @CurrentUser() user: JwtUser,
+  ) {
+    return sendRpc(
+      this.catalog,
+      { cmd: RPC.PRICING_PREVIEW },
       { ownerUserId: user.sub, query },
     );
   }

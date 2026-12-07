@@ -58,7 +58,9 @@ export async function withShipmentNames(
       },
     ),
     lookup<UserNameRow[]>(clients.identity, IDENTITY_USER_NAMES, {
-      ids: unique(shipments.flatMap((s) => [s.declaredBy, s.receivedBy])),
+      ids: unique(
+        shipments.flatMap((s) => [s.declaredBy, s.receivedBy, s.inTransitBy]),
+      ),
     }),
   ]);
   const shops = new Map(display?.shops.map((s) => [String(s.id), s.name]));
@@ -75,6 +77,9 @@ export async function withShipmentNames(
       declaredByRole: declared?.role ?? null,
       receivedByName: shipment.receivedBy
         ? (people.get(String(shipment.receivedBy))?.name ?? null)
+        : null,
+      inTransitByName: shipment.inTransitBy
+        ? (people.get(String(shipment.inTransitBy))?.name ?? null)
         : null,
       items: shipment.items.map((item) => ({
         ...item,

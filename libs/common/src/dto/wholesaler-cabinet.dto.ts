@@ -20,6 +20,7 @@ import {
 } from 'class-validator';
 import { CreateWholesalerDto, WholesalerDto } from './wholesaler.dto';
 import { DeclareInboundDto } from './warehouse-inbound.dto';
+import { MAX_MONEY } from '../database/money.transformer';
 
 /**
  * BE-30 (TZ 6.9 OPT-1–4, 6.6 OMB-1, 6.13 NRX-2): optovik kabineti — o‘zi ro‘yxatdan o‘tadi (SMS kod, rekvizitlar,
@@ -42,11 +43,15 @@ export const WHOLESALER_CABINET_RPC = {
   PRODUCT_LIST: 'catalog.wholesaler.product.list',
   PRODUCT_GET: 'catalog.wholesaler.product.get',
   PRICING: 'catalog.wholesaler.pricing',
+  /** BE-25 (FE-23 §5): taklif formasida — mahsulot yaratilmasdan narx hisobi. */
+  PRICING_PREVIEW: 'catalog.wholesaler.pricing-preview',
   VARIANTS: 'catalog.wholesaler.variants',
   DOCUMENT_ADD: 'catalog.wholesaler.document.add',
   DOCUMENT_LIST: 'catalog.wholesaler.document.list',
   DOCUMENT_GET: 'catalog.wholesaler.document.get',
   CONTRACT_PDF: 'catalog.wholesaler.contract-pdf',
+  /** BE-25 (FE-23 §3): kabinetda joriy elektron shartnomani imzolash (admin kiritgan yoki yangi versiya). */
+  CONTRACT_ACCEPT: 'catalog.wholesaler.contract-accept',
   PRIVATE_UPLOAD_POLICY: 'file.private.upload-policy',
   PRIVATE_VERIFY: 'file.private.verify',
   PRIVATE_GET: 'file.private.get',
@@ -278,6 +283,34 @@ export class WholesalerShipmentDeclareDto extends OmitType(DeclareInboundDto, [
   'wholesalerId',
 ] as const) {}
 
+/**
+ * BE-25 (FE-23 §3): kabinetda elektron komissiya shartnomasini imzolash — joriy shartnoma va rozilik versiyasi
+ * (`GET /legal/wholesaler-contract`, `GET /legal/personal-data-consent`).
+ */
+export class AcceptWholesalerContractDto extends PickType(
+  CompleteWholesalerProfileDto,
+  ['contractVersion', 'consentVersion'] as const,
+) {}
+
+/** BE-25 (FE-23 §6.3): hali jo‘natilmagan (`DECLARED`) arizani tahrirlash — tana e’lon bilan bir xil. */
+export class WholesalerShipmentUpdateDto extends WholesalerShipmentDeclareDto {}
+
+/** BE-25 (FE-23 §6.2): qabulgacha bekor qilish — sabab majburiy. */
+export class WholesalerShipmentCancelDto {
+  @ApiProperty({
+    example: 'Mahsulot ishlab chiqaruvchida tugadi',
+    minLength: 1,
+    maxLength: 500,
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MinLength(1, { message: 'reason — bekor qilish sababi majburiy' })
+  @MaxLength(500)
+  reason: string;
+}
+
 export class WholesalerProductsQueryDto {
   @ApiPropertyOptional({ example: 1, minimum: 1 })
   @IsOptional()
@@ -374,6 +407,37 @@ export type EnsureWholesalerUserInput = LinkWholesalerOwnerDto;
 export type ReviewWholesalerInput = ReviewWholesalerDto & {
   wholesalerId: string;
 };
+
+/** BE-25 (FE-23 §5): taklif formasidagi narx hisobi — mahsulot hali yo‘q. */
+export class WholesalerPricingPreviewQueryDto {
+  @ApiProperty({
+    example: 140000,
+    minimum: 1,
+    description: 'Bazaviy narx, so‘m',
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_MONEY)
+  basePrice: number;
+
+  @ApiProperty({ example: 450, minimum: 1, description: 'Og‘irlik, gramm' })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  weightGrams: number;
+
+  @ApiPropertyOptional({
+    example: '5',
+    description: 'Kategoriya — narx siyosati qatlami (berilmasa — global)',
+  })
+  @IsOptional()
+  @Matches(/^[1-9]\d{0,18}$/, {
+    message: 'categoryId musbat son bo‘lishi kerak',
+  })
+  categoryId?: string;
+}
 
 export class WholesalerPricingQueryDto {
   @ApiPropertyOptional({

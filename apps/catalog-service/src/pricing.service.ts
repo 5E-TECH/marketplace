@@ -147,6 +147,28 @@ export class PricingService {
     return PricePolicyScope.GLOBAL;
   }
 
+  /**
+   * BE-25 (FE-23 §5): mahsulot hali yo‘q (optovik taklif formasi) — bazaviy narx, og‘irlik va kategoriya (narx siyosati
+   * qatlami) bo‘yicha o‘sha kalkulyator; mahsulot darajasidagi siyosat yo‘q, sotuvchi haqi — tavsiya, narx — tavsiya.
+   */
+  async preview(input: {
+    basePrice: number;
+    weightGrams: number;
+    categoryId?: string | null;
+  }) {
+    const draft = this.products.create({
+      id: '0', // mahsulot qatlami yo‘q: `PRODUCT` siyosati `0` ga hech qachon yozilmaydi
+      categoryId: input.categoryId ?? null,
+      basePrice: input.basePrice,
+      weightGrams: input.weightGrams,
+      affiliateFee: null,
+      approvedPrice: null,
+      priceStatus: null,
+      marketTotal: null,
+    });
+    return this.view(draft, await this.context(), {});
+  }
+
   /** Mahsulot uchun to‘liq hisob: tavsiya, chegaralar, yetkazish, kiritilgan (yoki tasdiqlangan) narx holati. */
   async calculate(
     productId: string,

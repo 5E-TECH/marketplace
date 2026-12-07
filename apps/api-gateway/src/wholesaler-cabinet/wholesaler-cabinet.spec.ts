@@ -17,6 +17,15 @@ const links = () =>
   );
 const tokenOf = (url: string) => url.split('/').pop()!;
 const user = { sub: '501', role: Role.WHOLESALER } as never;
+/** Bugundan `days` kun keyin (Toshkent) — kelish sanasi o‘tmishda bo‘lmaydi (BE-25). */
+const inDays = (days: number) => {
+  const today = new Date().toLocaleDateString('sv-SE', {
+    timeZone: 'Asia/Tashkent',
+  });
+  const date = new Date(`${today}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
 
 describe('BE-30 TC4: imzolangan havola', () => {
   it('to‘g‘ri imzo va muddat ichida — hujjat; imzosiz, buzilgan, boshqa kalit yoki muddati o‘tgan — null', () => {
@@ -173,6 +182,7 @@ describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan
         identity as never,
       ),
       inventory,
+      identity,
     };
   };
 
@@ -181,7 +191,7 @@ describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan
     await expect(
       controller.declare(
         {
-          expectedAt: '2026-12-02',
+          expectedAt: inDays(1),
           items: [{ productId: '42', quantity: 10 }],
           wholesalerId: '16',
         } as never,
@@ -204,7 +214,7 @@ describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan
     await expect(
       controller.declare(
         {
-          expectedAt: '2026-12-02',
+          expectedAt: inDays(1),
           items: [{ productId: '42', quantity: 10 }],
         } as never,
         user,
@@ -217,7 +227,7 @@ describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan
   it('tasdiqlanmagan optovik e’lon qila olmaydi — 403; boshqa optovik postavkasi — 403', async () => {
     await expect(
       make(ShopStatus.PENDING).controller.declare(
-        { expectedAt: '2026-12-02', items: [] } as never,
+        { expectedAt: inDays(1), items: [] } as never,
         user,
         '',
       ),
@@ -228,6 +238,211 @@ describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan
     await expect(
       make(ShopStatus.ACTIVE, '15').controller.get('9', user),
     ).resolves.toMatchObject({ id: '9' });
+  });
+});
+
+describe('BE-25 (FE-23 §6): optovik postavka amallari', () => {
+  const make = (productStatus = 'ACTIVE', shopStatus = ShopStatus.ACTIVE) => {
+    const catalog = {
+      send: jest.fn((pattern: { cmd: string }) =>
+        of(
+          pattern.cmd === 'catalog.wholesaler.product.get'
+            ? { status: productStatus, name: 'Termos' }
+            : { id: '15', status: shopStatus },
+        ),
+      ),
+    };
+    const inventory = {
+      send: jest.fn((pattern: { cmd: string }, data: Record<string, unknown>) =>
+        of({ id: '9', wholesalerId: '15', cmd: pattern.cmd, data }),
+      ),
+    };
+    const identity = {
+      send: jest.fn((_pattern: unknown, _data: { action: string }) =>
+        of(undefined),
+      ),
+    };
+    return {
+      controller: new WholesalerShipmentsController(
+        catalog as never,
+        inventory as never,
+        identity as never,
+      ),
+      inventory,
+      identity,
+    };
+  };
+  const audits = (identity: { send: jest.Mock }) =>
+    identity.send.mock.calls.map(
+      ([, data]) => (data as { action: string }).action,
+    );
+
+  it('kelish sanasi bugundan oldin — 400 va `details` (expectedAt), ombor so‘rovi yo‘q; bugun — o‘tadi', async () => {
+    const { controller, inventory } = make();
+    await expect(
+      controller.declare(
+        {
+          expectedAt: inDays(-1),
+          items: [{ productId: '42', quantity: 1 }],
+        } as never,
+        user,
+        '',
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: {
+        details: [{ field: 'expectedAt', error: expect.any(String) }],
+      },
+    });
+    expect(inventory.send).not.toHaveBeenCalled();
+    await expect(
+      controller.declare(
+        {
+          expectedAt: inDays(0),
+          items: [{ productId: '42', quantity: 1 }],
+        } as never,
+        user,
+        '',
+      ),
+    ).resolves.toMatchObject({ cmd: 'inventory.inbound.declare' });
+  });
+
+  it('qoldig‘i tugagan sotuvdagi mahsulotga postavka — o‘tadi; qoralama — 400', async () => {
+    await expect(
+      make('OUT_OF_STOCK').controller.declare(
+        {
+          expectedAt: inDays(1),
+          items: [{ productId: '42', quantity: 5 }],
+        } as never,
+        user,
+        '',
+      ),
+    ).resolves.toMatchObject({ cmd: 'inventory.inbound.declare' });
+    await expect(
+      make('DRAFT').controller.declare(
+        {
+          expectedAt: inDays(1),
+          items: [{ productId: '42', quantity: 5 }],
+        } as never,
+        user,
+        '',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('tahrir, «Jo‘natdim», bekor qilish — optovik ID va kim JWT dan, auditga yoziladi; tasdiqlanmagan optovik — 403', async () => {
+    const { controller, inventory, identity } = make();
+    await controller.update(
+      '9',
+      {
+        expectedAt: inDays(2),
+        items: [{ productId: '42', quantity: 3 }],
+      } as never,
+      user,
+      '',
+    );
+    await controller.inTransit('9', user, '');
+    await controller.cancel('9', { reason: 'Tugadi' }, user, '');
+    expect(inventory.send.mock.calls).toEqual([
+      [
+        { cmd: 'inventory.inbound.update' },
+        expect.objectContaining({ id: '9', wholesalerId: '15' }),
+      ],
+      [
+        { cmd: 'inventory.inbound.in-transit' },
+        {
+          id: '9',
+          wholesalerId: '15',
+          actorId: '501',
+          actorRole: Role.WHOLESALER,
+        },
+      ],
+      [
+        { cmd: 'inventory.inbound.cancel' },
+        { id: '9', wholesalerId: '15', reason: 'Tugadi', actorId: '501' },
+      ],
+    ]);
+    expect(audits(identity)).toEqual([
+      'inventory.inbound.update',
+      'inventory.inbound.in-transit',
+      'inventory.inbound.cancel',
+    ]);
+    await expect(
+      make('ACTIVE', ShopStatus.SUSPENDED).controller.cancel(
+        '9',
+        { reason: 'x' },
+        user,
+        '',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('BE-25 (FE-23 §3): kabinetda elektron shartnoma', () => {
+  const make = (status: ShopStatus) => {
+    const catalog = {
+      send: jest.fn((pattern: { cmd: string }, data: unknown) =>
+        of(
+          pattern.cmd === 'catalog.wholesaler.me'
+            ? { id: '15', status }
+            : { id: '15', status, data },
+        ),
+      ),
+    };
+    const identity = {
+      send: jest.fn((_pattern: { cmd: string }, _data?: unknown) =>
+        of({ contractVersion: '1.2', consentVersion: '1.1' }),
+      ),
+    };
+    return {
+      controller: new WholesalerCabinetController(
+        catalog as never,
+        identity as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        links(),
+      ),
+      catalog,
+      identity,
+    };
+  };
+
+  it('versiyani identity tekshiradi, katalogga o‘sha versiya; audit; rad etilgan yoki to‘xtatilgan — 403, hujjat qabul qilinmaydi', async () => {
+    const ok = make(ShopStatus.ACTIVE);
+    await expect(
+      ok.controller.acceptContract(
+        { contractVersion: '1.2', consentVersion: '1.1' },
+        user,
+        '10.0.0.1',
+      ),
+    ).resolves.toMatchObject({
+      data: { ownerUserId: '501', contractVersion: '1.2' },
+    });
+    expect(ok.identity.send.mock.calls.map(([pattern]) => pattern.cmd)).toEqual(
+      ['identity.wholesaler.accept-documents', 'identity.audit.log'],
+    );
+    // superadmin optovik nomidan kirgan — imzolay olmaydi
+    const impersonated = make(ShopStatus.ACTIVE);
+    await expect(
+      impersonated.controller.acceptContract(
+        { contractVersion: '1.2', consentVersion: '1.1' },
+        { ...(user as object), impersonatedBy: '1' } as never,
+        '',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(impersonated.identity.send).not.toHaveBeenCalled();
+    for (const status of [ShopStatus.REJECTED, ShopStatus.SUSPENDED]) {
+      const blocked = make(status);
+      await expect(
+        blocked.controller.acceptContract(
+          { contractVersion: '1.2', consentVersion: '1.1' },
+          user,
+          '',
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(blocked.identity.send).not.toHaveBeenCalled();
+    }
   });
 });
 

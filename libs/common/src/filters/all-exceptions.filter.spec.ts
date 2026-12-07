@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AllExceptionsFilter } from './all-exceptions.filter';
 import { BusinessException } from '../exceptions/business.exception';
 import { ErrorCode } from '../constants/error-codes';
@@ -129,5 +129,41 @@ describe('AllExceptionsFilter (TC2)', () => {
       response: { errorCode: 'OTP_INVALID', extra: { attemptsLeft: 2 } },
       status: 400,
     });
+  });
+
+  it('BE-25: servis bergan maydon xatolari (`details`) RPC zanjiridan javobgacha yetadi; noto‘g‘ri elementlar tashlanadi', async () => {
+    const thrown = await new Promise<Record<string, unknown>>((resolve) =>
+      new RpcHttpExceptionFilter()
+        .catch(
+          new BadRequestException({
+            message: 'Kelish sanasi bugundan oldin bo‘lmaydi',
+            details: [
+              { field: 'expectedAt', error: 'Bugundan oldin' },
+              { field: 1, error: 'noto‘g‘ri' },
+            ],
+          }),
+          {} as never,
+        )
+        .subscribe({ error: resolve }),
+    );
+    expect(thrown).toEqual({
+      statusCode: 400,
+      message: 'Kelish sanasi bugundan oldin bo‘lmaydi',
+      errorCode: 'VALIDATION_ERROR',
+      details: [{ field: 'expectedAt', error: 'Bugundan oldin' }],
+    });
+    const client = { send: () => throwError(() => thrown) };
+    const error = await sendRpc(client as never, { cmd: 'x' }, {}).catch(
+      (e: unknown) => e,
+    );
+    const { host, json } = makeHost();
+    new AllExceptionsFilter().catch(error, host);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusCode: 400,
+        message: 'Kelish sanasi bugundan oldin bo‘lmaydi',
+        details: [{ field: 'expectedAt', error: 'Bugundan oldin' }],
+      }),
+    );
   });
 });
