@@ -38,6 +38,14 @@ export class InboundController {
     return this.wholesalerStock.lots(data);
   }
 
+  /** BE-25 (FE-23 §9): bandni ushlab turgan buyurtmalar — mahsulot bo‘yicha. */
+  @MessagePattern({ cmd: WHOLESALER_STOCK_RPC.RESERVED_ORDERS })
+  wholesalerReservedOrders(
+    @Payload() data: Parameters<WholesalerStockService['reservedOrders']>[0],
+  ) {
+    return this.wholesalerStock.reservedOrders(data);
+  }
+
   @MessagePattern({ cmd: INBOUND_RPC.DECLARE })
   declare(
     @Payload()

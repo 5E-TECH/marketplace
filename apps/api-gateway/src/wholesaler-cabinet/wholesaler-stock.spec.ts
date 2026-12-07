@@ -14,11 +14,14 @@ import {
   WHOLESALER_CABINET_RPC,
   WHOLESALER_STOCK_RPC,
   WholesalerLotStatus,
+  WholesalerReturningVariant,
+  WholesalerStockReservedOrdersDto,
 } from '@app/common';
 import { WholesalerShipmentsController } from './wholesaler-shipments.controller';
 import { WholesalerStockController } from './wholesaler-stock.controller';
 import {
   WHOLESALER_STOCK_DEFECTS_EXAMPLE,
+  WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE,
   WHOLESALER_STOCK_LOTS_EXAMPLE,
 } from './wholesaler.examples';
 
@@ -45,6 +48,8 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
       variants?: ReturnType<typeof variant>[];
       checkout?: 'ok' | 'fail';
       inventoryError?: Error;
+      returning?: WholesalerReturningVariant[];
+      reserved?: WholesalerStockReservedOrdersDto[];
     } = {},
   ) => {
     const catalog = {
@@ -68,14 +73,18 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
         if (pattern.cmd === INBOUND_RPC.DEFECT_ACT_PDF) return of(pdf);
         if (pattern.cmd === WHOLESALER_STOCK_RPC.DEFECTS)
           return of({ items: [{ id: 'RCV-1', quantity: 2 }] });
+        if (pattern.cmd === WHOLESALER_STOCK_RPC.RESERVED_ORDERS)
+          return of({ items: options.reserved ?? [] });
         return of({ items: [{ id: '348', data }] });
       }),
     };
     const checkout = {
-      send: jest.fn(() =>
+      send: jest.fn((pattern: { cmd: string }) =>
         options.checkout === 'fail'
           ? throwError(() => new Error('checkout yo‘q'))
-          : of({ orderId: '1284', shipmentId: '1251177' }),
+          : pattern.cmd === WHOLESALER_STOCK_RPC.RETURNING
+            ? of(options.returning ?? [])
+            : of({ orderId: '1284', shipmentId: '1251177' }),
       ),
     };
     return {
@@ -117,8 +126,12 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     }
   });
 
-  it('optovik yozuvi yo‘q — 403, ombor so‘ralmaydi', async () => {
-    const { controller, inventory } = make({ noRecord: true });
+  it('optovik yozuvi yo‘q — 403, ombor va checkout so‘ralmaydi', async () => {
+    const { controller, inventory, checkout } = make({ noRecord: true });
+    await expect(controller.inProgress(user)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(checkout.send).not.toHaveBeenCalled();
     await expect(controller.lots({}, user)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
@@ -197,6 +210,100 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
+  it('jarayonda: qaytayotgan — mahsulot bo‘yicha (bir necha variant, o‘chirilgan mahsulot), 0 li va katalogda yo‘q variant chiqmaydi; receiving — []; band buyurtmalar ombordan; har qanday holatdagi optovik', async () => {
+    const variants = [
+      variant('42'),
+      { ...variant('42'), variantId: '942', sku: 'SKU-42-2' },
+      variant('43'),
+      // o‘chirilgan mahsulot (attention-variants da bor)
+      { ...variant('44'), onSale: false },
+    ];
+    const reserved = [{ productId: '43', orders: ['L-1232', 'L-1219'] }];
+    for (const status of [
+      ShopStatus.ACTIVE,
+      ShopStatus.PENDING,
+      ShopStatus.SUSPENDED,
+    ]) {
+      const { controller, catalog, checkout, inventory } = make({
+        status,
+        variants,
+        reserved,
+        returning: [
+          { variantId: '842', sorting: 1, atCourier: 0 },
+          { variantId: '942', sorting: 2, atCourier: 1 },
+          { variantId: '843', sorting: 0, atCourier: 0 },
+          { variantId: '844', sorting: 0, atCourier: 3 },
+          // boshqa optovik varianti — catalog ro‘yxatida yo‘q
+          { variantId: '899', sorting: 5, atCourier: 0 },
+        ],
+      });
+      await expect(controller.inProgress(user)).resolves.toEqual({
+        returning: [
+          { productId: '42', sorting: 3, atCourier: 1 },
+          { productId: '44', sorting: 0, atCourier: 3 },
+        ],
+        receiving: [],
+        reservedOrders: reserved,
+      });
+      expect(catalog.send).toHaveBeenCalledWith(
+        { cmd: WHOLESALER_ATTENTION_RPC.CATALOG_VARIANTS },
+        { wholesalerId: '15' },
+      );
+      expect(checkout.send.mock.calls).toEqual([
+        [
+          { cmd: WHOLESALER_STOCK_RPC.RETURNING },
+          { wholesalerId: '15', variantIds: ['842', '942', '843', '844'] },
+        ],
+      ]);
+      expect(inventory.send.mock.calls).toEqual([
+        [
+          { cmd: WHOLESALER_STOCK_RPC.RESERVED_ORDERS },
+          { wholesalerId: '15', variants },
+        ],
+      ]);
+    }
+  });
+
+  it('jarayonda: qaytayotgan va band yo‘q — bo‘sh ro‘yxatlar; optovikda variant yo‘q — checkout va ombor so‘ralmaydi', async () => {
+    const quiet = make();
+    await expect(quiet.controller.inProgress(user)).resolves.toEqual({
+      returning: [],
+      receiving: [],
+      reservedOrders: [],
+    });
+    const empty = make({ variants: [] });
+    await expect(empty.controller.inProgress(user)).resolves.toEqual({
+      returning: [],
+      receiving: [],
+      reservedOrders: [],
+    });
+    expect(empty.checkout.send).not.toHaveBeenCalled();
+    expect(empty.inventory.send).not.toHaveBeenCalled();
+  });
+
+  it('jarayonda: checkout yoki ombor javob bermasa — qisman javob yo‘q, panel kabi xato (ichki tafsilot chiqmaydi)', async () => {
+    for (const options of [
+      { checkout: 'fail' as const },
+      { inventoryError: new Error('ombor yo‘q') },
+    ]) {
+      const { controller } = make(options);
+      const error = (await controller
+        .inProgress(user)
+        .catch((e: unknown) => e)) as { getStatus(): number; message: string };
+      expect(error.getStatus()).toBe(500);
+      expect(error.message).not.toMatch(/yo‘q/);
+    }
+    // xizmat bergan holat (masalan, 400) o‘zgarmay o‘tadi
+    const rejected = make({
+      inventoryError: Object.assign(new Error('Optovik ID si noto‘g‘ri'), {
+        status: 400,
+      }),
+    });
+    await expect(rejected.controller.inProgress(user)).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
   it('Swagger misollari FE-23 §8, §9 maydonlari bilan; COUNTING yo‘q, returnAct — null', () => {
     const lotKeys = [
       'id',
@@ -238,6 +345,23 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     for (const defect of WHOLESALER_STOCK_DEFECTS_EXAMPLE.items)
       expect(Object.keys(defect).sort()).toEqual([...defectKeys].sort());
     expect(WHOLESALER_STOCK_DEFECTS_EXAMPLE.returnAct).toBeNull();
+    // jarayonda: frontend `readDto(['returning', 'receiving'])` + `reservedOrders`
+    expect(Object.keys(WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE).sort()).toEqual([
+      'receiving',
+      'reservedOrders',
+      'returning',
+    ]);
+    for (const row of WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE.returning)
+      expect(Object.keys(row).sort()).toEqual([
+        'atCourier',
+        'productId',
+        'sorting',
+      ]);
+    expect(WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE.receiving).toEqual([]);
+    for (const row of WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE.reservedOrders) {
+      expect(Object.keys(row).sort()).toEqual(['orders', 'productId']);
+      for (const order of row.orders) expect(order).toMatch(/^L-\d+$/);
+    }
     expect(
       parseStockActFile(
         `${WHOLESALER_STOCK_DEFECTS_EXAMPLE.items[0].act!.id}.pdf`,

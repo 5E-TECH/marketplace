@@ -21,6 +21,7 @@ import { LeadOrderService } from './lead-order.service';
 import { LeadOrderStatusService } from './lead-order-status.service';
 import { LeadReturnService } from './lead-return.service';
 import { ReturnRequestQueryService } from './return-request-query.service';
+import { WarehouseReturnsService } from './warehouse-returns.service';
 import { INVENTORY_DB } from '../../inventory-service/src/database';
 import { InventoryService } from '../../inventory-service/src/inventory.service';
 
@@ -357,11 +358,25 @@ describeWithPostgres(
     });
 
     it('rad etilgan posilka: «bekor» topshirilgandan keyin → Rad etildi (20 000 moliyada), rad to‘lovi moliyaga; qaytdi → Qaytmoqda', async () => {
+      // BE-25 (FE-23 §9): optovik kabinetidagi «qaytmoqda» — rad etilgan posilka Elchi’da, «qaytdi» dan keyin saralanmoqda
+      const returning = new WarehouseReturnsService(checkoutDs);
+      const stage = async () =>
+        (
+          await returning.wholesalerReturning({
+            wholesalerId: '15',
+            variantIds: [VARIANT],
+          })
+        )[0] ?? { variantId: VARIANT, sorting: 0, atCourier: 0 };
+      const before = await stage();
       const target = await order('8104');
       await webhook.process(hook(target, 'on_the_road'));
       await expect(
         webhook.process(hook(target, 'cancelled', { extraCost: 20_000 })),
       ).resolves.toMatchObject({ result: 'APPLIED', status: 'REFUSED' });
+      await expect(stage()).resolves.toEqual({
+        ...before,
+        atCourier: before.atCourier + 1,
+      });
       const [fee] = await outboxOf(target.id, 'finance.cod.settled');
       expect(fee.payload).toMatchObject({
         elchiStatus: 'closed',
@@ -370,6 +385,10 @@ describeWithPostgres(
       await expect(
         webhook.process(hook(target, 'returned')),
       ).resolves.toMatchObject({ status: 'RETURNING' });
+      await expect(stage()).resolves.toEqual({
+        ...before,
+        sorting: before.sorting + 1,
+      });
     });
 
     it('topshirilgunga qadar Elchi’da bekor — buyurtma bekor, band bo‘shaydi', async () => {

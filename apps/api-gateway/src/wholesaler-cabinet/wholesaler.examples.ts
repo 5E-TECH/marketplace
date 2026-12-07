@@ -6,6 +6,7 @@ import {
   WholesalerLotStatus,
   WholesalerProductCounts,
   WholesalerStockDefectsDto,
+  WholesalerStockInProgressDto,
   WholesalerStockLotsDto,
 } from '@app/common';
 import { ADMIN_PRODUCTS_PAGE_EXAMPLE } from '../admin/admin-m1.examples';
@@ -158,3 +159,14 @@ export const WHOLESALER_STOCK_DEFECTS_EXAMPLE: WholesalerStockDefectsDto = {
   ],
   returnAct: null,
 };
+
+/** BE-25 (FE-23 §9): jarayonda — `receiving` hozir doim bo‘sh (ombor sanash jarayonini saqlamaydi). */
+export const WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE: WholesalerStockInProgressDto =
+  {
+    returning: [
+      { productId: '501', sorting: 3, atCourier: 2 },
+      { productId: '503', sorting: 1, atCourier: 0 },
+    ],
+    receiving: [],
+    reservedOrders: [{ productId: '504', orders: ['L-1232', 'L-1219'] }],
+  };

@@ -1,8 +1,11 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { AllExceptionsFilter } from '../filters/all-exceptions.filter';
+import { LeadOrderStatus } from './order-events.dto';
 import {
   defectActNumber,
   parseStockActFile,
+  stockReturningByProduct,
+  WHOLESALER_RETURN_STAGES,
   WholesalerStockLotsQueryDto,
 } from './wholesaler-stock.dto';
 
@@ -90,5 +93,58 @@ describe('parseStockActFile', () => {
       '',
     ])
       expect(parseStockActFile(file)).toBeNull();
+  });
+});
+
+describe('stockReturningByProduct (FE-23 §9 in-progress.returning)', () => {
+  const variants = [
+    { productId: '42', variantId: '842' },
+    { productId: '42', variantId: '942' },
+    { productId: '43', variantId: '843' },
+    { productId: '44', variantId: '844' },
+  ];
+
+  it('variantlar mahsulotga yig‘iladi, catalog tartibida; ikkalasi 0 — chiqmaydi', () => {
+    expect(
+      stockReturningByProduct(variants, [
+        { variantId: '844', sorting: 0, atCourier: 3 },
+        { variantId: '942', sorting: 2, atCourier: 1 },
+        { variantId: '843', sorting: 0, atCourier: 0 },
+        { variantId: '842', sorting: 1, atCourier: 0 },
+      ]),
+    ).toEqual([
+      { productId: '42', sorting: 3, atCourier: 1 },
+      { productId: '44', sorting: 0, atCourier: 3 },
+    ]);
+  });
+
+  it('katalogda yo‘q variant, manfiy yoki son bo‘lmagan qiymat — hisobga olinmaydi; takror variant bir marta', () => {
+    expect(
+      stockReturningByProduct(
+        [...variants, { productId: '42', variantId: '842' }],
+        [
+          { variantId: '899', sorting: 5, atCourier: 5 },
+          { variantId: '842', sorting: 2, atCourier: -1 },
+          { variantId: '843', sorting: Number.NaN, atCourier: 1 },
+        ],
+      ),
+    ).toEqual([
+      { productId: '42', sorting: 2, atCourier: 0 },
+      { productId: '43', sorting: 0, atCourier: 1 },
+    ]);
+    expect(stockReturningByProduct([], [])).toEqual([]);
+  });
+
+  it('bosqich: RETURNING — saralanmoqda, REFUSED — Elchi’da; kesishmaydi', () => {
+    expect(WHOLESALER_RETURN_STAGES.SORTING).toEqual([
+      LeadOrderStatus.RETURNING,
+    ]);
+    expect(WHOLESALER_RETURN_STAGES.AT_COURIER).toEqual([
+      LeadOrderStatus.REFUSED,
+    ]);
+    const sorting: readonly string[] = WHOLESALER_RETURN_STAGES.SORTING;
+    expect(
+      WHOLESALER_RETURN_STAGES.AT_COURIER.some((s) => sorting.includes(s)),
+    ).toBe(false);
   });
 });

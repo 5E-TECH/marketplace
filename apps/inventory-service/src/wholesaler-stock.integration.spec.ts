@@ -22,6 +22,8 @@ const INVENTORY_SCHEMA_TEST_LOCK = 2_304_005;
 /** Partiyalar testi optovigi; brak va akt testi — alohida (raqamlar aralashmasin). */
 const W = '15';
 const W2 = '18';
+/** Band qilingan buyurtmalar testi optovigi (§9 in-progress). */
+const W3 = '19';
 const OTHER = '16';
 
 const inDays = (days: number) => {
@@ -33,11 +35,20 @@ const inDays = (days: number) => {
   return date.toISOString().slice(0, 10);
 };
 
-/** Mahsulot → optovik: 99 — boshqa optovik, 6x — W2, qolgani — W. */
+/** Mahsulot → optovik: 99 — boshqa optovik, 6x — W2, 7x — W3, qolgani — W. */
 const ownerOf = (productId: string) =>
-  productId === '99' ? OTHER : productId.startsWith('6') ? W2 : W;
+  productId === '99'
+    ? OTHER
+    : productId.startsWith('6')
+      ? W2
+      : productId.startsWith('7')
+        ? W3
+        : W;
 
-/** BE-25 (FE-23 §8, §9, §6.6) haqiqiy PostgreSQL da: optovik partiyalari, brak, brak akti, postavka egasi. */
+/**
+ * BE-25 (FE-23 §8, §9, §6.6) haqiqiy PostgreSQL da: optovik partiyalari, brak, brak akti, postavka egasi, bandni
+ * ushlagan buyurtmalar.
+ */
 describeWithPostgres(
   'BE-25: optovik qoldiq sahifasi — partiyalar, brak, brak akti (PostgreSQL)',
   () => {
@@ -451,6 +462,106 @@ describeWithPostgres(
       await expect(
         returns.defectActPdf({ orderRef: '8201', variantIds: [] }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('§9 in-progress: bandni ushlagan buyurtmalar — faqat HELD, o‘z variantlari, mahsulot bo‘yicha bir marta, yangisi tepada, 20 tagacha', async () => {
+      await receive(
+        { '71': [40, 40, 0], '72': [10, 10, 0], '73': [5, 5, 0] },
+        W3,
+      );
+      await receive({ '99': [10, 10, 0] }, OTHER);
+      // 71 ning ikkinchi varianti (873 emas — 971): bitta buyurtma ikkala variantni band qilsa ham bir marta
+      await inventory.inbound({
+        variantId: '971',
+        warehouseId: await inventory.hqWarehouseId(),
+        quantity: 5,
+        reason: 'Qabul (test)',
+        actorId: '1',
+        idempotencyKey: 'in-971',
+      });
+      const hold = (
+        orderRef: string,
+        items: Array<{ variantId: string; quantity: number }>,
+      ) =>
+        inventory.reserveAvailable({
+          orderRef,
+          items,
+          idempotencyKey: `r-${orderRef}`,
+        });
+      // 71: 21 ta band buyurtma (eng eskisi — 9100), biri ikkala variantda; chegara 20
+      for (let i = 0; i < 21; i++)
+        await hold(String(9100 + i), [{ variantId: '871', quantity: 1 }]);
+      await hold('9200', [
+        { variantId: '871', quantity: 1 },
+        { variantId: '971', quantity: 2 },
+      ]);
+      // upsell: bitta buyurtmada o‘z (72) va boshqa optovik (99) tovari
+      await hold('9201', [
+        { variantId: '872', quantity: 2 },
+        { variantId: '899', quantity: 1 },
+      ]);
+      // topshirilgan (COMMITTED) va bekor qilingan (RELEASED) — bandni ushlamaydi
+      await ship('9202', [{ variantId: '873', quantity: 1 }]);
+      await hold('9203', [{ variantId: '872', quantity: 1 }]);
+      await inventory.release({ orderRef: '9203', idempotencyKey: 'x-9203' });
+      // faqat boshqa optovikniki
+      await hold('9204', [{ variantId: '899', quantity: 1 }]);
+
+      const own = [
+        v('71'),
+        { ...v('71'), variantId: '971', sku: 'SKU-71-2' },
+        v('72'),
+        v('73'),
+      ];
+      // boshqa optovik varianti kirib qolsa ham — tashlanadi
+      const { items } = await stock.reservedOrders({
+        wholesalerId: W3,
+        variants: [...own, v('99')],
+      });
+      expect(items.map((item) => item.productId)).toEqual(['71', '72']);
+      const first = items[0].orders;
+      expect(first).toHaveLength(20);
+      expect(first[0]).toBe('L-9200');
+      expect(first.filter((order) => order === 'L-9200')).toHaveLength(1);
+      expect(first.slice(1)).toEqual(
+        Array.from({ length: 19 }, (_, i) => `L-${9120 - i}`),
+      );
+      expect(first).not.toContain('L-9101');
+      expect(first).not.toContain('L-9100');
+      expect(items[1]).toEqual({ productId: '72', orders: ['L-9201'] });
+      expect(JSON.stringify(items)).not.toMatch(/9202|9203|9204/);
+
+      // panel `reserved` bilan bir manba: band qilingan dona shu buyurtmalardan
+      const summary = await stock.summary({ wholesalerId: W3, variants: own });
+      expect(
+        summary.items
+          .filter((row) => row.productId === '72')
+          .reduce((sum, row) => sum + row.reserved, 0),
+      ).toBe(2);
+
+      // variant yo‘q, boshqa optovik variantlari yoki noto‘g‘ri variant — bo‘sh; optovik ID si noto‘g‘ri — 400
+      await expect(
+        stock.reservedOrders({ wholesalerId: W3, variants: [] }),
+      ).resolves.toEqual({ items: [] });
+      await expect(
+        stock.reservedOrders({ wholesalerId: W3, variants: [v('99')] }),
+      ).resolves.toEqual({ items: [] });
+      await expect(
+        stock.reservedOrders({
+          wholesalerId: W3,
+          variants: [{ ...v('72'), variantId: 'x' }],
+        }),
+      ).resolves.toEqual({ items: [] });
+      await expect(
+        stock.reservedOrders({ wholesalerId: 'x', variants: own }),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: {
+          details: [
+            { field: 'wholesalerId', error: 'Optovik ID si noto‘g‘ri' },
+          ],
+        },
+      });
     });
   },
 );

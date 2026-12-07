@@ -1,20 +1,25 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+  AttentionVariant,
   InboundShipmentStatus,
   LOT_EXPIRY_WARNING_DAYS,
   LOT_MIN_SHELF_DAYS,
+  ReservationStatus,
   StockMovementType,
   WarehouseOwnerType,
   WHOLESALER_LOTS_LIMIT,
+  WHOLESALER_RESERVED_ORDERS_LIMIT,
   WholesalerLotStatus,
   WholesalerSoldUnit,
   WholesalerStockLotDto,
+  WholesalerStockReservedOrdersDto,
   WholesalerStockRowDto,
   WholesalerStockTotals,
 } from '@app/common';
 import { shipmentNumber } from './inbound.service';
 import { blockedByVariant, TODAY_SQL } from './stock-lots';
+import { orderNumber } from './wholesaler-attention.service';
 
 const ID = /^[1-9]\d{0,18}$/;
 
@@ -304,6 +309,70 @@ export class WholesalerStockService {
             Number(line.saleDaysLeft) <= LOT_EXPIRY_WARNING_DAYS,
         };
       }),
+    };
+  }
+
+  /**
+   * BE-25 (FE-23 §9): bandni ushlab turgan buyurtmalar — `HELD` band, qatorida shu optovik varianti (o‘chirilgan
+   * mahsulotniki ham; panel `reserved` bilan bir manba — hamma ombor). Mahsulot bo‘yicha, bir buyurtma bir marta
+   * (mahsulotning ikki varianti bo‘lsa ham), yangisi tepada, 20 tagacha [taklif]; raqam — `L-<buyurtma>`.
+   */
+  async reservedOrders(input: {
+    wholesalerId: string;
+    variants: AttentionVariant[];
+  }): Promise<{ items: WholesalerStockReservedOrdersDto[] }> {
+    const wholesalerId = String(input?.wholesalerId ?? '');
+    if (!ID.test(wholesalerId))
+      throw new BadRequestException({
+        message: 'Optovik ID si noto‘g‘ri',
+        details: [{ field: 'wholesalerId', error: 'Optovik ID si noto‘g‘ri' }],
+      });
+    const variants = (
+      Array.isArray(input?.variants) ? input.variants : []
+    ).filter(
+      (v) =>
+        String(v?.wholesalerId ?? '') === wholesalerId &&
+        ID.test(String(v?.variantId ?? '')) &&
+        ID.test(String(v?.productId ?? '')),
+    );
+    if (!variants.length) return { items: [] };
+    const rows = (await this.dataSource.query(
+      `WITH v AS (
+         SELECT * FROM unnest($1::bigint[], $2::bigint[]) AS v(variant_id, product_id)
+       ), held AS (
+         SELECT v.product_id, r.id, r.order_ref, r.created_at
+           FROM inventory.reservation r
+           JOIN inventory.reservation_item ri ON ri.reservation_id = r.id
+           JOIN v ON v.variant_id = ri.variant_id
+          WHERE r.status = $3 AND ri.quantity > 0
+          GROUP BY v.product_id, r.id
+       ), ranked AS (
+         SELECT product_id, order_ref,
+                ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY created_at DESC, id DESC) AS n
+           FROM held
+       )
+       SELECT product_id::text AS "productId", order_ref::text AS "orderRef"
+         FROM ranked
+        WHERE n <= $4
+        ORDER BY product_id, n`,
+      [
+        variants.map((v) => String(v.variantId)),
+        variants.map((v) => String(v.productId)),
+        ReservationStatus.HELD,
+        WHOLESALER_RESERVED_ORDERS_LIMIT,
+      ],
+    )) as Array<{ productId: string; orderRef: string }>;
+    const byProduct = new Map<string, string[]>();
+    for (const row of rows)
+      byProduct.set(row.productId, [
+        ...(byProduct.get(row.productId) ?? []),
+        orderNumber(row.orderRef),
+      ]);
+    return {
+      items: [...byProduct].map(([productId, orders]) => ({
+        productId,
+        orders,
+      })),
     };
   }
 

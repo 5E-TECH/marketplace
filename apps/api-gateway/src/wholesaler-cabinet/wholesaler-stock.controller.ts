@@ -32,25 +32,31 @@ import {
   Role,
   Roles,
   sendRpc,
+  stockReturningByProduct,
   WAREHOUSE_RPC,
   WarehouseReturnView,
   WHOLESALER_ATTENTION_RPC,
   WHOLESALER_STOCK_RPC,
+  WholesalerReturningVariant,
   WholesalerStockDefectDto,
   WholesalerStockDefectsDto,
+  WholesalerStockInProgressDto,
   WholesalerStockLotsDto,
   WholesalerStockLotsQueryDto,
+  WholesalerStockReservedOrdersDto,
 } from '@app/common';
 import { NAMES_TIMEOUT_MS } from '../admin/inbound-names';
 import { LabelDocument, labelPdf } from '../orders/label-pdf';
 import { ownWholesaler } from './own-wholesaler';
 import {
   WHOLESALER_STOCK_DEFECTS_EXAMPLE,
+  WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE,
   WHOLESALER_STOCK_LOTS_EXAMPLE,
 } from './wholesaler.examples';
 
 /**
- * BE-25 (FE-23 §8, §9): optovik kabineti — qoldiq sahifasi: partiyalar, hali qaytarilmagan brak va brak akti PDF.
+ * BE-25 (FE-23 §8, §9): optovik kabineti — qoldiq sahifasi: partiyalar, hali qaytarilmagan brak, jarayondagi tovar va
+ * brak akti PDF.
  * Optovik JWT dan; har qanday holatdagi optovik o‘qiy oladi (panel kabi). Javobda faqat o‘z postavkalari va variantlari.
  */
 @ApiTags('wholesaler')
@@ -113,6 +119,52 @@ export class WholesalerStockController {
       { wholesalerId: wholesaler.id, variants },
     );
     return { items, returnAct: null };
+  }
+
+  @Get('in-progress')
+  @ApiOperation({
+    summary:
+      'Jarayonda — qaytayotgan posilkalar, sanalayotgan postavkalar, bandni ushlagan buyurtmalar (FE-23 §9)',
+    description:
+      '`returning` — mijoz olmagan lid posilkalaridagi o‘z tovari, mahsulot bo‘yicha (o‘chirilgan mahsulot ham; ikkalasi 0 — chiqmaydi): `sorting` — buyurtma `RETURNING` (omborning «qaytganlar» navbatida, saralanmagan), `atCourier` — `REFUSED` (mijoz rad etgan, posilka Elchi’da). Dona — buyurtma qatoridan, faqat shu optovik qatorlari (upsell bilan aralash buyurtmada ham). ' +
+      '`receiving` — doim `[]`: ombor sanash jarayonini saqlamaydi (qabul bitta tranzaksiya) [taklif]. ' +
+      '`reservedOrders` — bandni ushlab turgan (HELD) buyurtmalar `L-…`, mahsulot bo‘yicha, yangisi tepada, 20 tagacha [taklif]. ' +
+      'Qisman javob yo‘q: checkout yoki ombor javob bermasa — panel kabi xato (504 / 500).',
+  })
+  @ApiOkResponse({
+    type: WholesalerStockInProgressDto,
+    example: WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE,
+  })
+  @ApiForbiddenResponse({ description: 'Optovik yozuvi yo‘q' })
+  async inProgress(
+    @CurrentUser() user: JwtUser,
+  ): Promise<WholesalerStockInProgressDto> {
+    const wholesaler = await ownWholesaler(this.catalog, user);
+    const { variants } = await this.variants(wholesaler.id);
+    if (!variants.length)
+      return { returning: [], receiving: [], reservedOrders: [] };
+    // panel kabi: manbalardan biri javob bermasa — butun javob xato (yarim raqam «0 qaytmoqda» bo‘lib ko‘rinmasin;
+    // frontend oxirgi muvaffaqiyatli javobni ko‘rsatib turadi)
+    const [returning, reserved] = await Promise.all([
+      sendRpc<WholesalerReturningVariant[]>(
+        this.checkout,
+        { cmd: WHOLESALER_STOCK_RPC.RETURNING },
+        {
+          wholesalerId: wholesaler.id,
+          variantIds: variants.map((v) => String(v.variantId)),
+        },
+      ),
+      sendRpc<{ items: WholesalerStockReservedOrdersDto[] }>(
+        this.inventory,
+        { cmd: WHOLESALER_STOCK_RPC.RESERVED_ORDERS },
+        { wholesalerId: wholesaler.id, variants },
+      ),
+    ]);
+    return {
+      returning: stockReturningByProduct(variants, returning),
+      receiving: [],
+      reservedOrders: reserved.items,
+    };
   }
 
   @Get('acts/:file')

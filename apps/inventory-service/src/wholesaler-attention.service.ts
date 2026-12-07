@@ -25,7 +25,7 @@ const MAX_ACTS = 100;
 const MAX_CODES = 20;
 
 /** Lid buyurtmasi raqami — checkout `leadOrderNumber` bilan bir xil (`L-<id>`). */
-const orderNumber = (orderRef: string) => `L-${orderRef}`;
+export const orderNumber = (orderRef: string) => `L-${orderRef}`;
 
 export interface WholesalerActRow {
   id: string;

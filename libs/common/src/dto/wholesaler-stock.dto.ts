@@ -1,23 +1,50 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional } from 'class-validator';
 import { IsLeadBigintId, isLeadBigintId } from './lead.dto';
+import { LeadOrderStatus } from './order-events.dto';
 
 /**
  * BE-25 (FE-23 §8, §9): optovik kabineti — qoldiq sahifasi. Partiyalar (`GET /wholesaler/stock/lots`), hali
- * qaytarilmagan brak (`GET /wholesaler/stock/defects`) va brak akti PDF (`GET /wholesaler/stock/acts/{id}.pdf`).
- * Optovik — JWT dan; javobda faqat o‘z postavkalari va variantlari.
+ * qaytarilmagan brak (`GET /wholesaler/stock/defects`), jarayondagi tovar (`GET /wholesaler/stock/in-progress`) va brak
+ * akti PDF (`GET /wholesaler/stock/acts/{id}.pdf`). Optovik — JWT dan; javobda faqat o‘z postavkalari va variantlari.
  */
 export const WHOLESALER_STOCK_RPC = {
   /** inventory: optovik partiyalari (qabul qilingan postavka qatorlari). */
   LOTS: 'inventory.wholesaler.lots',
   /** inventory: qabuldagi va qaytgan tovarni saralashdagi brak (gateway variantlarni beradi). */
   DEFECTS: 'inventory.wholesaler.defects',
+  /** inventory: bandni ushlab turgan (HELD) buyurtmalar, mahsulot bo‘yicha (gateway variantlarni beradi). */
+  RESERVED_ORDERS: 'inventory.wholesaler.reserved-orders',
+  /** checkout: optovik qatorlari qaytish yo‘lida — variant bo‘yicha saralanmoqda / Elchi’da. */
+  RETURNING: 'checkout.wholesaler.returning',
 } as const;
 
 /** Partiyalar ro‘yxati chegarasi — yangisi tepada [taklif]. */
 export const WHOLESALER_LOTS_LIMIT = 500;
 /** Brak ro‘yxati chegarasi — yangisi tepada [taklif]. */
 export const WHOLESALER_DEFECTS_LIMIT = 200;
+/** Bandni ushlagan buyurtmalar — har mahsulotga, yangisi tepada [taklif]. */
+export const WHOLESALER_RESERVED_ORDERS_LIMIT = 20;
+
+/**
+ * Qaytayotgan posilka bosqichi — lid buyurtmasi holati (T5) bo‘yicha; FE-23 §9 `returning` va §7 mahsulot qaytishlari
+ * (`SORTING` / `AT_COURIER`) uchun bitta qoida:
+ * - `SORTING` — `RETURNING`: omborning «qaytganlar» navbatida, saralashni kutmoqda (Elchi `returned` xabari yoki
+ *   xodim qaytarish so‘rovini tasdiqlagan — BE-44). Saralangach `RETURNED_GRADED` — ro‘yxatdan chiqadi.
+ * - `AT_COURIER` — `REFUSED`: mijoz rad etdi (topshirilgandan keyin Elchi `cancelled`), posilka hali Elchi’da.
+ * Posilka omborga jismonan kelgani alohida yozilmaydi — bo‘linish holat bo‘yicha [taklif].
+ */
+export const WHOLESALER_RETURN_STAGES = {
+  SORTING: [LeadOrderStatus.RETURNING],
+  AT_COURIER: [LeadOrderStatus.REFUSED],
+} as const;
+
+/** checkout → gateway: optovik qatorlaridagi qaytayotgan dona — variant bo‘yicha (0 lisi kelmaydi). */
+export interface WholesalerReturningVariant {
+  variantId: string;
+  sorting: number;
+  atCourier: number;
+}
 
 /**
  * Partiya holati. `COUNTING` (sanalmoqda) bu yo‘lda chiqmaydi: qabul bitta tranzaksiya, sanash jarayoni serverda
@@ -256,4 +283,94 @@ export class WholesalerStockDefectsDto {
       'Brakni optovikka topshirish akti (OT-…) — hozir doim null: OMB-6 M2 da (ega savoli 82)',
   })
   returnAct: null;
+}
+
+export class WholesalerStockReturningDto {
+  @ApiProperty({ example: '501' }) productId: string;
+  @ApiProperty({
+    example: 3,
+    description:
+      'Omborda saralanmoqda — buyurtma `RETURNING` (qaytganlar navbatida, saralanmagan)',
+  })
+  sorting: number;
+  @ApiProperty({
+    example: 2,
+    description:
+      'Elchi’da — mijoz rad etgan (`REFUSED`), omborga hali qaytmagan',
+  })
+  atCourier: number;
+}
+
+export class WholesalerStockReceivingDto {
+  @ApiProperty({ example: '112' }) shipmentId: string;
+  @ApiProperty({ example: 'PS-000112' }) number: string;
+  @ApiProperty({ example: '501' }) productId: string;
+  @ApiProperty({ example: 'Simsiz quloqchin' }) productName: string;
+  @ApiProperty({ example: 100 }) declared: number;
+  @ApiProperty({ example: 98 }) counted: number;
+  @ApiProperty({ example: 2 }) defective: number;
+}
+
+export class WholesalerStockReservedOrdersDto {
+  @ApiProperty({ example: '504' }) productId: string;
+  @ApiProperty({
+    type: [String],
+    example: ['L-1232'],
+    description:
+      'Bandni ushlab turgan buyurtmalar (`L-…`), yangisi tepada, 20 tagacha',
+  })
+  orders: string[];
+}
+
+export class WholesalerStockInProgressDto {
+  @ApiProperty({
+    type: [WholesalerStockReturningDto],
+    description:
+      'Mijoz olmagan posilkalardagi o‘z tovari — mahsulot bo‘yicha (o‘chirilgan mahsulot ham); ikkalasi 0 bo‘lgan mahsulot chiqmaydi',
+  })
+  returning: WholesalerStockReturningDto[];
+
+  @ApiProperty({
+    type: [WholesalerStockReceivingDto],
+    example: [],
+    description:
+      'Hozir sanalayotgan postavka qatorlari — doim bo‘sh: ombor sanash jarayonini saqlamaydi (qabul bitta tranzaksiya, FE-16) [taklif]',
+  })
+  receiving: WholesalerStockReceivingDto[];
+
+  @ApiProperty({
+    type: [WholesalerStockReservedOrdersDto],
+    description:
+      'Bandni ushlab turgan (HELD) buyurtmalar — mahsulot bo‘yicha; band yo‘q mahsulot chiqmaydi',
+  })
+  reservedOrders: WholesalerStockReservedOrdersDto[];
+}
+
+/**
+ * Checkout variant qatorlari → mahsulot (catalog variantlari tartibida, o‘chirilganlari ham). Katalogda yo‘q variant va
+ * ikkalasi 0 bo‘lgan mahsulot chiqmaydi.
+ */
+export function stockReturningByProduct(
+  variants: ReadonlyArray<{ productId: string; variantId: string }>,
+  rows: ReadonlyArray<WholesalerReturningVariant>,
+): WholesalerStockReturningDto[] {
+  const byVariant = new Map(rows.map((row) => [String(row.variantId), row]));
+  const byProduct = new Map<string, WholesalerStockReturningDto>();
+  for (const variant of variants) {
+    const row = byVariant.get(String(variant.variantId));
+    if (!row) continue;
+    byVariant.delete(String(variant.variantId));
+    const productId = String(variant.productId);
+    const entry = byProduct.get(productId) ?? {
+      productId,
+      sorting: 0,
+      atCourier: 0,
+    };
+    entry.sorting += Math.max(0, Number(row.sorting) || 0);
+    entry.atCourier += Math.max(0, Number(row.atCourier) || 0);
+    byProduct.set(productId, entry);
+  }
+  return [...byProduct.values()].filter(
+    (entry) => entry.sorting + entry.atCourier > 0,
+  );
 }
