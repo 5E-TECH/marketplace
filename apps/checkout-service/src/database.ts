@@ -22,6 +22,7 @@ import { DeliveryShownOther1799280000000 } from './migrations/1799280000000-deli
 import { OrderItemUpsell1799366400000 } from './migrations/1799366400000-order-item-upsell';
 import { ReturnPhoto1799020800000 } from './migrations/1799020800000-return-photo';
 import { SalesOrderReturningIndex1800000000400 } from './migrations/1800000000400-sales-order-returning-index';
+import { SalesOrderItemProductIndex1800000000500 } from './migrations/1800000000500-sales-order-item-product-index';
 import { Cart } from './entities/cart.entity';
 import { CartItem } from './entities/cart-item.entity';
 import { OutboxEvent } from '@app/common';
@@ -57,5 +58,6 @@ export const CHECKOUT_DB: DatabaseDefinition = {
     DeliveryShownOther1799280000000,
     OrderItemUpsell1799366400000,
     SalesOrderReturningIndex1800000000400,
+    SalesOrderItemProductIndex1800000000500,
   ],
 };

@@ -5,6 +5,7 @@ import {
   WholesalerDefectOrigin,
   WholesalerLotStatus,
   WholesalerProductCounts,
+  WholesalerProductSalesDto,
   WholesalerStockDefectsDto,
   WholesalerStockInProgressDto,
   WholesalerStockLotsDto,
@@ -76,6 +77,28 @@ export const WHOLESALER_PRODUCTS_PAGE_EXAMPLE = {
   limit: 20,
   totalPages: 1,
   counts: WHOLESALER_PRODUCT_COUNTS_EXAMPLE,
+};
+
+/**
+ * BE-25 (FE-23 §7): mahsulot kartasi «Sotuv» — 08.01–14.01: 42 buyurtma = 31 yetkazilgan + 6 rad + 3 omborda + 1 yo‘lda +
+ * 1 bekor; davrda 31 tasi yetkazilib yozilgan, L-1031 keyin qaytarilgan — 30 × 140 000.
+ */
+export const WHOLESALER_PRODUCT_SALES_EXAMPLE: WholesalerProductSalesDto = {
+  from: '2027-01-08',
+  to: '2027-01-14',
+  orders: 42,
+  delivered: 31,
+  refused: 6,
+  saleRate: 84,
+  inProgress: { warehouse: 3, transit: 1 },
+  cancelled: 1,
+  credited: {
+    amount: 4200000,
+    units: 30,
+    unitPrice: 140000,
+    reversedOrders: ['L-1031'],
+  },
+  lifetime: { units: 187, amount: 26180000 },
 };
 
 /**

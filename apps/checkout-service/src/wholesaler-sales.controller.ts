@@ -1,0 +1,20 @@
+import { Controller, UseFilters } from '@nestjs/common';
+import { MessagePattern, Payload } from '@nestjs/microservices';
+import {
+  RpcHttpExceptionFilter,
+  WHOLESALER_SALES_RPC,
+  WholesalerProductSalesInput,
+} from '@app/common';
+import { WholesalerSalesService } from './wholesaler-sales.service';
+
+/** BE-25 (FE-23 §7): optovik mahsulot kartasi «Sotuv» — davrda tasdiqlangan buyurtmalar natijasi. */
+@Controller()
+@UseFilters(RpcHttpExceptionFilter)
+export class WholesalerSalesController {
+  constructor(private readonly sales: WholesalerSalesService) {}
+
+  @MessagePattern({ cmd: WHOLESALER_SALES_RPC.ORDERS })
+  productOrders(@Payload() data: WholesalerProductSalesInput) {
+    return this.sales.productOrders(data);
+  }
+}

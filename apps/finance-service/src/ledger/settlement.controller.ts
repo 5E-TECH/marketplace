@@ -4,6 +4,8 @@ import {
   FINANCE_SETTLEMENT_RPC,
   RpcHttpExceptionFilter,
   WHOLESALER_CABINET_RPC,
+  WHOLESALER_SALES_RPC,
+  WholesalerProductSalesInput,
   WholesalerSettlementQueryDto,
   UpdateSettlementSettingsDto,
 } from '@app/common';
@@ -29,6 +31,12 @@ export class SettlementController {
   @MessagePattern({ cmd: WHOLESALER_CABINET_RPC.SOLD_UNITS })
   soldUnits(@Payload() input: { wholesalerId: string }) {
     return this.balances.soldUnits(input);
+  }
+
+  /** BE-25 (FE-23 §7): mahsulot kartasi «Sotuv» — davrda yozilgan, keyin qaytarilgan va pilot boshidan sotilgan. */
+  @MessagePattern({ cmd: WHOLESALER_SALES_RPC.CREDITED })
+  productCredited(@Payload() input: WholesalerProductSalesInput) {
+    return this.balances.productCredited(input);
   }
 
   @MessagePattern({ cmd: FINANCE_SETTLEMENT_RPC.SETTINGS_GET })

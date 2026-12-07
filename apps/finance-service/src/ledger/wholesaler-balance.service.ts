@@ -2,9 +2,30 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   moneyFromDb,
+  wholesalerSalesInput,
   WholesalerMoneyDto,
+  WholesalerProductCreditResult,
   WholesalerSoldUnit,
 } from '@app/common';
+
+/**
+ * Optovikka yozilgan bazaviy qator (`WHOLESALER_BASE`, faqat yetkazildi jurnalida — split): asl qator (teskari ko‘zgu
+ * qatori emas), mahsulot va dona bilan. Hisob — optovikniki (`$1`).
+ */
+const BASE_FROM = `finance.ledger_entry e
+         JOIN finance.account a ON a.id = e.account_id`;
+const BASE_WHERE = `a.type = 'WHOLESALER' AND a.owner_id = $1
+          AND e.line_kind = 'WHOLESALER_BASE' AND e.reverses_entry_id IS NULL
+          AND e.product_id IS NOT NULL AND e.quantity IS NOT NULL`;
+/** Hali turgan (teskari yozilmagan) qator: ushlab turilgan yoki to‘lanadigan/to‘langan. */
+const LIVE = `e.state IN ('HOLD', 'AVAILABLE')`;
+/** Toshkent kunlari [$3, $4] — ikkalasi ham kiradi. */
+const TASHKENT_PERIOD = (col: string) =>
+  `${col} >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
+          AND ${col} < ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'`;
+
+/** Lid buyurtmasi raqami — checkout `leadOrderNumber` bilan bir xil (`L-<id>`); jurnalda odatda yozilgan. */
+const orderNumber = (orderId: string) => `L-${orderId}`;
 
 /**
  * BE-30 (OPT-3): optovik paneli — pul holati moliya hisobining o‘zidan (BE-22, BE-33):
@@ -44,12 +65,9 @@ export class WholesalerBalanceService {
   }): Promise<WholesalerSoldUnit[]> {
     const rows = (await this.dataSource.query(
       `SELECT e.product_id AS "productId", SUM(e.quantity)::int AS quantity
-         FROM finance.ledger_entry e
-         JOIN finance.account a ON a.id = e.account_id
-        WHERE a.type = 'WHOLESALER' AND a.owner_id = $1
-          AND e.line_kind = 'WHOLESALER_BASE' AND e.reverses_entry_id IS NULL
-          AND e.state IN ('HOLD', 'AVAILABLE')
-          AND e.product_id IS NOT NULL AND e.quantity IS NOT NULL
+         FROM ${BASE_FROM}
+        WHERE ${BASE_WHERE}
+          AND ${LIVE}
         GROUP BY e.product_id
         ORDER BY e.product_id`,
       [String(input?.wholesalerId ?? '')],
@@ -58,5 +76,90 @@ export class WholesalerBalanceService {
       productId: String(r.productId),
       quantity: Number(r.quantity),
     }));
+  }
+
+  /**
+   * BE-25 (FE-23 §7): mahsulot kartasi «Sotuv» — moliya qismi (optovik va mahsulot bo‘yicha).
+   * - `credited` — davrda (Toshkent kunlari) yetkazilgan buyurtmalar (`ORDER_DELIVERED` jurnali vaqti) bo‘yicha shu
+   *   optovikka yozilgan bazaviy qatorlar, keyin teskari yozilganlari ayirilgan: summa, dona, bir dona narxi (hamma
+   *   qatorda bir xil bo‘lsa — o‘sha, aks holda summa ÷ dona; dona yo‘q — null). `reversedOrders` — shu davrda yozilib
+   *   keyin to‘liq qaytarilgan (REVERSED) buyurtmalar, teskari yozilgani yangisi tepada. Qisman qaytarish moliyada
+   *   yozilmaydi (egaga savol) — bunday buyurtma yozilgan bo‘lib qoladi.
+   * - `lifetime` — pilot boshidan: panel «sotilgan» (`soldUnits`) bilan aynan bir filtr (karta va panel bir son).
+   * Upsell bilan aralash buyurtmada boshqa optovik qatori o‘z hisobida — bu yerga kirmaydi.
+   */
+  async productCredited(
+    input: unknown,
+  ): Promise<WholesalerProductCreditResult> {
+    const { wholesalerId, productId, from, to } = wholesalerSalesInput(input);
+    const params = [wholesalerId, productId, from, to];
+    // shu mahsulotning davrda yetkazilgan buyurtmalardagi qatorlari (yetkazildi jurnali vaqti — Toshkent kunlari)
+    const inPeriod = `${BASE_FROM}
+           JOIN finance.journal j ON j.id = e.journal_id
+          WHERE ${BASE_WHERE}
+            AND e.product_id = $2
+            AND j.kind = 'ORDER_DELIVERED'
+            AND ${TASHKENT_PERIOD('j.occurred_at')}`;
+    const [[credited], reversed, [lifetime]] = await Promise.all([
+      this.dataSource.query(
+        `SELECT COALESCE(SUM(e.amount), 0)::text AS amount,
+                COALESCE(SUM(e.quantity), 0)::int AS units,
+                MIN(e.amount::numeric / e.quantity)::text AS "minUnit",
+                MAX(e.amount::numeric / e.quantity)::text AS "maxUnit"
+           FROM ${inPeriod}
+            AND ${LIVE}`,
+        params,
+      ) as Promise<
+        Array<{
+          amount: string;
+          units: number;
+          minUnit: string | null;
+          maxUnit: string | null;
+        }>
+      >,
+      this.dataSource.query(
+        `SELECT j.order_id AS "orderId", j.order_number AS "orderNumber"
+           FROM ${inPeriod}
+            AND e.state = 'REVERSED'
+          GROUP BY j.id, j.order_id, j.order_number
+          ORDER BY MAX(e.reversed_at) DESC NULLS LAST, j.id DESC`,
+        params,
+      ) as Promise<Array<{ orderId: string; orderNumber: string | null }>>,
+      // panel «sotilgan» bilan aynan bir filtr (`soldUnits`), faqat shu mahsulot
+      this.dataSource.query(
+        `SELECT COALESCE(SUM(e.quantity), 0)::int AS units,
+                COALESCE(SUM(e.amount), 0)::text AS amount
+           FROM ${BASE_FROM}
+          WHERE ${BASE_WHERE}
+            AND ${LIVE}
+            AND e.product_id = $2`,
+        [wholesalerId, productId],
+      ) as Promise<Array<{ units: number; amount: string }>>,
+    ]);
+    const amount = moneyFromDb(credited?.amount ?? '0');
+    const units = Number(credited?.units ?? 0);
+    const sameUnit =
+      credited?.minUnit !== null &&
+      credited?.minUnit !== undefined &&
+      Number(credited.minUnit) === Number(credited.maxUnit);
+    return {
+      credited: {
+        amount,
+        units,
+        unitPrice:
+          units === 0
+            ? null
+            : sameUnit
+              ? Math.round(Number(credited.minUnit))
+              : Math.round(amount / units),
+        reversedOrders: reversed.map(
+          (r) => r.orderNumber || orderNumber(String(r.orderId)),
+        ),
+      },
+      lifetime: {
+        units: Number(lifetime?.units ?? 0),
+        amount: moneyFromDb(lifetime?.amount ?? '0'),
+      },
+    };
   }
 }
