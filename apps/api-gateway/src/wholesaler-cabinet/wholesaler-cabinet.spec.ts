@@ -591,6 +591,9 @@ describe('BE-25 (FE-23 §4, §7): optovik mahsulotlar ro‘yxati va kartasi', ()
       controller: new WholesalerProductsController(
         catalog as never,
         { send: jest.fn() } as never,
+        { send: jest.fn() } as never,
+        { send: jest.fn() } as never,
+        { send: jest.fn() } as never,
       ),
     };
   };

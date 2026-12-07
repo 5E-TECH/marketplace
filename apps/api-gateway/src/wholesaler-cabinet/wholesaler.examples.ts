@@ -1,13 +1,22 @@
 import {
   DeliveryDisplayMode,
+  LotReturnRequestStatus,
   ProductStatus,
   Role,
   WholesalerDefectOrigin,
+  WholesalerLotReturnRequestResultDto,
   WholesalerLotStatus,
+  WholesalerMovementActKind,
+  WholesalerMovementSourceKind,
+  WholesalerMovementType,
   WholesalerProductCounts,
+  WholesalerProductReturnsDto,
+  WholesalerProductReturnState,
+  WholesalerProductSalesDto,
   WholesalerStockDefectsDto,
   WholesalerStockInProgressDto,
   WholesalerStockLotsDto,
+  WholesalerStockMovementsDto,
 } from '@app/common';
 import { ADMIN_PRODUCTS_PAGE_EXAMPLE } from '../admin/admin-m1.examples';
 
@@ -79,6 +88,66 @@ export const WHOLESALER_PRODUCTS_PAGE_EXAMPLE = {
 };
 
 /**
+ * BE-25 (FE-23 §7): mahsulot kartasi «Sotuv» — 08.01–14.01: 42 buyurtma = 31 yetkazilgan + 6 rad + 3 omborda + 1 yo‘lda +
+ * 1 bekor; davrda 31 tasi yetkazilib yozilgan, L-1031 keyin qaytarilgan — 30 × 140 000.
+ */
+export const WHOLESALER_PRODUCT_SALES_EXAMPLE: WholesalerProductSalesDto = {
+  from: '2027-01-08',
+  to: '2027-01-14',
+  orders: 42,
+  delivered: 31,
+  refused: 6,
+  saleRate: 84,
+  inProgress: { warehouse: 3, transit: 1 },
+  cancelled: 1,
+  credited: {
+    amount: 4200000,
+    units: 30,
+    unitPrice: 140000,
+    reversedOrders: ['L-1031'],
+  },
+  lifetime: { units: 187, amount: 26180000 },
+};
+
+/**
+ * BE-25 (FE-23 §7): mahsulot kartasi «Qaytganlar» — eng yangisi tepada: 2 buyurtma omborda saralanmoqda, L-1031 mijoz
+ * qaytargan (teskari yozilgan), L-1029 saralanib omborga qaytgan, 2 buyurtma Elchi’da (mijoz olmagan); brak 2.
+ */
+export const WHOLESALER_PRODUCT_RETURNS_EXAMPLE: WholesalerProductReturnsDto = {
+  items: [
+    {
+      state: WholesalerProductReturnState.SORTING,
+      orders: ['L-1056', 'L-1044'],
+      at: '2027-01-14T09:43:00.000Z',
+      quantity: 2,
+      amount: null,
+    },
+    {
+      state: WholesalerProductReturnState.REFUNDED,
+      orders: ['L-1031'],
+      at: '2027-01-14T07:05:00.000Z',
+      quantity: 1,
+      amount: 140000,
+    },
+    {
+      state: WholesalerProductReturnState.RESTOCKED,
+      orders: ['L-1029'],
+      at: '2027-01-14T05:44:00.000Z',
+      quantity: 1,
+      amount: null,
+    },
+    {
+      state: WholesalerProductReturnState.AT_COURIER,
+      orders: ['L-1101', 'L-1078'],
+      at: '2027-01-13T08:10:00.000Z',
+      quantity: 2,
+      amount: null,
+    },
+  ],
+  defective: 2,
+};
+
+/**
  * BE-25 (FE-23 §8): partiyalar — muddatli (sotuvdan chiqqan) va muddatsiz qator. `id` — postavka qatori, `number` —
  * postavka raqami, `stockLotId` — admin «Muddat» ro‘yxatidagi partiya ID si (muddatsizda null).
  */
@@ -103,6 +172,12 @@ export const WHOLESALER_STOCK_LOTS_EXAMPLE: WholesalerStockLotsDto = {
       saleUntil: '2026-12-04',
       cell: 'D-01-2',
       expiryWarning: false,
+      returnRequest: {
+        id: 'RR-000001',
+        quantity: 60,
+        status: LotReturnRequestStatus.REQUESTED,
+        createdAt: new Date('2026-12-07T09:15:00.000Z'),
+      },
     },
     {
       id: '301',
@@ -123,9 +198,21 @@ export const WHOLESALER_STOCK_LOTS_EXAMPLE: WholesalerStockLotsDto = {
       saleUntil: null,
       cell: 'B-02-1',
       expiryWarning: false,
+      returnRequest: null,
     },
   ],
 };
+
+/** BE-25 (FE-23 §9): `POST /wholesaler/stock/lots/{id}/return-request` — 201. */
+export const WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE: WholesalerLotReturnRequestResultDto =
+  {
+    id: 'RR-000001',
+    lotId: '348',
+    quantity: 60,
+    status: LotReturnRequestStatus.REQUESTED,
+    createdAt: new Date('2026-12-07T09:15:00.000Z'),
+    comment: 'Keyingi hafta olib ketamiz',
+  };
 
 /** BE-25 (FE-23 §9): brak — qabuldagi va qaytgan posilkadagi; `returnAct` hozir doim null (OMB-6 — M2). */
 export const WHOLESALER_STOCK_DEFECTS_EXAMPLE: WholesalerStockDefectsDto = {
@@ -170,3 +257,123 @@ export const WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE: WholesalerStockInProgressDto 
     receiving: [],
     reservedOrders: [{ productId: '504', orders: ['L-1232', 'L-1219'] }],
   };
+
+/**
+ * BE-25 (FE-23 §9): harakatlar jurnali — chiqim topshirish akti bilan (T-…), qaytganni saralashdagi brak (BA-…), band,
+ * qabul (PS-…, partiya bilan) va qabuldagi brak (postavka qatoridan, `RCV-…`). `openNumber` — doim null.
+ */
+export const WHOLESALER_STOCK_MOVEMENTS_EXAMPLE: WholesalerStockMovementsDto = {
+  items: [
+    {
+      id: '90412',
+      at: new Date('2027-01-13T10:10:00.000Z'),
+      type: WholesalerMovementType.SHIPPED,
+      productId: '501',
+      productName: 'Simsiz quloqchinlar',
+      quantity: -2,
+      onHand: 88,
+      reserved: 3,
+      lotNumber: null,
+      source: {
+        kind: WholesalerMovementSourceKind.HANDOVER,
+        id: 'T-0042',
+        number: 'T-0042',
+      },
+      act: {
+        kind: WholesalerMovementActKind.HANDOVER,
+        id: 'T-0042',
+        number: 'T-0042',
+      },
+    },
+    {
+      id: '90398',
+      at: new Date('2027-01-13T05:30:00.000Z'),
+      type: WholesalerMovementType.DEFECT,
+      productId: '503',
+      productName: 'Elektr choynak',
+      quantity: 1,
+      onHand: 28,
+      reserved: 2,
+      lotNumber: null,
+      source: {
+        kind: WholesalerMovementSourceKind.RETURN,
+        id: '1031',
+        number: 'L-1031',
+      },
+      act: {
+        kind: WholesalerMovementActKind.DEFECT,
+        id: 'BA-001031',
+        number: 'BA-001031',
+      },
+    },
+    {
+      id: '90377',
+      at: new Date('2027-01-13T04:47:00.000Z'),
+      type: WholesalerMovementType.RESERVED,
+      productId: '501',
+      productName: 'Simsiz quloqchinlar',
+      quantity: 1,
+      onHand: 90,
+      reserved: 5,
+      lotNumber: null,
+      source: {
+        kind: WholesalerMovementSourceKind.ORDER,
+        id: '1250',
+        number: 'L-1250',
+      },
+      act: null,
+    },
+    {
+      id: 'RCV-301',
+      at: new Date('2027-01-12T04:40:00.000Z'),
+      type: WholesalerMovementType.DEFECT,
+      productId: '503',
+      productName: 'Elektr choynak',
+      quantity: 2,
+      onHand: 28,
+      reserved: 2,
+      lotNumber: 'PS-000110',
+      source: {
+        kind: WholesalerMovementSourceKind.SHIPMENT,
+        id: '110',
+        number: 'PS-000110',
+      },
+      act: {
+        kind: WholesalerMovementActKind.RECEIVING,
+        id: '110',
+        number: 'PS-000110',
+      },
+    },
+    {
+      id: '90350',
+      at: new Date('2027-01-12T04:40:00.000Z'),
+      type: WholesalerMovementType.RECEIVED,
+      productId: '503',
+      productName: 'Elektr choynak',
+      quantity: 18,
+      onHand: 28,
+      reserved: 2,
+      lotNumber: 'PS-000110',
+      source: {
+        kind: WholesalerMovementSourceKind.SHIPMENT,
+        id: '110',
+        number: 'PS-000110',
+      },
+      act: {
+        kind: WholesalerMovementActKind.RECEIVING,
+        id: '110',
+        number: 'PS-000110',
+      },
+    },
+  ],
+  handover: {
+    last: {
+      number: 'T-0042',
+      at: new Date('2027-01-13T10:10:00.000Z'),
+      quantity: 12,
+      parcels: 9,
+    },
+    openNumber: null,
+  },
+  truncated: false,
+};

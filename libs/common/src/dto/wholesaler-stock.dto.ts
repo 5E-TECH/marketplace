@@ -1,12 +1,17 @@
+import { BadRequestException } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional } from 'class-validator';
+import { IsEnum, IsOptional } from 'class-validator';
 import { IsLeadBigintId, isLeadBigintId } from './lead.dto';
+import { WholesalerStockLotReturnRequestDto } from './lot-return-request.dto';
 import { LeadOrderStatus } from './order-events.dto';
+import type { AttentionVariant } from './wholesaler-attention.dto';
+import { IsSalesDay, wholesalerSalesPeriod } from './wholesaler-sales.dto';
 
 /**
  * BE-25 (FE-23 §8, §9): optovik kabineti — qoldiq sahifasi. Partiyalar (`GET /wholesaler/stock/lots`), hali
- * qaytarilmagan brak (`GET /wholesaler/stock/defects`), jarayondagi tovar (`GET /wholesaler/stock/in-progress`) va brak
- * akti PDF (`GET /wholesaler/stock/acts/{id}.pdf`). Optovik — JWT dan; javobda faqat o‘z postavkalari va variantlari.
+ * qaytarilmagan brak (`GET /wholesaler/stock/defects`), jarayondagi tovar (`GET /wholesaler/stock/in-progress`),
+ * harakatlar jurnali (`GET /wholesaler/stock/movements`) va akt PDF (`GET /wholesaler/stock/acts/{id}.pdf` — brak akti
+ * BA-, kuryerga topshirish aktidan ko‘chirma T-). Optovik — JWT dan; javobda faqat o‘z postavkalari va variantlari.
  */
 export const WHOLESALER_STOCK_RPC = {
   /** inventory: optovik partiyalari (qabul qilingan postavka qatorlari). */
@@ -17,6 +22,12 @@ export const WHOLESALER_STOCK_RPC = {
   RESERVED_ORDERS: 'inventory.wholesaler.reserved-orders',
   /** checkout: optovik qatorlari qaytish yo‘lida — variant bo‘yicha saralanmoqda / Elchi’da. */
   RETURNING: 'checkout.wholesaler.returning',
+  /** inventory: harakatlar jurnali — davr, HQ qoldig‘i (gateway variantlarni beradi). */
+  MOVEMENTS: 'inventory.wholesaler.movements',
+  /** checkout: optovikning oxirgi topshirish akti va buyurtma → akt (jurnal sahifasiga bitta so‘rov). */
+  HANDOVERS: 'checkout.wholesaler.handovers',
+  /** checkout: kuryerga topshirish aktidan ko‘chirma PDF (T-…) — faqat shu optovik qatorlari. */
+  HANDOVER_ACT_PDF: 'checkout.wholesaler.handover-act-pdf',
 } as const;
 
 /** Partiyalar ro‘yxati chegarasi — yangisi tepada [taklif]. */
@@ -25,6 +36,10 @@ export const WHOLESALER_LOTS_LIMIT = 500;
 export const WHOLESALER_DEFECTS_LIMIT = 200;
 /** Bandni ushlagan buyurtmalar — har mahsulotga, yangisi tepada [taklif]. */
 export const WHOLESALER_RESERVED_ORDERS_LIMIT = 20;
+/** Harakatlar jurnali chegarasi — yangisi tepada; oshsa `truncated` [taklif]. */
+export const WHOLESALER_MOVEMENTS_LIMIT = 1000;
+/** Harakatlar davri: ko‘pi bilan 92 kun (chorak; `to` ham kiradi) [taklif]. */
+export const WHOLESALER_MOVEMENTS_MAX_DAYS = 92;
 
 /**
  * Qaytayotgan posilka bosqichi — lid buyurtmasi holati (T5) bo‘yicha; FE-23 §9 `returning` va §7 mahsulot qaytishlari
@@ -70,18 +85,30 @@ export enum WholesalerDefectOrigin {
 export const defectActNumber = (orderRef: string) =>
   `BA-${String(orderRef).padStart(6, '0')}`;
 
+/** Partiyani qaytarib olish so‘rovi raqami: `RR-000001` (inventory `lot_return_request.id`). */
+export const lotReturnRequestNumber = (requestId: string) =>
+  `RR-${String(requestId).padStart(6, '0')}`;
+
+/** Elchi’ga (kuryerga) topshirish akti raqami: `T-0042` (checkout `handover_act.id`; admin buyurtma kartasi bilan bir xil). */
+export const handoverActNumber = (actId: string) =>
+  `T-${String(actId).padStart(4, '0')}`;
+
+/** `GET /wholesaler/stock/acts/{file}` dagi akt: brak akti (buyurtma bo‘yicha) yoki topshirish akti. */
+export type StockActFile =
+  { kind: 'DEFECT'; orderRef: string } | { kind: 'HANDOVER'; actId: string };
+
 /**
- * `GET /wholesaler/stock/acts/{file}`: `BA-001284.pdf` (yoki `.pdf` siz) → brak akti, buyurtma `1284`. Bu turda faqat
- * BA-; `T-` (kuryerga topshirish) va `OT-` (brakni optovikka topshirish, OMB-6 — M2) hamda noto‘g‘ri qiymat — null.
+ * `GET /wholesaler/stock/acts/{file}`: `BA-001284.pdf` (yoki `.pdf` siz) → brak akti, buyurtma `1284`; `T-0042.pdf` →
+ * topshirish akti `42`. `OT-` (brakni optovikka topshirish, OMB-6 — M2) va noto‘g‘ri qiymat — null (404).
  */
-export function parseStockActFile(
-  file: string,
-): { kind: 'DEFECT'; orderRef: string } | null {
+export function parseStockActFile(file: string): StockActFile | null {
   const id = String(file ?? '').replace(/\.pdf$/i, '');
-  const orderRef = /^BA-0*([1-9]\d{0,18})$/.exec(id)?.[1];
-  return orderRef && isLeadBigintId(orderRef)
-    ? { kind: 'DEFECT', orderRef }
-    : null;
+  const match = /^(BA|T)-0*([1-9]\d{0,18})$/.exec(id);
+  const ref = match?.[2];
+  if (!match || !ref || !isLeadBigintId(ref)) return null;
+  return match[1] === 'BA'
+    ? { kind: 'DEFECT', orderRef: ref }
+    : { kind: 'HANDOVER', actId: ref };
 }
 
 export class WholesalerStockLotsQueryDto {
@@ -201,6 +228,15 @@ export class WholesalerStockLotDto {
       'Sotuvda, lekin sotuvdan chiqishiga 14 kun va kamroq qoldi [taklif: FE-23 ochiq savol 4]',
   })
   expiryWarning: boolean;
+
+  @ApiProperty({
+    nullable: true,
+    type: WholesalerStockLotReturnRequestDto,
+    example: null,
+    description:
+      'Shu partiya bo‘yicha ochiq qaytarib olish so‘rovi (`REQUESTED` yoki `SCHEDULED`; bitta partiyada bittadan ko‘p emas) — «so‘rov yuborilgan»; yo‘q yoki yopilgan — null',
+  })
+  returnRequest: WholesalerStockLotReturnRequestDto | null;
 }
 
 export class WholesalerStockLotsDto {
@@ -381,4 +417,385 @@ export function stockReturningByProduct(
   return [...byProduct.values()].filter(
     (entry) => entry.sorting + entry.atCourier > 0,
   );
+}
+
+/**
+ * FE-23 §9 harakat turi. Ombor turidan (`stock_movement.type`): `INBOUND` → `RECEIVED` (postavka qabuli yoki qo‘lda
+ * kirim), `RESERVE` → `RESERVED`, `RELEASE` → `RELEASED`, `COMMIT` → `SHIPPED` (Elchi’ga topshirildi), `RETURN` →
+ * `RETURNED`, `DEFECT` → `DEFECT` (qaytganni saralashda; qabuldagi brak harakat yozmaydi — postavka qatoridan), `ADJUST`
+ * va boshqa tuzatishlar: musbat — `RECEIVED`, manfiy — `WRITTEN_OFF`.
+ */
+export enum WholesalerMovementType {
+  RECEIVED = 'RECEIVED',
+  RESERVED = 'RESERVED',
+  RELEASED = 'RELEASED',
+  SHIPPED = 'SHIPPED',
+  RETURNED = 'RETURNED',
+  DEFECT = 'DEFECT',
+  WRITTEN_OFF = 'WRITTEN_OFF',
+}
+
+/** Harakat manbasi: postavka (PS-…), buyurtma (L-…), qaytgan posilka (L-…), topshirish akti (T-…), ombor tuzatishi. */
+export enum WholesalerMovementSourceKind {
+  SHIPMENT = 'SHIPMENT',
+  ORDER = 'ORDER',
+  RETURN = 'RETURN',
+  HANDOVER = 'HANDOVER',
+  ADJUSTMENT = 'ADJUSTMENT',
+}
+
+/** Harakat hujjati: qabul akti (postavka), brak akti (BA-…), topshirish akti (T-…). */
+export enum WholesalerMovementActKind {
+  RECEIVING = 'RECEIVING',
+  DEFECT = 'DEFECT',
+  HANDOVER = 'HANDOVER',
+}
+
+const MOVEMENT_TYPE_ERROR = `type — ${Object.values(WholesalerMovementType).join(', ')} dan biri`;
+
+export class WholesalerStockMovementsQueryDto {
+  @ApiProperty({
+    example: '2027-01-08',
+    description: 'Davr boshi — Toshkent kuni (kiradi)',
+  })
+  @IsSalesDay('from')
+  from: string;
+
+  @ApiProperty({
+    example: '2027-01-14',
+    description: `Davr oxiri — Toshkent kuni (kiradi); \`from ≤ to\`, ko‘pi bilan ${WHOLESALER_MOVEMENTS_MAX_DAYS} kun [taklif]`,
+  })
+  @IsSalesDay('to')
+  to: string;
+
+  @ApiPropertyOptional({
+    enum: WholesalerMovementType,
+    example: WholesalerMovementType.SHIPPED,
+    description: 'Faqat shu turdagi harakatlar',
+  })
+  @IsOptional()
+  @IsEnum(WholesalerMovementType, { message: MOVEMENT_TYPE_ERROR })
+  type?: WholesalerMovementType;
+
+  @ApiPropertyOptional({
+    example: '501',
+    description:
+      'Faqat shu mahsulot harakatlari. Boshqa optovik mahsuloti — bo‘sh ro‘yxat',
+  })
+  @IsOptional()
+  @IsLeadBigintId('productId')
+  productId?: string;
+}
+
+export class WholesalerMovementSourceDto {
+  @ApiProperty({
+    enum: WholesalerMovementSourceKind,
+    example: WholesalerMovementSourceKind.HANDOVER,
+  })
+  kind: WholesalerMovementSourceKind;
+
+  @ApiProperty({
+    example: 'T-0042',
+    description:
+      '`SHIPMENT` — postavka ID si, `ORDER` va `RETURN` — buyurtma ID si, `HANDOVER` — akt (`T-…`, `act.id` bilan bir xil), `ADJUSTMENT` — harakat ID si',
+  })
+  id: string;
+
+  @ApiProperty({
+    example: 'T-0042',
+    description:
+      'Ko‘rinadigan raqam: `PS-…`, `L-…`, `T-…`; ombor tuzatishi — `#<harakat ID si>`',
+  })
+  number: string;
+}
+
+export class WholesalerMovementActDto {
+  @ApiProperty({
+    enum: WholesalerMovementActKind,
+    example: WholesalerMovementActKind.HANDOVER,
+  })
+  kind: WholesalerMovementActKind;
+
+  @ApiProperty({
+    example: 'T-0042',
+    description:
+      '`RECEIVING` — postavka ID si (`GET /wholesaler/shipments/{id}/act.pdf`); `DEFECT` (BA-…) va `HANDOVER` (T-…) — `GET /wholesaler/stock/acts/{id}.pdf` ga',
+  })
+  id: string;
+
+  @ApiProperty({ example: 'T-0042' }) number: string;
+}
+
+export class WholesalerStockMovementDto {
+  @ApiProperty({
+    example: '90412',
+    description:
+      'Ro‘yxat kaliti: ombor harakati ID si; qabuldagi brak — `RCV-<postavka qatori>` (`/stock/defects` dagi `id` bilan bir xil)',
+  })
+  id: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2027-01-13T10:10:00.000Z',
+  })
+  at: Date;
+
+  @ApiProperty({
+    enum: WholesalerMovementType,
+    example: WholesalerMovementType.SHIPPED,
+  })
+  type: WholesalerMovementType;
+
+  @ApiProperty({ example: '501' }) productId: string;
+  @ApiProperty({ example: 'Simsiz quloqchinlar' }) productName: string;
+
+  @ApiProperty({
+    example: -2,
+    description:
+      'Ishorali: kirim, band, qaytish, brak — musbat; band bo‘shashi, chiqim, hisobdan chiqarish — manfiy',
+  })
+  quantity: number;
+
+  @ApiProperty({
+    example: 88,
+    description: 'Harakatdan keyin omborda (HQ, SKU bo‘yicha)',
+  })
+  onHand: number;
+
+  @ApiProperty({ example: 3, description: 'Harakatdan keyin bandda' })
+  reserved: number;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: null,
+    description:
+      'Partiya (postavka raqami `PS-…`) — faqat kirim va qabuldagi brakda; boshqa harakatda qaysi partiyadan chiqqani yozilmaydi — null',
+  })
+  lotNumber: string | null;
+
+  @ApiProperty({ type: WholesalerMovementSourceDto })
+  source: WholesalerMovementSourceDto;
+
+  @ApiProperty({
+    nullable: true,
+    type: WholesalerMovementActDto,
+    example: {
+      kind: WholesalerMovementActKind.HANDOVER,
+      id: 'T-0042',
+      number: 'T-0042',
+    },
+    description:
+      'Hujjat: kirim va qabuldagi brak — qabul akti, qaytgan brak — brak akti, Elchi’ga topshirish — topshirish akti; band, band bo‘shashi, qaytish, hisobdan chiqarish — null',
+  })
+  act: WholesalerMovementActDto | null;
+}
+
+export class WholesalerHandoverLastDto {
+  @ApiProperty({ example: 'T-0042' }) number: string;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2027-01-13T10:10:00.000Z',
+  })
+  at: Date;
+  @ApiProperty({
+    example: 12,
+    description:
+      'Aktdagi shu optovik tovari donasi (boshqa optovik qatorlari kirmaydi)',
+  })
+  quantity: number;
+  @ApiProperty({
+    example: 9,
+    description: 'Aktdagi shu optovik tovari bor posilkalar',
+  })
+  parcels: number;
+}
+
+export class WholesalerStockHandoverDto {
+  @ApiProperty({
+    nullable: true,
+    type: WholesalerHandoverLastDto,
+    example: null,
+    description:
+      'Optovik tovari bor oxirgi topshirish akti (davrdan qat’i nazar); hali topshirilmagan — null',
+  })
+  last: WholesalerHandoverLastDto | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: null,
+    description:
+      'Bugungi ochiq akt — doim null: akt skanerda bitta tranzaksiyada tuziladi, «ochiq akt» yo‘q',
+  })
+  openNumber: string | null;
+}
+
+export class WholesalerStockMovementsDto {
+  @ApiProperty({
+    type: [WholesalerStockMovementDto],
+    description: `Yangisi tepada, ${WHOLESALER_MOVEMENTS_LIMIT} tagacha`,
+  })
+  items: WholesalerStockMovementDto[];
+
+  @ApiProperty({ type: WholesalerStockHandoverDto })
+  handover: WholesalerStockHandoverDto;
+
+  @ApiProperty({
+    example: false,
+    description: `Davrda ${WHOLESALER_MOVEMENTS_LIMIT} tadan ko‘p harakat — eng yangilari qaytdi (davrni qisqartiring)`,
+  })
+  truncated: boolean;
+}
+
+/** gateway → inventory: harakatlar jurnali (variantlar — catalog attention-variants, o‘chirilgan mahsulotniki ham). */
+export interface WholesalerMovementsInput {
+  wholesalerId: string;
+  variants: AttentionVariant[];
+  from: string;
+  to: string;
+  type?: WholesalerMovementType | null;
+  productId?: string | null;
+}
+
+/** inventory → gateway: `SHIPPED` qatorida manba hali buyurtma (`ORDER`) — akt checkout dan qo‘yiladi. */
+export interface WholesalerMovementsResult {
+  items: WholesalerStockMovementDto[];
+  truncated: boolean;
+}
+
+/** gateway → checkout: oxirgi akt — o‘z mahsulotlari qatorlari bo‘yicha; `orderIds` — jurnal sahifasidagi chiqimlar. */
+export interface WholesalerHandoversInput {
+  wholesalerId: string;
+  productIds: string[];
+  orderIds: string[];
+}
+
+/** checkout → gateway: son va posilka — faqat shu optovik qatorlari (upsell bilan aralash buyurtmada ham). */
+export interface WholesalerHandoversResult {
+  last: {
+    actId: string;
+    at: string;
+    quantity: number;
+    parcels: number;
+  } | null;
+  orders: Array<{ orderId: string; actId: string }>;
+}
+
+/** gateway → checkout: topshirish aktidan ko‘chirma. */
+export interface WholesalerHandoverActPdfInput {
+  wholesalerId: string;
+  actId: string;
+}
+
+function fieldError(field: string, error: string): never {
+  throw new BadRequestException({
+    message: error,
+    details: [{ field, error }],
+  });
+}
+
+/**
+ * Ichki RPC kirishi (inventory): optovik ID si, davr (gateway bilan bir qoida — Toshkent kunlari, `from ≤ to`, ko‘pi
+ * bilan 92 kun), tur va mahsulot. Noto‘g‘ri — 400 `details[field]`.
+ */
+export function wholesalerMovementsInput(
+  input: unknown,
+): Required<WholesalerMovementsInput> {
+  const data = (input ?? {}) as Partial<Record<string, unknown>>;
+  if (!isLeadBigintId(data.wholesalerId))
+    fieldError('wholesalerId', 'Optovik ID si noto‘g‘ri');
+  const period = wholesalerSalesPeriod(
+    data.from,
+    data.to,
+    WHOLESALER_MOVEMENTS_MAX_DAYS,
+  );
+  const type = data.type ?? null;
+  if (
+    type !== null &&
+    !Object.values<unknown>(WholesalerMovementType).includes(type)
+  )
+    fieldError('type', MOVEMENT_TYPE_ERROR);
+  const productId = data.productId ?? null;
+  if (productId !== null && !isLeadBigintId(productId))
+    fieldError('productId', 'productId musbat son bo‘lishi kerak');
+  return {
+    wholesalerId: data.wholesalerId,
+    variants: Array.isArray(data.variants)
+      ? (data.variants as AttentionVariant[])
+      : [],
+    ...period,
+    type: type as WholesalerMovementType | null,
+    productId,
+  };
+}
+
+/** Jurnal sahifasidagi chiqimlar (`SHIPPED`, manbasi hali buyurtma) — checkout dan akt so‘raladigan buyurtmalar. */
+export function shippedOrderIds(
+  items: ReadonlyArray<WholesalerStockMovementDto>,
+): string[] {
+  return [
+    ...new Set(
+      items
+        .filter(
+          (item) =>
+            item.type === WholesalerMovementType.SHIPPED &&
+            item.source.kind === WholesalerMovementSourceKind.ORDER,
+        )
+        .map((item) => String(item.source.id)),
+    ),
+  ];
+}
+
+/**
+ * Jurnal javobi: buyurtmasi topshirish aktida bo‘lgan chiqim — manba va hujjat `T-…` (aktsiz — buyurtma `L-…`
+ * qoladi); `handover.last` — checkout dan, `openNumber` — doim null. Checkout javob bermasa (`handovers` null) —
+ * chiqimlar buyurtma bilan, `last` null.
+ */
+export function movementsView(
+  result: WholesalerMovementsResult,
+  handovers: WholesalerHandoversResult | null,
+): WholesalerStockMovementsDto {
+  const acts = new Map(
+    (handovers?.orders ?? []).map((row) => [
+      String(row.orderId),
+      handoverActNumber(String(row.actId)),
+    ]),
+  );
+  const items = (result?.items ?? []).map((item) => {
+    const number =
+      item.type === WholesalerMovementType.SHIPPED &&
+      item.source.kind === WholesalerMovementSourceKind.ORDER
+        ? acts.get(String(item.source.id))
+        : undefined;
+    return number
+      ? {
+          ...item,
+          source: {
+            kind: WholesalerMovementSourceKind.HANDOVER,
+            id: number,
+            number,
+          },
+          act: { kind: WholesalerMovementActKind.HANDOVER, id: number, number },
+        }
+      : item;
+  });
+  const last = handovers?.last ?? null;
+  return {
+    items,
+    handover: {
+      last: last
+        ? {
+            number: handoverActNumber(String(last.actId)),
+            at: new Date(last.at),
+            quantity: Number(last.quantity) || 0,
+            parcels: Number(last.parcels) || 0,
+          }
+        : null,
+      openNumber: null,
+    },
+    truncated: result?.truncated === true,
+  };
 }

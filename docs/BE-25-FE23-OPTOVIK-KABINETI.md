@@ -164,14 +164,132 @@ Env yo‘q.
   `cabinet` ni hamma optovikka qaytaradi.
 - `in-progress` birinchi yuklanishda xato bo‘lsa — KPI «0» emas, «noma’lum» ko‘rsatilsin (backend qisman javob bermaydi).
 - `REQUEST_DOCUMENTS` uchun admin tugmasi yo‘q (FE-25) — `documentRequest` shu tugmagacha null.
-- Partiya raqami `PS-…`, akt ID — `BA-000123`; `T-…` va `OT-…` hozircha 404.
+- Partiya raqami `PS-…`, akt ID — `BA-000123`; `OT-…` hozircha 404 (`T-…` — 12-turda).
+
+## 12-tur (2026-12-07): mahsulot kartasi «Sotuv» va «Qaytganlar», harakatlar jurnali, qaytarib olish so‘rovi
+
+### Yangi yo‘llar (§7, §9)
+
+| Yo‘l | Javob |
+|---|---|
+| `GET /wholesaler/products/{id}/sales?from=YYYY-MM-DD&to=YYYY-MM-DD` | `{from, to, orders, delivered, refused, saleRate, inProgress {warehouse, transit}, cancelled, credited {amount, units, unitPrice, reversedOrders}, lifetime {units, amount}}`. Davr — Toshkent kunlari (ikkalasi ham kiradi), 366 kungacha |
+| `GET /wholesaler/products/{id}/returns` | `{items: [{state, orders, at, quantity, amount}], defective}`, `state` — `AT_COURIER`, `SORTING`, `RESTOCKED`, `REFUNDED`; yangisi tepada, 50 tagacha |
+| `GET /wholesaler/stock/movements?from&to&type&productId` | `{items, handover {last, openNumber}, truncated}` — HQ ombordagi qoldiq harakatlari, yangisi tepada, 1000 tagacha. Davr 92 kungacha |
+| `GET /wholesaler/stock/acts/T-0042.pdf` | Elchi’ga topshirish aktidan ko‘chirma — faqat shu optovik qatorlari, fayl `topshirish-akti_T-0042.pdf` |
+| `POST /wholesaler/stock/lots/{id}/return-request` | `{quantity, comment?}` → 201 `{id: 'RR-000001', lotId, quantity, status: 'REQUESTED', createdAt, comment}`. Faqat `ACTIVE` optovik |
+| `GET /admin/inventory/lot-return-requests?status&wholesalerId&page&limit` | `{items, total, page, limit}` — ADMIN, WAREHOUSE, SUPERADMIN; yangisi tepada |
+
+Mahsulot kartasi yo‘llarida egalik `GET /wholesaler/products/{id}` bilan bir xil: yo‘q yoki o‘chirilgan — 404, boshqa
+optovikniki — 403, arxivdagi va to‘xtatilgan o‘z mahsuloti o‘qiladi. Davr xatosi (`from > to`, chegaradan uzun,
+mavjud bo‘lmagan sana) egalik tekshiruvidan oldin — 400 `details[from|to]`.
+
+Mavjud yo‘lga qo‘shilgan maydon: `GET /wholesaler/stock/lots` qatorida `returnRequest {id, quantity, status, createdAt}`
+— ochiq (`REQUESTED`, `SCHEDULED`) so‘rov, aks holda null.
+
+### «Sotuv» hisobi
+
+- `orders` — davrda yaratilgan (`sales_order.created_at`, admin buyurtmalar ro‘yxati bilan bir sana) va shu mahsulotning
+  shu optovikka tegishli qatori bor lid buyurtmalari. Aralash (upsell) buyurtmada qator optovigi hal qiladi.
+- Buyurtma hozirgi holati bo‘yicha bitta guruhga tushadi, guruhlar yig‘indisi `orders` ga teng: `inProgress.warehouse`
+  (tasdiqlangan, yig‘ilmoqda, qadoqlangan), `inProgress.transit` (Elchi’ga berilgan, yo‘lda), `delivered` (yetkazilgan,
+  pul o‘tkazilgan, qaytarish so‘ralgan), `refused` (mijoz olmagan), `cancelled`. Qaytish yo‘lidagi buyurtma — holat
+  jurnalida qabul qilingan `REFUSED` bo‘lsa `refused`, aks holda (mijoz qaytargan) `delivered`.
+- `saleRate = round(delivered × 100 / (delivered + refused))`; maxraj 0 bo‘lsa null.
+- `credited` — davrda yetkazilgan (`ORDER_DELIVERED` jurnali vaqti) va teskari yozilmagan `WHOLESALER_BASE` qatorlari:
+  pul, dona, bir dona narxi (davrda yozuv bo‘lmasa — mahsulot asosiy narxi yoki 0, doim son). `reversedOrders` — davr
+  yozuvlaridan teskari yozilganlari, yangisi tepada.
+- `lifetime` — panel `soldUnits` bilan aynan bir SQL bo‘lagi (endi umumiy), shu mahsulot bo‘yicha.
+
+### «Qaytganlar» hisobi
+
+- Ochiq holatlar oynasiz, holat bo‘yicha bitta qator: `AT_COURIER` — `REFUSED` (posilka Elchi’da), `SORTING` —
+  `RETURNING`. Qoldiq sahifasi «qaytmoqda» bilan bitta qoida va bitta son. `at` — holatga eng oldin kirgan buyurtma,
+  `orders` — 50 tagacha, `quantity` — hammasidan.
+- Yopilgan voqealar — bugun bilan oxirgi 30 Toshkent kuni: `RESTOCKED` (saralandi, yaroqli qismi omborga qaytdi —
+  buyurtma bo‘yicha, faqat shu optovik qatorlari; hammasi brak bo‘lgan buyurtma qator bermaydi) va `REFUNDED` (mijoz
+  qaytarishi tasdiqlanib, pul teskari yozildi; `amount` — teskari yozilgan summa).
+- `defective` — panel (`stock.defective`) bilan aynan bir hisob, shu mahsulot variantlari bo‘yicha.
+
+### Harakatlar jurnali
+
+- Turlar: `RECEIVED`, `RESERVED`, `RELEASED`, `SHIPPED`, `RETURNED`, `DEFECT`, `WRITTEN_OFF`. Manba: `SHIPMENT`
+  (PS-…), `ORDER` va `RETURN` (L-…, `source.id` — buyurtma raqamli ID si), `HANDOVER` (T-…), `ADJUSTMENT` (`#<id>`).
+  Hujjat (`act.kind`): `RECEIVING` (`act.id` — postavka ID si, PDF `/wholesaler/shipments/{id}/act.pdf`), `DEFECT`
+  (BA-…), `HANDOVER` (T-…) — oxirgi ikkisi `/wholesaler/stock/acts/{act.id}.pdf`.
+- Qabuldagi brak harakat yozmaydi — postavka qatoridan sintez qilinadi (`id` — `RCV-…`, manba `SHIPMENT`).
+- Buyurtmasi topshirish aktida bo‘lgan chiqim (`SHIPPED`) — manba va hujjat `T-…`, aks holda `L-…`.
+- `handover.last` — optovikning eng oxirgi topshirish akti (davr va filtrlarga bog‘liq emas): `{number, at, quantity,
+  parcels}` faqat shu optovik qatorlari bo‘yicha. `openNumber` — doim null (ochiq akt tushunchasi yo‘q).
+- T- ko‘chirmada: buyurtma L-…, Elchi posilkasi, mahsulot, SKU, dona, jami. QR, boshqa optovik tovari, mijoz ma’lumoti va
+  xodimning to‘liq ismi yo‘q. Boshqa optovik akti — yo‘q akt bilan bir xil 404.
+
+### Qaytarib olish so‘rovi
+
+- `{id}` — `GET /wholesaler/stock/lots` dagi partiya `id` si. Tekshirish tartibi (frontend mock bilan bir xil): partiya
+  (404 «Partiya topilmadi» — yo‘q, noto‘g‘ri ID, qabul qilinmagan yoki boshqa optovikniki) → qoldiq (409 «Partiyada
+  qoldiq yo‘q») → ochiq so‘rov (409 «Bu partiya bo‘yicha so‘rov allaqachon yuborilgan») → `quantity` 1…qoldiq (400
+  `details[quantity]`) → `comment` ≤ 500 (400 `details[comment]`).
+- Bir vaqtdagi so‘rovlardan bittasi o‘tadi: qator `FOR UPDATE` bilan qulflanadi, qisman noyob indeks ikkinchi himoya.
+- So‘rov zaxirani o‘zgartirmaydi va hech narsani band qilmaydi — ombor keyin ko‘rib chiqadi (OMB-6, M2).
+- Adminlarga (ADMIN, SUPERADMIN) ilova ichida xabar boradi (`inventory.lot.return-requested`, outbox orqali). Audit
+  `inventory.lot.return-request`.
+- Admin ro‘yxatida `id` raqamli (kelajakdagi admin amallari uchun), `number` — `RR-…`; `wholesalerName` va
+  `requestedByName` — servis javob bermasa null.
+
+### Qabul qilingan qarorlar [taklif]
+
+1. «Sotuv» buyurtmalari yaratilgan kuni bo‘yicha, `credited` esa yetkazilgan kuni bo‘yicha — ikki guruh farq qilishi
+   mumkin (davr oxirida tasdiqlanib, keyingi davrda yetkazilgan buyurtma). Yetkazilgandan keyin qaytarilgan buyurtma
+   `delivered` da qoladi, puli `reversedOrders` da ko‘rinadi.
+2. `RETURN_REQUESTED` — `delivered` (tovar mijozda, pul to‘langan, qaror kutilmoqda). Sanoq — buyurtmalar, dona emas.
+3. Qisman javob yo‘q: «Sotuv» yoki «Qaytganlar» manbalaridan biri ishlamasa — 5xx (frontend «qayta urinish»
+   ko‘rsatadi). 404 frontendni sezdirmasdan panel raqamlariga qaytarardi.
+4. Harakatlar jurnalida checkout (topshirish aktlari) ishlamasa yoki 3 soniyada javob bermasa — jurnal baribir
+   qaytadi: chiqimlar `L-…` bilan, `handover.last` null. Inventory ishlamasa — 5xx.
+5. Jurnal davri 92 kungacha, 1000 qatorgacha (`truncated`). Kutilmagan harakat turi (tuzatish va h.k.) ishorasi bo‘yicha
+   `RECEIVED` yoki `WRITTEN_OFF`, manba `ADJUSTMENT`; tuzatish sababi va xodim chiqmaydi.
+6. «Qaytganlar» yopilgan voqealari — 30 kun («Sotuv» 30 kunlik davri bilan bir xil); jami 50 qator, ochiq holat qatori
+   doim kiradi. 50 talik chegara hammasi brak buyurtmalar tashlangandan keyin qo‘llanadi.
+7. Qaytarib olish so‘rovi qoldig‘i bor har qanday partiyaga (sotuvdagisiga ham) — frontend faqat olib qo‘yilgan va
+   muddati yaqinini taklif qiladi. Band qilingan dona ayirilmaydi — ombor olib ketish paytida qayta tekshiradi.
+8. So‘rov raqami 6 xonali `RR-000001` (PS-, BA- kabi). Topshirish akti — 4 xonali `T-0042`, admin buyurtma kartasi
+   bilan bitta formatlovchi (ID 9999 dan katta bo‘lsa — to‘liq).
+9. Xabar faqat ADMIN va SUPERADMIN ga, SMS yo‘q; omborchi va optovikka — yo‘q.
+10. Qisman mijoz qaytarishi ledgerda hozir teskari yozilmaydi (mavjud ega savoli) — bunday buyurtma `REFUNDED` bermaydi
+    va `credited` da qoladi.
+
+### Migratsiyalar
+
+- checkout `1800000000500` — `sales_order_item (product_id)` indeksi («Sotuv», «Qaytganlar», ochiq buyurtmalar soni).
+- inventory `1800000000800` — `inventory.lot_return_request` jadvali: ochiq so‘rov uchun qisman noyob indeks
+  (`shipment_item_id`, `REQUESTED`/`SCHEDULED`), `(wholesaler_id, id)` va `(status, id)` indekslari.
+
+Env yo‘q. Yangi ichki RPC lar: `checkout.wholesaler.product-orders`, `checkout.wholesaler.product-returns`,
+`checkout.wholesaler.handovers`, `checkout.wholesaler.handover-act-pdf`, `finance.wholesaler.product-credited`,
+`finance.wholesaler.product-reversals`, `inventory.wholesaler.product-returns`, `inventory.wholesaler.movements`,
+`inventory.wholesaler.lot-return-request`, `inventory.admin.lot-return-requests`; hodisa `inventory.lot.return-requested`
+(`docs/EVENTS.md`). RPC lar `wholesalerId` + `productId` oladi — FE-25 admin kartasi keyin shularni ishlatishi mumkin.
+
+### Frontend (Bahodir) uchun
+
+- `contract/pending-endpoints.json` dan o‘chirish mumkin: `GET /wholesaler/products/{}/sales`,
+  `GET /wholesaler/products/{}/returns`, `GET /wholesaler/stock/movements`,
+  `POST /wholesaler/stock/lots/{}/return-request`. `GET /wholesaler/stock/acts/{}.pdf` endi `T-…` ni ham beradi.
+- FE-23 §7 misolida yig‘indi mos emas (31+6+3+2+1 = 43, `orders` 42) — backend misolida `transit` 1.
+- «Qaytganlar»: `SORTING` qatori `at` — holatga eng oldin kirgan vaqt, bir necha kun oldin bo‘lishi mumkin. Hozir
+  faqat soat ko‘rsatiladi (`tashkentClock`) — bugun bo‘lmasa sanani ham ko‘rsatish taklif qilinadi.
+- `REFUNDED` badge «Qaytarish so‘raldi» «…teskari yozildi» yonida g‘alati o‘qilishi mumkin — matn frontend qarori.
+- Jurnal: `from`, `to` majburiy (92 kungacha); `truncated` bo‘lsa «faqat oxirgi 1000» izohi. `handover.last` checkout
+  ishlamaganda null bo‘ladi — jurnal baribir ochiladi.
+- `lots[].returnRequest` null bo‘lmasa «so‘rov yuborilgan (RR-…)» ko‘rsatib, «Qaytarib olish» havolasini yashirish
+  taklif qilinadi (aks holda 409). So‘rov raqami 6 xonali — mockdagi 4 xonali emas, shaffof qator deb o‘qilsin.
+- Topshirish akti raqami `T-0042` (mock bilan bir xil); `source.id` buyurtmada raqamli ID, `L-…` emas (frontend
+  o‘qimaydi).
 
 ## Qurilmagan (keyingi turlar yoki ega qarori)
 
 Keyingi turlar (ega qarori kerak emas):
 
-- §7 `GET /wholesaler/products/{id}/sales` va `/returns`.
-- §9 `GET /wholesaler/stock/movements`, kuryerga topshirish akti `T-…` PDF, `POST /wholesaler/stock/lots/{id}/return-request`.
 - §10 rekvizit, bank va kirish raqamini o‘zgartirish so‘rovlari va ularni admin ko‘rib chiqishi. 118-savol (bankni kim
   tasdiqlaydi) to‘smaydi: standart — admin tasdiqlaydi, tasdiqlanguncha eski hisob amal qiladi.
 - §6.5 qabul aktiga e’tiroz va admin javobi.
@@ -180,6 +298,9 @@ Keyingi turlar (ega qarori kerak emas):
 Ega qarori yoki M2:
 
 - `defectReturn`, `returnAct`, `OT-…` akt — brakni optovikka qaytarish (OMB-6) M2 da (ega savoli 82).
+- Qaytarib olish so‘rovini ombor ko‘rib chiqishi (`SCHEDULED`, `DONE`, `REJECTED`, olib ketish, `OT-…` akt), admin
+  amallari va optovik bekor qilishi — OMB-6, M2 (ega savoli 82).
+- FE-25 admin kartasi uchun «Sotuv», «Qaytganlar» yo‘llari — ichki RPC lar tayyor, admin yo‘li qurilmagan.
 - §4 qoralama (`draft`, `submit`) — ega savoli 43 tavsiyasi: taxtadan olinadi.
 - `contractFile` — shartnoma skani saqlanmaydi (ega savoli 35).
 

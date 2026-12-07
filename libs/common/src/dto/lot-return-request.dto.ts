@@ -1,0 +1,287 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { IsLeadBigintId } from './lead.dto';
+
+/**
+ * BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi — optovik muddati sabab sotuvdan chiqqan (yoki muddati yaqin)
+ * partiyani omborga «qaytarib bering» deydi (`POST /wholesaler/stock/lots/{id}/return-request`). So‘rov faqat yoziladi:
+ * qoldiq o‘zgarmaydi, olib ketish kuni, akt va `RETURN_TO_SUPPLIER` harakati — OMB-6 (ega savoli 82, M2). Admin va
+ * omborchi so‘rovlarni `GET /admin/inventory/lot-return-requests` da ko‘radi.
+ */
+export const LOT_RETURN_REQUEST_RPC = {
+  /** inventory: optovik so‘rovi — partiya, qoldiq (`GET /wholesaler/stock/lots` hisobi) va ochiq so‘rov tekshiruvi. */
+  CREATE: 'inventory.wholesaler.lot-return-request',
+  /** inventory: admin ro‘yxati — holat va optovik bo‘yicha, sahifalab. */
+  LIST: 'inventory.admin.lot-return-requests',
+} as const;
+
+/**
+ * So‘rov holati. Hozir faqat `REQUESTED` yoziladi; qolganlari — ombor ishlovi (OMB-6, M2) uchun jadvalda oldindan
+ * ruxsat etilgan.
+ */
+export enum LotReturnRequestStatus {
+  /** Optovik yubordi, ombor hali ko‘rib chiqmagan. */
+  REQUESTED = 'REQUESTED',
+  /** Olib ketish kuni kelishilgan (M2). */
+  SCHEDULED = 'SCHEDULED',
+  /** Tovar optovikka topshirildi (M2). */
+  DONE = 'DONE',
+  /** Optovik qaytarib oldi (M2). */
+  CANCELLED = 'CANCELLED',
+  /** Ombor rad etdi (M2). */
+  REJECTED = 'REJECTED',
+}
+
+/** Ochiq so‘rov: partiyada bittadan ortiq bo‘lmaydi (jadvaldagi qisman UNIQUE indeks shu ro‘yxat bilan). */
+export const LOT_RETURN_REQUEST_OPEN_STATUSES: readonly LotReturnRequestStatus[] =
+  [LotReturnRequestStatus.REQUESTED, LotReturnRequestStatus.SCHEDULED];
+
+/** Optovik izohi — eng ko‘p belgi (FE-23 §9, frontend `maxLength`). */
+export const LOT_RETURN_REQUEST_COMMENT_MAX = 500;
+
+/** inventory → notification (outbox): optovik partiyani qaytarib olishni so‘radi — admin va superadminga. */
+export const LOT_RETURN_REQUESTED_EVENT = 'inventory.lot.return-requested';
+
+export interface LotReturnRequestedEvent {
+  /** So‘rov ID si (jadval). */
+  requestId: string;
+  /** `RR-000001`. */
+  number: string;
+  /** Partiya — postavka qatori ID si. */
+  lotId: string;
+  /** Postavka raqami `PS-…`. */
+  lotNumber: string;
+  wholesalerId: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  /** ISO 8601. */
+  createdAt: string;
+}
+
+const trimToNull = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() || null : value;
+
+export class WholesalerLotReturnRequestDto {
+  @ApiProperty({
+    example: 60,
+    minimum: 1,
+    description:
+      'Butun son: 1 … partiyaning `onHand` i (`GET /wholesaler/stock/lots` dagi); ko‘p bo‘lsa — 400 `details[quantity]`',
+  })
+  @IsInt({ message: 'quantity — butun son' })
+  @Min(1, { message: 'quantity — kamida 1' })
+  @Max(1_000_000, { message: 'quantity — juda katta' })
+  quantity: number;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    example: 'Keyingi hafta olib ketamiz',
+    maxLength: LOT_RETURN_REQUEST_COMMENT_MAX,
+    description: 'Ixtiyoriy; bo‘shliqlar olib tashlanadi, bo‘sh — null',
+  })
+  @IsOptional()
+  @Transform(trimToNull)
+  @IsString({ message: 'comment — matn' })
+  @MaxLength(LOT_RETURN_REQUEST_COMMENT_MAX, {
+    message: `comment — ${LOT_RETURN_REQUEST_COMMENT_MAX} belgigacha`,
+  })
+  comment?: string | null;
+}
+
+export class WholesalerLotReturnRequestResultDto {
+  @ApiProperty({ example: 'RR-000001', description: 'So‘rov raqami' })
+  id: string;
+
+  @ApiProperty({
+    example: '348',
+    description:
+      'Partiya — postavka qatori ID si (`GET /wholesaler/stock/lots` dagi `id`)',
+  })
+  lotId: string;
+
+  @ApiProperty({ example: 60 }) quantity: number;
+
+  @ApiProperty({
+    enum: LotReturnRequestStatus,
+    example: LotReturnRequestStatus.REQUESTED,
+    description: 'Yangi so‘rov — doim `REQUESTED`',
+  })
+  status: LotReturnRequestStatus;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-07T09:15:00.000Z',
+  })
+  createdAt: Date;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'Keyingi hafta olib ketamiz',
+  })
+  comment: string | null;
+}
+
+/** `GET /wholesaler/stock/lots` qatoridagi ochiq so‘rov (`REQUESTED` yoki `SCHEDULED`). */
+export class WholesalerStockLotReturnRequestDto {
+  @ApiProperty({ example: 'RR-000001' }) id: string;
+  @ApiProperty({ example: 60 }) quantity: number;
+  @ApiProperty({
+    enum: LotReturnRequestStatus,
+    example: LotReturnRequestStatus.REQUESTED,
+    description: 'Faqat ochiq holatlar: `REQUESTED`, `SCHEDULED`',
+  })
+  status: LotReturnRequestStatus;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-07T09:15:00.000Z',
+  })
+  createdAt: Date;
+}
+
+export class AdminLotReturnRequestQueryDto {
+  @ApiPropertyOptional({
+    enum: LotReturnRequestStatus,
+    description: 'Faqat shu holatdagi so‘rovlar (berilmasa — hammasi)',
+  })
+  @IsOptional()
+  @IsEnum(LotReturnRequestStatus, {
+    message: `status — ${Object.values(LotReturnRequestStatus).join(', ')} dan biri`,
+  })
+  status?: LotReturnRequestStatus;
+
+  @ApiPropertyOptional({ example: '15', description: 'Optovik ID si' })
+  @IsOptional()
+  @IsLeadBigintId('wholesalerId')
+  wholesalerId?: string;
+
+  @ApiPropertyOptional({ example: 1, default: 1, minimum: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @ApiPropertyOptional({ example: 20, default: 20, minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 20;
+}
+
+export class AdminLotReturnRequestDto {
+  @ApiProperty({ example: '1', description: 'So‘rov ID si' })
+  id: string;
+  @ApiProperty({
+    example: 'RR-000001',
+    description: 'Optovik kabinetidagi raqam',
+  })
+  number: string;
+  @ApiProperty({
+    enum: LotReturnRequestStatus,
+    example: LotReturnRequestStatus.REQUESTED,
+  })
+  status: LotReturnRequestStatus;
+
+  @ApiProperty({ example: '15' }) wholesalerId: string;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'Gadget Trade MChJ',
+    description: 'Katalogdan; javob bermasa — null',
+  })
+  wholesalerName: string | null;
+
+  @ApiProperty({
+    example: '348',
+    description: 'Partiya — postavka qatori ID si',
+  })
+  lotId: string;
+  @ApiProperty({ example: 'PS-000120', description: 'Postavka raqami' })
+  lotNumber: string;
+  @ApiProperty({ example: '120' }) shipmentId: string;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '31',
+    description:
+      'Ombor partiyasi (`GET /admin/inventory/lots` dagi `id`); muddatsiz qatorda null',
+  })
+  stockLotId: string | null;
+
+  @ApiProperty({ example: '511' }) productId: string;
+  @ApiProperty({ example: 'Vitamin kompleksi', description: 'E’londagi nom' })
+  productName: string;
+  @ApiProperty({ example: '901' }) variantId: string;
+  @ApiProperty({ example: 'VIT-60' }) sku: string;
+  @ApiProperty({ nullable: true, type: String, example: 'P-2026-11' })
+  batch: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2027-02-02',
+    description: 'Yaroqlilik muddati — muddati kuzatiladigan partiyada',
+  })
+  expiryDate: string | null;
+  @ApiProperty({ nullable: true, type: String, example: 'D-01-2' })
+  cell: string | null;
+
+  @ApiProperty({ example: 60, description: 'So‘ralgan dona' })
+  quantity: number;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'Keyingi hafta olib ketamiz',
+  })
+  comment: string | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-07T09:15:00.000Z',
+  })
+  createdAt: Date;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-07T09:15:00.000Z',
+  })
+  updatedAt: Date;
+
+  @ApiProperty({
+    example: '501',
+    description: 'So‘rovni yuborgan foydalanuvchi (optovik kabineti egasi)',
+  })
+  requestedBy: string;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'Akmal Karimov',
+    description: 'Identity dan; javob bermasa yoki ism yo‘q — null',
+  })
+  requestedByName: string | null;
+}
+
+export class AdminLotReturnRequestPageDto {
+  @ApiProperty({ type: [AdminLotReturnRequestDto] })
+  items: AdminLotReturnRequestDto[];
+  @ApiProperty({ example: 1 }) total: number;
+  @ApiProperty({ example: 1 }) page: number;
+  @ApiProperty({ example: 20 }) limit: number;
+}

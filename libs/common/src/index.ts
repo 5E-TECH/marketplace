@@ -141,6 +141,12 @@ export * from './dto/wholesaler-cabinet.dto';
 export * from './dto/warehouse-inbound.dto';
 // BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — partiyalar, brak, brak akti
 export * from './dto/wholesaler-stock.dto';
+// BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi
+export * from './dto/lot-return-request.dto';
+// BE-25 (FE-23 §7): optovik mahsulot kartasi — sotuv (davr)
+export * from './dto/wholesaler-sales.dto';
+// BE-25 (FE-23 §7): optovik mahsulot kartasi — qaytganlar
+export * from './dto/wholesaler-product-returns.dto';
 // BE-09: narx kalkulyatori (sof hisob)
 export * from './pricing';
 export * from './dto/pricing.dto';

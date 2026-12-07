@@ -304,6 +304,12 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
   });
 
   it('migratsiyalar qaytariladi va qayta o‘tadi', async () => {
+    await db.undoLastMigration(); // buyurtma qatori mahsulot indeksi (BE-25, FE-23 §7)
+    expect(
+      await db.query(
+        `SELECT 1 FROM pg_indexes WHERE schemaname = 'checkout' AND indexname = 'idx_checkout_sales_order_item_product'`,
+      ),
+    ).toEqual([]);
     await db.undoLastMigration(); // qaytish yo‘lidagi buyurtmalar indeksi (BE-25, FE-23 §9)
     expect(
       await db.query(

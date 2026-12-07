@@ -21,6 +21,7 @@ import {
   elchiOrderRef,
   ElchiWebhookDto,
   ErrorCode,
+  handoverActNumber,
   isLeadBigintId,
   LabelReprintDto,
   LeadOrderStatus,
@@ -134,8 +135,8 @@ const lastAt = (dates: Date[]): string | null =>
     : null;
 
 const two = (n: number) => String(n).padStart(2, '0');
-/** «T-0231» — topshirish akti (dizayn). */
-const actCode = (id: string) => `T-${id.padStart(4, '0')}`;
+/** «T-0231» — topshirish akti (dizayn); optovik kabineti va ko‘chirma PDF bilan bitta formatlovchi. */
+const actCode = handoverActNumber;
 
 /** «ertangi to‘lqin», «bugungi to‘lqin», «16.01 to‘lqini» — tasdiqlangan buyurtma qaysi kuni jo‘natiladi. */
 export function waveText(pickDate: string | null, now: Date): string | null {

@@ -1,5 +1,5 @@
 import { Client } from 'pg';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   InboundShipmentStatus,
@@ -305,6 +305,62 @@ describeWithPostgres('BE-47 kabinet xabarlari (PostgreSQL)', () => {
     )) as Array<{ userId: string }>;
     expect(rows.map((row) => row.userId)).toEqual(['1', '2', '77', '78']);
     expect((await rowsOf('77'))[0].body).toContain('Simsiz quloqchin');
+  });
+
+  it('BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi — admin va superadminga kabinet xabari (SMS yo‘q), takror — bitta; katalog javob bermasa ID bilan', async () => {
+    const requested = {
+      requestId: '7',
+      number: 'RR-000007',
+      lotId: '348',
+      lotNumber: 'PS-000120',
+      wholesalerId: '15',
+      productId: '511',
+      productName: 'Vitamin kompleksi',
+      sku: 'VIT-60',
+      quantity: 60,
+      createdAt: '2026-12-07T09:15:00.000Z',
+    };
+    await cabinet.onLotReturnRequested(requested);
+    await cabinet.onLotReturnRequested(requested);
+    const rows = (await ds.query(
+      `SELECT user_id::text AS "userId", title, body, data FROM notification.notification
+        WHERE type = 'lot_return_requested' ORDER BY user_id`,
+    )) as Array<{
+      userId: string;
+      title: string;
+      body: string;
+      data: Record<string, unknown>;
+    }>;
+    expect(rows.map((row) => row.userId)).toEqual(['1', '2']);
+    expect(rows[0]).toMatchObject({
+      title: 'Partiyani qaytarib olish so‘rovi',
+      body: 'Gadget Trade: «Vitamin kompleksi» (VIT-60), partiya PS-000120 — 60 dona qaytarib olishni so‘radi (RR-000007). Ombor → Qaytarib olish so‘rovlari.',
+      data: {
+        requestId: '7',
+        number: 'RR-000007',
+        lotId: '348',
+        wholesalerId: '15',
+      },
+    });
+    expect(sms.send).not.toHaveBeenCalled();
+    // optovik kabinetiga xabar yo‘q (o‘zi yubordi)
+    expect(await rowsOf('501')).toEqual([]);
+
+    // katalog javob bermasa — xabar baribir, optovik ID bilan
+    const offline = new CabinetMessagesController(
+      notifications,
+      { send: () => throwError(() => new Error('katalog yo‘q')) } as never,
+      { send: () => of([{ id: '3' }]) } as never,
+      { send: () => of([]) } as never,
+    );
+    await offline.onLotReturnRequested({
+      ...requested,
+      requestId: '8',
+      number: 'RR-000008',
+    });
+    expect((await rowsOf('3'))[0].body).toMatch(/^Optovik #15: /);
+    // bo‘sh hodisa — jim
+    await cabinet.onLotReturnRequested({} as never);
   });
 
   it('TC5: boshqa foydalanuvchi xabarini «o‘qildi» qilish — 404; o‘zinikini o‘qigach o‘qilmaganlar soni kamaydi', async () => {

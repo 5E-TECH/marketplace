@@ -200,6 +200,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/wholesalers',
     'GET /admin/products',
     'GET /admin/inventory/lots',
+    // BE-25 (FE-23 §9): optovik kabinetidan partiyani qaytarib olish so‘rovlari
+    'GET /admin/inventory/lot-return-requests',
     'GET /admin/inventory/shipments',
     'GET /admin/inventory/shipments/:id',
     'GET /admin/inventory/shipments/:id/act.pdf',

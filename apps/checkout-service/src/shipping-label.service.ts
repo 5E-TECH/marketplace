@@ -33,6 +33,25 @@ export interface HandoverActPdfData {
   }>;
 }
 
+/**
+ * BE-25 (FE-23 §9): topshirish aktidan optovik ko‘chirmasi — faqat shu optovik qatorlari (buyurtma, Elchi posilkasi,
+ * mahsulot, soni); QR (skan tokeni) va boshqa optovik tovari yo‘q.
+ */
+export interface HandoverExtractPdfData {
+  /** `T-0042`. */
+  number: string;
+  /** Toshkent vaqti, matn. */
+  createdAt: string;
+  createdByLabel?: string | null;
+  lines: Array<{
+    orderNumber: string;
+    shipmentId: string;
+    productName: string;
+    sku: string | null;
+    quantity: number;
+  }>;
+}
+
 /** Partiyada chiqmay qolgan yorliq va sababi — butun PDF yiqilmaydi. */
 export interface SkippedShippingLabel {
   orderId: string;
@@ -134,6 +153,66 @@ export class ShippingLabelService {
     const pdf = await completed;
     return {
       fileName: `handover-act-${act.id}.pdf`,
+      contentType: 'application/pdf',
+      base64: pdf.toString('base64'),
+    };
+  }
+
+  /**
+   * BE-25 (FE-23 §9): optovik kabinetidagi `T-…` — topshirish aktining shu optovikka tegishli qismi (akt bilan bir xil
+   * A4 ko‘rinish va shrift). Imzo joyi yo‘q: imzolangan asl akt omborda.
+   */
+  async generateHandoverExtract(
+    data: HandoverExtractPdfData,
+  ): Promise<ShippingLabelDocument> {
+    const doc = registerPdfFonts(
+      new PDFDocument({
+        size: 'A4',
+        margin: 40,
+        compress: false,
+        info: { Title: `Elchi topshirish akti ${data.number} — ko‘chirma` },
+      }),
+    );
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    const completed = new Promise<Buffer>((resolve, reject) => {
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+    });
+    const parcels = new Set(data.lines.map((line) => line.orderNumber)).size;
+    const quantity = data.lines.reduce(
+      (total, line) => total + line.quantity,
+      0,
+    );
+    doc
+      .font(PDF_FONT.bold)
+      .fontSize(14)
+      .text(`Elchi Pochtaga topshirish akti ${data.number} — ko‘chirma`);
+    doc
+      .font(PDF_FONT.regular)
+      .fontSize(10)
+      .text(`Sana: ${data.createdAt}`)
+      .text(`Posilkalar: ${parcels} · Tovar: ${quantity} dona`)
+      .text('Aktdagi faqat sizning tovaringiz ko‘rsatilgan.')
+      .moveDown();
+    doc
+      .font(PDF_FONT.bold)
+      .fontSize(9)
+      .text('No   Buyurtma   Elchi posilka   Mahsulot | SKU | Soni');
+    doc.font(PDF_FONT.regular).fontSize(9);
+    data.lines.forEach((line, index) => {
+      doc.text(
+        `${index + 1}.   ${line.orderNumber}   ${line.shipmentId}   ${line.productName} | ${line.sku ?? '—'} | ${line.quantity}`,
+      );
+    });
+    doc
+      .moveDown(2)
+      .text(`Topshirdi (ombor): ${data.createdByLabel ?? '—'}`)
+      .text('Qabul qildi: Elchi kuryeri');
+    doc.end();
+    const pdf = await completed;
+    return {
+      fileName: `topshirish-akti_${data.number}.pdf`,
       contentType: 'application/pdf',
       base64: pdf.toString('base64'),
     };

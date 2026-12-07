@@ -29,6 +29,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
+  AdminLotReturnRequestPageDto,
+  AdminLotReturnRequestQueryDto,
   AdminStockAdjustDto,
   AdminStockInboundDto,
   AdminStockMovementsPageDto,
@@ -46,6 +48,7 @@ import {
   ReceiveInboundDto,
   StockLotDto,
   JwtUser,
+  LOT_RETURN_REQUEST_RPC,
   Role,
   Roles,
   RmqClient,
@@ -54,7 +57,11 @@ import {
 
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { LabelDocument, labelPdf } from '../orders/label-pdf';
-import { withLotNames, withShipmentNames } from './inbound-names';
+import {
+  withLotNames,
+  withReturnRequestNames,
+  withShipmentNames,
+} from './inbound-names';
 
 /** inventory `stockResult`: amal, HQ qoldiq qatori va undan keyingi qoldiq (takror kalit — o‘sha javob). */
 const stockResultExample = (
@@ -309,6 +316,39 @@ export class AdminInventoryController {
         query,
       ),
     );
+  }
+
+  /** BE-25 (FE-23 §9): optovik kabinetidan partiyani qaytarib olish so‘rovlari — yo‘qolmasin (ishlov — OMB-6, M2). */
+  @Get('lot-return-requests')
+  @ApiOperation({
+    summary: 'Partiyani qaytarib olish so‘rovlari (optovik kabinetidan)',
+    description:
+      'Yangisi tepada, sahifalab (`page`, `limit` ≤ 100). `status`, `wholesalerId` — ixtiyoriy filtr. Hozir so‘rovlar faqat `REQUESTED` bo‘ladi: olib ketish kuni, akt va qoldiqdan chiqarish — OMB-6 (M2). `wholesalerName`, `requestedByName` — katalog va identity dan (javob bermasa null).',
+  })
+  @ApiOkResponse({ type: AdminLotReturnRequestPageDto })
+  @ApiBadRequestResponse({
+    description: '`status` yoki `wholesalerId` noto‘g‘ri',
+  })
+  async lotReturnRequests(
+    @Query() query: AdminLotReturnRequestQueryDto,
+  ): Promise<AdminLotReturnRequestPageDto> {
+    const page = await sendRpc<AdminLotReturnRequestPageDto>(
+      this.inventory,
+      { cmd: LOT_RETURN_REQUEST_RPC.LIST },
+      {
+        status: query.status ?? null,
+        wholesalerId: query.wholesalerId ?? null,
+        page: query.page,
+        limit: query.limit,
+      },
+    );
+    return {
+      ...page,
+      items: await withReturnRequestNames(
+        { catalog: this.catalog, identity: this.identity },
+        page.items,
+      ),
+    };
   }
 
   @Get('stock')

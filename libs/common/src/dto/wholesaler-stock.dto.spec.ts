@@ -3,10 +3,19 @@ import { AllExceptionsFilter } from '../filters/all-exceptions.filter';
 import { LeadOrderStatus } from './order-events.dto';
 import {
   defectActNumber,
+  handoverActNumber,
+  lotReturnRequestNumber,
+  movementsView,
   parseStockActFile,
+  shippedOrderIds,
   stockReturningByProduct,
   WHOLESALER_RETURN_STAGES,
+  wholesalerMovementsInput,
+  WholesalerMovementActKind,
+  WholesalerMovementSourceKind,
+  WholesalerMovementType,
   WholesalerStockLotsQueryDto,
+  WholesalerStockMovementDto,
 } from './wholesaler-stock.dto';
 
 /** BE-25 (FE-23 §8, §9): partiyalar filtri (gateway ValidationPipe, main.ts) va akt fayli nomi. */
@@ -75,15 +84,37 @@ describe('parseStockActFile', () => {
       orderRef: '1234567',
     });
     expect(defectActNumber('1284')).toBe('BA-001284');
-    expect(parseStockActFile(`${defectActNumber('7')}.pdf`)?.orderRef).toBe(
-      '7',
-    );
+    expect(parseStockActFile(`${defectActNumber('7')}.pdf`)).toEqual({
+      kind: 'DEFECT',
+      orderRef: '7',
+    });
   });
 
-  it('T-, OT-, nol, kichik harf, chiqindi — null (404)', () => {
+  it('T- (Elchi’ga topshirish akti) — akt ID si; raqam handoverActNumber bilan bir xil', () => {
+    expect(parseStockActFile('T-0042.pdf')).toEqual({
+      kind: 'HANDOVER',
+      actId: '42',
+    });
+    expect(parseStockActFile('T-1234567')).toEqual({
+      kind: 'HANDOVER',
+      actId: '1234567',
+    });
+    expect(handoverActNumber('42')).toBe('T-0042');
+    expect(handoverActNumber('1234567')).toBe('T-1234567');
+    expect(parseStockActFile(`${handoverActNumber('9')}.pdf`)).toEqual({
+      kind: 'HANDOVER',
+      actId: '9',
+    });
+  });
+
+  it('OT-, nol, kichik harf, chiqindi — null (404)', () => {
     for (const file of [
-      'T-000042.pdf',
       'OT-0001.pdf',
+      'OT-0042.pdf',
+      'T-000000.pdf',
+      't-000042.pdf',
+      'T-42a.pdf',
+      'T-99999999999999999999.pdf',
       'BA-000000.pdf',
       'ba-001284.pdf',
       'BA-12a.pdf',
@@ -93,6 +124,12 @@ describe('parseStockActFile', () => {
       '',
     ])
       expect(parseStockActFile(file)).toBeNull();
+  });
+
+  it('RR- (partiyani qaytarib olish so‘rovi) — 6 raqamgacha nol bilan; akt emas — fayl sifatida 404', () => {
+    expect(lotReturnRequestNumber('1')).toBe('RR-000001');
+    expect(lotReturnRequestNumber('1234567')).toBe('RR-1234567');
+    expect(parseStockActFile(`${lotReturnRequestNumber('1')}.pdf`)).toBeNull();
   });
 });
 
@@ -146,5 +183,159 @@ describe('stockReturningByProduct (FE-23 §9 in-progress.returning)', () => {
     expect(
       WHOLESALER_RETURN_STAGES.AT_COURIER.some((s) => sorting.includes(s)),
     ).toBe(false);
+  });
+});
+
+/** BE-25 (FE-23 §9): harakatlar jurnali — ichki RPC kirishi va gateway ko‘rinishi. */
+describe('wholesalerMovementsInput (inventory RPC kirishi)', () => {
+  const ok = {
+    wholesalerId: '15',
+    variants: [{ variantId: '842' }],
+    from: '2027-01-08',
+    to: '2027-01-14',
+  };
+  const detailsOf = (input: unknown) => {
+    try {
+      wholesalerMovementsInput(input);
+    } catch (error) {
+      expect(error).toBeInstanceOf(BadRequestException);
+      return (
+        (error as BadRequestException).getResponse() as {
+          details: Array<{ field: string }>;
+        }
+      ).details.map((d) => d.field);
+    }
+    throw new Error('400 kutilgan edi');
+  };
+
+  it('to‘g‘ri kirish — type va productId berilmasa null; variantlar ro‘yxat emas — []', () => {
+    expect(wholesalerMovementsInput(ok)).toEqual({
+      ...ok,
+      type: null,
+      productId: null,
+    });
+    expect(
+      wholesalerMovementsInput({
+        ...ok,
+        variants: 'x',
+        type: 'SHIPPED',
+        productId: '42',
+      }),
+    ).toEqual({
+      ...ok,
+      variants: [],
+      type: WholesalerMovementType.SHIPPED,
+      productId: '42',
+    });
+    // chegara: 92 kun — o‘tadi
+    expect(wholesalerMovementsInput({ ...ok, from: '2026-10-15' }).from).toBe(
+      '2026-10-15',
+    );
+  });
+
+  it('noto‘g‘ri optovik, davr, type yoki productId — 400 details', () => {
+    expect(detailsOf(undefined)).toEqual(['wholesalerId']);
+    expect(detailsOf({ ...ok, wholesalerId: '0' })).toEqual(['wholesalerId']);
+    expect(detailsOf({ ...ok, from: '2027-02-30' })).toEqual(['from']);
+    expect(detailsOf({ ...ok, from: '2027-01-15' })).toEqual(['from']);
+    expect(detailsOf({ ...ok, from: '2026-10-14' })).toEqual(['to']);
+    expect(detailsOf({ ...ok, type: 'COMMIT' })).toEqual(['type']);
+    expect(detailsOf({ ...ok, productId: 'abc' })).toEqual(['productId']);
+  });
+});
+
+describe('movementsView va shippedOrderIds (gateway: chiqim → topshirish akti)', () => {
+  const at = new Date('2027-01-13T10:00:00.000Z');
+  const row = (
+    id: string,
+    type: WholesalerMovementType,
+    source: WholesalerStockMovementDto['source'],
+  ): WholesalerStockMovementDto => ({
+    id,
+    at,
+    type,
+    productId: '42',
+    productName: 'Mahsulot 42',
+    quantity: -1,
+    onHand: 5,
+    reserved: 0,
+    lotNumber: null,
+    source,
+    act: null,
+  });
+  const order = (id: string) => ({
+    kind: WholesalerMovementSourceKind.ORDER,
+    id,
+    number: `L-${id}`,
+  });
+  const items = [
+    row('5', WholesalerMovementType.SHIPPED, order('1262')),
+    row('4', WholesalerMovementType.SHIPPED, order('1263')),
+    row('3', WholesalerMovementType.SHIPPED, order('1262')),
+    row('2', WholesalerMovementType.RELEASED, order('1264')),
+    row('1', WholesalerMovementType.RETURNED, {
+      kind: WholesalerMovementSourceKind.RETURN,
+      id: '1265',
+      number: 'L-1265',
+    }),
+  ];
+
+  it('shippedOrderIds — faqat buyurtma manbali chiqimlar, takrorsiz, jurnal tartibida', () => {
+    expect(shippedOrderIds(items)).toEqual(['1262', '1263']);
+    expect(shippedOrderIds([])).toEqual([]);
+  });
+
+  it('aktdagi buyurtma chiqimi — manba va hujjat T-; aktsizi, band/qaytish — o‘zgarmaydi; last — T- raqami, Date', () => {
+    const view = movementsView(
+      { items, truncated: true },
+      {
+        last: {
+          actId: '42',
+          at: '2027-01-13T10:10:00.000Z',
+          quantity: 7,
+          parcels: 3,
+        },
+        orders: [
+          { orderId: '1262', actId: '42' },
+          { orderId: '1264', actId: '41' },
+        ],
+      },
+    );
+    const t42 = { id: 'T-0042', number: 'T-0042' };
+    expect(view.items.map((i) => [i.id, i.source, i.act])).toEqual([
+      [
+        '5',
+        { kind: WholesalerMovementSourceKind.HANDOVER, ...t42 },
+        { kind: WholesalerMovementActKind.HANDOVER, ...t42 },
+      ],
+      ['4', order('1263'), null],
+      [
+        '3',
+        { kind: WholesalerMovementSourceKind.HANDOVER, ...t42 },
+        { kind: WholesalerMovementActKind.HANDOVER, ...t42 },
+      ],
+      ['2', order('1264'), null],
+      ['1', items[4].source, null],
+    ]);
+    expect(view.items[0]).toMatchObject({ quantity: -1, onHand: 5, at });
+    expect(view.handover).toEqual({
+      last: {
+        number: 'T-0042',
+        at: new Date('2027-01-13T10:10:00.000Z'),
+        quantity: 7,
+        parcels: 3,
+      },
+      openNumber: null,
+    });
+    expect(view.truncated).toBe(true);
+  });
+
+  it('checkout javobi yo‘q (null) yoki akt yo‘q — chiqim buyurtma bilan, last null, openNumber doim null', () => {
+    for (const handovers of [null, { last: null, orders: [] }])
+      expect(movementsView({ items, truncated: false }, handovers)).toEqual({
+        items,
+        handover: { last: null, openNumber: null },
+        truncated: false,
+      });
   });
 });

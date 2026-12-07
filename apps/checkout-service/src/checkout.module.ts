@@ -45,6 +45,10 @@ import { LeadOrderStatusService } from './lead-order-status.service';
 import { FulfillmentController } from './fulfillment.controller';
 import { WarehouseReturnsController } from './warehouse-returns.controller';
 import { WarehouseReturnsService } from './warehouse-returns.service';
+import { WholesalerSalesController } from './wholesaler-sales.controller';
+import { WholesalerSalesService } from './wholesaler-sales.service';
+import { WholesalerHandoverController } from './wholesaler-handover.controller';
+import { WholesalerHandoverService } from './wholesaler-handover.service';
 import { FulfillmentService } from './fulfillment.service';
 import { ElchiParcelEventsService } from './elchi-parcel-events.service';
 
@@ -143,6 +147,8 @@ import {
     WarehouseReturnsController,
     ElchiCheckController,
     ProductOpenOrdersController,
+    WholesalerSalesController,
+    WholesalerHandoverController,
   ],
   providers: [
     WarehouseReturnsService,
@@ -171,6 +177,8 @@ import {
     ElchiParcelEventsService,
     ElchiCheckParcelsService,
     ProductOpenOrdersService,
+    WholesalerSalesService,
+    WholesalerHandoverService,
   ],
 })
 export class CheckoutModule {}
