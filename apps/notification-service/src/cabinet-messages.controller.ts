@@ -4,7 +4,11 @@ import {
   ACCOUNT_PHONE_CHANGED_EVENT,
   AccountPhoneChangedEvent,
   CatalogInventoryProduct,
+  INBOUND_DISPUTE_ANSWERED_EVENT,
+  INBOUND_DISPUTE_OPENED_EVENT,
   INBOUND_RECEIVED_EVENT,
+  InboundDisputeAnsweredEvent,
+  InboundDisputeOpenedEvent,
   InboundReceivedEvent,
   InboundShipmentStatus,
   LEAD_OFFER_AFFILIATES_RPC,
@@ -96,8 +100,9 @@ interface WholesalerContact {
  * BE-47 (TZ 6.12): kabinet xabarlari — optovikka «Pul o‘tkazildi» (SMS va kabinet), «Postavka qabul qilindi, brak
  * topildi» (kabinet), sotuvchi va adminga «Offer qoldig‘i tugadi» (kabinet), adminga «Partiyani qaytarib olish
  * so‘rovi» (BE-25). BE-25 13-tur: adminga rekvizit/bank o‘zgarishi so‘rovi, optovikka qaror (bank almashganda SMS
- * ham), kirish raqami almashgani (eski raqamga SMS). Matnlar [taklif]; mijoz raqami va manzili yo‘q. Bir hodisaga
- * har qabul qiluvchiga bitta xabar (`dedupeKey`, TC6).
+ * ham), kirish raqami almashgani (eski raqamga SMS); qabul aktiga e’tiroz — admin, superadmin va omborchiga, javobi —
+ * optovikka. Matnlar [taklif]; mijoz raqami va manzili yo‘q. Bir hodisaga har qabul qiluvchiga bitta xabar
+ * (`dedupeKey`, TC6).
  */
 @Controller()
 export class CabinetMessagesController {
@@ -385,12 +390,91 @@ export class CabinetMessagesController {
     });
   }
 
-  /** Faol admin va superadminlar (identity). */
-  private async activeStaff(): Promise<Set<string>> {
+  /**
+   * BE-25 13-tur (FE-23 §6.5): optovik qabul aktiga e’tiroz bildirdi — admin, superadmin va omborchiga kabinet xabari
+   * (SMS yo‘q) [taklif: «E’tiroz admin va omborga boradi»; javobni admin beradi, omborchi ko‘radi]. Bir e’tirozga har
+   * qabul qiluvchiga bitta (rollar birlashmasi, takrorsiz). E’tiroz matni xabarga kirmaydi (hodisada yo‘q). Optovik
+   * nomi — ko‘rinish ma’lumoti: katalog javob bermasa ID bilan.
+   */
+  @EventPattern(INBOUND_DISPUTE_OPENED_EVENT)
+  async onInboundDisputeOpened(
+    @Payload() event: InboundDisputeOpenedEvent,
+  ): Promise<void> {
+    if (!event?.disputeId || !event.wholesalerId || !event.shipmentId) return;
+    const disputeId = String(event.disputeId);
+    const staff = await this.activeStaff(['ADMIN', 'SUPERADMIN', 'WAREHOUSE']);
+    if (!staff.size) {
+      this.logger.warn(
+        `Qabul aktiga e’tiroz ${event.number}: faol admin va omborchi yo‘q`,
+      );
+      return;
+    }
+    let name: string | null = null;
+    try {
+      name = (await this.wholesaler(event.wholesalerId))?.name ?? null;
+    } catch (error) {
+      this.logger.warn(
+        `Qabul aktiga e’tiroz ${event.number}: optovik nomi olinmadi — ${(error as Error)?.message}`,
+      );
+    }
+    const files = Math.max(0, Math.trunc(Number(event.files) || 0));
+    for (const userId of staff)
+      await this.notifications.create({
+        recipient: { userId, channels: [] },
+        type: 'inbound_dispute_opened',
+        title: 'Qabul aktiga e’tiroz',
+        body: `${name ?? `Optovik #${event.wholesalerId}`}: ${event.shipmentNumber} qabul aktiga e’tiroz bildirdi (${event.number})${files ? `, ${files} ta ilova` : ''}. Ombor → Postavkalar → ${event.shipmentNumber}.`,
+        data: {
+          disputeId,
+          number: event.number,
+          shipmentId: String(event.shipmentId),
+          wholesalerId: String(event.wholesalerId),
+        },
+        dedupeKey: `inbound-dispute:${disputeId}:opened:user:${userId}`,
+      });
+  }
+
+  /**
+   * BE-25 13-tur (FE-23 §6.5): e’tirozga javob berildi — optovik kabineti egasiga kabinet xabari (SMS yo‘q). Javob
+   * matni va xodim ismi xabarga kirmaydi — kartada (muallif qisqa ism bilan). Egasi yo‘q — xabar yo‘q; katalog
+   * ishlamasa — xato (hodisa DLQ ga, `ops:rmq-dlq-replay`).
+   */
+  @EventPattern(INBOUND_DISPUTE_ANSWERED_EVENT)
+  async onInboundDisputeAnswered(
+    @Payload() event: InboundDisputeAnsweredEvent,
+  ): Promise<void> {
+    if (!event?.disputeId || !event.wholesalerId || !event.shipmentId) return;
+    const wholesaler = await this.wholesaler(event.wholesalerId);
+    const owner = wholesaler?.ownerUserId ?? null;
+    if (!owner) {
+      this.logger.warn(
+        `Qabul aktiga e’tiroz ${event.number}: optovik ${event.wholesalerId} kabinet egasi yo‘q — javob xabari yuborilmadi`,
+      );
+      return;
+    }
+    const disputeId = String(event.disputeId);
+    await this.notifications.create({
+      recipient: { userId: owner, channels: [] },
+      type: 'inbound_dispute_answered',
+      title: 'E’tirozingizga javob keldi',
+      body: `Postavka ${event.shipmentNumber}: qabul aktiga e’tirozingizga (${event.number}) javob berildi — postavka kartasida.`,
+      data: {
+        disputeId,
+        number: event.number,
+        shipmentId: String(event.shipmentId),
+      },
+      dedupeKey: `inbound-dispute:${disputeId}:answered:user:${owner}`,
+    });
+  }
+
+  /** Faol xodimlar (identity) — sukut bo‘yicha admin va superadmin; takrorsiz. */
+  private async activeStaff(
+    roles: readonly string[] = ['ADMIN', 'SUPERADMIN'],
+  ): Promise<Set<string>> {
     return new Set(
       (
         await Promise.all(
-          ['ADMIN', 'SUPERADMIN'].map((role) =>
+          roles.map((role) =>
             sendRpc<Array<{ id: string }>>(
               this.identity,
               { cmd: 'identity.user.active-by-role' },

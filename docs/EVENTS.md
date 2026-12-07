@@ -498,8 +498,14 @@ Outbox, e’tiroz bilan bitta tranzaksiyada (`InboundDisputeService.create`), ag
 (`E-000012`), `shipmentId`, `shipmentNumber` (`PS-…`), `wholesalerId`, `files` (ilova soni), `createdAt` (ISO 8601).
 E’tiroz matni hodisaga kirmaydi (kartada va admin ro‘yxatida bor). `eventId` yo‘q — takrorni `dedupeKey` ushlaydi.
 
-**Qabul qiluvchi:** notification-service — admin, superadmin va omborchilarga kabinet xabari (SMS yo‘q); handler
-13-turning notification qismida.
+**Qabul qiluvchi:** notification-service, `CabinetMessagesController.onInboundDisputeOpened`
+(`apps/notification-service/src/cabinet-messages.controller.ts`) — hamma faol ADMIN, SUPERADMIN va WAREHOUSE
+foydalanuvchilariga (`identity.user.active-by-role`, rollar birlashmasi takrorsiz) kabinet xabari, SMS yo‘q [taklif:
+«E’tiroz admin va omborga boradi»]: tur `inbound_dispute_opened`, «Gadget Trade MChJ: PS-000014 qabul aktiga e’tiroz
+bildirdi (E-000012), 2 ta ilova. Ombor → Postavkalar → PS-000014.» (ilovasiz — «, N ta ilova» qismi yo‘q); optovik nomi
+katalogdan (`catalog.shop.get-by-id`), javob bermasa `Optovik #<id>`. Har qabul qiluvchiga alohida dedupe kaliti
+(`inbound-dispute:<disputeId>:opened:user:<userId>`), `data` — `{disputeId, number, shipmentId, wholesalerId}`. Faol
+xodim yo‘q — log.
 
 ### `inventory.inbound.dispute-answered`
 
@@ -513,8 +519,12 @@ Outbox, javob bilan bitta tranzaksiyada (`InboundDisputeService.answer`), agrega
 **Maydonlar** — `InboundDisputeAnsweredEvent` (`libs/common/src/dto/inbound-dispute.dto.ts`): `disputeId`, `number`,
 `shipmentId`, `shipmentNumber`, `wholesalerId`, `answeredAt` (ISO 8601). Javob matni va xodim ismi hodisaga kirmaydi.
 
-**Qabul qiluvchi:** notification-service — optovik kabineti egasiga kabinet xabari (SMS yo‘q); handler 13-turning
-notification qismida.
+**Qabul qiluvchi:** notification-service, `CabinetMessagesController.onInboundDisputeAnswered` — optovik kabineti
+egasiga (`catalog.shop.get-by-id` → `ownerUserId`; yo‘q — xabar yo‘q, log) kabinet xabari, SMS yo‘q: tur
+`inbound_dispute_answered`, «E’tirozingizga javob keldi» — «Postavka PS-000014: qabul aktiga e’tirozingizga (E-000012)
+javob berildi — postavka kartasida.» Javob matni va xodim ismi xabarga kirmaydi. `dedupeKey` =
+`inbound-dispute:<disputeId>:answered:user:<userId>`, `data` — `{disputeId, number, shipmentId}`. Katalog ishlamasa —
+xato (hodisa DLQ ga, `ops:rmq-dlq-replay`).
 
 ### `catalog.wholesaler.change-requested`
 
