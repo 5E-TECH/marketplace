@@ -39,6 +39,18 @@ export class OtpGuardService {
     phone: string,
     purpose: string,
   ): Promise<string> {
+    return (await this.issueWithExpiry(m, phone, purpose)).code;
+  }
+
+  /**
+   * BE-25 13-tur: `issue` bilan bir xil, kod amal qilish vaqti ham (bazadagi `expires_at` — frontend teskari sanog‘i
+   * va so‘rov qatori shu vaqtdan; ikki soat farqi bo‘lmasin).
+   */
+  async issueWithExpiry(
+    m: EntityManager,
+    phone: string,
+    purpose: string,
+  ): Promise<{ code: string; expiresAt: Date }> {
     await this.lock(m, phone, purpose);
     const code = String(randomInt(100_000, 1_000_000));
     await m.query(
@@ -46,12 +58,26 @@ export class OtpGuardService {
         WHERE phone = $1 AND purpose = $2 AND used_at IS NULL`,
       [phone, purpose],
     );
-    await m.query(
+    const [row] = (await m.query(
       `INSERT INTO identity.verification_code(id, phone, purpose, code_hash, expires_at)
-       VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))`,
+       VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))
+       RETURNING expires_at AS "expiresAt"`,
       [randomUUID(), phone, purpose, this.hash(code), OTP_TTL_SECONDS],
+    )) as Array<{ expiresAt: Date }>;
+    return { code, expiresAt: new Date(row.expiresAt) };
+  }
+
+  /** Raqam va maqsad bo‘yicha ishlatilmagan kodlarni bekor qiladi (so‘rov almashtirilganda eski kod ishlamasin). */
+  async revoke(
+    m: EntityManager,
+    phone: string,
+    purpose: string,
+  ): Promise<void> {
+    await m.query(
+      `UPDATE identity.verification_code SET used_at = now()
+        WHERE phone = $1 AND purpose = $2 AND used_at IS NULL`,
+      [phone, purpose],
     );
-    return code;
   }
 
   /**

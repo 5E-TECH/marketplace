@@ -40,6 +40,10 @@ import { User } from '../entities/user.entity';
 import { AuthService } from '../auth/auth.service';
 import { legalDocumentPdf } from './legal-document-pdf';
 import { OtpGuardService } from './otp-guard.service';
+import {
+  isAllowedOperatorPhone,
+  PHONE_OPERATOR_INVALID_MESSAGE,
+} from './phone-operator';
 
 /** SMS kod bilan kira oladigan rollar (FE-04: «sotuvchi va optovik kirishi»); xodim parol bilan kiradi. */
 const OTP_LOGIN_ROLES: ReadonlySet<Role> = new Set([
@@ -84,7 +88,7 @@ export class AffiliateAuthService {
     const purpose = this.purposeOf(dto?.purpose);
     if (!this.operatorAllowed(phone))
       throw new BusinessException(
-        'Raqam O‘zbekiston mobil operatoriniki emas',
+        PHONE_OPERATOR_INVALID_MESSAGE,
         ErrorCode.PHONE_OPERATOR_INVALID,
         HttpStatus.BAD_REQUEST,
       );
@@ -630,12 +634,7 @@ export class AffiliateAuthService {
 
   /** Lid qoidasi bilan bir xil ro‘yxat (`LEAD_PHONE_OPERATOR_CODES`, LID-2); berilmasa faqat format. */
   private operatorAllowed(phone: string): boolean {
-    if (!/^\+998\d{9}$/.test(phone)) return false;
-    const codes = (this.config.get<string>('LEAD_PHONE_OPERATOR_CODES') ?? '')
-      .split(',')
-      .map((c) => c.trim())
-      .filter(Boolean);
-    return !codes.length || codes.includes(phone.slice(4, 6));
+    return isAllowedOperatorPhone(phone, this.config);
   }
 
   private async currentDocument(

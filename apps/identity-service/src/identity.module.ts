@@ -33,6 +33,8 @@ import { AdminUserAccessController } from './admin-user-access/admin-user-access
 import { AdminUserAccessService } from './admin-user-access/admin-user-access.service';
 import { BroadcastRecipientsController } from './broadcast/broadcast-recipients.controller';
 import { BroadcastRecipientsService } from './broadcast/broadcast-recipients.service';
+import { AccountChangeController } from './account-change/account-change.controller';
+import { AccountChangeService } from './account-change/account-change.service';
 
 const entities = IDENTITY_DB.entities;
 
@@ -74,6 +76,7 @@ const entities = IDENTITY_DB.entities;
     PlatformSettingsController,
     AdminUserAccessController,
     BroadcastRecipientsController,
+    AccountChangeController,
   ],
   providers: [
     AuthService,
@@ -87,6 +90,7 @@ const entities = IDENTITY_DB.entities;
     PlatformSettingsService,
     AdminUserAccessService,
     BroadcastRecipientsService,
+    AccountChangeService,
   ],
 })
 export class IdentityModule {}

@@ -19,6 +19,7 @@ import {
   CreateSupportTicketDto,
   ForgotPasswordDto,
   LoginDto,
+  PHONE_CHANGE_MESSAGES,
   RegisterDto,
   ResetPasswordDto,
   Role,
@@ -255,6 +256,10 @@ export class AuthService {
     if (!user) throw BusinessException.conflict('Foydalanuvchi topilmadi');
 
     if (dto.phone && dto.phone !== user.phone) {
+      // BE-25 13-tur: optovik kirish raqamini faqat kabinetda SMS kod bilan almashtiradi (gateway ham rad etadi) —
+      // kodsiz almashtirish bank hisobi o‘zgarishining 72 soatlik cheklovini chetlab o‘tardi. AFFILIATE — o‘zgarmagan.
+      if (user.role === Role.WHOLESALER)
+        throw new ForbiddenException(PHONE_CHANGE_MESSAGES.VIA_PROFILE);
       const duplicate = await this.users.findOne({
         where: { phone: dto.phone },
       });

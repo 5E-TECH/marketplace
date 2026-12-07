@@ -121,6 +121,19 @@ export const WHOLESALER_CHANGE_MESSAGES = {
     'Rekvizit so‘rovdan keyin o‘zgargan — rad eting, optovik qayta so‘rasin',
 } as const;
 
+/** Kirish raqamini almashtirish — xato matnlari (identity va gateway; frontend mock bilan bir xil). */
+export const PHONE_CHANGE_MESSAGES = {
+  FORMAT: 'Raqam +998 va 9 raqam bo‘lishi kerak',
+  SAME: 'Bu hozirgi raqam — yangisini yozing',
+  TAKEN: 'Bu raqam boshqa hisobga biriktirilgan',
+  CONFIRMED: 'Raqam allaqachon almashtirilgan',
+  /**
+   * `PATCH /auth/profile`: optovik kirish raqamini u yerda o‘zgartira olmaydi — faqat kod bilan (aks holda o‘g‘irlangan
+   * sessiya kodsiz raqamni almashtirib, bank hisobini ham o‘zgartirardi; 72 soatlik cheklov chetlab o‘tilardi).
+   */
+  VIA_PROFILE: 'Kirish raqami profil sahifasida SMS kod bilan almashtiriladi',
+} as const;
+
 // ------------------------------------------------------------------ RPC va hodisalar
 
 /** catalog: rekvizit va bank so‘rovlari (gateway `wholesaler/profile/*`, `admin/wholesalers/:id/*-change/*`). */
@@ -341,7 +354,7 @@ export class WholesalerChangeCodeDto {
 export class WholesalerPhoneChangeDto {
   @ApiProperty({ example: '+998901234567' })
   @Transform(trim)
-  @Matches(LOGIN_PHONE, { message: 'Raqam +998 va 9 raqam bo‘lishi kerak' })
+  @Matches(LOGIN_PHONE, { message: PHONE_CHANGE_MESSAGES.FORMAT })
   phone: string;
 }
 

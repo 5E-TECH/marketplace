@@ -36,6 +36,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
 | `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service (handler — keyingi qism) |
 | `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service (handler — keyingi qism) |
+| `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service (handler — keyingi qism) |
 | `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | api-gateway (qo‘lda «To‘landi», BE-24); finance-service (kartaga avtomatik, BE-32) — to‘g‘ridan-to‘g‘ri | notification-service |
 | `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
 | `finance.withdrawal.overdue` | `WITHDRAWAL_OVERDUE_EVENT` | finance-service (soatlik, to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (moliya) |
@@ -517,6 +518,24 @@ qilgan xodim yo‘q.
 **Qabul qiluvchi (keyingi qism):** optovikka kabinet xabari (`wholesaler-change:<requestId>:<decision>:user:<userId>`);
 SMS faqat bank tasdig‘ida [taklif].
 
+### `identity.phone.changed`
+
+**Qachon:** optovik kabinetda kirish raqamini almashtirdi — yangi raqamga kelgan SMS kod to‘g‘ri
+(`POST /wholesaler/profile/phone-change/{id}/confirm`; BE-25 13-tur, FE-23 §10). Shu paytda `users.phone` yangi,
+`auth_version` +1 va foydalanuvchining hamma sessiyalari yopilgan.
+
+**Yuboruvchi:** identity-service, `AccountChangeService.confirmPhoneChange`
+(`apps/identity-service/src/account-change/account-change.service.ts`) — commitdan keyin `notification_queue_v2` ga
+to‘g‘ridan-to‘g‘ri `emit` (3 s kutish). **Outboxsiz** [taklif]: identity da outbox yo‘q, yuborilmasa faqat log — raqam
+baribir almashgan.
+
+**Maydonlar** — `AccountPhoneChangedEvent`: `requestId` (`phone_change_request.id`, dedupe uchun), `userId`, `oldPhone`
+(eski kirish raqami — ogohlantirish SMS i shu raqamga), `newPhoneTail` (yangi raqamning oxirgi 2 raqami), `changedAt`
+(ISO 8601). Yangi raqam to‘liq va kod yo‘q.
+
+**Qabul qiluvchi (keyingi qism):** eski raqamga SMS «kirish raqamingiz …67 ga almashtirildi» va kabinet xabari
+(`phone-change:<requestId>:user:<userId>`) [taklif, 99-savol].
+
 ### `finance.withdrawal.paid`
 
 **Qachon:** sotuvchining pul yechish so‘rovi «To‘landi» bo‘ldi — sotuvchiga «Pul o‘tkazildi» SMS i (BE-24, TC4). Uch
@@ -683,15 +702,19 @@ muddati, ISO 8601).
 
 ### `auth.verification-code.requested`
 
-**Qachon:** SMS kod so‘raldi — sotuvchi va optovik ro‘yxati, kirish (BE-06), eski parolni tiklash va telefon kodi.
+**Qachon:** SMS kod so‘raldi — sotuvchi va optovik ro‘yxati, kirish (BE-06), eski parolni tiklash va telefon kodi,
+optovik kirish raqamini almashtirish (BE-25 13-tur — kod YANGI raqamga).
 
-**Yuboruvchi:** identity-service, `AffiliateAuthService` (`apps/identity-service/src/affiliate-auth/affiliate-auth.service.ts`)
-va `AuthService` (`apps/identity-service/src/auth/auth.service.ts`) — kod bazaga yozilgach `notification_queue_v2` ga
+**Yuboruvchi:** identity-service, `AffiliateAuthService` (`apps/identity-service/src/affiliate-auth/affiliate-auth.service.ts`),
+`AuthService` (`apps/identity-service/src/auth/auth.service.ts`) va `AccountChangeService`
+(`apps/identity-service/src/account-change/account-change.service.ts`) — kod bazaga yozilgach `notification_queue_v2` ga
 to‘g‘ridan-to‘g‘ri `emit`, outboxsiz. Blokdagi raqamga kod yuborilmaydi: BE-06 `AffiliateAuthService.sendOtp` 423
 (`OTP_BLOCKED`) qaytaradi, eski `AuthService` yo‘li — raqam holati bilinmasin uchun oddiy javob.
 
 **Maydonlar** (`VerificationCodeRequestedEvent`, `apps/notification-service/src/otp-sms.controller.ts`): `phone`
-(`+998XXXXXXXXX`), `code` (6 raqam), `purpose` (`REGISTER`, `LOGIN`, `PASSWORD_RESET`, `PHONE_VERIFY`).
+(`+998XXXXXXXXX`), `code` (6 raqam), `purpose` (`REGISTER`, `LOGIN`, `PASSWORD_RESET`, `PHONE_VERIFY`, `PHONE_CHANGE`).
+`PHONE_CHANGE` — faqat SMS matni uchun: bazada bu kod foydalanuvchiga bog‘langan maqsad bilan (`PC:<userId>`)
+saqlanadi, hodisaga u yozilmaydi.
 
 **Qabul qiluvchi:** notification-service, `OtpSmsController.onCode` — noto‘g‘ri telefon yoki kod tashlanadi; SMS adapteri
 orqali, provayder javob bermasa 15 s va 60 s dan keyin qayta urinadi (BE-24 TC5). Adapter sozlanmagan bo‘lsa:
