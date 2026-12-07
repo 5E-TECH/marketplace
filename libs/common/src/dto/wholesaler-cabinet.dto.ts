@@ -20,6 +20,7 @@ import {
 } from 'class-validator';
 import { CreateWholesalerDto, WholesalerDto } from './wholesaler.dto';
 import { DeclareInboundDto } from './warehouse-inbound.dto';
+import { IsLeadBigintId, trimLeadText } from './lead.dto';
 import { MAX_MONEY } from '../database/money.transformer';
 
 /**
@@ -365,6 +366,27 @@ export class WholesalerShipmentCancelDto {
   reason: string;
 }
 
+/**
+ * BE-25 (FE-23 §4): optovik mahsulotlar ro‘yxati yorlig‘i — kabinet tablari bilan bir qoida. To‘xtatilgan (`isBlocked`)
+ * holatdan ustun (arxivdagidan tashqari); qoldig‘i tugagan (`OUT_OF_STOCK`) — «Sotuvda».
+ */
+export enum WholesalerProductTab {
+  PENDING_REVIEW = 'PENDING_REVIEW',
+  /** `ACTIVE` yoki `OUT_OF_STOCK`, to‘xtatilmagan. */
+  ACTIVE = 'ACTIVE',
+  REJECTED = 'REJECTED',
+  /** Admin to‘xtatgan yoki yashirgan (`isBlocked`), arxivda emas. */
+  BLOCKED = 'BLOCKED',
+  DRAFT = 'DRAFT',
+  ARCHIVED = 'ARCHIVED',
+}
+
+/** Yorliqlar soni: har kalit doim bor (0 bilan); `ALL` — arxivsiz hammasi. */
+export type WholesalerProductCounts = Record<
+  'ALL' | WholesalerProductTab,
+  number
+>;
+
 export class WholesalerProductsQueryDto {
   @ApiPropertyOptional({ example: 1, minimum: 1 })
   @IsOptional()
@@ -380,6 +402,38 @@ export class WholesalerProductsQueryDto {
   @Min(1)
   @Max(100)
   limit?: number;
+
+  @ApiPropertyOptional({
+    enum: WholesalerProductTab,
+    description:
+      'BE-25 (FE-23 §4): yorliq. `ACTIVE` — sotuvda va qoldig‘i tugagan (to‘xtatilmagan); `BLOCKED` — admin ' +
+      'to‘xtatgan (arxivdan tashqari); qolganlari — o‘sha holat, to‘xtatilmagan. Berilmasa — arxivsiz hammasi [taklif]',
+  })
+  @IsOptional()
+  @IsEnum(WholesalerProductTab, {
+    message: `status — ${Object.values(WholesalerProductTab).join(', ')} dan biri`,
+  })
+  status?: WholesalerProductTab;
+
+  @ApiPropertyOptional({
+    example: 'termos',
+    maxLength: 255,
+    description:
+      'Qidiruv: nomi (qismi), shtrix-kod (aniq) yoki SKU (qismi); bo‘sh — filtrsiz',
+  })
+  @IsOptional()
+  @Transform(trimLeadText)
+  @IsString({ message: 'q matn bo‘lishi kerak' })
+  @MaxLength(255, { message: 'q 255 belgidan oshmasin' })
+  q?: string;
+
+  @ApiPropertyOptional({
+    example: '3',
+    description: 'Aynan shu kategoriya (ichki kategoriyalarsiz)',
+  })
+  @IsOptional()
+  @IsLeadBigintId('categoryId')
+  categoryId?: string;
 }
 
 /** Panel: bitta variant bo‘yicha ombor raqamlari (OPT-3). */

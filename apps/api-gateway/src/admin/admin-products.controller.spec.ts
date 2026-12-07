@@ -80,7 +80,14 @@ describe('AdminProductsController (C4.5)', () => {
     await expect(
       controller.list({} as never, { sub: '7', role: Role.ADMIN } as never),
     ).resolves.toEqual({
-      items: [{ id: '42', results: null }],
+      items: [
+        {
+          id: '42',
+          results: null,
+          statusChangedBy: null,
+          createdByName: null,
+        },
+      ],
       unavailable: ['stock', 'results'],
     });
   });
@@ -154,9 +161,11 @@ describe('AdminProductsController (C4.5)', () => {
           saleRate: 86,
           revenue: 12_350_000,
         },
+        statusChangedBy: null,
+        createdByName: null,
       },
       // statistikasi yo‘q mahsulot
-      { id: '43', results: null },
+      { id: '43', results: null, statusChangedBy: null, createdByName: null },
     ]);
     expect(page.unavailable).toEqual([]);
     const [, query] = lead.mock.calls[0] as unknown as [
@@ -188,9 +197,10 @@ describe('AdminProductsController (C4.5)', () => {
 
     await controller.create(body, admin, '1.2.3.4');
 
+    // BE-25: kim kiritgani — JWT dagi foydalanuvchi va roli
     expect(catalog).toHaveBeenCalledWith(
       { cmd: 'catalog.product.admin-create' },
-      { dto: body },
+      { dto: body, actorId: '7', actorRole: Role.ADMIN },
     );
     expect(identity).toHaveBeenCalledWith(
       { cmd: 'identity.audit.log' },
@@ -211,15 +221,16 @@ describe('AdminProductsController (C4.5)', () => {
     await controller.suspend('10', admin, '1.2.3.4');
     await controller.reactivate('10', admin, '1.2.3.4');
 
+    // BE-25: holat tarixi uchun kim — JWT dan
     expect(catalog).toHaveBeenNthCalledWith(
       1,
       { cmd: 'catalog.product.admin-suspend' },
-      { productId: '10' },
+      { productId: '10', actorId: '7' },
     );
     expect(catalog).toHaveBeenNthCalledWith(
       2,
       { cmd: 'catalog.product.admin-reactivate' },
-      { productId: '10' },
+      { productId: '10', actorId: '7' },
     );
     expect(identity).toHaveBeenCalledWith(
       { cmd: 'identity.audit.log' },
@@ -249,7 +260,7 @@ describe('AdminProductsController (C4.5)', () => {
 
     expect(catalog).toHaveBeenCalledWith(
       { cmd: 'catalog.product.admin-hide' },
-      { productId: '10', reason: 'Noto‘g‘ri tavsif' },
+      { productId: '10', reason: 'Noto‘g‘ri tavsif', actorId: '7' },
     );
     expect(identity).toHaveBeenCalledWith(
       { cmd: 'identity.audit.log' },
@@ -269,7 +280,7 @@ describe('AdminProductsController (C4.5)', () => {
     ).resolves.toEqual({ id: '10', status: 'ARCHIVED' });
     expect(catalog).toHaveBeenCalledWith(
       { cmd: 'catalog.product.admin-archive' },
-      { productId: '10' },
+      { productId: '10', actorId: '3' },
     );
     expect(identity).toHaveBeenCalledWith(
       { cmd: 'identity.audit.log' },
@@ -287,6 +298,108 @@ describe('AdminProductsController (C4.5)', () => {
     expect(Object.values(args).find((a) => a.data === 'id')?.pipes).toContain(
       ParseLeadIdPipe,
     );
+  });
+
+  it('BE-25 (FE-12 §1): tasdiq va rad — holat tarixi uchun admin ID si catalogga', async () => {
+    const { controller, catalog } = setup();
+    const admin = { sub: '7', role: Role.ADMIN } as never;
+    await controller.approve('10', admin, '1.2.3.4');
+    await controller.reject('10', { reason: 'Rasm yo‘q' }, admin, '1.2.3.4');
+    expect(catalog).toHaveBeenNthCalledWith(
+      1,
+      { cmd: 'catalog.product.admin-approve' },
+      { productId: '10', actorId: '7' },
+    );
+    expect(catalog).toHaveBeenNthCalledWith(
+      2,
+      { cmd: 'catalog.product.admin-reject' },
+      { productId: '10', reason: 'Rasm yo‘q', actorId: '7' },
+    );
+  });
+
+  it('BE-25 (FE-12 §1, FE-25 §9): ro‘yxat va kartada kim o‘zgartirgani va kiritgani — ism, sahifaga bitta identity so‘rovi', async () => {
+    const { controller, catalog, identity } = setup();
+    catalog.mockReturnValue(
+      of({
+        items: [
+          { id: '42', statusChangedById: '9', createdById: '5' },
+          { id: '43', statusChangedById: '9', createdById: null },
+          // eski yozuv yoki tizim o‘zgartirgan — ID yo‘q
+          { id: '44', statusChangedById: null, createdById: null },
+        ],
+        unavailable: [],
+      }) as never,
+    );
+    identity.mockImplementation(((pattern: { cmd: string }) =>
+      pattern.cmd === 'identity.user.names'
+        ? of([
+            { id: '9', name: 'Nodira Karimova', role: Role.ADMIN },
+            { id: '5', name: null, role: Role.WHOLESALER },
+          ])
+        : of({})) as never);
+    const page = (await controller.list(
+      {} as never,
+      {
+        sub: '7',
+        role: Role.ADMIN,
+      } as never,
+    )) as { items: Array<Record<string, unknown>> };
+    expect(
+      page.items.map(({ id, statusChangedBy, createdByName }) => ({
+        id,
+        statusChangedBy,
+        createdByName,
+      })),
+    ).toEqual([
+      { id: '42', statusChangedBy: 'Nodira Karimova', createdByName: null },
+      { id: '43', statusChangedBy: 'Nodira Karimova', createdByName: null },
+      { id: '44', statusChangedBy: null, createdByName: null },
+    ]);
+    const nameCalls = (
+      identity.mock.calls as unknown as Array<[{ cmd: string }, unknown]>
+    ).filter(([pattern]) => pattern.cmd === 'identity.user.names');
+    expect(nameCalls).toHaveLength(1);
+    expect(nameCalls[0][1]).toEqual({ ids: ['9', '5'] });
+
+    catalog.mockReturnValue(
+      of({ id: '42', statusChangedById: '9', createdById: '9' }) as never,
+    );
+    await expect(controller.get('42')).resolves.toEqual({
+      id: '42',
+      statusChangedById: '9',
+      createdById: '9',
+      statusChangedBy: 'Nodira Karimova',
+      createdByName: 'Nodira Karimova',
+    });
+  });
+
+  it('BE-25: identity javob bermasa — ism null, ro‘yxat va karta baribir qaytadi; omborchiga ism yo‘q', async () => {
+    const { controller, catalog, identity } = setup();
+    identity.mockImplementation((() =>
+      throwError(() => new Error('identity yo‘q'))) as never);
+    catalog.mockReturnValue(
+      of({ id: '42', statusChangedById: '9', createdById: '5' }) as never,
+    );
+    await expect(controller.get('42')).resolves.toMatchObject({
+      id: '42',
+      statusChangedBy: null,
+      createdByName: null,
+    });
+    catalog.mockReturnValue(
+      of({
+        items: [{ id: '42', name: 'Choynak', statusChangedById: '9' }],
+        unavailable: [],
+      }) as never,
+    );
+    const warehouse = (await controller.list(
+      {} as never,
+      {
+        sub: '8',
+        role: Role.WAREHOUSE,
+      } as never,
+    )) as { items: Array<Record<string, unknown>> };
+    expect(warehouse.items[0]).not.toHaveProperty('statusChangedBy');
+    expect(warehouse.items[0]).not.toHaveProperty('statusChangedById');
   });
 
   it('BE-25 (FE-25): catalog 409 (sotuvda, qoldiq bor) — audit yozilmaydi', async () => {

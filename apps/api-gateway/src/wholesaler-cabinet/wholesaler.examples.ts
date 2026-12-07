@@ -1,4 +1,9 @@
-import { ProductStatus } from '@app/common';
+import {
+  DeliveryDisplayMode,
+  ProductStatus,
+  Role,
+  WholesalerProductCounts,
+} from '@app/common';
 import { ADMIN_PRODUCTS_PAGE_EXAMPLE } from '../admin/admin-m1.examples';
 
 /**
@@ -18,6 +23,10 @@ const {
   ...ADMIN_PRODUCT_ROW
 } = ADMIN_PRODUCTS_PAGE_EXAMPLE.items[0];
 
+/**
+ * BE-25 (FE-23 §4, §7): holat vaqtlari, kim kiritgani (faqat rol — xodim ID si va ismi yo‘q), mijoz narxi (admin
+ * ro‘yxatidagi `listPrice` bilan bir xil) va sotuvchi qo‘ya oladigan eng yuqori narx (joriy tasdiq bo‘lmasa — null).
+ */
 export const WHOLESALER_PRODUCT_EXAMPLE = {
   ...ADMIN_PRODUCT_ROW,
   status: ProductStatus.PENDING_REVIEW,
@@ -31,7 +40,28 @@ export const WHOLESALER_PRODUCT_EXAMPLE = {
   affiliateFee: null,
   approvedPrice: null,
   priceStatus: null,
+  submittedAt: ADMIN_PRODUCT_ROW.createdAt,
+  statusChangedAt: ADMIN_PRODUCT_ROW.createdAt,
+  createdByRole: Role.WHOLESALER,
   updatedAt: ADMIN_PRODUCT_ROW.createdAt,
+  // tasdiqlanmagan — tavsiya narx (`recommended: true`)
+  listPrice: {
+    customer: 251000,
+    recommended: true,
+    delivery: 30000,
+    deliveryMode: DeliveryDisplayMode.PARTIAL,
+  },
+  maxSalePrice: null,
+};
+
+export const WHOLESALER_PRODUCT_COUNTS_EXAMPLE: WholesalerProductCounts = {
+  ALL: 1,
+  PENDING_REVIEW: 1,
+  ACTIVE: 0,
+  REJECTED: 0,
+  BLOCKED: 0,
+  DRAFT: 0,
+  ARCHIVED: 0,
 };
 
 export const WHOLESALER_PRODUCTS_PAGE_EXAMPLE = {
@@ -40,4 +70,5 @@ export const WHOLESALER_PRODUCTS_PAGE_EXAMPLE = {
   page: 1,
   limit: 20,
   totalPages: 1,
+  counts: WHOLESALER_PRODUCT_COUNTS_EXAMPLE,
 };

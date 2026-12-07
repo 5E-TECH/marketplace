@@ -5,11 +5,21 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { of, throwError } from 'rxjs';
-import { Role, ShopStatus } from '@app/common';
+import {
+  Role,
+  ShopStatus,
+  WHOLESALER_CABINET_RPC,
+  WholesalerProductTab,
+} from '@app/common';
 import { safeFileName, SignedFilesController } from './signed-files.controller';
 import { SignedLinkService } from './signed-link';
 import { WholesalerCabinetController } from './wholesaler-cabinet.controller';
+import { WholesalerProductsController } from './wholesaler-products.controller';
 import { WholesalerShipmentsController } from './wholesaler-shipments.controller';
+import {
+  WHOLESALER_PRODUCT_EXAMPLE,
+  WHOLESALER_PRODUCTS_PAGE_EXAMPLE,
+} from './wholesaler.examples';
 
 const links = () =>
   new SignedLinkService(
@@ -570,5 +580,70 @@ describe('BE-30 panel (QA 2026-11-23): «sotilgan» moliyadan', () => {
       { cmd: 'inventory.wholesaler.summary' },
       { wholesalerId: '15', variants, sold },
     );
+  });
+});
+
+describe('BE-25 (FE-23 §4, §7): optovik mahsulotlar ro‘yxati va kartasi', () => {
+  const make = (reply: unknown) => {
+    const catalog = { send: jest.fn(() => of(reply)) };
+    return {
+      catalog,
+      controller: new WholesalerProductsController(
+        catalog as never,
+        { send: jest.fn() } as never,
+      ),
+    };
+  };
+
+  it('filtrlar catalogga o‘zgarmay, optovik — JWT dan; sahifa (counts, listPrice, maxSalePrice) o‘zgarmay qaytadi', async () => {
+    const { catalog, controller } = make(WHOLESALER_PRODUCTS_PAGE_EXAMPLE);
+    const query = {
+      status: WholesalerProductTab.ACTIVE,
+      q: 'termos',
+      categoryId: '3',
+      page: 1,
+      limit: 100,
+    };
+    await expect(controller.list(query, user)).resolves.toEqual(
+      WHOLESALER_PRODUCTS_PAGE_EXAMPLE,
+    );
+    expect(catalog.send).toHaveBeenCalledWith(
+      { cmd: WHOLESALER_CABINET_RPC.PRODUCT_LIST },
+      { ownerUserId: '501', query },
+    );
+  });
+
+  it('karta: optovik JWT dan; boshqa optovik mahsuloti — catalog 403 o‘zgarmay', async () => {
+    const { catalog, controller } = make(WHOLESALER_PRODUCT_EXAMPLE);
+    await controller.get('42', user);
+    expect(catalog.send).toHaveBeenCalledWith(
+      { cmd: WHOLESALER_CABINET_RPC.PRODUCT_GET },
+      { ownerUserId: '501', productId: '42' },
+    );
+    catalog.send.mockReturnValue(
+      throwError(() => new ForbiddenException('Boshqa optovikning mahsuloti')),
+    );
+    await expect(controller.get('43', user)).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+
+  it('Swagger misoli shartnomaga mos: hamma yorliq soni, narx maydonlari, xodim ID si yo‘q', () => {
+    expect(Object.keys(WHOLESALER_PRODUCTS_PAGE_EXAMPLE.counts).sort()).toEqual(
+      ['ALL', ...Object.values(WholesalerProductTab)].sort(),
+    );
+    expect(WHOLESALER_PRODUCT_EXAMPLE).toMatchObject({
+      listPrice: expect.objectContaining({ recommended: true }),
+      maxSalePrice: null,
+      createdByRole: Role.WHOLESALER,
+    });
+    for (const key of [
+      'statusChangedById',
+      'createdById',
+      'statusChangedBy',
+      'createdByName',
+      'marketTotal',
+    ])
+      expect(WHOLESALER_PRODUCT_EXAMPLE).not.toHaveProperty(key);
   });
 });

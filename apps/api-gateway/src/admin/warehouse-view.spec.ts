@@ -137,9 +137,17 @@ describe('Omborchi ko‘rinishi: optoviklar va mahsulotlar', () => {
       { query, extras: false },
     );
     expect(lead.send).not.toHaveBeenCalled();
+    // BE-25 (FE-12 §1): adminga — kim o‘zgartirgani va kiritgani (ID yo‘q — null)
     await expect(controller.list(query, user(Role.ADMIN))).resolves.toEqual({
       ...page,
-      items: [{ ...product, results: null }],
+      items: [
+        {
+          ...product,
+          results: null,
+          statusChangedBy: null,
+          createdByName: null,
+        },
+      ],
       unavailable: [],
     });
     expect(send).toHaveBeenLastCalledWith(

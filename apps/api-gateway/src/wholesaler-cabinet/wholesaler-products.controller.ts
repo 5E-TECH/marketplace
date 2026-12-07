@@ -136,10 +136,23 @@ export class WholesalerProductsController {
   @Get()
   @ApiOperation({
     summary: 'O‘z mahsulotlarim (holat va admin izohi bilan)',
+    description:
+      'BE-25 (FE-23 §4): `status` — kabinet yorlig‘i (`ACTIVE` — sotuvda va qoldig‘i tugagan; `BLOCKED` — admin ' +
+      'to‘xtatgan, arxivdan tashqari; boshqalari to‘xtatilmagan), berilmasa — arxivsiz hammasi [taklif]; `q` — nomi, ' +
+      'shtrix-kod (aniq) yoki SKU; `categoryId` — aynan shu kategoriya.',
   })
   @ApiOkResponse({
-    description: 'Yangisi tepada; rad etilganda sababi `moderationNote` da',
+    description:
+      'Yangisi tepada; rad etilganda sababi `moderationNote` da, to‘xtatilganda — `blockReason`. BE-25: `counts` — ' +
+      'yorliqlar soni `q` va `categoryId` bo‘yicha (yorliqsiz), har kalit doim bor, `ALL` — arxivsiz. Qatorda ' +
+      '`submittedAt`, `statusChangedAt`, `createdByRole` (kim kiritgani — faqat rol), `listPrice` (admin ro‘yxatidagi ' +
+      'bilan bir xil) va `maxSalePrice` (sotuvchi qo‘ya oladigan eng yuqori narx; joriy tasdiq bo‘lmasa — null); narxni ' +
+      'hisoblab bo‘lmasa — null, ro‘yxat baribir qaytadi',
     schema: { example: WHOLESALER_PRODUCTS_PAGE_EXAMPLE },
+  })
+  @ApiBadRequestResponse({
+    description:
+      '`status` yorliqlardan biri emas, `q` 255 belgidan uzun, `categoryId` musbat son emas — `details` bilan',
   })
   list(
     @Query() query: WholesalerProductsQueryDto,
@@ -186,7 +199,12 @@ export class WholesalerProductsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Mahsulot kartasi' })
+  @ApiOperation({
+    summary: 'Mahsulot kartasi',
+    description:
+      'BE-25 (FE-23 §4, §7): ro‘yxat qatori bilan bir xil — `listPrice`, `maxSalePrice` («Sotuvchi … so‘mgacha ' +
+      'oshirishi mumkin»), holat vaqtlari va `createdByRole`',
+  })
   @ApiOkResponse({ schema: { example: WHOLESALER_PRODUCT_EXAMPLE } })
   @ApiForbiddenResponse({ description: 'Boshqa optovikning mahsuloti' })
   @ApiNotFoundResponse({ description: 'Mahsulot topilmadi' })

@@ -4,7 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { ProductStatus, ShopStatus } from '@app/common';
+import { ProductStatus, Role, ShopStatus } from '@app/common';
 import { of } from 'rxjs';
 import { ProductService } from './product.service';
 
@@ -29,6 +29,15 @@ describe('ProductService', () => {
       save: jest.fn(async (value) => ({ id: value.id ?? '10', ...value })),
       createQueryBuilder: jest.fn(),
     };
+    // BE-25: admin amallari mahsulotni `select: false` ustunlar (kim o‘zgartirgani, kiritgani) bilan query builder
+    // orqali o‘qiydi — mock findOne natijasini beradi (ro‘yxat testlari o‘z builder ini qo‘yadi)
+    productRepo.createQueryBuilder.mockImplementation(() => {
+      const qb: Record<string, unknown> = {};
+      for (const method of ['leftJoinAndSelect', 'addSelect', 'where'])
+        qb[method] = () => qb;
+      qb.getOne = () => productRepo.findOne();
+      return qb;
+    });
     shopRepo = { findOne: jest.fn(), createQueryBuilder: jest.fn() };
     // Optovik rekvizitlari `select: false` — servis ularni query builder bilan o‘qiydi; mock findOne natijasini beradi
     shopRepo.createQueryBuilder.mockImplementation(() => {
@@ -284,6 +293,40 @@ describe('ProductService', () => {
     );
   });
 
+  it('BE-25 (FE-23 §4, FE-25 §9): yaratishda yuborilgan va holat vaqti, kim kiritgani (rol JWT dan); noma’lum rol yoki ID — null', async () => {
+    shopRepo.findOne.mockResolvedValue({
+      id: '9',
+      ownerUserId: null,
+      name: 'Gadget Trade',
+      isDeleted: false,
+      ...CONTRACT,
+    });
+    productRepo.findOne.mockResolvedValue(null);
+    const dto = {
+      wholesalerId: '9',
+      name: 'Telefon',
+      imageUrl: 'https://cdn.example.com/telefon.jpg',
+      ...PHYS,
+    };
+    const created = await service.adminCreate('9', dto, {
+      id: '7',
+      role: Role.SUPERADMIN,
+    });
+    expect(created).toMatchObject({
+      createdById: '7',
+      createdByRole: Role.SUPERADMIN,
+      statusChangedById: null,
+    });
+    expect(created.submittedAt).toBeInstanceOf(Date);
+    expect(created.statusChangedAt).toEqual(created.submittedAt);
+
+    const unknown = await service.adminCreate('9', dto, {
+      id: 'abc',
+      role: 'ROOT',
+    });
+    expect(unknown).toMatchObject({ createdById: null, createdByRole: null });
+  });
+
   describe('BE-07: moderatsiya', () => {
     const pending = (over: Record<string, unknown> = {}) => ({
       id: '10',
@@ -315,10 +358,13 @@ describe('ProductService', () => {
 
     it('TC2: tasdiq — ACTIVE, qidiruvga chiqadi', async () => {
       productRepo.findOne.mockResolvedValue(pending());
-      const saved = await service.adminApprove('10');
+      const saved = await service.adminApprove('10', '3');
       expect(saved).toMatchObject({
         status: ProductStatus.ACTIVE,
         moderationNote: null,
+        // BE-25: holat tarixi — kim va qachon
+        statusChangedById: '3',
+        statusChangedAt: expect.any(Date),
       });
       expect(searchClient.emit).toHaveBeenCalledWith(
         'catalog.product.changed',
@@ -460,10 +506,12 @@ describe('ProductService', () => {
 
     it('rad — REJECTED, sabab saqlanadi, qidiruvdan chiqadi', async () => {
       productRepo.findOne.mockResolvedValue(pending());
-      const saved = await service.adminReject('10', '  Rasm sifatsiz  ');
+      const saved = await service.adminReject('10', '  Rasm sifatsiz  ', '3');
       expect(saved).toMatchObject({
         status: ProductStatus.REJECTED,
         moderationNote: 'Rasm sifatsiz',
+        statusChangedById: '3',
+        statusChangedAt: expect.any(Date),
       });
       expect(searchClient.emit).toHaveBeenCalledWith(
         'catalog.product.changed',
@@ -486,6 +534,24 @@ describe('ProductService', () => {
         affiliateFee: 65000,
         status: ProductStatus.PENDING_REVIEW,
       });
+      // BE-25: oddiy tahrir holat tarixini yozmaydi
+      expect(saved).not.toHaveProperty('statusChangedAt');
+      expect(saved).not.toHaveProperty('statusChangedById');
+    });
+
+    it('BE-25: 409 bo‘lgan amal holat tarixini yozmaydi; noto‘g‘ri ID — 404 (bazaga bormaydi)', async () => {
+      productRepo.findOne.mockResolvedValue(
+        pending({ status: ProductStatus.ACTIVE }),
+      );
+      await expect(service.adminApprove('10', '3')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(productRepo.save).not.toHaveBeenCalled();
+      productRepo.findOne.mockClear();
+      await expect(service.adminApprove('abc')).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(productRepo.findOne).not.toHaveBeenCalled();
     });
   });
 
@@ -531,8 +597,11 @@ describe('ProductService', () => {
     };
     productRepo.findOne.mockResolvedValue(product);
 
-    await expect(service.adminSuspend('10')).resolves.toMatchObject({
+    await expect(service.adminSuspend('10', '3')).resolves.toMatchObject({
       isBlocked: true,
+      // BE-25: to‘xtatish ham holat o‘zgarishi — kim va qachon
+      statusChangedById: '3',
+      statusChangedAt: expect.any(Date),
     });
     expect(searchClient.emit).toHaveBeenCalledWith(
       'catalog.product.changed',
@@ -553,8 +622,12 @@ describe('ProductService', () => {
     productRepo.findOne.mockResolvedValue(product);
 
     await expect(
-      service.adminHide('10', 'Rasm qoidalarga zid'),
-    ).resolves.toMatchObject({ isBlocked: true });
+      service.adminHide('10', 'Rasm qoidalarga zid', '3'),
+    ).resolves.toMatchObject({
+      isBlocked: true,
+      statusChangedById: '3',
+      statusChangedAt: expect.any(Date),
+    });
     expect(searchClient.emit).toHaveBeenCalledWith(
       'catalog.product.changed',
       expect.objectContaining({ productId: '10', active: false }),
@@ -585,8 +658,11 @@ describe('ProductService', () => {
       isDeleted: false,
     });
 
+    // tizim (admin ID siz) — kim null, vaqt yoziladi
     await expect(service.adminReactivate('10')).resolves.toMatchObject({
       isBlocked: false,
+      statusChangedById: null,
+      statusChangedAt: expect.any(Date),
     });
     expect(searchClient.emit).toHaveBeenCalledWith(
       'catalog.product.changed',
