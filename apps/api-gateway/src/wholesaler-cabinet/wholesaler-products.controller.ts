@@ -138,7 +138,7 @@ export class WholesalerProductsController {
     summary: 'O‘z mahsulotlarim (holat va admin izohi bilan)',
     description:
       'BE-25 (FE-23 §4): `status` — kabinet yorlig‘i (`ACTIVE` — sotuvda va qoldig‘i tugagan; `BLOCKED` — admin ' +
-      'to‘xtatgan, arxivdan tashqari; boshqalari to‘xtatilmagan), berilmasa — arxivsiz hammasi [taklif]; `q` — nomi, ' +
+      'to‘xtatgan, arxivdan tashqari; boshqalari to‘xtatilmagan), berilmasa — hammasi, arxiv ham (avvalgidek); `q` — nomi, ' +
       'shtrix-kod (aniq) yoki SKU; `categoryId` — aynan shu kategoriya.',
   })
   @ApiOkResponse({

@@ -391,7 +391,7 @@ export class WholesalerCabinetService {
 
   /**
    * BE-25 (FE-23 §4): filtrlar — yorliq (`status`), qidiruv (`q`: nom, shtrix-kod, SKU), kategoriya (aynan). Yorliq
-   * berilmasa — arxivsiz [taklif: kabinet arxivni ko‘rsatmaydi]. `counts` — `q` va kategoriya bo‘yicha, yorliqsiz
+   * berilmasa — avvalgidek hammasi, arxiv ham (frontend nom manbasi). `counts` — `q` va kategoriya bo‘yicha, yorliqsiz
    * (postavkalar ro‘yxati kabi); har kalit doim bor. Qatorda mijoz narxi va eng yuqori narx: sozlama bitta so‘rovda
    * o‘qiladi, hisoblab bo‘lmasa — null (ro‘yxat yiqilmaydi).
    */
@@ -404,12 +404,10 @@ export class WholesalerCabinetService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const listed = this.productQuery(shop, filter);
+    // `status` siz — avvalgidek hamma mahsulot, arxiv ham: frontend `dev` shu ro‘yxatdan nom va rasm oladi
+    // (sertifikatlar, qoldiq sahifasi); «Hammasi» yorlig‘i soni (`counts.ALL`) arxivsiz.
     if (filter.tab)
       listed.andWhere(`(${PRODUCT_TAB_SQL}) = :tab`, { tab: filter.tab });
-    else
-      listed.andWhere('product.status <> :archived', {
-        archived: ProductStatus.ARCHIVED,
-      });
     const [[items, total], counts] = await Promise.all([
       listed
         .orderBy('product.id', 'DESC')

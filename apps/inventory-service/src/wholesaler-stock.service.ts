@@ -387,7 +387,8 @@ export class WholesalerStockService {
       `SELECT s.variant_id::text AS "variantId",
               s.quantity_on_hand - COALESCE((
                 SELECT SUM(l.quantity) FROM inventory.stock_lot l
-                 WHERE l.variant_id = s.variant_id AND l.warehouse_id = s.warehouse_id), 0) AS free
+                 WHERE l.variant_id = s.variant_id AND l.warehouse_id = s.warehouse_id
+                   AND l.quantity > 0), 0) AS free
          FROM inventory.stock s
         WHERE s.variant_id = ANY($1::bigint[])
           AND s.warehouse_id = (SELECT w.id FROM inventory.warehouse w

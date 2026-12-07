@@ -54,6 +54,9 @@ export function markStatusChanged(
 ): void {
   product.statusChangedAt = at;
   product.statusChangedById = userIdOrNull(actorId);
+  // `updated_at` ham shu vaqt: aks holda DB soati (BEGIN) JS soatidan keyin bo‘lib, frontend «holatdan keyin
+  // tahrirlangan» deb o‘ylaydi (admin kartasi `updatedAt > statusChangedAt`).
+  product.updatedAt = at;
 }
 
 /** Admin ro‘yxati va kartasi: kim o‘zgartirgani va kiritgani (`select: false` ustunlar) — gateway ismga aylantiradi. */

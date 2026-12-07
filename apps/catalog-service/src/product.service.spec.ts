@@ -513,6 +513,8 @@ describe('ProductService', () => {
         statusChangedById: '3',
         statusChangedAt: expect.any(Date),
       });
+      // updated_at ham o‘sha vaqt — admin kartasi «holatdan keyin tahrirlangan» deb o‘ylamaydi
+      expect(saved.updatedAt).toEqual(saved.statusChangedAt);
       expect(searchClient.emit).toHaveBeenCalledWith(
         'catalog.product.changed',
         expect.objectContaining({ productId: '10', active: false }),

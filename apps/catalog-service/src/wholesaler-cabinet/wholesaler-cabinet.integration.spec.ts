@@ -1015,10 +1015,12 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     const ids = async (query: Record<string, unknown>, owner = '7301') =>
       (await cabinet.listProducts(owner, query)).items.map((p) => String(p.id));
 
-    // yorliqsiz — arxivsiz hammasi, yangisi tepada; sonlar har kalit bilan
+    // yorliqsiz — avvalgidek hammasi, arxiv ham (frontend shu ro‘yxatdan nom oladi), yangisi tepada;
+    // «Hammasi» soni (counts.ALL) — arxivsiz; sonlar har kalit bilan
     const all = await cabinet.listProducts('7301');
     expect(all.items.map((p) => String(p.id))).toEqual([
       percent,
+      archived,
       blockedPending,
       blockedActive,
       draft,
@@ -1027,7 +1029,7 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
       active,
       pending,
     ]);
-    expect(all).toMatchObject({ total: 8, page: 1, limit: 20, totalPages: 1 });
+    expect(all).toMatchObject({ total: 9, page: 1, limit: 20, totalPages: 1 });
     expect(all.counts).toEqual({
       ALL: 8,
       PENDING_REVIEW: 2,
@@ -1068,6 +1070,7 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     // qidiruv: nom (qismi, katta-kichik harf), sonlar ham shu bo‘yicha
     const termos = await cabinet.listProducts('7301', { q: '  TERMOS ' });
     expect(termos.items.map((p) => String(p.id))).toEqual([
+      archived,
       draft,
       outOfStock,
       pending,
@@ -1092,7 +1095,7 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     expect(await ids({ q: '4780000000017' })).toEqual([rejected]);
     expect(await ids({ q: '478000' })).toEqual([]);
     // bo‘sh qidiruv — filtrsiz
-    expect((await cabinet.listProducts('7301', { q: '   ' })).total).toBe(8);
+    expect((await cabinet.listProducts('7301', { q: '   ' })).total).toBe(9);
 
     // kategoriya — aynan; yorliq bilan birga
     const inA = await cabinet.listProducts('7301', { categoryId: catA });
@@ -1116,15 +1119,15 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     // sahifalash
     const second = await cabinet.listProducts('7301', { page: 2, limit: 3 });
     expect(second).toMatchObject({
-      total: 8,
+      total: 9,
       page: 2,
       limit: 3,
       totalPages: 3,
     });
     expect(second.items.map((p) => String(p.id))).toEqual([
+      blockedActive,
       draft,
       rejected,
-      outOfStock,
     ]);
 
     // boshqa optovik: o‘z mahsuloti, sonlari alohida

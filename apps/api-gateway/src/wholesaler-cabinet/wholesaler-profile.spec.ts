@@ -131,6 +131,27 @@ describe('BE-25 (FE-23 §1): optovik kabineti profili — kabinet ma’lumoti, x
     expect(callsOf(identity, 'identity.user.names')).toEqual([]);
   });
 
+  it('o‘zi ro‘yxatdan o‘tgan (taklifsiz, `invitedAt: null`) — kabinet javobida `cabinet: null` (frontend `dev` invitedAt ni sana deb o‘qiydi)', async () => {
+    const { controller } = make(
+      record('15', { ownerUserId: '501' }),
+      identityMock({
+        'identity.wholesaler.cabinet-info': (data: {
+          items: Array<{ wholesalerId: string; userId: string }>;
+        }) =>
+          of(
+            data.items.map((item) => ({
+              ...cabinetRow(item.wholesalerId, item.userId),
+              invitedAt: null,
+            })),
+          ),
+      }),
+    );
+    await expect(controller.profile(wholesalerUser)).resolves.toMatchObject({
+      id: '15',
+      cabinet: null,
+    });
+  });
+
   it('identity xatosi — profil baribir ochiladi, `cabinet: null`; yozuv yo‘q — 404 o‘zgarmaydi', async () => {
     const failing = make(
       record('15', { ownerUserId: '501' }),

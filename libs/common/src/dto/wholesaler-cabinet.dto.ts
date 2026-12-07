@@ -407,7 +407,7 @@ export class WholesalerProductsQueryDto {
     enum: WholesalerProductTab,
     description:
       'BE-25 (FE-23 §4): yorliq. `ACTIVE` — sotuvda va qoldig‘i tugagan (to‘xtatilmagan); `BLOCKED` — admin ' +
-      'to‘xtatgan (arxivdan tashqari); qolganlari — o‘sha holat, to‘xtatilmagan. Berilmasa — arxivsiz hammasi [taklif]',
+      'to‘xtatgan (arxivdan tashqari); qolganlari — o‘sha holat, to‘xtatilmagan. Berilmasa — hammasi, arxiv ham (avvalgidek; «Hammasi» soni `counts.ALL` — arxivsiz)',
   })
   @IsOptional()
   @IsEnum(WholesalerProductTab, {

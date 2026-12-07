@@ -372,6 +372,8 @@ describeWithPostgres(
           { variantId: '863', sellable: 0, defective: 1 },
           { variantId: '899', sellable: 0, defective: 1 },
         ],
+        // izoh posilka bo‘yicha bitta — boshqa optovik tovari haqida ham
+        comment: 'Zaryadlovchi qutisi ezilgan',
         actorId: '61',
       });
       // faqat boshqa optovik braki
@@ -402,6 +404,8 @@ describeWithPostgres(
         ['RETURN', '62', 1, null, 'L-8201', 'BA-008201'],
         ['RECEIVING', '61', 2, shipment.number, null, null],
       ]);
+      // aralash buyurtma izohi optovikka chiqmaydi (o‘zganing tovari haqida bo‘lishi mumkin)
+      expect(items[0].comment).toBeNull();
       expect(items[1]).toMatchObject({
         id: expect.stringMatching(/^RET-\d+$/),
         productName: 'Mahsulot 62',
@@ -442,6 +446,7 @@ describeWithPostgres(
       expect(text).toContain('Elchi posilkasi: 1251177');
       expect(text).toContain('1.  Mahsulot 63 | SKU-63 | 1 | Brak');
       expect(text).not.toContain('Mahsulot 99');
+      expect(text).not.toContain('Zaryadlovchi qutisi ezilgan');
       expect(text).toContain('Brak akti BA-008301 · 1 / 1 bet');
       // ombor (xodim) akti o‘zgarmagan — hamma qator
       const full = inspectPdf(
@@ -452,6 +457,15 @@ describeWithPostgres(
       ).text;
       expect(full).toContain('Brak akti — buyurtma 8301');
       expect(full).toContain('Mahsulot 99');
+      expect(full).toContain('Izoh: Zaryadlovchi qutisi ezilgan');
+      // faqat o‘z tovari bo‘lgan buyurtma — izoh kabinet aktida ham bor
+      const ownOnly = inspectPdf(
+        Buffer.from(
+          (await returns.defectActPdf({ orderRef: '8201', variantIds })).base64,
+          'base64',
+        ),
+      ).text;
+      expect(ownOnly).toContain('Izoh: Qadog‘i ezilgan');
       // optovikning brak qatori yo‘q yoki saralash yo‘q — 404 (borligi oshkor qilinmaydi)
       await expect(
         returns.defectActPdf({ orderRef: '8302', variantIds }),
@@ -562,6 +576,59 @@ describeWithPostgres(
           ],
         },
       });
+    });
+
+    it('§8: bir mahsulotda muddatli partiya va muddatsiz qator — muddatsiz qoldiq = ombor − partiyalar; Σ onHand = ombor qoldig‘i', async () => {
+      // 41: muddatli 6 (200 kun) + muddatsiz 3; chiqim 4 — FEFO partiyadan (6 → 2), muddatsiz 3 qoladi
+      const lotted = await receive({ '41': [6, 6, 0, inDays(200)] });
+      const plain = await receive({ '41': [3, 3, 0] });
+      await ship('8401', [{ variantId: '841', quantity: 4 }]);
+      // 40: sotuvdan chiqqan partiya 6 (50 kun) + muddatsiz 3; chiqim 3 — chiqqan partiyadan olinmaydi, muddatsizdan
+      const withdrawn = await receive({ '40': [6, 6, 0, inDays(50)] });
+      const plain40 = await receive({ '40': [3, 3, 0] });
+      await ship('8402', [{ variantId: '840', quantity: 3 }]);
+
+      const byLine = async (productId: string) =>
+        new Map(
+          (await stock.lots({ wholesalerId: W, productId })).items.map(
+            (item) => [item.shipmentId, item],
+          ),
+        );
+      const onHand = async (variantId: string) =>
+        Number(
+          (
+            await ds.query(
+              `SELECT quantity_on_hand FROM inventory.stock WHERE variant_id = $1`,
+              [variantId],
+            )
+          )[0].quantity_on_hand,
+        );
+
+      const p41 = await byLine('41');
+      expect(p41.get(lotted.id)).toMatchObject({
+        onHand: 2,
+        status: WholesalerLotStatus.ON_SALE,
+      });
+      expect(p41.get(plain.id)).toMatchObject({
+        onHand: 3,
+        status: WholesalerLotStatus.ON_SALE,
+      });
+      expect([...p41.values()].reduce((sum, lot) => sum + lot.onHand, 0)).toBe(
+        await onHand('841'),
+      );
+
+      const p40 = await byLine('40');
+      expect(p40.get(withdrawn.id)).toMatchObject({
+        onHand: 6,
+        status: WholesalerLotStatus.WITHDRAWN,
+      });
+      expect(p40.get(plain40.id)).toMatchObject({
+        onHand: 0,
+        status: WholesalerLotStatus.EMPTY,
+      });
+      expect([...p40.values()].reduce((sum, lot) => sum + lot.onHand, 0)).toBe(
+        await onHand('840'),
+      );
     });
   },
 );

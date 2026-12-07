@@ -267,6 +267,14 @@ export class WholesalerStockDefectDto {
   comment: string | null;
 }
 
+/** FE-23 §9 `returnAct` shakli — OMB-6 (ega savoli 82, M2) qurilganda to‘ldiriladi; hozir doim null. */
+export class WholesalerStockReturnActDto {
+  @ApiProperty({ example: 'OT-000001' }) id: string;
+  @ApiProperty({ example: 'OT-000001' }) number: string;
+  @ApiProperty({ example: '2026-12-07T09:00:00.000Z' }) readyAt: string;
+  @ApiProperty({ example: 4 }) quantity: number;
+}
+
 export class WholesalerStockDefectsDto {
   @ApiProperty({
     type: [WholesalerStockDefectDto],
@@ -277,12 +285,12 @@ export class WholesalerStockDefectsDto {
 
   @ApiProperty({
     nullable: true,
-    type: Object,
+    type: WholesalerStockReturnActDto,
     example: null,
     description:
       'Brakni optovikka topshirish akti (OT-…) — hozir doim null: OMB-6 M2 da (ega savoli 82)',
   })
-  returnAct: null;
+  returnAct: WholesalerStockReturnActDto | null;
 }
 
 export class WholesalerStockReturningDto {

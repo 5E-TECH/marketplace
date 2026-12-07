@@ -204,11 +204,16 @@ export class WholesalerAttentionService {
       >,
       variants.size
         ? (this.dataSource.query(
-            `SELECT id::text, order_ref::text AS "orderRef", variant_id::text AS "variantId",
-                    defective_qty AS qty, inspected_at AS at, comment
-               FROM inventory.return_inspection
-              WHERE defective_qty > 0 AND variant_id = ANY($1::bigint[])
-              ORDER BY inspected_at DESC, id DESC
+            // izoh posilka bo‘yicha bitta — buyurtmada boshqa optovik tovari bo‘lsa, ko‘rsatilmaydi
+            `SELECT r.id::text, r.order_ref::text AS "orderRef", r.variant_id::text AS "variantId",
+                    r.defective_qty AS qty, r.inspected_at AS at,
+                    CASE WHEN EXISTS (SELECT 1 FROM inventory.return_inspection o
+                                       WHERE o.order_ref = r.order_ref
+                                         AND o.variant_id <> ALL($1::bigint[]))
+                         THEN NULL ELSE r.comment END AS comment
+               FROM inventory.return_inspection r
+              WHERE r.defective_qty > 0 AND r.variant_id = ANY($1::bigint[])
+              ORDER BY r.inspected_at DESC, r.id DESC
               LIMIT $2`,
             [[...variants.keys()], WHOLESALER_DEFECTS_LIMIT],
           ) as Promise<

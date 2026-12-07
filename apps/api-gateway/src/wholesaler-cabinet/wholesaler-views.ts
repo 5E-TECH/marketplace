@@ -86,6 +86,10 @@ const cabinetOf = (
 /**
  * Optovik kabineti javobi (`GET/POST /wholesaler/profile`, `POST /wholesaler/contract/accept`): kabinet bilan; holatni
  * kim o‘zgartirgani — doim null (optovik xodim ismini ham, ID sini ham ko‘rmaydi).
+ *
+ * `cabinet` faqat admin taklif qilgan optovikka (`invitedAt` bor) qaytadi: frontend `dev` (AccessSection) `invitedAt`
+ * ni doim sana deb o‘qiydi — o‘zi ro‘yxatdan o‘tganda null kelsa sahifa yiqiladi. Frontend `cabinet?.invitedAt` ni
+ * tekshirgach bu shart olib tashlanadi. Admin ko‘rinishida `cabinet` to‘liq (u null ni ko‘taradi).
  */
 export async function cabinetProfile(
   identity: ClientProxy,
@@ -93,7 +97,12 @@ export async function cabinetProfile(
 ): Promise<WholesalerDto> {
   const { statusChangedById: _id, ...rest } = profile;
   const cabinets = await cabinetsOf(identity, [rest]);
-  return { ...rest, statusChangedBy: null, cabinet: cabinetOf(cabinets, rest) };
+  const cabinet = cabinetOf(cabinets, rest);
+  return {
+    ...rest,
+    statusChangedBy: null,
+    cabinet: cabinet?.invitedAt ? cabinet : null,
+  };
 }
 
 /**

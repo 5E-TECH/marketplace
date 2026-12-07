@@ -292,7 +292,13 @@ export class ReturnInspectionService {
         `${index + 1}.  ${detail?.productName ?? `variant ${item.variantId}`} | ${detail?.sku ?? '—'} | ${item.defective} | Brak`,
       );
     });
-    if (inspection.comment) doc.moveDown().text(`Izoh: ${inspection.comment}`);
+    // Izoh posilka bo‘yicha bitta: buyurtmada boshqa optovik tovari ham bo‘lsa, kabinet aktida chiqmaydi (o‘zganing
+    // tovari haqida yozilgan bo‘lishi mumkin).
+    const commentVisible =
+      !scoped ||
+      inspection.items.every((item) => own.has(String(item.variantId)));
+    if (inspection.comment && commentVisible)
+      doc.moveDown().text(`Izoh: ${inspection.comment}`);
     keepTogether(doc, 90);
     doc
       .moveDown(2)
