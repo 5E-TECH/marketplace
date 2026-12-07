@@ -1,10 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
-import { INBOUND_DISPUTE_FILE_KEY } from '@app/common';
+import { INBOUND_DISPUTE_FILE_KEY, signatureMatches } from '@app/common';
 import {
   documentName,
   photoType,
   PrivateFileService,
-  signatureMatches,
 } from './private-file.service';
 
 const config = {

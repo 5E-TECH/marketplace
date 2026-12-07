@@ -29,9 +29,6 @@ import {
   StoredReturnPhoto,
 } from '@app/common';
 
-/** Bosh baytlar qoidasi `@app/common` da (gateway ham saqlashdan oldin tekshiradi); eski import yo‘li saqlanadi. */
-export { signatureMatches } from '@app/common';
-
 /** Yopiq yuklamalar papkasi — tasdiqlanmagani 1 kunda o‘chadi (lifecycle — CreativeFileService). */
 export const PRIVATE_UPLOAD_FOLDER = 'private-uploads';
 /** Yopiq hujjatlar — bucket siyosatida ochiq emas (ochiq faqat products, banners, creatives). */
