@@ -1,8 +1,10 @@
 import {
   DeliveryDisplayMode,
+  InboundDisputeStatus,
   LotReturnRequestStatus,
   ProductStatus,
   Role,
+  ShipmentDisputeDto,
   WholesalerBankChangeViewDto,
   WholesalerChangeCancelResultDto,
   WholesalerChangeChallengeDto,
@@ -453,4 +455,53 @@ export const WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE: WholesalerChangeChalleng
 export const WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE: WholesalerPhoneChangeResultDto =
   {
     phone: '+998935554433',
+  };
+
+/**
+ * BE-25 13-tur (FE-23 §6.5): `POST /wholesaler/shipments/{id}/disputes` — 201, kabinet ko‘rinishida: `createdBy`,
+ * `createdByName` — null, fayllar yuklangan tartibda (nom — tozalangan, kengaytma tarkibdan aniqlangan turdan), javob
+ * hali yo‘q. Kartada (`GET /wholesaler/shipments/{id}` → `dispute`) ham shu shakl.
+ */
+export const WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE: ShipmentDisputeDto = {
+  id: '12',
+  number: 'E-000012',
+  status: InboundDisputeStatus.OPEN,
+  text: 'Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan.',
+  createdAt: new Date('2027-01-15T06:20:00.000Z'),
+  createdBy: null,
+  createdByName: null,
+  attachments: [
+    { id: '31', name: 'qopqoq.jpg', contentType: 'image/jpeg', size: 245678 },
+    {
+      id: '32',
+      name: 'yuk-xati.pdf',
+      contentType: 'application/pdf',
+      size: 482113,
+    },
+  ],
+  answer: null,
+};
+
+/**
+ * BE-25 13-tur (FE-23 §6.5): kartadagi javob berilgan e’tiroz — muallif faqat qisqa ism va rol (xodim ID si yo‘q;
+ * identity javob bermasa `name` ham null), `actChanged` doim false (akt tuzatish oqimi yo‘q) [taklif].
+ */
+export const WHOLESALER_SHIPMENT_DISPUTE_ANSWERED_EXAMPLE: ShipmentDisputeDto =
+  {
+    ...WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE,
+    status: InboundDisputeStatus.ANSWERED,
+    answer: {
+      text: 'Video tekshirildi: 2 dona qadog‘i yirtilgan edi, akt to‘g‘ri.',
+      at: new Date('2027-01-16T09:30:00.000Z'),
+      author: { id: null, name: 'Nodira K.', role: Role.ADMIN },
+      attachments: [
+        {
+          id: '33',
+          name: 'video-kadr.png',
+          contentType: 'image/png',
+          size: 318204,
+        },
+      ],
+      actChanged: false,
+    },
   };

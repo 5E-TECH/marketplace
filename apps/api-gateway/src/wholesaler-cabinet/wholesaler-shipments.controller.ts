@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -13,12 +14,16 @@ import {
   Post,
   Query,
   Res,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -27,9 +32,14 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import {
   CurrentUser,
+  INBOUND_DISPUTE_FILES_MAX,
+  INBOUND_DISPUTE_RPC,
+  INBOUND_DISPUTE_TEXT_MAX,
+  INBOUND_DISPUTE_WINDOW_DAYS,
   INBOUND_RPC,
   InboundShipmentDto,
   InboundShipmentPageDto,
@@ -40,22 +50,37 @@ import {
   Role,
   Roles,
   sendRpc,
+  ShipmentDisputeDto,
   tashkentDate,
   WHOLESALER_CABINET_RPC,
   WholesalerShipmentCancelDto,
   WholesalerShipmentDeclareDto,
+  WholesalerShipmentDisputeCreateDto,
   WholesalerShipmentUpdateDto,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { LabelDocument, labelPdf } from '../orders/label-pdf';
+import {
+  checkDisputeUploads,
+  discardDisputeFiles,
+  disputeRpcDeadline,
+  DisputeUploadInterceptor,
+  isRejected,
+  storeDisputeFiles,
+} from './dispute-uploads';
 import { ownWholesaler } from './own-wholesaler';
-import { cabinetShipments } from './wholesaler-views';
+import { cabinetDispute, cabinetShipments } from './wholesaler-views';
+import { WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE } from './wholesaler.examples';
 
 /** Postavkaga yaroqli mahsulot holati: tasdiqlangan yoki qoldig‘i tugagan sotuvdagi (BE-25, FE-23 §6.4). */
 const SHIPPABLE: ReadonlySet<ProductStatus> = new Set([
   ProductStatus.ACTIVE,
   ProductStatus.OUT_OF_STOCK,
 ]);
+
+/** E’tiroz — optovikning o‘z da’vosi: superadmin «nomidan kirish» rejimida yuborilmaydi (o‘qish va havola — mumkin). */
+export const DISPUTE_IMPERSONATION_MESSAGE =
+  'Impersonation rejimida e’tiroz yuborilmaydi';
 
 /**
  * BE-30 (OMB-1, OPT-4): optovik postavka arizasini o‘zi yuboradi (omborda DECLARED — TC5), holatini va qabul aktini
@@ -65,6 +90,9 @@ const SHIPPABLE: ReadonlySet<ProductStatus> = new Set([
  * BE-25 (FE-23 §6): «Jo‘natdim», qabulgacha bekor qilish va jo‘natilmagan arizani tahrirlash; kelish sanasi bugundan
  * (Toshkent) oldin bo‘lmaydi; qoldig‘i tugagan mahsulotga ham postavka. Ro‘yxat va kartada (§6.6) `declaredByRole`,
  * xodimning qisqa ismi (`receivedByName`, `inTransitByName`) va `actAt`.
+ *
+ * BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz (matn va 0…5 fayl) — kartada `dispute` (javob muallifi faqat qisqa
+ * ism) va `disputeUntil`.
  */
 @ApiTags('wholesaler')
 @ApiBearerAuth()
@@ -75,6 +103,7 @@ export class WholesalerShipmentsController {
     @Inject(RmqClient.CATALOG) private readonly catalog: ClientProxy,
     @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
+    @Inject(RmqClient.FILE) private readonly files: ClientProxy,
   ) {}
 
   @Post()
@@ -211,6 +240,125 @@ export class WholesalerShipmentsController {
     return shipment;
   }
 
+  @Post(':id/disputes')
+  // bir IP (mobil operator NAT i) ortida bir necha optovik bo‘lishi mumkin; har so‘rov 50 MB gacha [taklif]
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Qabul aktiga e’tiroz (FE-23 §6.5)',
+    description:
+      `Faqat \`RECEIVED\` yoki \`DISCREPANCY\` (akt bor), bitta aktga bitta e’tiroz, akt tuzilganidan ` +
+      `${INBOUND_DISPUTE_WINDOW_DAYS} kun ichida (kartada \`disputeUntil\`) [taklif]. Optovik holati tekshirilmaydi ` +
+      '(to‘xtatilgan ham yuboradi). Tekshiruv tartibi: postavka (boshqa optovikniki ham — 404) → akt (409) → takror ' +
+      `(409) → muddat (409) → matn (1…${INBOUND_DISPUTE_TEXT_MAX}, bo‘shliqlar qirqiladi — 400 \`details[text]\`) → ` +
+      'fayllar: yuklangan tartibda, tur fayl tarkibidan (nom va MIME emas) — bo‘sh `FILE_REQUIRED`, 10 MB dan katta ' +
+      '`FILE_TOO_LARGE`, boshqa tur `FILE_TYPE_INVALID` (hammasi 400, nom `message` da). Fayllar yopiq saqlanadi. ' +
+      'Superadmin «nomidan kirish» — 403. Javobni admin beradi — kartada `dispute.answer`. Audit ' +
+      '`inventory.inbound.dispute`. Bir daqiqada 10 tadan ortiq — 429.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['text'],
+      properties: {
+        text: {
+          type: 'string',
+          minLength: 1,
+          maxLength: INBOUND_DISPUTE_TEXT_MAX,
+          example:
+            'Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan.',
+        },
+        files: {
+          type: 'array',
+          maxItems: INBOUND_DISPUTE_FILES_MAX,
+          description:
+            'Har faylni `files` nomi bilan qo‘shing (`files[]` emas): JPG, PNG yoki PDF, har biri 10 MB gacha',
+          items: { type: 'string', format: 'binary' },
+        },
+      },
+    },
+  })
+  @ApiCreatedResponse({
+    type: ShipmentDisputeDto,
+    example: WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Matn bo‘sh yoki uzun (`details[text]`); 5 tadan ko‘p fayl yoki `files` dan boshqa maydon (`details[files]`); ' +
+      'fayl bo‘sh (`FILE_REQUIRED`), 10 MB dan katta (`FILE_TOO_LARGE`), JPG/PNG/PDF emas (`FILE_TYPE_INVALID`); ' +
+      'ortiqcha maydon (`property X should not exist`); noto‘g‘ri ID',
+  })
+  @ApiForbiddenResponse({
+    description: 'Optovik yozuvi yo‘q; superadmin «nomidan kirish» rejimi',
+  })
+  @ApiNotFoundResponse({
+    description: 'Postavka yo‘q yoki boshqa optovikniki',
+  })
+  @ApiConflictResponse({
+    description:
+      'Akt yo‘q (qabul qilinmagan yoki bekor), e’tiroz allaqachon yuborilgan yoki muddati o‘tgan',
+  })
+  @UseInterceptors(DisputeUploadInterceptor)
+  async dispute(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Body() dto: WholesalerShipmentDisputeCreateDto,
+    @UploadedFiles() uploads: Express.Multer.File[] | undefined,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<ShipmentDisputeDto> {
+    if (user.impersonatedBy)
+      throw new ForbiddenException(DISPUTE_IMPERSONATION_MESSAGE);
+    // [taklif] holat tekshirilmaydi: akt omborda turgan tovarga, to‘xtatilgan optovik ham e’tiroz bildiradi
+    const wholesaler = await ownWholesaler(this.catalog, user);
+    const text = dto?.text;
+    // fayllar saqlanishidan oldin: postavka, akt, takror, muddat, matn — xatoda file-service ga hech narsa yozilmaydi
+    await sendRpc(
+      this.inventory,
+      { cmd: INBOUND_DISPUTE_RPC.CHECK },
+      { shipmentId: id, wholesalerId: wholesaler.id, text },
+    );
+    const stored = await storeDisputeFiles(
+      this.files,
+      id,
+      checkDisputeUploads(uploads),
+    );
+    let dispute: ShipmentDisputeDto;
+    try {
+      dispute = await sendRpc<ShipmentDisputeDto>(
+        this.inventory,
+        { cmd: INBOUND_DISPUTE_RPC.CREATE },
+        {
+          shipmentId: id,
+          wholesalerId: wholesaler.id,
+          actorId: user.sub,
+          text,
+          files: stored,
+          deadline: disputeRpcDeadline(),
+        },
+      );
+    } catch (error) {
+      if (isRejected(error)) await discardDisputeFiles(this.files, stored);
+      // javob kelmadi (500, 504) — e’tiroz yozilgan bo‘lishi mumkin: fayllar qoladi, holat auditda
+      else
+        this.audit(user, 'inventory.inbound.dispute', id, {
+          wholesalerId: wholesaler.id,
+          files: stored.length,
+          unknown: true,
+          ip: ip ?? null,
+        });
+      throw error;
+    }
+    this.audit(user, 'inventory.inbound.dispute', id, {
+      wholesalerId: wholesaler.id,
+      disputeId: dispute.id,
+      number: dispute.number,
+      files: stored.length,
+      ip: ip ?? null,
+    });
+    // yangi e’tirozda javob yo‘q — ism so‘ralmaydi
+    return cabinetDispute(dispute, new Map())!;
+  }
+
   @Get()
   @ApiOperation({
     summary: 'O‘z postavkalarim va holati',
@@ -235,7 +383,13 @@ export class WholesalerShipmentsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Postavka kartasi' })
+  @ApiOperation({
+    summary: 'Postavka kartasi',
+    description:
+      'BE-25 13-tur (§6.5): `dispute` — qabul aktiga e’tiroz (yo‘q — null): `createdBy`, `createdByName` — null, javob ' +
+      'muallifi `{id: null, name: «Nodira K.», role}` (identity javob bermasa `name` ham null). `disputeUntil` — ' +
+      'e’tiroz muddati (akt yo‘q — null).',
+  })
   @ApiOkResponse({ type: InboundShipmentDto })
   @ApiNotFoundResponse({
     description: 'Postavka yo‘q yoki boshqa optovikniki',
