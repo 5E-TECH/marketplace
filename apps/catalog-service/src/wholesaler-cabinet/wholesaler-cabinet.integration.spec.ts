@@ -2,8 +2,10 @@ import { Client } from 'pg';
 import { of } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
+  DeliveryDisplayMode,
   ProductStatus,
   ShopStatus,
+  tashkentDate,
   WholesalerDocumentKind,
   WholesalerLegalType,
 } from '@app/common';
@@ -15,6 +17,7 @@ import {
   ElchiTariffEntity,
   PriceDecision,
   PricePolicy,
+  PricePolicyScope,
 } from '../entities/pricing.entity';
 import { Shop } from '../entities/shop.entity';
 import { PricingService } from '../pricing.service';
@@ -59,6 +62,7 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
   let cabinet: WholesalerCabinetService;
   let wholesalers: WholesalerService;
   let products: ProductService;
+  let pricing: PricingService;
 
   beforeAll(async () => {
     if (!new URL(url!).pathname.toLowerCase().includes('test'))
@@ -88,7 +92,7 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
       emitter,
       emitter,
     );
-    const pricing = new PricingService(
+    pricing = new PricingService(
       ds.getRepository(Product),
       ds.getRepository(PricePolicy),
       ds.getRepository(ElchiTariffEntity),
@@ -372,6 +376,124 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     expect((await cabinet.variants(own.id)).map((v) => v.productId)).toEqual([
       String(product.id),
     ]);
+  });
+
+  it('BE-25 (FE-23 §5): taklif formasida narx hisobi — mahsulotsiz, o‘z mahsuloti hisobi bilan bir xil; kategoriya siyosati qatlami; yo‘q kategoriya — 400', async () => {
+    await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305998801',
+      ownerUserId: '7140',
+      phone: '+998901117140',
+      contractVersion: '1.0',
+    });
+    // sotuvchi haqi kiritilmagan mahsulot — hisob tavsiya haq bilan, preview ham shunday
+    const product = await cabinet.createProduct('7140', PRODUCT);
+    const own = await cabinet.pricingView('7140', String(product.id));
+    const preview = await cabinet.pricingPreview('7140', {
+      basePrice: PRODUCT.basePrice,
+      weightGrams: PRODUCT.weightGrams,
+    });
+    expect(preview).toEqual({ ...own, productId: null });
+    expect(preview.calculation).toMatchObject({
+      deliveryMode: DeliveryDisplayMode.PARTIAL,
+    });
+    expect(preview).not.toHaveProperty('params');
+    expect(preview.calculation).not.toHaveProperty('recommendedBaseExact');
+    expect(preview.evaluation).not.toHaveProperty('maxAffiliateFee');
+
+    const category = await ds
+      .getRepository(Category)
+      .save({ name: 'Termoslar', slug: 'termoslar-be25' });
+    await pricing.setPolicy(
+      PricePolicyScope.CATEGORY,
+      String(category.id),
+      { deliveryMode: DeliveryDisplayMode.FREE },
+      '1',
+    );
+    const free = await cabinet.pricingPreview('7140', {
+      basePrice: PRODUCT.basePrice,
+      weightGrams: PRODUCT.weightGrams,
+      categoryId: String(category.id),
+    });
+    expect(free.calculation.deliveryMode).toBe(DeliveryDisplayMode.FREE);
+    await expect(
+      cabinet.pricingPreview('7140', {
+        basePrice: PRODUCT.basePrice,
+        weightGrams: PRODUCT.weightGrams,
+        categoryId: '999999',
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: {
+        details: [{ field: 'categoryId', error: expect.any(String) }],
+      },
+    });
+    // optovik yozuvi yo‘q — 404
+    await expect(
+      cabinet.pricingPreview('7149', { basePrice: 1, weightGrams: 1 }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('BE-25 (FE-23 §3): kabinetda elektron shartnoma — qog‘oz raqami va sanasi saqlanadi; qog‘ozsizga OPT-E-<id> va bugun, keyin mahsulot taklifi ochiladi; to‘xtatilgan — 403', async () => {
+    const paper = await wholesalers.create({
+      ...PROFILE,
+      tin: '305998802',
+      contractNumber: 'K-2026/040',
+      contractDate: '2026-11-20',
+    });
+    await cabinet.linkOwner({ wholesalerId: paper.id, ownerUserId: '7150' });
+    await expect(
+      cabinet.acceptContract({ ownerUserId: '7150', contractVersion: '1.0' }),
+    ).resolves.toMatchObject({
+      contractNumber: 'K-2026/040',
+      contractDate: '2026-11-20',
+      contractVersion: '1.0',
+      contractAcceptedAt: expect.anything(),
+    });
+
+    const bare = await wholesalers.create({
+      ...PROFILE,
+      tin: '305998803',
+      contractNumber: 'K-tmp',
+      contractDate: '2026-11-21',
+    });
+    await ds.query(
+      'UPDATE catalog.shop SET contract_number = NULL, contract_date = NULL WHERE id = $1',
+      [bare.id],
+    );
+    await cabinet.linkOwner({ wholesalerId: bare.id, ownerUserId: '7151' });
+    await expect(cabinet.createProduct('7151', PRODUCT)).rejects.toMatchObject({
+      status: 403,
+    });
+    const signed = await cabinet.acceptContract({
+      ownerUserId: '7151',
+      contractVersion: '1.0',
+    });
+    expect(signed).toMatchObject({
+      contractNumber: `OPT-E-${bare.id}`,
+      contractDate: tashkentDate(new Date()),
+      contractVersion: '1.0',
+    });
+    await expect(cabinet.createProduct('7151', PRODUCT)).resolves.toMatchObject(
+      {
+        status: ProductStatus.PENDING_REVIEW,
+      },
+    );
+    // yangi versiya — qayta imzo: raqam va sana o‘zgarmaydi
+    await expect(
+      cabinet.acceptContract({ ownerUserId: '7151', contractVersion: '1.1' }),
+    ).resolves.toMatchObject({
+      contractNumber: `OPT-E-${bare.id}`,
+      contractVersion: '1.1',
+    });
+
+    await ds.query(
+      `UPDATE catalog.shop SET status = 'SUSPENDED' WHERE id = $1`,
+      [bare.id],
+    );
+    await expect(
+      cabinet.acceptContract({ ownerUserId: '7151', contractVersion: '1.1' }),
+    ).rejects.toMatchObject({ status: 403 });
   });
 
   it('hujjat: faqat o‘z yopiq papkasidan; sertifikat — o‘z mahsulotiga; ro‘yxat va kalit', async () => {

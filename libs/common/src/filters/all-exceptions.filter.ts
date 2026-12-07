@@ -7,7 +7,11 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ErrorCode, STATUS_TO_ERROR_CODE } from '../constants/error-codes';
-import { ErrorExtra, errorExtraOf } from '../exceptions/business.exception';
+import {
+  errorDetailsOf,
+  ErrorExtra,
+  errorExtraOf,
+} from '../exceptions/business.exception';
 import { RequestContext } from '../context/request-context';
 import { ApiErrorResponse } from '../interfaces/api-response.interface';
 import { redactUrl } from '../security/redact-url';
@@ -51,6 +55,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
             field: this.validationField(m),
             error: m,
           }));
+        } else {
+          // BE-25: servis bergan maydon xatolari (`{message, details}`) — RPC orqali ham
+          details = errorDetailsOf(r.details);
         }
       }
     } else if (exception instanceof Error) {

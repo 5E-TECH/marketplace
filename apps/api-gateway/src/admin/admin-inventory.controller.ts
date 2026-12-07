@@ -235,12 +235,13 @@ export class AdminInventoryController {
   @ApiConflictResponse({ description: 'Postavka holati boshqa' })
   async shipmentInTransit(
     @Param('id', ParseLeadIdPipe) id: string,
+    @CurrentUser() user: JwtUser,
   ): Promise<InboundShipmentDto> {
     return this.named(
       await sendRpc<InboundShipmentDto>(
         this.inventory,
         { cmd: INBOUND_RPC.IN_TRANSIT },
-        { id },
+        { id, actorId: user.sub, actorRole: user.role },
       ),
     );
   }

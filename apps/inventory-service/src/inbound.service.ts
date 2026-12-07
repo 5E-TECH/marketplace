@@ -26,6 +26,7 @@ import {
   LotBlockedEvent,
   PDF_FONT,
   registerPdfFonts,
+  Role,
   RmqClient,
   runAsLeader,
   sendRpc,
@@ -77,12 +78,28 @@ interface ShipmentRow {
   receivedBy: string | null;
   receivedAt: Date | null;
   receiveComment: string | null;
+  inTransitAt: Date | null;
+  inTransitBy: string | null;
+  inTransitByRole: Role | null;
+  cancelledAt: Date | null;
+  cancelledBy: string | null;
+  cancelReason: string | null;
   createdAt: Date;
+}
+
+/** E’lon qatori (BE-25: partiya va muddat ixtiyoriy — FE-23 §6.4). */
+interface DeclareLine {
+  productId: string;
+  quantity: number;
+  batch?: string;
+  expiryDate?: string;
 }
 
 const SHIPMENT_SELECT = `SELECT s.id::text, s.wholesaler_id::text AS "wholesalerId", s.status,
   to_char(s.expected_at, 'YYYY-MM-DD') AS "expectedAt", s.note, s.declared_by::text AS "declaredBy",
   s.received_by::text AS "receivedBy", s.received_at AS "receivedAt", s.receive_comment AS "receiveComment",
+  s.in_transit_at AS "inTransitAt", s.in_transit_by::text AS "inTransitBy", s.in_transit_by_role AS "inTransitByRole",
+  s.cancelled_at AS "cancelledAt", s.cancelled_by::text AS "cancelledBy", s.cancel_reason AS "cancelReason",
   s.created_at AS "createdAt"
   FROM inventory.inbound_shipment s`;
 
@@ -117,30 +134,128 @@ export class InboundService {
     @Optional() private readonly names?: UserNamesClient,
   ) {}
 
-  /** OMB-1: e’lon (omborchi, admin, superadmin) — CPA mahsulotlarining yagona varianti, shu optovikniki. */
+  /** OMB-1: e’lon (omborchi, admin, superadmin; BE-30 — optovik o‘zi) — CPA mahsulotlarining yagona varianti, shu optovikniki. */
   async declare(input: {
     wholesalerId: string;
     expectedAt: string;
     note?: string;
-    items: Array<{ productId: string; quantity: number }>;
+    items: DeclareLine[];
     actorId: string;
   }): Promise<InboundShipmentDto> {
     const wholesalerId = this.id(input?.wholesalerId, 'Optovik');
     const actorId = this.id(input?.actorId, 'Foydalanuvchi');
-    const expectedAt = String(input?.expectedAt ?? '');
-    if (!this.validDay(expectedAt))
-      throw new BadRequestException('expectedAt YYYY-MM-DD bo‘lishi kerak');
+    const expectedAt = this.expectedAt(input?.expectedAt);
     const items = input?.items ?? [];
+    const products = await this.declaredProducts(wholesalerId, items);
+    const id = await this.dataSource.transaction(async (manager) => {
+      const [shipment] = (await manager.query(
+        `INSERT INTO inventory.inbound_shipment (wholesaler_id, expected_at, note, declared_by)
+         VALUES ($1, $2::date, $3, $4) RETURNING id::text`,
+        [wholesalerId, expectedAt, input.note?.trim() || null, actorId],
+      )) as Array<{ id: string }>;
+      await this.insertItems(manager, shipment.id, items, products);
+      return shipment.id;
+    });
+    return this.get({ id });
+  }
+
+  /**
+   * BE-25 (FE-23 §6.3): hali jo‘natilmagan (`DECLARED`) arizani optovik tahrirlaydi — sana, izoh va qatorlar (to‘liq
+   * ro‘yxat o‘rniga qo‘yiladi), qoidalar e’lon bilan bir xil. Boshqa holat — 409.
+   */
+  async update(input: {
+    id: string;
+    wholesalerId: string;
+    expectedAt: string;
+    note?: string;
+    items: DeclareLine[];
+  }): Promise<InboundShipmentDto> {
+    const id = this.id(input?.id, 'Postavka');
+    const wholesalerId = this.id(input?.wholesalerId, 'Optovik');
+    const expectedAt = this.expectedAt(input?.expectedAt);
+    const items = input?.items ?? [];
+    const products = await this.declaredProducts(wholesalerId, items);
+    await this.dataSource.transaction(async (manager) => {
+      const row = await this.lockShipment(manager, id, wholesalerId);
+      if (row.status !== InboundShipmentStatus.DECLARED)
+        throw new ConflictException(
+          `Postavkani faqat jo‘natilgunga qadar tahrirlash mumkin (holat ${row.status})`,
+        );
+      await manager.query(
+        `UPDATE inventory.inbound_shipment
+            SET expected_at = $2::date, note = $3, updated_at = now()
+          WHERE id = $1`,
+        [id, expectedAt, input.note?.trim() || null],
+      );
+      // qabulgacha qatorlarga hech narsa bog‘lanmagan (partiya qabulda yaratiladi) — almashtirish xavfsiz
+      await manager.query(
+        'DELETE FROM inventory.inbound_shipment_item WHERE shipment_id = $1',
+        [id],
+      );
+      await this.insertItems(manager, id, items, products);
+    });
+    return this.get({ id });
+  }
+
+  /**
+   * BE-25 (FE-23 §6.2): optovik qabulgacha (`DECLARED`, `IN_TRANSIT`) arizani bekor qiladi — sabab majburiy.
+   * Takror — o‘sha natija; qabul qilingan — 409.
+   */
+  async cancel(input: {
+    id: string;
+    wholesalerId: string;
+    reason: string;
+    actorId: string;
+  }): Promise<InboundShipmentDto> {
+    const id = this.id(input?.id, 'Postavka');
+    const wholesalerId = this.id(input?.wholesalerId, 'Optovik');
+    const actorId = this.id(input?.actorId, 'Foydalanuvchi');
+    const reason = String(input?.reason ?? '').trim();
+    if (!reason || reason.length > 500)
+      throw new BadRequestException({
+        message: 'Bekor qilish sababi majburiy (500 belgigacha)',
+        details: [{ field: 'reason', error: 'Sabab majburiy, 500 belgigacha' }],
+      });
+    await this.dataSource.transaction(async (manager) => {
+      const row = await this.lockShipment(manager, id, wholesalerId);
+      if (row.status === InboundShipmentStatus.CANCELLED) return;
+      if (
+        row.status !== InboundShipmentStatus.DECLARED &&
+        row.status !== InboundShipmentStatus.IN_TRANSIT
+      )
+        throw new ConflictException('Qabul qilingan postavka bekor qilinmaydi');
+      await manager.query(
+        `UPDATE inventory.inbound_shipment
+            SET status = 'CANCELLED', cancelled_at = now(), cancelled_by = $2, cancel_reason = $3, updated_at = now()
+          WHERE id = $1`,
+        [id, actorId, reason],
+      );
+    });
+    return this.get({ id });
+  }
+
+  /** E’lon qatorlari: 1…100, takrorsiz, soni butun; mahsulot shu optovikniki va faol varianti bor. */
+  private async declaredProducts(
+    wholesalerId: string,
+    items: DeclareLine[],
+  ): Promise<Map<string, CatalogInventoryProduct>> {
     if (!items.length)
       throw new BadRequestException('Kamida bitta mahsulot kerak');
+    if (items.length > 100)
+      throw new BadRequestException('Bir postavkada 100 tagacha mahsulot');
     const productIds = items.map((item) =>
       this.id(item?.productId, 'Mahsulot'),
     );
     if (new Set(productIds).size !== productIds.length)
       throw new BadRequestException('Mahsulot takrorlangan');
-    for (const item of items)
+    for (const item of items) {
       if (!Number.isSafeInteger(item.quantity) || item.quantity < 1)
         throw new BadRequestException('Soni musbat butun son bo‘lishi kerak');
+      if (item.expiryDate !== undefined && !this.validDay(item.expiryDate))
+        throw new BadRequestException('expiryDate YYYY-MM-DD bo‘lishi kerak');
+      if (item.batch !== undefined && String(item.batch).trim().length > 64)
+        throw new BadRequestException('Partiya 64 belgigacha');
+    }
     const products = new Map(
       (
         await sendRpc<CatalogInventoryProduct[]>(
@@ -161,32 +276,57 @@ export class InboundService {
           `Mahsulot ${productId} boshqa optovikniki`,
         );
     }
-    const id = await this.dataSource.transaction(async (manager) => {
-      const [shipment] = (await manager.query(
-        `INSERT INTO inventory.inbound_shipment (wholesaler_id, expected_at, note, declared_by)
-         VALUES ($1, $2::date, $3, $4) RETURNING id::text`,
-        [wholesalerId, expectedAt, input.note?.trim() || null, actorId],
-      )) as Array<{ id: string }>;
-      for (const item of items) {
-        const product = products.get(String(item.productId))!;
-        await manager.query(
-          `INSERT INTO inventory.inbound_shipment_item
-             (shipment_id, product_id, variant_id, product_name, sku, barcode, declared_qty)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [
-            shipment.id,
-            product.productId,
-            product.variantId,
-            product.productName,
-            product.sku,
-            product.barcode,
-            item.quantity,
-          ],
-        );
-      }
-      return shipment.id;
-    });
-    return this.get({ id });
+    return products;
+  }
+
+  private async insertItems(
+    manager: EntityManager,
+    shipmentId: string,
+    items: DeclareLine[],
+    products: Map<string, CatalogInventoryProduct>,
+  ): Promise<void> {
+    for (const item of items) {
+      const product = products.get(String(item.productId))!;
+      await manager.query(
+        `INSERT INTO inventory.inbound_shipment_item
+           (shipment_id, product_id, variant_id, product_name, sku, barcode, declared_qty, batch, expiry_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date)`,
+        [
+          shipmentId,
+          product.productId,
+          product.variantId,
+          product.productName,
+          product.sku,
+          product.barcode,
+          item.quantity,
+          item.batch?.trim() || null,
+          item.expiryDate ?? null,
+        ],
+      );
+    }
+  }
+
+  /** Postavka qatorini qulflaydi; `wholesalerId` berilsa — boshqa optovikniki 404 (borligi oshkor qilinmaydi). */
+  private async lockShipment(
+    manager: EntityManager,
+    id: string,
+    wholesalerId?: string,
+  ): Promise<{ status: InboundShipmentStatus; wholesalerId: string }> {
+    const [row] = (await manager.query(
+      `SELECT status, wholesaler_id::text AS "wholesalerId"
+         FROM inventory.inbound_shipment WHERE id = $1 FOR UPDATE`,
+      [id],
+    )) as Array<{ status: InboundShipmentStatus; wholesalerId: string }>;
+    if (!row || (wholesalerId && row.wholesalerId !== wholesalerId))
+      throw new NotFoundException('Postavka topilmadi');
+    return row;
+  }
+
+  private expectedAt(value: unknown): string {
+    const expectedAt = String(value ?? '');
+    if (!this.validDay(expectedAt))
+      throw new BadRequestException('expectedAt YYYY-MM-DD bo‘lishi kerak');
+    return expectedAt;
   }
 
   /**
@@ -321,21 +461,42 @@ export class InboundService {
     return this.toDto(row, items.get(id) ?? []);
   }
 
-  /** «Yo‘lda» — ixtiyoriy [taklif: TZ da kim qo‘yishi yo‘q]; takror — o‘sha holat. */
-  async inTransit(input: { id: string }): Promise<InboundShipmentDto> {
+  /**
+   * «Yo‘lda» — ombor yoki optovikning o‘zi («Jo‘natdim», BE-25 FE-23 §6.1) [taklif: TZ da kim qo‘yishi yo‘q]; kim va
+   * qachon yoziladi. Takror — o‘sha holat. `wholesalerId` berilsa — faqat o‘z postavkasi.
+   */
+  async inTransit(input: {
+    id: string;
+    wholesalerId?: string;
+    actorId?: string;
+    actorRole?: Role;
+  }): Promise<InboundShipmentDto> {
     const id = this.id(input?.id, 'Postavka');
+    const wholesalerId = input?.wholesalerId
+      ? this.id(input.wholesalerId, 'Optovik')
+      : undefined;
+    const actorId = input?.actorId
+      ? this.id(input.actorId, 'Foydalanuvchi')
+      : null;
+    const actorRole =
+      input?.actorRole && Object.values(Role).includes(input.actorRole)
+        ? input.actorRole
+        : null;
     await this.dataSource.transaction(async (manager) => {
-      const [row] = (await manager.query(
-        'SELECT status FROM inventory.inbound_shipment WHERE id = $1 FOR UPDATE',
-        [id],
-      )) as Array<{ status: InboundShipmentStatus }>;
-      if (!row) throw new NotFoundException('Postavka topilmadi');
+      const row = await this.lockShipment(manager, id, wholesalerId);
       if (row.status === InboundShipmentStatus.IN_TRANSIT) return;
       if (row.status !== InboundShipmentStatus.DECLARED)
-        throw new ConflictException(`Postavka holati ${row.status}`);
+        throw new ConflictException(
+          row.status === InboundShipmentStatus.CANCELLED
+            ? 'Postavka bekor qilingan'
+            : `Postavka holati ${row.status}`,
+        );
       await manager.query(
-        `UPDATE inventory.inbound_shipment SET status = 'IN_TRANSIT', updated_at = now() WHERE id = $1`,
-        [id],
+        `UPDATE inventory.inbound_shipment
+            SET status = 'IN_TRANSIT', in_transit_at = now(), in_transit_by = $2, in_transit_by_role = $3,
+                updated_at = now()
+          WHERE id = $1`,
+        [id, actorId, actorRole],
       );
     });
     return this.get({ id });
@@ -374,6 +535,10 @@ export class InboundService {
         shipment.status === InboundShipmentStatus.DISCREPANCY
       )
         return; // takroriy yuborish — o‘sha natija
+      if (shipment.status === InboundShipmentStatus.CANCELLED)
+        throw new ConflictException(
+          'Postavka bekor qilingan — qabul qilinmaydi',
+        );
       const items = (await this.itemsOf(manager, [id])).get(id) ?? [];
       const byId = new Map(items.map((item) => [item.id, item]));
       const seen = new Set<string>();
@@ -414,6 +579,9 @@ export class InboundService {
       for (const line of ordered) {
         const item = byId.get(String(line.itemId))!;
         const good = line.receivedQty - line.defectiveQty;
+        // BE-25 (FE-23 §6.4): omborchi kiritmasa — optovik e’londa yozgan partiya va muddat
+        const batch = line.batch?.trim() || item.batch || null;
+        const expiryDate = line.expiryDate ?? item.expiryDate ?? null;
         if (line.receivedQty !== item.declaredQty || line.defectiveQty > 0)
           discrepancy = true;
         await manager.query(
@@ -424,8 +592,8 @@ export class InboundService {
             item.id,
             line.receivedQty,
             line.defectiveQty,
-            line.batch?.trim() || null,
-            line.expiryDate ?? null,
+            batch,
+            expiryDate,
             line.cell,
           ],
         );
@@ -455,7 +623,7 @@ export class InboundService {
             'INBOUND_SHIPMENT',
             id,
           );
-          if (line.expiryDate) {
+          if (expiryDate) {
             const [lot] = (await manager.query(
               `INSERT INTO inventory.stock_lot
                  (variant_id, warehouse_id, shipment_item_id, batch, expiry_date, sellable_until, quantity)
@@ -465,8 +633,8 @@ export class InboundService {
                 item.variantId,
                 warehouseId,
                 item.id,
-                line.batch?.trim() || null,
-                line.expiryDate,
+                batch,
+                expiryDate,
                 LOT_MIN_SHELF_DAYS,
                 good,
               ],
@@ -865,6 +1033,12 @@ export class InboundService {
       receivedBy: row.receivedBy,
       receivedAt: row.receivedAt,
       receiveComment: row.receiveComment,
+      inTransitAt: row.inTransitAt,
+      inTransitBy: row.inTransitBy,
+      inTransitByRole: row.inTransitByRole,
+      cancelledAt: row.cancelledAt,
+      cancelledBy: row.cancelledBy,
+      cancelReason: row.cancelReason,
       items: items.map((item) => {
         const copy = { ...item };
         delete copy.shipmentId;

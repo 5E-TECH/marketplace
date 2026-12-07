@@ -23,7 +23,12 @@ describe('InboundShipmentQueryDto', () => {
   });
 
   it('noma’lum holat va mavjud bo‘lmagan sana — xato', () => {
-    expect(parse({ status: 'DECLARED,CANCELLED' }).errors).toEqual(['status']);
+    expect(parse({ status: 'DECLARED,LOST' }).errors).toEqual(['status']);
+    // BE-25 (FE-23 §6.2): bekor qilingan — haqiqiy holat
+    expect(parse({ status: 'DECLARED,CANCELLED' }).dto.status).toEqual([
+      'DECLARED',
+      'CANCELLED',
+    ]);
     expect(
       parse({
         expectedFrom: '2026-13-01',

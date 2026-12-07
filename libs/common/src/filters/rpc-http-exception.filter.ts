@@ -7,7 +7,12 @@ import {
 } from '@nestjs/common';
 import { Observable, throwError } from 'rxjs';
 import { STATUS_TO_ERROR_CODE } from '../constants/error-codes';
-import { ErrorExtra, errorExtraOf } from '../exceptions/business.exception';
+import {
+  ErrorDetail,
+  errorDetailsOf,
+  ErrorExtra,
+  errorExtraOf,
+} from '../exceptions/business.exception';
 
 /**
  * Microservice ichidagi HttpException ma'lumotlarini RMQ orqali gateway'ga
@@ -25,6 +30,7 @@ export class RpcHttpExceptionFilter implements RpcExceptionFilter<HttpException>
       STATUS_TO_ERROR_CODE[statusCode] ??
       STATUS_TO_ERROR_CODE[HttpStatus.INTERNAL_SERVER_ERROR];
     let extra: ErrorExtra | undefined;
+    let details: ErrorDetail[] | undefined;
 
     if (typeof raw === 'string') {
       message = raw;
@@ -38,12 +44,15 @@ export class RpcHttpExceptionFilter implements RpcExceptionFilter<HttpException>
       if (typeof response.errorCode === 'string')
         errorCode = response.errorCode as typeof errorCode;
       extra = errorExtraOf(response.extra);
+      details = errorDetailsOf(response.details);
     }
 
-    return throwError(() =>
-      extra
-        ? { statusCode, message, errorCode, extra }
-        : { statusCode, message, errorCode },
-    );
+    return throwError(() => ({
+      statusCode,
+      message,
+      errorCode,
+      ...(extra ? { extra } : {}),
+      ...(details ? { details } : {}),
+    }));
   }
 }

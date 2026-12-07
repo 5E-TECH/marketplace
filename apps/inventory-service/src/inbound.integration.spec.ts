@@ -1,7 +1,7 @@
 import { Client } from 'pg';
 import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
-import { InboundShipmentStatus, LOT_BLOCKED_EVENT } from '@app/common';
+import { InboundShipmentStatus, LOT_BLOCKED_EVENT, Role } from '@app/common';
 import { inspectPdf } from '@app/common/pdf/pdf-inspect';
 import { INVENTORY_DB } from './database';
 import { InboundService } from './inbound.service';
@@ -14,6 +14,7 @@ const url = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = url ? describe : describe.skip;
 const INVENTORY_SCHEMA_TEST_LOCK = 2_304_005;
 const WHOLESALER = '15';
+const CABINET_WHOLESALER = '17';
 
 /** Bugundan `days` kun keyingi sana (Toshkent). */
 const inDays = (days: number) => {
@@ -45,7 +46,13 @@ describeWithPostgres('BE-17 ombor qabuli va saralash (PostgreSQL)', () => {
             variantId: String(Number(productId) + 800),
             sku: `SKU-${productId}`,
             barcode: `47800${productId}`,
-            wholesalerId: productId === '99' ? '16' : WHOLESALER,
+            // BE-25 (FE-23 §6): 7x — alohida optovik (panel testidagi raqamlarga aralashmasin)
+            wholesalerId:
+              productId === '99'
+                ? '16'
+                : productId.startsWith('7')
+                  ? CABINET_WHOLESALER
+                  : WHOLESALER,
             isBad: productId === '43',
           })),
         );
@@ -767,5 +774,203 @@ describeWithPostgres('BE-17 ombor qabuli va saralash (PostgreSQL)', () => {
       ],
     });
     expect(other.items[0]).toMatchObject({ inTransit: 0 });
+  });
+
+  it('BE-25 (FE-23 §6): optovik tahrir qiladi (faqat DECLARED), «Jo‘natdim» — kim va qachon, takror xavfsiz; boshqa optovikniki 404', async () => {
+    const shipment = await inbound.declare({
+      wholesalerId: CABINET_WHOLESALER,
+      expectedAt: inDays(2),
+      note: 'birinchi',
+      items: [
+        { productId: '71', quantity: 10 },
+        { productId: '72', quantity: 4 },
+      ],
+      actorId: '501',
+    });
+    const updated = await inbound.update({
+      id: shipment.id,
+      wholesalerId: CABINET_WHOLESALER,
+      expectedAt: inDays(3),
+      note: '  ikkinchi  ',
+      items: [{ productId: '72', quantity: 6, batch: ' B-72 ' }],
+    });
+    expect(updated).toMatchObject({
+      status: 'DECLARED',
+      expectedAt: inDays(3),
+      note: 'ikkinchi',
+      items: [
+        expect.objectContaining({
+          productId: '72',
+          declaredQty: 6,
+          batch: 'B-72',
+          expiryDate: null,
+        }),
+      ],
+    });
+    expect(updated.items).toHaveLength(1);
+    // boshqa optovik — postavka borligi oshkor qilinmaydi
+    await expect(
+      inbound.update({
+        id: shipment.id,
+        wholesalerId: WHOLESALER,
+        expectedAt: inDays(3),
+        items: [{ productId: '42', quantity: 1 }],
+      }),
+    ).rejects.toThrow('Postavka topilmadi');
+    await expect(
+      inbound.inTransit({ id: shipment.id, wholesalerId: WHOLESALER }),
+    ).rejects.toThrow('Postavka topilmadi');
+
+    const sent = await inbound.inTransit({
+      id: shipment.id,
+      wholesalerId: CABINET_WHOLESALER,
+      actorId: '501',
+      actorRole: Role.WHOLESALER,
+    });
+    expect(sent).toMatchObject({
+      status: 'IN_TRANSIT',
+      inTransitBy: '501',
+      inTransitByRole: Role.WHOLESALER,
+      inTransitAt: expect.any(Date),
+    });
+    // takror bosish — o‘sha holat, vaqt va kim o‘zgarmaydi
+    const again = await inbound.inTransit({
+      id: shipment.id,
+      wholesalerId: CABINET_WHOLESALER,
+      actorId: '61',
+      actorRole: Role.ADMIN,
+    });
+    expect(again.inTransitAt).toEqual(sent.inTransitAt);
+    expect(again.inTransitBy).toBe('501');
+    // jo‘natilgan ariza tahrirlanmaydi
+    await expect(
+      inbound.update({
+        id: shipment.id,
+        wholesalerId: CABINET_WHOLESALER,
+        expectedAt: inDays(3),
+        items: [{ productId: '72', quantity: 7 }],
+      }),
+    ).rejects.toThrow('jo‘natilgunga qadar');
+  });
+
+  it('BE-25 (FE-23 §6.2): bekor qilish — sabab majburiy, takror xavfsiz; bekor qilingan qabul qilinmaydi va «Yo‘lda» bo‘lmaydi; ro‘yxatda CANCELLED', async () => {
+    const shipment = await inbound.declare({
+      wholesalerId: CABINET_WHOLESALER,
+      expectedAt: inDays(1),
+      items: [{ productId: '73', quantity: 3 }],
+      actorId: '501',
+    });
+    await expect(
+      inbound.cancel({
+        id: shipment.id,
+        wholesalerId: CABINET_WHOLESALER,
+        reason: '   ',
+        actorId: '501',
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        details: [{ field: 'reason', error: expect.any(String) }],
+      },
+    });
+    const cancelled = await inbound.cancel({
+      id: shipment.id,
+      wholesalerId: CABINET_WHOLESALER,
+      reason: ' Ishlab chiqaruvchida tugadi ',
+      actorId: '501',
+    });
+    expect(cancelled).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: 'Ishlab chiqaruvchida tugadi',
+      cancelledBy: '501',
+      cancelledAt: expect.any(Date),
+    });
+    await expect(
+      inbound.cancel({
+        id: shipment.id,
+        wholesalerId: CABINET_WHOLESALER,
+        reason: 'boshqa sabab',
+        actorId: '501',
+      }),
+    ).resolves.toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: 'Ishlab chiqaruvchida tugadi',
+    });
+    await expect(inbound.inTransit({ id: shipment.id })).rejects.toThrow(
+      'bekor qilingan',
+    );
+    await expect(
+      inbound.receive({
+        id: shipment.id,
+        items: [
+          {
+            itemId: shipment.items[0].id,
+            receivedQty: 3,
+            defectiveQty: 0,
+            cell: 'C-01-1',
+          },
+        ],
+        actorId: '61',
+      }),
+    ).rejects.toThrow('bekor qilingan');
+    const page = await inbound.list({
+      wholesalerId: CABINET_WHOLESALER,
+      status: [InboundShipmentStatus.CANCELLED],
+    });
+    expect(page.counts.CANCELLED).toBeGreaterThanOrEqual(1);
+    expect(page.items.map((item) => item.id)).toContain(shipment.id);
+    expect(
+      page.items.every(
+        (item) => item.status === InboundShipmentStatus.CANCELLED,
+      ),
+    ).toBe(true);
+    // yo‘ldagi postavka hisobiga kirmaydi (bekor qilingan tovar kelmaydi)
+    await expect(inventory.stockSummary(['873'])).resolves.toEqual({});
+  });
+
+  it('BE-25 (FE-23 §6.4): e’londagi partiya va muddat — omborchi kiritmasa partiyaga o‘tadi, kiritsa — omborchiniki; qabul qilingan bekor qilinmaydi', async () => {
+    const expiry = inDays(400);
+    const shipment = await inbound.declare({
+      wholesalerId: CABINET_WHOLESALER,
+      expectedAt: inDays(1),
+      items: [
+        { productId: '74', quantity: 5, batch: 'E-74', expiryDate: expiry },
+        { productId: '75', quantity: 5, batch: 'E-75', expiryDate: expiry },
+      ],
+      actorId: '501',
+    });
+    const [line74, line75] = shipment.items;
+    expect(line74).toMatchObject({ batch: 'E-74', expiryDate: expiry });
+    await inbound.receive({
+      id: shipment.id,
+      items: [
+        { itemId: line74.id, receivedQty: 5, defectiveQty: 0, cell: 'C-02-1' },
+        {
+          itemId: line75.id,
+          receivedQty: 5,
+          defectiveQty: 0,
+          batch: 'R-75',
+          expiryDate: inDays(300),
+          cell: 'C-02-2',
+        },
+      ],
+      actorId: '61',
+    });
+    const lots = (await ds.query(
+      `SELECT shipment_item_id::text AS "itemId", batch, to_char(expiry_date, 'YYYY-MM-DD') AS "expiryDate"
+         FROM inventory.stock_lot WHERE shipment_item_id = ANY($1::bigint[]) ORDER BY shipment_item_id`,
+      [[line74.id, line75.id]],
+    )) as Array<{ itemId: string; batch: string; expiryDate: string }>;
+    expect(lots).toEqual([
+      { itemId: line74.id, batch: 'E-74', expiryDate: expiry },
+      { itemId: line75.id, batch: 'R-75', expiryDate: inDays(300) },
+    ]);
+    await expect(
+      inbound.cancel({
+        id: shipment.id,
+        wholesalerId: CABINET_WHOLESALER,
+        reason: 'kech qoldi',
+        actorId: '501',
+      }),
+    ).rejects.toThrow('Qabul qilingan postavka bekor qilinmaydi');
   });
 });

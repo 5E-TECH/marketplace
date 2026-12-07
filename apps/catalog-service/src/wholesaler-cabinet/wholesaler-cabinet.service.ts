@@ -140,6 +140,46 @@ export class WholesalerCabinetService {
   }
 
   /**
+   * BE-25 (FE-23 §3): admin kiritgan (qog‘oz shartnomali) optovik kabinetda joriy elektron shartnomani imzolaydi yoki
+   * yangi versiya e’lon qilingach qayta imzolaydi (versiyani identity tekshiradi). Qog‘oz shartnomasi (raqam va sana)
+   * bo‘lmasa — imzo shartnoma bo‘ladi: `OPT-E-<id>` va bugungi sana (o‘zi ro‘yxatdan o‘tgandagi kabi), aks holda raqam
+   * va sana o‘zgarmaydi. Rad etilgan yoki to‘xtatilgan — 403.
+   */
+  async acceptContract(input: {
+    ownerUserId: string;
+    contractVersion: string;
+  }): Promise<WholesalerProfileDto> {
+    const ownerUserId = String(input?.ownerUserId ?? '');
+    const shop = await this.requireOwnShop(ownerUserId);
+    if (BLOCKED.has(shop.status))
+      throw new ForbiddenException(
+        `Optovik holati ${shop.status} — shartnoma imzolanmaydi`,
+      );
+    const version = String(input?.contractVersion ?? '').trim();
+    if (!version || version.length > 20)
+      throw new BadRequestException('contractVersion noto‘g‘ri');
+    // SET ifodalari eski qatorni ko‘radi: raqam yoki sana yo‘q bo‘lsa ikkalasi ham elektron shartnomaniki bo‘ladi
+    await this.dataSource.query(
+      `UPDATE catalog.shop
+          SET contract_version = $2,
+              contract_accepted_at = now(),
+              contract_number = CASE WHEN contract_number IS NULL OR contract_date IS NULL
+                                     THEN $3 ELSE contract_number END,
+              contract_date = CASE WHEN contract_number IS NULL OR contract_date IS NULL
+                                   THEN $4::date ELSE contract_date END,
+              updated_at = now()
+        WHERE id = $1`,
+      [
+        shop.id,
+        version,
+        `${SELF_CONTRACT_PREFIX}${shop.id}`,
+        tashkentDate(new Date()),
+      ],
+    );
+    return this.profileView(await this.requireOwnShop(ownerUserId));
+  }
+
+  /**
    * Admin: o‘zi ro‘yxatdan o‘tgan optovik — tasdiq (ACTIVE) yoki rad (REJECTED, izoh majburiy). Faqat elektron
    * shartnomali PENDING ariza (eski marketplace do‘konlari bu yo‘l bilan faollashmaydi); qator qulfi bilan — ikki
    * admin bir vaqtda qaror qilsa, ikkinchisi 409.
@@ -304,17 +344,64 @@ export class WholesalerCabinetService {
     const view = await this.pricing.calculate(String(product.id), {
       price: query.price,
     });
-    // BE-25: yaxlitlanmagan tavsiya va eng katta haq — admin ekrani uchun (ulardan ichki M va K chiqariladi)
-    const { recommendedBaseExact: _exact, ...calculation } = view.calculation;
-    const { maxAffiliateFee: _max, ...evaluation } = view.evaluation;
     return {
       productId: view.productId,
       basePrice: product.basePrice,
       affiliateFee: product.affiliateFee,
-      calculation,
-      evaluation,
+      ...this.wholesalerPricing(view),
       approvedPrice: view.approvedPrice,
       priceStatus: view.priceStatus,
+    };
+  }
+
+  /**
+   * BE-25 (FE-23 §5): taklif formasida yuborishdan oldingi narx hisobi — mahsulot yaratilmagan; javob `/pricing` bilan
+   * bir xil shaklda (`productId: null`). Kategoriya berilsa — o‘sha qatlam siyosati (o‘chirilgan yoki yo‘q — 400).
+   */
+  async pricingPreview(
+    ownerUserId: string,
+    query: { basePrice: number; weightGrams: number; categoryId?: string },
+  ) {
+    await this.requireOwnShop(ownerUserId);
+    const categoryId = query?.categoryId ? String(query.categoryId) : null;
+    if (categoryId) {
+      const found = (await this.dataSource.query(
+        'SELECT 1 FROM catalog.category WHERE id = $1 AND is_deleted = FALSE',
+        [categoryId],
+      )) as unknown[];
+      if (!found.length)
+        throw new BadRequestException({
+          message: 'Kategoriya topilmadi',
+          details: [{ field: 'categoryId', error: 'Kategoriya topilmadi' }],
+        });
+    }
+    const view = await this.pricing.preview({
+      basePrice: Number(query.basePrice),
+      weightGrams: Number(query.weightGrams),
+      categoryId,
+    });
+    return {
+      productId: null,
+      basePrice: Number(query.basePrice),
+      affiliateFee: null,
+      ...this.wholesalerPricing(view),
+      approvedPrice: null,
+      priceStatus: null,
+    };
+  }
+
+  /**
+   * Optovikka ko‘rinadigan hisob: yaxlitlanmagan tavsiya va eng katta haq — faqat admin ekrani uchun (ulardan ichki M
+   * va K chiqariladi); yetkazish rejimi (FE-23 §5) — ichki `params` siz.
+   */
+  private wholesalerPricing(
+    view: Awaited<ReturnType<PricingService['preview']>>,
+  ) {
+    const { recommendedBaseExact: _exact, ...calculation } = view.calculation;
+    const { maxAffiliateFee: _max, ...evaluation } = view.evaluation;
+    return {
+      calculation: { ...calculation, deliveryMode: view.params.deliveryMode },
+      evaluation,
     };
   }
 

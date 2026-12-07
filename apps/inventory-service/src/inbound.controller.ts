@@ -32,13 +32,7 @@ export class InboundController {
   @MessagePattern({ cmd: INBOUND_RPC.DECLARE })
   declare(
     @Payload()
-    data: {
-      wholesalerId: string;
-      expectedAt: string;
-      note?: string;
-      items: Array<{ productId: string; quantity: number }>;
-      actorId: string;
-    },
+    data: Parameters<InboundService['declare']>[0],
   ) {
     return this.inbound.declare(data);
   }
@@ -57,8 +51,20 @@ export class InboundController {
   }
 
   @MessagePattern({ cmd: INBOUND_RPC.IN_TRANSIT })
-  inTransit(@Payload() data: { id: string }) {
+  inTransit(@Payload() data: Parameters<InboundService['inTransit']>[0]) {
     return this.inbound.inTransit(data);
+  }
+
+  /** BE-25 (FE-23 §6.3): optovik jo‘natilmagan arizani tahrirlaydi. */
+  @MessagePattern({ cmd: INBOUND_RPC.UPDATE })
+  update(@Payload() data: Parameters<InboundService['update']>[0]) {
+    return this.inbound.update(data);
+  }
+
+  /** BE-25 (FE-23 §6.2): optovik qabulgacha bekor qiladi. */
+  @MessagePattern({ cmd: INBOUND_RPC.CANCEL })
+  cancel(@Payload() data: Parameters<InboundService['cancel']>[0]) {
+    return this.inbound.cancel(data);
   }
 
   @MessagePattern({ cmd: INBOUND_RPC.RECEIVE })

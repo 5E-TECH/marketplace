@@ -15,6 +15,27 @@ export function errorExtraOf(value: unknown): ErrorExtra | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+export type ErrorDetail = { field: string; error: string };
+
+/**
+ * BE-25: maydon bo‘yicha xato (`details: [{field, error}]`) — servis ichidagi `BadRequestException({message, details})`
+ * RPC orqali gateway javobigacha yetadi. Faqat `{field: string, error: string}` elementlar o‘tadi (20 tagacha).
+ */
+export function errorDetailsOf(value: unknown): ErrorDetail[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out = value
+    .filter(
+      (item): item is ErrorDetail =>
+        !!item &&
+        typeof item === 'object' &&
+        typeof (item as ErrorDetail).field === 'string' &&
+        typeof (item as ErrorDetail).error === 'string',
+    )
+    .slice(0, 20)
+    .map(({ field, error }) => ({ field, error }));
+  return out.length ? out : undefined;
+}
+
 /**
  * Biznes qoidasi buzilganda tashlanadigan exception — o'zi bilan barqaror
  * `errorCode` ni olib yuradi (masalan INSUFFICIENT_STOCK, INVALID_STATE).

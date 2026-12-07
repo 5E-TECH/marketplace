@@ -26,6 +26,8 @@ export enum InboundShipmentStatus {
   IN_TRANSIT = 'IN_TRANSIT',
   RECEIVED = 'RECEIVED',
   DISCREPANCY = 'DISCREPANCY',
+  /** BE-25 (FE-23 §6.2): optovik qabulgacha bekor qildi (sabab bilan). */
+  CANCELLED = 'CANCELLED',
 }
 
 /** TZ OMB-3: yaroqlilik muddatiga shundan kam qolgan tovar sotuvga chiqmaydi. */
@@ -36,6 +38,8 @@ export const INBOUND_RPC = {
   LIST: 'inventory.inbound.list',
   GET: 'inventory.inbound.get',
   IN_TRANSIT: 'inventory.inbound.in-transit',
+  UPDATE: 'inventory.inbound.update',
+  CANCEL: 'inventory.inbound.cancel',
   RECEIVE: 'inventory.inbound.receive',
   ACT_PDF: 'inventory.inbound.act-pdf',
   LOTS: 'inventory.lots.list',
@@ -125,6 +129,26 @@ export class DeclareInboundItemDto {
   @Min(1)
   @Max(1_000_000)
   quantity: number;
+
+  @ApiPropertyOptional({
+    example: 'P-2026-12',
+    description:
+      'BE-25 (FE-23 §6.4, OMB-3): partiya — e’londa (muddati kuzatiladigan tovar); qabulda omborchi tuzatadi',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  batch?: string;
+
+  @ApiPropertyOptional({
+    example: '2027-06-30',
+    description:
+      'Yaroqlilik muddati — e’londa; qabulda omborchi boshqasini kiritmasa partiyaga shu yoziladi',
+  })
+  @IsOptional()
+  @Matches(DAY, { message: 'expiryDate YYYY-MM-DD bo‘lishi kerak' })
+  @IsDateString()
+  expiryDate?: string;
 }
 
 export class DeclareInboundDto {
@@ -230,7 +254,7 @@ export class InboundShipmentQueryDto {
   @IsOptional()
   @Transform(toStatusList)
   @IsArray()
-  @ArrayMaxSize(4)
+  @ArrayMaxSize(5)
   @IsIn(Object.values(InboundShipmentStatus), { each: true })
   status?: InboundShipmentStatus[];
 
@@ -396,6 +420,46 @@ export class InboundShipmentDto {
     example: '2 dona qadog‘i yirtilgan',
   })
   receiveComment: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2026-11-30T09:15:00.000Z',
+    description:
+      'BE-25 (FE-23 §6.6): «Yo‘lda» belgilangan payt («Jo‘natdim» yoki ombor)',
+  })
+  inTransitAt?: Date | null;
+  @ApiPropertyOptional({ type: String, nullable: true, example: '41' })
+  inTransitBy?: string | null;
+  @ApiPropertyOptional({
+    nullable: true,
+    enum: Role,
+    example: Role.WHOLESALER,
+    description: 'Kim belgiladi: optovikning o‘zi yoki xodim',
+  })
+  inTransitByRole?: Role | null;
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    example: 'Nodira K.',
+    description: 'Faqat xodimlar panelida',
+  })
+  inTransitByName?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'BE-25 (FE-23 §6.2): bekor qilingan payt',
+  })
+  cancelledAt?: Date | null;
+  @ApiPropertyOptional({ type: String, nullable: true, example: '41' })
+  cancelledBy?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Mahsulot ishlab chiqaruvchida tugadi',
+  })
+  cancelReason?: string | null;
   @ApiProperty({ type: [InboundShipmentItemDto] })
   items: InboundShipmentItemDto[];
   @ApiProperty({ example: '2026-11-28T10:05:00.000Z' }) createdAt: Date;

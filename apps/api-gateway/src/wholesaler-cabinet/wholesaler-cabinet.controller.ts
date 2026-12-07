@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiForbiddenResponse,
@@ -23,6 +24,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  AcceptWholesalerContractDto,
   CompleteWholesalerProfileDto,
   ConfirmWholesalerDocumentDto,
   CurrentUser,
@@ -180,6 +182,68 @@ export class WholesalerCabinetController {
   }
 
   // ------------------------------------------------------------------ shartnoma
+
+  @Post('contract/accept')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Elektron komissiya shartnomasini kabinetda imzolash (FE-23 §3)',
+    description:
+      'Admin kiritgan (qog‘oz shartnomali) optovik birinchi kirganda yoki yangi versiya e’lon qilingach: joriy shartnoma va rozilik versiyasi qabul qilinadi (`contractVersion`, `contractAcceptedAt`). Qog‘oz shartnomasi (raqam va sana) bo‘lmasa — `contractNumber = OPT-E-<id>`, `contractDate` = bugun; bo‘lsa — o‘zgarmaydi. Audit `wholesaler.contract.accept`.',
+  })
+  @ApiOkResponse({ type: WholesalerProfileDto })
+  @ApiBadRequestResponse({
+    description: 'Versiya joriy emas — `OFFER_NOT_ACCEPTED`',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Optovik rad etilgan yoki to‘xtatilgan (`REJECTED`, `SUSPENDED`); superadmin «nomidan kirish» rejimi',
+  })
+  async acceptContract(
+    @Body() dto: AcceptWholesalerContractDto,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<WholesalerProfileDto> {
+    // imzo — optovikning o‘z irodasi: superadmin «nomidan kirish» rejimida imzolay olmaydi (C6.5, JShShIR kabi)
+    if (user.impersonatedBy)
+      throw new ForbiddenException(
+        'Impersonation rejimida shartnoma imzolanmaydi',
+      );
+    const wholesaler = await ownWholesaler(this.catalog, user);
+    if (
+      wholesaler.status === ShopStatus.REJECTED ||
+      wholesaler.status === ShopStatus.SUSPENDED
+    )
+      throw new ForbiddenException(
+        `Optovik holati ${wholesaler.status} — shartnoma imzolanmaydi`,
+      );
+    const accepted = await sendRpc<{ contractVersion: string }>(
+      this.identity,
+      { cmd: RPC.ACCEPT_DOCUMENTS },
+      {
+        userId: user.sub,
+        contractVersion: dto.contractVersion,
+        consentVersion: dto.consentVersion,
+        ip: ip ?? null,
+      },
+    );
+    const profile = await sendRpc<WholesalerProfileDto>(
+      this.catalog,
+      { cmd: RPC.CONTRACT_ACCEPT },
+      { ownerUserId: user.sub, contractVersion: accepted.contractVersion },
+    );
+    void sendRpc(
+      this.identity,
+      { cmd: 'identity.audit.log' },
+      {
+        actorId: user.sub,
+        action: 'wholesaler.contract.accept',
+        entityType: 'Wholesaler',
+        entityId: wholesaler.id,
+        meta: { contractVersion: accepted.contractVersion, ip: ip ?? null },
+      },
+    ).catch(() => undefined);
+    return profile;
+  }
 
   @Post('contract/link')
   @HttpCode(HttpStatus.OK)

@@ -91,6 +91,29 @@ export class WholesalerCabinetController {
     );
   }
 
+  /** BE-25 (FE-23 §3): kabinetda elektron shartnomani imzolash. */
+  @MessagePattern({ cmd: RPC.CONTRACT_ACCEPT })
+  acceptContract(
+    @Payload() data: { ownerUserId: string; contractVersion: string },
+  ) {
+    return this.svc.acceptContract(data);
+  }
+
+  /** BE-25 (FE-23 §5): taklif formasida narx hisobi. */
+  @MessagePattern({ cmd: RPC.PRICING_PREVIEW })
+  pricingPreview(
+    @Payload()
+    data: {
+      ownerUserId: string;
+      query: { basePrice: number; weightGrams: number; categoryId?: string };
+    },
+  ) {
+    return this.svc.pricingPreview(
+      String(data?.ownerUserId ?? ''),
+      data?.query,
+    );
+  }
+
   @MessagePattern({ cmd: RPC.VARIANTS })
   variants(@Payload() data: { wholesalerId: string }) {
     return this.svc.variants(String(data?.wholesalerId ?? ''));
