@@ -613,7 +613,7 @@ describeWithPostgres(
         });
       });
 
-      it('chegara: ochiq holatda buyurtmalar 50 tagacha (dona — hammasidan), saralanganlar 200 tagacha — eng yangisi', async () => {
+      it('chegara: ochiq holatda buyurtmalar 50 tagacha (dona — hammasidan), saralanganlar — oynadagi hammasi, yangisi tepada', async () => {
         const base = Date.UTC(2027, 0, 10, 10);
         const at = (i: number) => new Date(base + i * 60_000).toISOString();
         for (let i = 0; i < 51; i += 1)
@@ -636,11 +636,10 @@ describeWithPostgres(
           at: at(0),
         });
         expect(result.open[0].orders).toHaveLength(50);
-        expect(result.graded).toHaveLength(200);
+        // chegara inventory da (yaroqli qismi borlar ichidan) — checkout hammasini beradi
+        expect(result.graded).toHaveLength(201);
         expect(result.graded[0].orderId).toBe(graded[200]);
-        expect(result.graded.map((row) => row.orderId)).not.toContain(
-          graded[0],
-        );
+        expect(result.graded[200].orderId).toBe(graded[0]);
       }, 60_000);
 
       it('qatorlar va holat jurnali indeks bilan topiladi', async () => {

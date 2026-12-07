@@ -13,6 +13,7 @@ import {
   WarehouseOwnerType,
   WHOLESALER_LOTS_LIMIT,
   WHOLESALER_MOVEMENTS_LIMIT,
+  WHOLESALER_PRODUCT_RETURNS_LIMIT,
   WHOLESALER_RESERVED_ORDERS_LIMIT,
   WholesalerLotStatus,
   WholesalerMovementActKind,
@@ -462,7 +463,8 @@ export class WholesalerStockService {
    * BE-25 (FE-23 §7): mahsulot kartasi «Qaytganlar» — inventory qismi.
    * - `restocked` — berilgan (buyurtma, variant) juftlari (checkout: oynada saralangan buyurtmalardagi shu optovik
    *   mahsulot qatorlari) bo‘yicha saralash natijasi: oynada (`since` Toshkent kunidan, `inspected_at`) saralangan va
-   *   yaroqli qismi bor buyurtmalar — dona Σ sotiladigan, vaqt — saralangan vaqt, yangisi tepada. Juftlik bilan:
+   *   yaroqli qismi bor buyurtmalar — dona Σ sotiladigan, vaqt — saralangan vaqt, yangisi tepada, javob chegarasi
+   *   (`WHOLESALER_PRODUCT_RETURNS_LIMIT`) tagacha — chegara hammasi brak buyurtmalar tashlangandan keyin. Juftlik bilan:
    *   buyurtmadagi boshqa optovik tovari kirmaydi. `uq_inventory_return_inspection (order_ref, variant_id)` bilan.
    * - `defective` — panel (`summary`) bilan aynan bir hisob, shu mahsulot variantlari bo‘yicha (karta `returns.defective
    *   || stock.defective` hech qachon ikki xil son ko‘rsatmaydi).
@@ -496,11 +498,13 @@ export class WholesalerStockService {
             WHERE r.inspected_at >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
             GROUP BY r.order_ref
            HAVING SUM(r.sellable_qty) > 0
-            ORDER BY MAX(r.inspected_at) DESC, r.order_ref DESC`,
+            ORDER BY MAX(r.inspected_at) DESC, r.order_ref DESC
+            LIMIT $4`,
           [
             lines.map((line) => line.orderRef),
             lines.map((line) => line.variantId),
             since,
+            WHOLESALER_PRODUCT_RETURNS_LIMIT,
           ],
         )) as Array<{ orderRef: string; quantity: number; at: Date }>)
       : [];

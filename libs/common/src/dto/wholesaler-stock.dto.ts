@@ -89,16 +89,16 @@ export const defectActNumber = (orderRef: string) =>
 export const lotReturnRequestNumber = (requestId: string) =>
   `RR-${String(requestId).padStart(6, '0')}`;
 
-/** Elchi’ga (kuryerga) topshirish akti raqami: `T-000042` (checkout `handover_act.id`). */
+/** Elchi’ga (kuryerga) topshirish akti raqami: `T-0042` (checkout `handover_act.id`; admin buyurtma kartasi bilan bir xil). */
 export const handoverActNumber = (actId: string) =>
-  `T-${String(actId).padStart(6, '0')}`;
+  `T-${String(actId).padStart(4, '0')}`;
 
 /** `GET /wholesaler/stock/acts/{file}` dagi akt: brak akti (buyurtma bo‘yicha) yoki topshirish akti. */
 export type StockActFile =
   { kind: 'DEFECT'; orderRef: string } | { kind: 'HANDOVER'; actId: string };
 
 /**
- * `GET /wholesaler/stock/acts/{file}`: `BA-001284.pdf` (yoki `.pdf` siz) → brak akti, buyurtma `1284`; `T-000042.pdf` →
+ * `GET /wholesaler/stock/acts/{file}`: `BA-001284.pdf` (yoki `.pdf` siz) → brak akti, buyurtma `1284`; `T-0042.pdf` →
  * topshirish akti `42`. `OT-` (brakni optovikka topshirish, OMB-6 — M2) va noto‘g‘ri qiymat — null (404).
  */
 export function parseStockActFile(file: string): StockActFile | null {
@@ -495,14 +495,14 @@ export class WholesalerMovementSourceDto {
   kind: WholesalerMovementSourceKind;
 
   @ApiProperty({
-    example: 'T-000042',
+    example: 'T-0042',
     description:
       '`SHIPMENT` — postavka ID si, `ORDER` va `RETURN` — buyurtma ID si, `HANDOVER` — akt (`T-…`, `act.id` bilan bir xil), `ADJUSTMENT` — harakat ID si',
   })
   id: string;
 
   @ApiProperty({
-    example: 'T-000042',
+    example: 'T-0042',
     description:
       'Ko‘rinadigan raqam: `PS-…`, `L-…`, `T-…`; ombor tuzatishi — `#<harakat ID si>`',
   })
@@ -517,13 +517,13 @@ export class WholesalerMovementActDto {
   kind: WholesalerMovementActKind;
 
   @ApiProperty({
-    example: 'T-000042',
+    example: 'T-0042',
     description:
       '`RECEIVING` — postavka ID si (`GET /wholesaler/shipments/{id}/act.pdf`); `DEFECT` (BA-…) va `HANDOVER` (T-…) — `GET /wholesaler/stock/acts/{id}.pdf` ga',
   })
   id: string;
 
-  @ApiProperty({ example: 'T-000042' }) number: string;
+  @ApiProperty({ example: 'T-0042' }) number: string;
 }
 
 export class WholesalerStockMovementDto {
@@ -583,8 +583,8 @@ export class WholesalerStockMovementDto {
     type: WholesalerMovementActDto,
     example: {
       kind: WholesalerMovementActKind.HANDOVER,
-      id: 'T-000042',
-      number: 'T-000042',
+      id: 'T-0042',
+      number: 'T-0042',
     },
     description:
       'Hujjat: kirim va qabuldagi brak — qabul akti, qaytgan brak — brak akti, Elchi’ga topshirish — topshirish akti; band, band bo‘shashi, qaytish, hisobdan chiqarish — null',
@@ -593,7 +593,7 @@ export class WholesalerStockMovementDto {
 }
 
 export class WholesalerHandoverLastDto {
-  @ApiProperty({ example: 'T-000042' }) number: string;
+  @ApiProperty({ example: 'T-0042' }) number: string;
   @ApiProperty({
     type: String,
     format: 'date-time',

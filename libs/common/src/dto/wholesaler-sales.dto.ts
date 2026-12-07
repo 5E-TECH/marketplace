@@ -58,9 +58,14 @@ function fieldError(field: string, error: string, message = error): never {
   throw new BadRequestException({ message, details: [{ field, error }] });
 }
 
-/** Haqiqiy kalendar sanasi `YYYY-MM-DD` (2027-02-30 — yo‘q). */
+/**
+ * Haqiqiy kalendar sanasi `YYYY-MM-DD` (2027-02-30 — yo‘q). `0000` yil JS da bor, PostgreSQL `date` da yo‘q — so‘rov
+ * 500 bilan yiqilmasin, 400 `details` qaytsin.
+ */
 export function isSalesDay(value: unknown): value is string {
-  if (typeof value !== 'string' || !DAY.test(value)) return false;
+  if (typeof value !== 'string' || !DAY.test(value) || value < '0001-01-01') {
+    return false;
+  }
   const date = new Date(`${value}T00:00:00Z`);
   return (
     !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value

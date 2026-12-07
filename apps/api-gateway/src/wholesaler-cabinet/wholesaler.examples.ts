@@ -276,13 +276,13 @@ export const WHOLESALER_STOCK_MOVEMENTS_EXAMPLE: WholesalerStockMovementsDto = {
       lotNumber: null,
       source: {
         kind: WholesalerMovementSourceKind.HANDOVER,
-        id: 'T-000042',
-        number: 'T-000042',
+        id: 'T-0042',
+        number: 'T-0042',
       },
       act: {
         kind: WholesalerMovementActKind.HANDOVER,
-        id: 'T-000042',
-        number: 'T-000042',
+        id: 'T-0042',
+        number: 'T-0042',
       },
     },
     {
@@ -368,7 +368,7 @@ export const WHOLESALER_STOCK_MOVEMENTS_EXAMPLE: WholesalerStockMovementsDto = {
   ],
   handover: {
     last: {
-      number: 'T-000042',
+      number: 'T-0042',
       at: new Date('2027-01-13T10:10:00.000Z'),
       quantity: 12,
       parcels: 9,

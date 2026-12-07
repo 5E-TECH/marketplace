@@ -743,6 +743,41 @@ describeWithPostgres(
       ).resolves.toMatchObject({
         restocked: [{}, {}, {}, { orderRef: '8504' }],
       });
+      // chegara (50) hammasi brak buyurtmalar tashlangandan keyin: eng yangi 60 tasi hammasi brak bo‘lsa ham,
+      // eskiroq 55 ta «omborga qaytdi» dan eng yangi 50 tasi chiqadi
+      const bulk = Array.from({ length: 115 }, (_, i) => ({
+        orderRef: String(9000 + i),
+        variantId: '851',
+        sellable: i < 55 ? 1 : 0,
+        at: new Date(Date.UTC(2026, 11, 2, 0, i)).toISOString(),
+      }));
+      await ds.query(
+        `INSERT INTO inventory.return_inspection
+           (order_ref, variant_id, sellable_qty, defective_qty, inspected_by, inspected_at)
+         SELECT o, v, s, 1 - s, 61, a
+           FROM unnest($1::bigint[], $2::bigint[], $3::int[], $4::timestamptz[]) AS t(o, v, s, a)`,
+        [
+          bulk.map((row) => row.orderRef),
+          bulk.map((row) => row.variantId),
+          bulk.map((row) => row.sellable),
+          bulk.map((row) => row.at),
+        ],
+      );
+      const capped = await stock.productReturns({
+        ...input,
+        variants: [],
+        lines: bulk.map(({ orderRef, variantId }) => ({ orderRef, variantId })),
+      });
+      expect(capped.restocked).toHaveLength(50);
+      expect(capped.restocked[0]).toEqual({
+        orderRef: '9054',
+        quantity: 1,
+        at: bulk[54].at,
+      });
+      expect(capped.restocked[49].orderRef).toBe('9005');
+      await ds.query(
+        `DELETE FROM inventory.return_inspection WHERE order_ref BETWEEN 9000 AND 9114`,
+      );
       // saralash natijasi noyob (buyurtma, variant) indeksi bilan topiladi
       const spy = jest.spyOn(ds, 'query');
       await stock.productReturns({ ...input, variants: [] });

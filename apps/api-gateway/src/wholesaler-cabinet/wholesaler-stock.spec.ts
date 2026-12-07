@@ -7,7 +7,7 @@ import {
   StreamableFile,
   ValidationPipe,
 } from '@nestjs/common';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import {
   AllExceptionsFilter,
   INBOUND_RPC,
@@ -35,7 +35,10 @@ import {
   WholesalerStockReservedOrdersDto,
 } from '@app/common';
 import { WholesalerShipmentsController } from './wholesaler-shipments.controller';
-import { WholesalerStockController } from './wholesaler-stock.controller';
+import {
+  HANDOVERS_TIMEOUT_MS,
+  WholesalerStockController,
+} from './wholesaler-stock.controller';
 import {
   WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE,
   WHOLESALER_STOCK_DEFECTS_EXAMPLE,
@@ -81,7 +84,7 @@ const order = (id: string) => ({
   id,
   number: `L-${id}`,
 });
-const T42 = 'T-000042';
+const T42 = 'T-0042';
 
 /** Gateway xato javobi (`AllExceptionsFilter`) — frontend `details` ni o‘qiydi. */
 function body(error: unknown) {
@@ -117,6 +120,7 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
       movements?: WholesalerMovementsResult;
       handovers?: WholesalerHandoversResult;
       handoverError?: Error;
+      handoverSilent?: boolean;
     } = {},
   ) => {
     const catalog = {
@@ -153,6 +157,11 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
           return throwError(() => new Error('checkout yo‘q'));
         if (pattern.cmd === WHOLESALER_STOCK_RPC.RETURNING)
           return of(options.returning ?? []);
+        if (
+          pattern.cmd === WHOLESALER_STOCK_RPC.HANDOVERS &&
+          options.handoverSilent
+        )
+          return NEVER;
         if (pattern.cmd === WHOLESALER_STOCK_RPC.HANDOVERS)
           return options.handoverError
             ? throwError(() => options.handoverError)
@@ -160,7 +169,7 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
         if (pattern.cmd === WHOLESALER_STOCK_RPC.HANDOVER_ACT_PDF)
           return options.handoverError
             ? throwError(() => options.handoverError)
-            : of({ ...pdf, fileName: 'topshirish-akti_T-000042.pdf' });
+            : of({ ...pdf, fileName: 'topshirish-akti_T-0042.pdf' });
         return of({ orderId: '1284', shipmentId: '1251177' });
       }),
     };
@@ -384,11 +393,11 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
 
   it('topshirish akti T-: optovik ko‘chirmasi checkout dan (variant so‘ralmaydi, ombor yo‘q); boshqa optovik akti yoki yo‘q akt — checkout 404 o‘zgarmay', async () => {
     const { controller, catalog, inventory, checkout } = make();
-    const file = await controller.act('T-000042.pdf', user, res());
+    const file = await controller.act('T-0042.pdf', user, res());
     expect(file).toBeInstanceOf(StreamableFile);
     expect(file.getHeaders()).toMatchObject({
       type: 'application/pdf',
-      disposition: 'attachment; filename="topshirish-akti_T-000042.pdf"',
+      disposition: 'attachment; filename="topshirish-akti_T-0042.pdf"',
     });
     expect(checkout.send).toHaveBeenCalledTimes(1);
     expect(checkout.send).toHaveBeenCalledWith(
@@ -401,11 +410,11 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
       handoverError: new NotFoundException('Akt topilmadi'),
     });
     await expect(
-      foreign.controller.act('T-000043.pdf', user, res()),
+      foreign.controller.act('T-0043.pdf', user, res()),
     ).rejects.toMatchObject({ status: 404 });
     const stranger = make({ noRecord: true });
     await expect(
-      stranger.controller.act('T-000042.pdf', user, res()),
+      stranger.controller.act('T-0042.pdf', user, res()),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(stranger.checkout.send).not.toHaveBeenCalled();
   });
@@ -638,6 +647,31 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
         handover: { last: null, openNumber: null },
         truncated: false,
       });
+    }
+    // checkout umuman javob bermasa (navbat turib qolgan) — umumiy 10 s emas, HANDOVERS_TIMEOUT_MS dan keyin jurnal
+    // baribir qaytadi (frontend chegarasi 10 s)
+    jest.useFakeTimers();
+    try {
+      const silent = make({
+        handoverSilent: true,
+        movements: { items: [shipped], truncated: false },
+      });
+      let settled: unknown;
+      const pending = silent.controller.movements(PERIOD, user).then((r) => {
+        settled = r;
+        return r;
+      });
+      await jest.advanceTimersByTimeAsync(HANDOVERS_TIMEOUT_MS - 1);
+      expect(settled).toBeUndefined();
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(pending).resolves.toEqual({
+        items: [shipped],
+        handover: { last: null, openNumber: null },
+        truncated: false,
+      });
+      expect(HANDOVERS_TIMEOUT_MS).toBeLessThan(10_000);
+    } finally {
+      jest.useRealTimers();
     }
     const down = make({ inventoryError: new Error('ombor yo‘q') });
     const error = (await down.controller

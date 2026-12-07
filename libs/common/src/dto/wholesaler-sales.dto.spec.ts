@@ -75,6 +75,8 @@ describe('WholesalerProductSalesQueryDto', () => {
       '2027-02-29',
       '2027-13-01',
       '2027-01-08T00:00:00Z',
+      // JS Date da bor, PostgreSQL `date` da yo‘q — 500 emas, 400
+      '0000-01-01',
     ])
       expect(
         detailsOf(
@@ -132,6 +134,17 @@ describe('wholesalerSalesPeriod / wholesalerSalesInput', () => {
         caught(() => wholesalerSalesPeriod('2027-01-01', '2027-02-30')),
       ),
     ).toEqual([{ field: 'to', error: 'to YYYY-MM-DD sana bo‘lishi kerak' }]);
+    expect(
+      detailsOf(
+        caught(() => wholesalerSalesPeriod('0000-12-31', '0001-01-02')),
+      ),
+    ).toEqual([
+      { field: 'from', error: 'from YYYY-MM-DD sana bo‘lishi kerak' },
+    ]);
+    expect(wholesalerSalesPeriod('0001-01-01', '0001-01-01')).toEqual({
+      from: '0001-01-01',
+      to: '0001-01-01',
+    });
     expect(
       detailsOf(caught(() => wholesalerSalesPeriod(20270101, '2027-02-01'))),
     ).toEqual([

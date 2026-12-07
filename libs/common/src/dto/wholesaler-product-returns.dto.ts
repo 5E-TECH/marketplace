@@ -28,8 +28,6 @@ export const WHOLESALER_RETURNS_RPC = {
 export const WHOLESALER_PRODUCT_RETURNS_DAYS = 30;
 /** Javobdagi qatorlar chegarasi; ochiq holat qatori doim kiradi, qolgani — eng yangi yopilgan voqealar [taklif]. */
 export const WHOLESALER_PRODUCT_RETURNS_LIMIT = 50;
-/** Ichki: checkout oynada saralangan buyurtmalardan eng yangi shunchasini beradi (inventory so‘rovi chegarasi). */
-export const WHOLESALER_PRODUCT_RETURNS_GRADED_LIMIT = 200;
 
 export enum WholesalerProductReturnState {
   /** Saralandi, yaroqli qismi omborga qaytdi (sotuvda) — buyurtma bo‘yicha. */

@@ -91,7 +91,7 @@ describe('parseStockActFile', () => {
   });
 
   it('T- (Elchi’ga topshirish akti) — akt ID si; raqam handoverActNumber bilan bir xil', () => {
-    expect(parseStockActFile('T-000042.pdf')).toEqual({
+    expect(parseStockActFile('T-0042.pdf')).toEqual({
       kind: 'HANDOVER',
       actId: '42',
     });
@@ -99,7 +99,7 @@ describe('parseStockActFile', () => {
       kind: 'HANDOVER',
       actId: '1234567',
     });
-    expect(handoverActNumber('42')).toBe('T-000042');
+    expect(handoverActNumber('42')).toBe('T-0042');
     expect(handoverActNumber('1234567')).toBe('T-1234567');
     expect(parseStockActFile(`${handoverActNumber('9')}.pdf`)).toEqual({
       kind: 'HANDOVER',
@@ -110,7 +110,7 @@ describe('parseStockActFile', () => {
   it('OT-, nol, kichik harf, chiqindi — null (404)', () => {
     for (const file of [
       'OT-0001.pdf',
-      'OT-000042.pdf',
+      'OT-0042.pdf',
       'T-000000.pdf',
       't-000042.pdf',
       'T-42a.pdf',
@@ -301,7 +301,7 @@ describe('movementsView va shippedOrderIds (gateway: chiqim → topshirish akti)
         ],
       },
     );
-    const t42 = { id: 'T-000042', number: 'T-000042' };
+    const t42 = { id: 'T-0042', number: 'T-0042' };
     expect(view.items.map((i) => [i.id, i.source, i.act])).toEqual([
       [
         '5',
@@ -320,7 +320,7 @@ describe('movementsView va shippedOrderIds (gateway: chiqim → topshirish akti)
     expect(view.items[0]).toMatchObject({ quantity: -1, onHand: 5, at });
     expect(view.handover).toEqual({
       last: {
-        number: 'T-000042',
+        number: 'T-0042',
         at: new Date('2027-01-13T10:10:00.000Z'),
         quantity: 7,
         parcels: 3,

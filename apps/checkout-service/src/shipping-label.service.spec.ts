@@ -172,7 +172,7 @@ describe('ShippingLabelService (C1.45)', () => {
 
   it('BE-25 (FE-23 §9): aktdan optovik ko‘chirmasi — DejaVu, T- raqami, posilka va dona, QR va imzo chizig‘i yo‘q', async () => {
     const result = await new ShippingLabelService().generateHandoverExtract({
-      number: 'T-000042',
+      number: 'T-0042',
       createdAt: '2027-01-13 15:10',
       createdByLabel: 'Jasur T., omborchi',
       lines: [
@@ -199,14 +199,12 @@ describe('ShippingLabelService (C1.45)', () => {
         },
       ],
     });
-    expect(result.fileName).toBe('topshirish-akti_T-000042.pdf');
+    expect(result.fileName).toBe('topshirish-akti_T-0042.pdf');
     const { text, fonts } = inspectPdf(pdfBuffer(result.base64));
     expect(fonts.every((f) => /\+DejaVuSansCondensed(-Bold)?$/.test(f))).toBe(
       true,
     );
-    expect(text).toContain(
-      'Elchi Pochtaga topshirish akti T-000042 — ko‘chirma',
-    );
+    expect(text).toContain('Elchi Pochtaga topshirish akti T-0042 — ko‘chirma');
     expect(text).toContain('Posilkalar: 2 · Tovar: 6 dona');
     expect(text).toContain(
       '1.   L-1262   1251131   Витамин С 1000 мг | VIT-1 | 2',

@@ -62,6 +62,12 @@ import {
   WholesalerStockReservedOrdersDto,
 } from '@app/common';
 import { NAMES_TIMEOUT_MS } from '../admin/inbound-names';
+
+/**
+ * Jurnaldagi topshirish aktlari — ko‘rinish ma’lumoti, shuning uchun umumiy 10 s RPC kutishidan ancha qisqa: checkout
+ * javob bermasa (navbat turib qolsa) jurnal frontendning 10 s chegarasigacha yetib boradi. So‘rovning o‘zi 0,1–0,2 s.
+ */
+export const HANDOVERS_TIMEOUT_MS = 3_000;
 import { LabelDocument, labelPdf } from '../orders/label-pdf';
 import { ownWholesaler } from './own-wholesaler';
 import {
@@ -307,14 +313,14 @@ export class WholesalerStockController {
   @Get('acts/:file')
   @ApiOperation({
     summary:
-      'Akt PDF — brak akti `BA-001284.pdf`, topshirish aktidan ko‘chirma `T-000042.pdf` (FE-23 §9)',
+      'Akt PDF — brak akti `BA-001284.pdf`, topshirish aktidan ko‘chirma `T-0042.pdf` (FE-23 §9)',
     description:
       'BA- (brak akti, buyurtma bo‘yicha) — faqat shu optovik qatorlari. T- (Elchi’ga topshirish akti) — optovik ko‘chirmasi: faqat shu optovik tovari bor posilkalar va qatorlar (buyurtma L-…, Elchi posilkasi, mahsulot, soni), QR va boshqa optovik tovari yo‘q. `OT-` (brakni topshirish, OMB-6 — M2) — 404.',
   })
   @ApiProduces('application/pdf')
   @ApiOkResponse({
     description:
-      'PDF fayl: `brak-akti_BA-001284.pdf` yoki `topshirish-akti_T-000042.pdf`',
+      'PDF fayl: `brak-akti_BA-001284.pdf` yoki `topshirish-akti_T-0042.pdf`',
     content: {
       'application/pdf': { schema: { type: 'string', format: 'binary' } },
     },
@@ -368,8 +374,8 @@ export class WholesalerStockController {
 
   /**
    * Jurnal sahifasining topshirish aktlari — bitta so‘rov: oxirgi akt (o‘z mahsulotlari, o‘chirilganlari ham) va
-   * chiqimlar buyurtmasi → akt. Ko‘rinish ma’lumoti: checkout javob bermasa — null (chiqim buyurtma bilan qoladi,
-   * yolg‘on son chiqmaydi) [taklif].
+   * chiqimlar buyurtmasi → akt. Ko‘rinish ma’lumoti: checkout xato bersa yoki `HANDOVERS_TIMEOUT_MS` ichida javob
+   * bermasa — null (chiqim buyurtma bilan qoladi, yolg‘on son chiqmaydi) [taklif].
    */
   private async handovers(
     wholesalerId: string,
@@ -377,14 +383,19 @@ export class WholesalerStockController {
     orderIds: string[],
   ): Promise<WholesalerHandoversResult | null> {
     try {
-      return await sendRpc<WholesalerHandoversResult>(
-        this.checkout,
-        { cmd: WHOLESALER_STOCK_RPC.HANDOVERS },
-        {
-          wholesalerId,
-          productIds: [...new Set(variants.map((v) => String(v.productId)))],
-          orderIds,
-        },
+      return await firstValueFrom(
+        this.checkout
+          .send<WholesalerHandoversResult>(
+            { cmd: WHOLESALER_STOCK_RPC.HANDOVERS },
+            {
+              wholesalerId,
+              productIds: [
+                ...new Set(variants.map((v) => String(v.productId))),
+              ],
+              orderIds,
+            },
+          )
+          .pipe(timeout(HANDOVERS_TIMEOUT_MS)),
       );
     } catch (error) {
       this.logger.warn(

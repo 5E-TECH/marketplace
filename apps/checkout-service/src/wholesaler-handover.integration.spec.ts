@@ -293,7 +293,7 @@ describeWithPostgres(
         wholesalerId: W,
         actId: acts.second,
       });
-      const number = `T-${acts.second.padStart(6, '0')}`;
+      const number = `T-${acts.second.padStart(4, '0')}`;
       expect(pdf).toMatchObject({
         fileName: `topshirish-akti_${number}.pdf`,
         contentType: 'application/pdf',

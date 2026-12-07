@@ -38,7 +38,7 @@ export interface HandoverActPdfData {
  * mahsulot, soni); QR (skan tokeni) va boshqa optovik tovari yo‘q.
  */
 export interface HandoverExtractPdfData {
-  /** `T-000042`. */
+  /** `T-0042`. */
   number: string;
   /** Toshkent vaqti, matn. */
   createdAt: string;

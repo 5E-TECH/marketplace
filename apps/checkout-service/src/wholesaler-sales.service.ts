@@ -3,7 +3,6 @@ import { DataSource } from 'typeorm';
 import {
   LeadOrderStatus,
   WHOLESALER_OPEN_RETURN_STATES,
-  WHOLESALER_PRODUCT_RETURNS_GRADED_LIMIT,
   WHOLESALER_PRODUCT_RETURNS_LIMIT,
   WHOLESALER_SALES_STATUSES,
   WholesalerOpenReturn,
@@ -106,8 +105,10 @@ export class WholesalerSalesService {
    *   hamma shu buyurtmalardagi shu mahsulot qatorlari (`sales_order_item.quantity`, qoldiq sahifasi bilan bir son),
    *   `at` — shu holatga eng oldin kirgan buyurtma vaqti (holat jurnalidagi oxirgi qabul qilingan o‘tish; jurnal yo‘q
    *   bo‘lsa — buyurtma yangilangan vaqti);
-   * - `graded` — oynada (`since` Toshkent kunidan) saralangan (`RETURNED_GRADED`) buyurtmalar, yangisi tepada, 200
-   *   tagacha, undagi shu mahsulot qatorlari variantlari bilan (inventory saralash natijasini shu juftlar bilan beradi).
+   * - `graded` — oynada (`since` Toshkent kunidan) saralangan (`RETURNED_GRADED`) buyurtmalar, yangisi tepada, hammasi
+   *   (oyna va bitta mahsulot bilan cheklangan; 50 talik chegara inventory da — yaroqli qismi borlar ichidan, aks holda
+   *   eng yangi brak buyurtmalar eski «omborga qaytdi» larni siqib chiqarardi), undagi shu mahsulot qatorlari variantlari
+   *   bilan (inventory saralash natijasini shu juftlar bilan beradi).
    *   Oldindan `updated_at` bilan cheklanadi — o‘tish bilan bir tranzaksiyada yoziladi, keyin faqat ortadi.
    * Manbasiz eski buyurtma kirmaydi. Qatorlar `idx_checkout_sales_order_item_product` bilan topiladi.
    */
@@ -176,7 +177,6 @@ export class WholesalerSalesService {
       open: groups,
       graded: rows
         .filter((row) => row.status === LeadOrderStatus.RETURNED_GRADED)
-        .slice(0, WHOLESALER_PRODUCT_RETURNS_GRADED_LIMIT)
         .map((row) => ({
           orderId: row.orderId,
           orderNumber: leadOrderNumber(row.orderId),
