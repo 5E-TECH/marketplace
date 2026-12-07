@@ -34,9 +34,9 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
-| `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service (handler — keyingi qism) |
-| `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service (handler — keyingi qism) |
-| `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service (handler — keyingi qism) |
+| `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
+| `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
+| `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
 | `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | api-gateway (qo‘lda «To‘landi», BE-24); finance-service (kartaga avtomatik, BE-32) — to‘g‘ridan-to‘g‘ri | notification-service |
 | `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
 | `finance.withdrawal.overdue` | `WITHDRAWAL_OVERDUE_EVENT` | finance-service (soatlik, to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (moliya) |
@@ -498,8 +498,13 @@ ko‘radi.
 **Maydonlar** — `WholesalerChangeRequestedEvent`: `requestId`, `wholesalerId`, `wholesalerName`, `kind`
 (`REQUISITES` | `BANK`), `requestedAt` (ISO 8601). Hisob raqami, hujjat va so‘ragan foydalanuvchi ID si yo‘q.
 
-**Qabul qiluvchi (keyingi qism):** admin va superadminlarga kabinet xabari, har qabul qiluvchiga alohida dedupe kaliti
-(`wholesaler-change:<requestId>:requested:user:<userId>`), `data` — `{wholesalerId, requestId, kind}`.
+**Qabul qiluvchi:** notification-service, `CabinetMessagesController.onWholesalerChangeRequested`
+(`apps/notification-service/src/cabinet-messages.controller.ts`) — hamma faol admin va superadminlarga kabinet xabari
+(`identity.user.active-by-role`; SMS yo‘q) [taklif]: «Gadget Trade MChJ bank hisobini (rekvizitlarini) o‘zgartirishni
+so‘radi. Optovik kartasida ko‘rib chiqing…»; nom bo‘sh bo‘lsa `Optovik #<id>`. Har qabul qiluvchiga alohida dedupe
+kaliti (`wholesaler-change:<requestId>:requested:user:<userId>` — umumiy kalitda faqat birinchi admin olardi), `data` —
+`{wholesalerId, requestId, kind}` (optovik kartasiga havola uchun). Admin «Diqqat» ro‘yxatiga yangi tur qo‘shilmaydi
+(frontend noma’lum turda yiqiladi) — so‘rovni shu xabar va optovik kartasidan ko‘radi. Faol admin yo‘q — log.
 
 ### `catalog.wholesaler.change-reviewed`
 
@@ -515,8 +520,13 @@ outboxsiz (yuqoridagi kabi).
 yangi hisobning oxirgi 4 raqami, SMS uchun; boshqa holda null), `decidedAt` (ISO 8601). To‘liq hisob raqami va qaror
 qilgan xodim yo‘q.
 
-**Qabul qiluvchi (keyingi qism):** optovikka kabinet xabari (`wholesaler-change:<requestId>:<decision>:user:<userId>`);
-SMS faqat bank tasdig‘ida [taklif].
+**Qabul qiluvchi:** notification-service, `CabinetMessagesController.onWholesalerChangeReviewed` — kabinet egasiga
+(`ownerUserId`; yo‘q — xabar yo‘q, log) kabinet xabari: tasdiq yoki rad, radda admin izohi bilan («… Izoh: …»);
+`dedupeKey` = `wholesaler-change:<requestId>:<decision>:user:<userId>`, `data` — `{wholesalerId, requestId, kind,
+decision}`. SMS faqat bank hisobi tasdiqlanganda [taklif] — xavfsizlik xabari «Elchi: bank hisobingiz …1234 ga
+almashtirildi. Siz so‘ramagan bo‘lsangiz, qo‘llab-quvvatlashga yozing.» kabinet egasining KIRISH raqamiga
+(`identity.user.admin-get`), optovik yozuvidagi aloqa raqamiga emas (u eski yoki boshqa odamniki bo‘lishi mumkin).
+Foydalanuvchi topilmasa (4xx) — faqat kabinet xabari; identity ishlamasa — xato (hodisa DLQ ga, `ops:rmq-dlq-replay`).
 
 ### `identity.phone.changed`
 
@@ -533,8 +543,11 @@ baribir almashgan.
 (eski kirish raqami — ogohlantirish SMS i shu raqamga), `newPhoneTail` (yangi raqamning oxirgi 2 raqami), `changedAt`
 (ISO 8601). Yangi raqam to‘liq va kod yo‘q.
 
-**Qabul qiluvchi (keyingi qism):** eski raqamga SMS «kirish raqamingiz …67 ga almashtirildi» va kabinet xabari
-(`phone-change:<requestId>:user:<userId>`) [taklif, 99-savol].
+**Qabul qiluvchi:** notification-service, `CabinetMessagesController.onAccountPhoneChanged` — ESKI raqamga SMS va
+foydalanuvchiga kabinet xabari [taklif, 99-savol]: «Elchi: kirish raqamingiz …67 ga almashtirildi. Siz bo‘lmasangiz,
+darhol qo‘llab-quvvatlashga yozing.» (hisob o‘g‘irlangan bo‘lsa egasi darhol bilsin). `dedupeKey` =
+`phone-change:<requestId>:user:<userId>` (identity so‘rov ID si), `data` — `{requestId, kind: 'PHONE'}`. Eski raqam
+yaroqsiz — faqat kabinet xabari.
 
 ### `finance.withdrawal.paid`
 
@@ -703,7 +716,8 @@ muddati, ISO 8601).
 ### `auth.verification-code.requested`
 
 **Qachon:** SMS kod so‘raldi — sotuvchi va optovik ro‘yxati, kirish (BE-06), eski parolni tiklash va telefon kodi,
-optovik kirish raqamini almashtirish (BE-25 13-tur — kod YANGI raqamga).
+optovik kirish raqamini almashtirish (BE-25 13-tur — kod YANGI raqamga) va bank hisobini o‘zgartirish (BE-25 13-tur —
+kod optovikning kirish raqamiga, `POST /wholesaler/profile/bank-change`).
 
 **Yuboruvchi:** identity-service, `AffiliateAuthService` (`apps/identity-service/src/affiliate-auth/affiliate-auth.service.ts`),
 `AuthService` (`apps/identity-service/src/auth/auth.service.ts`) va `AccountChangeService`
@@ -712,9 +726,10 @@ to‘g‘ridan-to‘g‘ri `emit`, outboxsiz. Blokdagi raqamga kod yuborilmaydi:
 (`OTP_BLOCKED`) qaytaradi, eski `AuthService` yo‘li — raqam holati bilinmasin uchun oddiy javob.
 
 **Maydonlar** (`VerificationCodeRequestedEvent`, `apps/notification-service/src/otp-sms.controller.ts`): `phone`
-(`+998XXXXXXXXX`), `code` (6 raqam), `purpose` (`REGISTER`, `LOGIN`, `PASSWORD_RESET`, `PHONE_VERIFY`, `PHONE_CHANGE`).
-`PHONE_CHANGE` — faqat SMS matni uchun: bazada bu kod foydalanuvchiga bog‘langan maqsad bilan (`PC:<userId>`)
-saqlanadi, hodisaga u yozilmaydi.
+(`+998XXXXXXXXX`), `code` (6 raqam), `purpose` (`REGISTER`, `LOGIN`, `PASSWORD_RESET`, `PHONE_VERIFY`, `PHONE_CHANGE`,
+`BANK_CHANGE`). `PHONE_CHANGE` — faqat SMS matni uchun: bazada bu kod foydalanuvchiga bog‘langan maqsad bilan
+(`PC:<userId>`) saqlanadi, hodisaga u yozilmaydi. `BANK_CHANGE` — bazada ham shu maqsad (kirish raqami bo‘yicha); SMS
+matni «bank hisobini o‘zgartirish kodi», hisob raqami SMS ga yozilmaydi.
 
 **Qabul qiluvchi:** notification-service, `OtpSmsController.onCode` — noto‘g‘ri telefon yoki kod tashlanadi; SMS adapteri
 orqali, provayder javob bermasa 15 s va 60 s dan keyin qayta urinadi (BE-24 TC5). Adapter sozlanmagan bo‘lsa:

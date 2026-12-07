@@ -1,10 +1,12 @@
 import { Client } from 'pg';
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   InboundShipmentStatus,
   LeadOrderStatus,
   OrderStatusChangedEvent,
+  WholesalerChangeDecision,
+  WholesalerChangeKind,
 } from '@app/common';
 import { NotificationChannel } from './entities/notification-delivery.entity';
 import { NotificationDelivery } from './entities/notification-delivery.entity';
@@ -378,5 +380,325 @@ describeWithPostgres('BE-47 kabinet xabarlari (PostgreSQL)', () => {
     expect((await notifications.findAll('77', {} as never)).unreadCount).toBe(
       0,
     );
+  });
+
+  describe('BE-25 13-tur (FE-23 §10): rekvizit/bank so‘rovi va kirish raqami xabarlari', () => {
+    const LOGIN = '+998935554433';
+    /** ADMIN — ikki kishi (1, 3), SUPERADMIN — 2; kabinet egasining kirish raqami — `LOGIN`. */
+    const identityMock = (
+      over: Record<string, (data: any) => Observable<unknown>> = {},
+    ) => ({
+      send: jest.fn((pattern: { cmd: string }, data: any) => {
+        if (over[pattern.cmd]) return over[pattern.cmd](data);
+        if (pattern.cmd === 'identity.user.active-by-role')
+          return of(
+            data.role === 'ADMIN' ? [{ id: '1' }, { id: '3' }] : [{ id: '2' }],
+          );
+        if (pattern.cmd === 'identity.user.admin-get')
+          return of({ id: String(data.userId), phone: LOGIN });
+        return throwError(() => new Error(`kutilmagan ${pattern.cmd}`));
+      }),
+    });
+    /** Bu xabarlar katalogga murojaat qilmaydi (nom hodisada, telefon identity dan). */
+    const catalogUnused = () => ({
+      send: jest.fn(() => throwError(() => new Error('katalog kerak emas'))),
+    });
+    const make = (identity = identityMock(), catalog = catalogUnused()) => ({
+      controller: new CabinetMessagesController(
+        notifications,
+        catalog as never,
+        identity as never,
+        { send: () => of([]) } as never,
+      ),
+      identity,
+      catalog,
+    });
+    const rowsOfType = (type: string) =>
+      ds.query(
+        `SELECT user_id::text AS "userId", title, body, data, dedupe_key AS "dedupeKey"
+           FROM notification.notification WHERE type = $1 ORDER BY user_id, id`,
+        [type],
+      ) as Promise<
+        Array<{
+          userId: string;
+          title: string;
+          body: string;
+          data: Record<string, unknown>;
+          dedupeKey: string;
+        }>
+      >;
+
+    it('so‘rov — har faol admin va superadminga alohida kabinet xabari (ikki admin ikkalasi oladi), SMS yo‘q; takror — bitta', async () => {
+      const { controller, catalog } = make();
+      const requested = {
+        requestId: '13',
+        wholesalerId: '15',
+        wholesalerName: 'Gadget Trade MChJ',
+        kind: WholesalerChangeKind.BANK,
+        requestedAt: '2026-12-07T09:20:00.000Z',
+      };
+      await controller.onWholesalerChangeRequested(requested);
+      await controller.onWholesalerChangeRequested(requested); // takror
+      const rows = await rowsOfType('wholesaler_change_requested');
+      expect(rows.map((row) => row.userId)).toEqual(['1', '2', '3']);
+      expect(rows[0]).toEqual({
+        userId: '1',
+        title: 'Bank hisobini o‘zgartirish so‘rovi',
+        body: 'Gadget Trade MChJ bank hisobini o‘zgartirishni so‘radi. Optovik kartasida ko‘rib chiqing — tasdiqlanguncha to‘lovlar eski hisobga.',
+        data: { wholesalerId: '15', requestId: '13', kind: 'BANK' },
+        dedupeKey: 'wholesaler-change:13:requested:user:1',
+      });
+      expect(rows.map((row) => row.dedupeKey)).toEqual([
+        'wholesaler-change:13:requested:user:1',
+        'wholesaler-change:13:requested:user:2',
+        'wholesaler-change:13:requested:user:3',
+      ]);
+      expect(sms.send).not.toHaveBeenCalled();
+      expect(catalog.send).not.toHaveBeenCalled();
+      // optovikka (o‘zi so‘radi) xabar yo‘q
+      expect(await rowsOf('501')).toEqual([]);
+
+      // rekvizit; nom yo‘q — ID bilan
+      await controller.onWholesalerChangeRequested({
+        ...requested,
+        requestId: '14',
+        wholesalerName: '  ',
+        kind: WholesalerChangeKind.REQUISITES,
+      });
+      const requisites = (await rowsOfType('wholesaler_change_requested'))
+        .filter((row) => row.data.requestId === '14')
+        .map((row) => [row.userId, row.title, row.body]);
+      expect(requisites).toEqual(
+        ['1', '2', '3'].map((userId) => [
+          userId,
+          'Rekvizitlarni o‘zgartirish so‘rovi',
+          'Optovik #15 rekvizitlarini o‘zgartirishni so‘radi. Optovik kartasida ko‘rib chiqing — tasdiqlanguncha eski rekvizitlar amal qiladi.',
+        ]),
+      );
+
+      // noma’lum tur yoki bo‘sh hodisa — jim; faol admin yo‘q — xabar yo‘q
+      await controller.onWholesalerChangeRequested({
+        ...requested,
+        requestId: '15',
+        kind: 'PHONE' as never,
+      });
+      await controller.onWholesalerChangeRequested({} as never);
+      const nobody = make(
+        identityMock({ 'identity.user.active-by-role': () => of([]) }),
+      );
+      await nobody.controller.onWholesalerChangeRequested({
+        ...requested,
+        requestId: '16',
+      });
+      expect(
+        (await rowsOfType('wholesaler_change_requested')).filter((row) =>
+          ['15', '16'].includes(String(row.data.requestId)),
+        ),
+      ).toEqual([]);
+    });
+
+    it('bank tasdig‘i — optovikka kabinet xabari va SMS KIRISH raqamiga (aloqa raqamiga emas), oxirgi 4 raqam; takror — bitta SMS', async () => {
+      const { controller, identity } = make();
+      const approved = {
+        requestId: '13',
+        wholesalerId: '15',
+        ownerUserId: '501',
+        kind: WholesalerChangeKind.BANK,
+        decision: WholesalerChangeDecision.APPROVE,
+        note: null,
+        bankAccountLast4: '9001',
+        decidedAt: '2026-12-08T10:00:00.000Z',
+      };
+      await controller.onWholesalerChangeReviewed(approved);
+      await controller.onWholesalerChangeReviewed(approved); // takror
+      const body =
+        'Elchi: bank hisobingiz …9001 ga almashtirildi. Siz so‘ramagan bo‘lsangiz, qo‘llab-quvvatlashga yozing.';
+      expect(await rowsOf('501')).toEqual([
+        {
+          type: 'wholesaler_change_reviewed',
+          title: 'Bank hisobi almashtirildi',
+          body,
+        },
+      ]);
+      const [row] = await rowsOfType('wholesaler_change_reviewed');
+      expect(row).toMatchObject({
+        data: {
+          wholesalerId: '15',
+          requestId: '13',
+          kind: 'BANK',
+          decision: 'APPROVE',
+        },
+        dedupeKey: 'wholesaler-change:13:APPROVE:user:501',
+      });
+      expect(sms.send).toHaveBeenCalledTimes(1);
+      expect(sms.send.mock.calls[0][0]).toMatchObject({
+        recipient: LOGIN,
+        body,
+      });
+      // optovik yozuvidagi aloqa raqami (+998901110015) emas
+      expect(JSON.stringify(sms.send.mock.calls)).not.toContain(
+        '+998901110015',
+      );
+      expect(identity.send).toHaveBeenCalledWith(
+        { cmd: 'identity.user.admin-get' },
+        { userId: '501' },
+      );
+    });
+
+    it('rad etish (izoh bilan) va rekvizit qarori — faqat kabinet xabari, SMS yo‘q; egasi yo‘q — xabar yo‘q', async () => {
+      const { controller, identity } = make();
+      const base = {
+        wholesalerId: '15',
+        ownerUserId: '501',
+        note: null,
+        bankAccountLast4: null,
+        decidedAt: '2026-12-08T10:00:00.000Z',
+      };
+      await controller.onWholesalerChangeReviewed({
+        ...base,
+        requestId: '21',
+        kind: WholesalerChangeKind.BANK,
+        decision: WholesalerChangeDecision.REJECT,
+        note: 'Bank xatida muhr yo‘q',
+      });
+      await controller.onWholesalerChangeReviewed({
+        ...base,
+        requestId: '22',
+        kind: WholesalerChangeKind.REQUISITES,
+        decision: WholesalerChangeDecision.APPROVE,
+      });
+      await controller.onWholesalerChangeReviewed({
+        ...base,
+        requestId: '23',
+        kind: WholesalerChangeKind.REQUISITES,
+        decision: WholesalerChangeDecision.REJECT,
+      });
+      expect(await rowsOf('501')).toEqual([
+        {
+          type: 'wholesaler_change_reviewed',
+          title: 'Bank hisobi so‘rovi rad etildi',
+          body: 'Bank hisobini o‘zgartirish so‘rovingiz rad etildi — to‘lovlar avvalgi hisobga o‘tkaziladi. Izoh: Bank xatida muhr yo‘q',
+        },
+        {
+          type: 'wholesaler_change_reviewed',
+          title: 'Rekvizitlar yangilandi',
+          body: 'Rekvizitlarni o‘zgartirish so‘rovingiz tasdiqlandi — profilda yangi rekvizitlar.',
+        },
+        {
+          type: 'wholesaler_change_reviewed',
+          title: 'Rekvizit so‘rovi rad etildi',
+          body: 'Rekvizitlarni o‘zgartirish so‘rovingiz rad etildi — avvalgi rekvizitlar amal qiladi.',
+        },
+      ]);
+      expect(sms.send).not.toHaveBeenCalled();
+      // telefon faqat bank tasdig‘ida so‘raladi
+      expect(identity.send).not.toHaveBeenCalled();
+
+      await controller.onWholesalerChangeReviewed({
+        ...base,
+        requestId: '24',
+        ownerUserId: null,
+        kind: WholesalerChangeKind.BANK,
+        decision: WholesalerChangeDecision.APPROVE,
+        bankAccountLast4: '9001',
+      });
+      await controller.onWholesalerChangeReviewed({
+        ...base,
+        requestId: '25',
+        kind: WholesalerChangeKind.BANK,
+        decision: 'MAYBE' as never,
+      });
+      expect(
+        (await rowsOfType('wholesaler_change_reviewed')).filter((row) =>
+          ['24', '25'].includes(String(row.data.requestId)),
+        ),
+      ).toEqual([]);
+      expect(sms.send).not.toHaveBeenCalled();
+    });
+
+    it('bank tasdig‘i: kabinet egasi identity da yo‘q (4xx) — faqat kabinet xabari; identity ishlamasa — xato (DLQ), hech narsa yozilmaydi', async () => {
+      const event = {
+        requestId: '31',
+        wholesalerId: '15',
+        ownerUserId: '501',
+        kind: WholesalerChangeKind.BANK,
+        decision: WholesalerChangeDecision.APPROVE,
+        note: null,
+        bankAccountLast4: '9001',
+        decidedAt: '2026-12-08T10:00:00.000Z',
+      };
+      const gone = make(
+        identityMock({
+          'identity.user.admin-get': () =>
+            throwError(() => ({
+              statusCode: 409,
+              message: 'Foydalanuvchi topilmadi',
+              errorCode: 'CONFLICT',
+            })),
+        }),
+      );
+      await gone.controller.onWholesalerChangeReviewed(event);
+      expect((await rowsOf('501')).map((row) => row.title)).toEqual([
+        'Bank hisobi almashtirildi',
+      ]);
+      expect(sms.send).not.toHaveBeenCalled();
+
+      const down = make(
+        identityMock({
+          'identity.user.admin-get': () =>
+            throwError(() => new Error('identity yo‘q')),
+        }),
+      );
+      await expect(
+        down.controller.onWholesalerChangeReviewed({
+          ...event,
+          requestId: '32',
+        }),
+      ).rejects.toBeDefined();
+      expect(
+        (await rowsOfType('wholesaler_change_reviewed')).filter(
+          (row) => row.data.requestId === '32',
+        ),
+      ).toEqual([]);
+    });
+
+    it('kirish raqami almashdi — ESKI raqamga SMS va kabinet xabari (yangisining oxirgi 2 raqami); takror — bitta', async () => {
+      const { controller } = make();
+      const changed = {
+        requestId: '7',
+        userId: '501',
+        oldPhone: '+998901110015',
+        newPhoneTail: '33',
+        changedAt: '2026-12-08T10:00:00.000Z',
+      };
+      await controller.onAccountPhoneChanged(changed);
+      await controller.onAccountPhoneChanged(changed); // takror
+      const body =
+        'Elchi: kirish raqamingiz …33 ga almashtirildi. Siz bo‘lmasangiz, darhol qo‘llab-quvvatlashga yozing.';
+      const rows = await rowsOfType('account_phone_changed');
+      expect(rows).toEqual([
+        {
+          userId: '501',
+          title: 'Kirish raqami almashtirildi',
+          body,
+          data: { requestId: '7', kind: 'PHONE' },
+          dedupeKey: 'phone-change:7:user:501',
+        },
+      ]);
+      expect(sms.send).toHaveBeenCalledTimes(1);
+      expect(sms.send.mock.calls[0][0]).toMatchObject({
+        recipient: '+998901110015',
+        body,
+      });
+      // eski raqam noto‘g‘ri — faqat kabinet xabari; bo‘sh hodisa — jim
+      await controller.onAccountPhoneChanged({
+        ...changed,
+        requestId: '8',
+        oldPhone: 'yo‘q',
+      });
+      await controller.onAccountPhoneChanged({} as never);
+      expect((await rowsOfType('account_phone_changed')).length).toBe(2);
+      expect(sms.send).toHaveBeenCalledTimes(1);
+    });
   });
 });
