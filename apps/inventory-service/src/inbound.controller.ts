@@ -3,6 +3,7 @@ import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   INBOUND_RPC,
   INVENTORY_VARIANT_CELLS,
+  LOT_RETURN_REQUEST_RPC,
   RpcHttpExceptionFilter,
   WHOLESALER_CABINET_RPC,
   WHOLESALER_RETURNS_RPC,
@@ -10,6 +11,7 @@ import {
   WholesalerMovementsInput,
 } from '@app/common';
 import { InboundService } from './inbound.service';
+import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
 
@@ -21,6 +23,7 @@ export class InboundController {
     private readonly inbound: InboundService,
     private readonly returns: ReturnInspectionService,
     private readonly wholesalerStock: WholesalerStockService,
+    private readonly lotReturns: LotReturnRequestService,
   ) {}
 
   /** BE-30 (OPT-3): optovik paneli — ombor raqamlari. */
@@ -46,6 +49,22 @@ export class InboundController {
     @Payload() data: Parameters<WholesalerStockService['reservedOrders']>[0],
   ) {
     return this.wholesalerStock.reservedOrders(data);
+  }
+
+  /** BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi (qoldiq o‘zgarmaydi; ishlov — OMB-6, M2). */
+  @MessagePattern({ cmd: LOT_RETURN_REQUEST_RPC.CREATE })
+  lotReturnRequest(
+    @Payload() data: Parameters<LotReturnRequestService['create']>[0],
+  ) {
+    return this.lotReturns.create(data);
+  }
+
+  /** BE-25 (FE-23 §9): admin — qaytarib olish so‘rovlari ro‘yxati. */
+  @MessagePattern({ cmd: LOT_RETURN_REQUEST_RPC.LIST })
+  lotReturnRequests(
+    @Payload() data: Parameters<LotReturnRequestService['list']>[0],
+  ) {
+    return this.lotReturns.list(data ?? {});
   }
 
   /** BE-25 (FE-23 §9): harakatlar jurnali — davr, HQ qoldig‘i, qabuldagi brak bilan. */

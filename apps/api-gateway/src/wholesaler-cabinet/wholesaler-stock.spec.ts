@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   NotFoundException,
@@ -9,14 +11,19 @@ import { of, throwError } from 'rxjs';
 import {
   AllExceptionsFilter,
   INBOUND_RPC,
+  LOT_RETURN_REQUEST_RPC,
+  LotReturnRequestStatus,
+  lotReturnRequestNumber,
   parseStockActFile,
   Role,
+  RpcHttpExceptionFilter,
   ShopStatus,
   WAREHOUSE_RPC,
   WHOLESALER_ATTENTION_RPC,
   WHOLESALER_CABINET_RPC,
   WHOLESALER_STOCK_RPC,
   WholesalerHandoversResult,
+  WholesalerLotReturnRequestDto,
   WholesalerLotStatus,
   WholesalerMovementActKind,
   WholesalerMovementSourceKind,
@@ -30,6 +37,7 @@ import {
 import { WholesalerShipmentsController } from './wholesaler-shipments.controller';
 import { WholesalerStockController } from './wholesaler-stock.controller';
 import {
+  WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE,
   WHOLESALER_STOCK_DEFECTS_EXAMPLE,
   WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE,
   WHOLESALER_STOCK_LOTS_EXAMPLE,
@@ -161,6 +169,7 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
         catalog as never,
         inventory as never,
         checkout as never,
+        { send: jest.fn(() => of(undefined)) } as never,
       ),
       catalog,
       inventory,
@@ -880,5 +889,234 @@ describe('BE-25 (FE-23 §6.6): kabinet postavkasi — kim kiritgan, xodimning qi
       [{ cmd: INBOUND_RPC.GET }, { id: '9', wholesalerId: '15' }],
       [{ cmd: INBOUND_RPC.ACT_PDF }, { id: '9', wholesalerId: '15' }],
     ]);
+  });
+});
+
+/** BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi — faqat faol optovik, ombor tartibi o‘zgarmay, audit. */
+describe('BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi — gateway', () => {
+  const created = {
+    id: 'RR-000001',
+    lotId: '348',
+    quantity: 4,
+    status: LotReturnRequestStatus.REQUESTED,
+    createdAt: new Date('2026-12-07T09:15:00.000Z'),
+    comment: 'Keyingi hafta olib ketamiz',
+  };
+  const make = (
+    options: {
+      status?: ShopStatus;
+      noRecord?: boolean;
+      inventoryError?: Error;
+      auditError?: boolean;
+    } = {},
+  ) => {
+    const catalog = {
+      send: jest.fn(() =>
+        options.noRecord
+          ? throwError(() => new NotFoundException('Optovik topilmadi'))
+          : of({ id: '15', status: options.status ?? ShopStatus.ACTIVE }),
+      ),
+    };
+    // ombor xatosi RMQ dagi kabi — RpcHttpExceptionFilter seriyalagan ko‘rinishda
+    const inventory = {
+      send: jest.fn(() =>
+        options.inventoryError
+          ? new RpcHttpExceptionFilter().catch(
+              options.inventoryError as HttpException,
+              {} as never,
+            )
+          : of(created),
+      ),
+    };
+    const identity = {
+      send: jest.fn(() =>
+        options.auditError
+          ? throwError(() => new Error('identity yo‘q'))
+          : of(undefined),
+      ),
+    };
+    return {
+      controller: new WholesalerStockController(
+        catalog as never,
+        inventory as never,
+        { send: jest.fn() } as never,
+        identity as never,
+      ),
+      catalog,
+      inventory,
+      identity,
+    };
+  };
+  const dto = (over: Partial<WholesalerLotReturnRequestDto> = {}) =>
+    ({ quantity: 4, comment: 'Keyingi hafta olib ketamiz', ...over }) as never;
+
+  it('faol optovik: ombor so‘rovi optovik JWT dan (lotId — yo‘ldagi, shaffof), javob o‘zgarmay; audit `inventory.lot.return-request`', async () => {
+    const { controller, inventory, identity, catalog } = make();
+    await expect(
+      controller.returnRequest('348', dto(), user, '10.0.0.7'),
+    ).resolves.toEqual(created);
+    expect(catalog.send).toHaveBeenCalledWith(
+      { cmd: WHOLESALER_CABINET_RPC.ME },
+      { ownerUserId: '501' },
+    );
+    expect(inventory.send).toHaveBeenCalledWith(
+      { cmd: LOT_RETURN_REQUEST_RPC.CREATE },
+      {
+        wholesalerId: '15',
+        lotId: '348',
+        quantity: 4,
+        comment: 'Keyingi hafta olib ketamiz',
+        actorId: '501',
+      },
+    );
+    expect(identity.send).toHaveBeenCalledWith(
+      { cmd: 'identity.audit.log' },
+      {
+        actorId: '501',
+        action: 'inventory.lot.return-request',
+        entityType: 'LotReturnRequest',
+        entityId: 'RR-000001',
+        meta: { wholesalerId: '15', lotId: '348', quantity: 4, ip: '10.0.0.7' },
+      },
+    );
+    // izohsiz — null; ID ko‘rinishi ombor hal qiladi (noto‘g‘ri — 404)
+    await controller.returnRequest(
+      'abc',
+      dto({ comment: undefined }),
+      user,
+      '',
+    );
+    expect(inventory.send).toHaveBeenLastCalledWith(
+      { cmd: LOT_RETURN_REQUEST_RPC.CREATE },
+      expect.objectContaining({ lotId: 'abc', comment: null }),
+    );
+  });
+
+  it('faol bo‘lmagan optovik yoki yozuv yo‘q — 403, ombor so‘ralmaydi, audit yo‘q', async () => {
+    for (const options of [
+      { status: ShopStatus.PENDING },
+      { status: ShopStatus.SUSPENDED },
+      { status: ShopStatus.REJECTED },
+      { noRecord: true },
+    ]) {
+      const { controller, inventory, identity } = make(options);
+      await expect(
+        controller.returnRequest('348', dto(), user, ''),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(inventory.send).not.toHaveBeenCalled();
+      expect(identity.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('ombor rad etsa (404 boshqa optovik partiyasi, 409 qoldiqsiz yoki ochiq so‘rov, 400 details[quantity]) — o‘zgarmay, audit yo‘q', async () => {
+    for (const error of [
+      new NotFoundException('Partiya topilmadi'),
+      new ConflictException('Partiyada qoldiq yo‘q'),
+      new ConflictException('Bu partiya bo‘yicha so‘rov allaqachon yuborilgan'),
+      new BadRequestException({
+        message: 'quantity — 1 dan 6 gacha butun son',
+        details: [
+          { field: 'quantity', error: 'quantity — 1 dan 6 gacha butun son' },
+        ],
+      }),
+    ]) {
+      const { controller, identity } = make({ inventoryError: error });
+      const failed = await controller
+        .returnRequest('348', dto(), user, '')
+        .catch((e: unknown) => e);
+      // sendRpc RPC xatosini o‘sha holat va matn bilan qayta tiklaydi — frontend matnni ko‘rsatadi
+      expect(failed).toBeInstanceOf(HttpException);
+      expect(body(failed)).toMatchObject({
+        statusCode: error.getStatus(),
+        message: error.message,
+      });
+      expect(identity.send).not.toHaveBeenCalled();
+    }
+    const quantity = make({
+      inventoryError: new BadRequestException({
+        message: 'quantity — 1 dan 6 gacha butun son',
+        details: [
+          { field: 'quantity', error: 'quantity — 1 dan 6 gacha butun son' },
+        ],
+      }),
+    });
+    expect(
+      body(
+        await quantity.controller
+          .returnRequest('348', dto({ quantity: 7 }), user, '')
+          .catch((e: unknown) => e),
+      ).details,
+    ).toEqual([
+      { field: 'quantity', error: 'quantity — 1 dan 6 gacha butun son' },
+    ]);
+  });
+
+  it('audit yozilmasa ham so‘rov javobi qaytadi', async () => {
+    const { controller } = make({ auditError: true });
+    await expect(
+      controller.returnRequest('348', dto(), user, ''),
+    ).resolves.toEqual(created);
+  });
+
+  it('tana (global ValidationPipe): quantity — butun ≥ 1, izoh qirqiladi (bo‘sh — null), > 500 — 400, ortiqcha maydon — 400', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      forbidNonWhitelisted: true,
+    });
+    const check = (value: Record<string, unknown>) =>
+      pipe
+        .transform(value, {
+          type: 'body',
+          metatype: WholesalerLotReturnRequestDto,
+        })
+        .catch((e: unknown) => e);
+    const fields = async (value: Record<string, unknown>) => [
+      ...new Set((body(await check(value)).details ?? []).map((d) => d.field)),
+    ];
+    for (const quantity of [undefined, 0, -2, 1.5, '3', null])
+      expect(await fields({ quantity })).toEqual(['quantity']);
+    expect(await fields({ quantity: 1, comment: 'x'.repeat(501) })).toEqual([
+      'comment',
+    ]);
+    expect(await fields({ quantity: 1, comment: 42 })).toEqual(['comment']);
+    expect(await fields({ quantity: 1, lotId: '348' })).toEqual(['lotId']);
+    await expect(
+      check({ quantity: 60, comment: `  ${'y'.repeat(500)}  ` }),
+    ).resolves.toEqual({ quantity: 60, comment: 'y'.repeat(500) });
+    await expect(check({ quantity: 60, comment: '   ' })).resolves.toEqual({
+      quantity: 60,
+      comment: null,
+    });
+    await expect(check({ quantity: 60 })).resolves.toEqual({ quantity: 60 });
+  });
+
+  it('Swagger misollari frontend bilan: `readDto([id, status])`, RR- raqami; partiyada `returnRequest` (ochiq yoki null)', () => {
+    expect(Object.keys(WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE).sort()).toEqual([
+      'comment',
+      'createdAt',
+      'id',
+      'lotId',
+      'quantity',
+      'status',
+    ]);
+    expect(WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE.id).toBe(
+      lotReturnRequestNumber('1'),
+    );
+    expect(WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE.status).toBe('REQUESTED');
+    expect(
+      WHOLESALER_STOCK_LOTS_EXAMPLE.items.map((lot) => lot.returnRequest),
+    ).toEqual([
+      {
+        id: 'RR-000001',
+        quantity: 60,
+        status: LotReturnRequestStatus.REQUESTED,
+        createdAt: expect.any(Date),
+      },
+      null,
+    ]);
+    expect(
+      WHOLESALER_STOCK_LOTS_EXAMPLE.items[0].returnRequest!.quantity,
+    ).toBeLessThanOrEqual(WHOLESALER_STOCK_LOTS_EXAMPLE.items[0].onHand);
   });
 });

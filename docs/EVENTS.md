@@ -33,6 +33,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `finance.elchi.check.mismatch` | `ELCHI_CHECK_MISMATCH_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-46) | notification-service |
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
+| `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
 | `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | api-gateway (qo‘lda «To‘landi», BE-24); finance-service (kartaga avtomatik, BE-32) — to‘g‘ridan-to‘g‘ri | notification-service |
 | `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
 | `finance.withdrawal.overdue` | `WITHDRAWAL_OVERDUE_EVENT` | finance-service (soatlik, to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (moliya) |
@@ -77,7 +78,7 @@ marta: hodisa takror kelishi mumkin.
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; boshqa nom — `FAILED` |
 | lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed` → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
-| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock` → notification; boshqalari → catalog |
+| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested` → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 
 - checkout va elchi relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat hodisalari tartib bilan
@@ -460,6 +461,23 @@ qoldiqni kamaytirgan amal bilan bitta tranzaksiyada, agregat `offer_stock_notice
 **Qabul qiluvchi:** notification-service, `CabinetMessagesController.onStockDepleted` — adminlarga va shu offerda
 sahifasi bor sotuvchilarga (RPC `lead.offer.affiliates`); bir kunda bir variantga har qabul qiluvchiga bitta [taklif]
 (`dedupeKey` = `stock:<variantId>:<kun>:user:<userId>`).
+
+### `inventory.lot.return-requested`
+
+**Qachon:** optovik kabinetdan partiyani qaytarib olishni so‘radi (`POST /wholesaler/stock/lots/{id}/return-request`,
+BE-25, FE-23 §9). Qoldiq o‘zgarmaydi — ishlov OMB-6 (M2).
+
+**Yuboruvchi:** inventory-service, `recordLotReturnRequested` (`apps/inventory-service/src/inventory.helpers.ts`).
+Outbox, so‘rov bilan bitta tranzaksiyada, agregat `lot_return_request`; relay `notification_queue_v2` ga.
+
+**Maydonlar** — `LotReturnRequestedEvent` (`libs/common/src/dto/lot-return-request.dto.ts`): `requestId`, `number`
+(`RR-000001`), `lotId` (postavka qatori), `lotNumber` (`PS-…`), `wholesalerId`, `productId`, `productName`, `sku`,
+`quantity`, `createdAt` (ISO 8601). Izoh hodisaga kirmaydi (admin ro‘yxatida bor). `eventId` yo‘q — takrorni
+`dedupeKey` ushlaydi.
+
+**Qabul qiluvchi:** notification-service, `CabinetMessagesController.onLotReturnRequested` — admin va superadminlarga
+kabinet xabari (SMS yo‘q), optovik nomi katalogdan (javob bermasa `Optovik #<id>`); bir so‘rovga har qabul qiluvchiga
+bitta (`dedupeKey` = `lot-return-request:<requestId>:user:<userId>`).
 
 ### `finance.withdrawal.paid`
 

@@ -1,8 +1,10 @@
 import {
   DeliveryDisplayMode,
+  LotReturnRequestStatus,
   ProductStatus,
   Role,
   WholesalerDefectOrigin,
+  WholesalerLotReturnRequestResultDto,
   WholesalerLotStatus,
   WholesalerMovementActKind,
   WholesalerMovementSourceKind,
@@ -170,6 +172,12 @@ export const WHOLESALER_STOCK_LOTS_EXAMPLE: WholesalerStockLotsDto = {
       saleUntil: '2026-12-04',
       cell: 'D-01-2',
       expiryWarning: false,
+      returnRequest: {
+        id: 'RR-000001',
+        quantity: 60,
+        status: LotReturnRequestStatus.REQUESTED,
+        createdAt: new Date('2026-12-07T09:15:00.000Z'),
+      },
     },
     {
       id: '301',
@@ -190,9 +198,21 @@ export const WHOLESALER_STOCK_LOTS_EXAMPLE: WholesalerStockLotsDto = {
       saleUntil: null,
       cell: 'B-02-1',
       expiryWarning: false,
+      returnRequest: null,
     },
   ],
 };
+
+/** BE-25 (FE-23 §9): `POST /wholesaler/stock/lots/{id}/return-request` — 201. */
+export const WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE: WholesalerLotReturnRequestResultDto =
+  {
+    id: 'RR-000001',
+    lotId: '348',
+    quantity: 60,
+    status: LotReturnRequestStatus.REQUESTED,
+    createdAt: new Date('2026-12-07T09:15:00.000Z'),
+    comment: 'Keyingi hafta olib ketamiz',
+  };
 
 /** BE-25 (FE-23 §9): brak — qabuldagi va qaytgan posilkadagi; `returnAct` hozir doim null (OMB-6 — M2). */
 export const WHOLESALER_STOCK_DEFECTS_EXAMPLE: WholesalerStockDefectsDto = {

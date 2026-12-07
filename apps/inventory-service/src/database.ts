@@ -6,6 +6,7 @@ import { AddInventoryBaseColumns1721822400003 } from './migrations/1721822400003
 import { HqWarehouse1796256000000 } from './migrations/1796256000000-hq-warehouse';
 import { InboundLotReturn1796688000000 } from './migrations/1796688000000-inbound-lot-return';
 import { InboundWholesalerActions1799539200000 } from './migrations/1799539200000-inbound-wholesaler-actions';
+import { LotReturnRequest1800000000800 } from './migrations/1800000000800-lot-return-request';
 import { Warehouse } from './entities/warehouse.entity';
 import { Stock } from './entities/stock.entity';
 import { StockMovement } from './entities/stock-movement.entity';
@@ -37,5 +38,6 @@ export const INVENTORY_DB: DatabaseDefinition = {
     HqWarehouse1796256000000,
     InboundLotReturn1796688000000,
     InboundWholesalerActions1799539200000,
+    LotReturnRequest1800000000800,
   ],
 };

@@ -1,6 +1,8 @@
 import {
   INBOUND_RECEIVED_EVENT,
   InboundReceivedEvent,
+  LOT_RETURN_REQUESTED_EVENT,
+  LotReturnRequestedEvent,
   OutboxEvent,
   OutboxStatus,
   STOCK_DEPLETED_EVENT,
@@ -166,6 +168,8 @@ export async function emitStockDepletedIfNeeded(
 export const NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   STOCK_DEPLETED_EVENT,
   INBOUND_RECEIVED_EVENT,
+  // BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi — admin va superadminga
+  LOT_RETURN_REQUESTED_EVENT,
 ]);
 
 /**
@@ -228,6 +232,23 @@ export async function recordInboundReceived(
       aggregateType: 'inbound_shipment',
       aggregateId: event.shipmentId,
       eventType: INBOUND_RECEIVED_EVENT,
+      payload: event as unknown as Record<string, unknown>,
+      status: OutboxStatus.PENDING,
+    }),
+  );
+}
+
+/** BE-25 (FE-23 §9): optovik partiyani qaytarib olishni so‘radi — so‘rov bilan bitta tranzaksiyada outbox’ga. */
+export async function recordLotReturnRequested(
+  manager: EntityManager,
+  event: LotReturnRequestedEvent,
+): Promise<void> {
+  const repo = manager.getRepository(OutboxEvent);
+  await repo.save(
+    repo.create({
+      aggregateType: 'lot_return_request',
+      aggregateId: event.requestId,
+      eventType: LOT_RETURN_REQUESTED_EVENT,
       payload: event as unknown as Record<string, unknown>,
       status: OutboxStatus.PENDING,
     }),

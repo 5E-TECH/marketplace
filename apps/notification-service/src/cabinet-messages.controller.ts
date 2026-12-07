@@ -6,6 +6,8 @@ import {
   InboundReceivedEvent,
   InboundShipmentStatus,
   LEAD_OFFER_AFFILIATES_RPC,
+  LOT_RETURN_REQUESTED_EVENT,
+  LotReturnRequestedEvent,
   RmqClient,
   sendRpc,
   SETTLEMENT_PAID_EVENT,
@@ -29,8 +31,9 @@ interface WholesalerContact {
 
 /**
  * BE-47 (TZ 6.12): kabinet xabarlari — optovikka «Pul o‘tkazildi» (SMS va kabinet), «Postavka qabul qilindi, brak
- * topildi» (kabinet), sotuvchi va adminga «Offer qoldig‘i tugadi» (kabinet). Matnlar [taklif]; mijoz raqami va manzili
- * yo‘q. Bir hodisaga har qabul qiluvchiga bitta xabar (`dedupeKey`, TC6).
+ * topildi» (kabinet), sotuvchi va adminga «Offer qoldig‘i tugadi» (kabinet), adminga «Partiyani qaytarib olish
+ * so‘rovi» (BE-25). Matnlar [taklif]; mijoz raqami va manzili yo‘q. Bir hodisaga har qabul qiluvchiga bitta xabar
+ * (`dedupeKey`, TC6).
  */
 @Controller()
 export class CabinetMessagesController {
@@ -156,6 +159,61 @@ export class CabinetMessagesController {
       for (const userId of new Set(affiliates ?? []))
         if (!staff.includes(userId)) await write(userId);
     }
+  }
+
+  /**
+   * BE-25 (FE-23 §9): optovik partiyani qaytarib olishni so‘radi — admin va superadminga kabinet xabari (muddat bloki
+   * xabari kabi; ishlov — OMB-6, M2). Bir so‘rovga har qabul qiluvchiga bitta. Optovik nomi — ko‘rinish ma’lumoti:
+   * katalog javob bermasa ID bilan.
+   */
+  @EventPattern(LOT_RETURN_REQUESTED_EVENT)
+  async onLotReturnRequested(
+    @Payload() event: LotReturnRequestedEvent,
+  ): Promise<void> {
+    if (!event?.requestId || !event.wholesalerId) return;
+    const staff = new Set(
+      (
+        await Promise.all(
+          ['ADMIN', 'SUPERADMIN'].map((role) =>
+            sendRpc<Array<{ id: string }>>(
+              this.identity,
+              { cmd: 'identity.user.active-by-role' },
+              { role },
+            ),
+          ),
+        )
+      )
+        .flat()
+        .map((user) => String(user.id)),
+    );
+    if (!staff.size) {
+      this.logger.warn(
+        `Qaytarib olish so‘rovi ${event.number}: faol admin yo‘q`,
+      );
+      return;
+    }
+    let name: string | null = null;
+    try {
+      name = (await this.wholesaler(event.wholesalerId))?.name ?? null;
+    } catch (error) {
+      this.logger.warn(
+        `Qaytarib olish so‘rovi ${event.number}: optovik nomi olinmadi — ${(error as Error)?.message}`,
+      );
+    }
+    for (const userId of staff)
+      await this.notifications.create({
+        recipient: { userId, channels: [] },
+        type: 'lot_return_requested',
+        title: 'Partiyani qaytarib olish so‘rovi',
+        body: `${name ?? `Optovik #${event.wholesalerId}`}: «${event.productName}» (${event.sku}), partiya ${event.lotNumber} — ${event.quantity} dona qaytarib olishni so‘radi (${event.number}). Ombor → Qaytarib olish so‘rovlari.`,
+        data: {
+          requestId: event.requestId,
+          number: event.number,
+          lotId: event.lotId,
+          wholesalerId: event.wholesalerId,
+        },
+        dedupeKey: `lot-return-request:${event.requestId}:user:${userId}`,
+      });
   }
 
   private async wholesaler(id: string): Promise<WholesalerContact | null> {

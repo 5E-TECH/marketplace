@@ -1,10 +1,13 @@
 import {
+  Body,
   Controller,
   Get,
   Inject,
+  Ip,
   Logger,
   NotFoundException,
   Param,
+  Post,
   Query,
   Res,
   StreamableFile,
@@ -13,6 +16,8 @@ import { ClientProxy } from '@nestjs/microservices';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -27,6 +32,7 @@ import {
   CurrentUser,
   INBOUND_RPC,
   JwtUser,
+  LOT_RETURN_REQUEST_RPC,
   movementsView,
   parseStockActFile,
   RmqClient,
@@ -41,6 +47,8 @@ import {
   WHOLESALER_MOVEMENTS_MAX_DAYS,
   WHOLESALER_STOCK_RPC,
   WholesalerHandoversResult,
+  WholesalerLotReturnRequestDto,
+  WholesalerLotReturnRequestResultDto,
   WholesalerMovementsResult,
   wholesalerSalesPeriod,
   WholesalerReturningVariant,
@@ -57,6 +65,7 @@ import { NAMES_TIMEOUT_MS } from '../admin/inbound-names';
 import { LabelDocument, labelPdf } from '../orders/label-pdf';
 import { ownWholesaler } from './own-wholesaler';
 import {
+  WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE,
   WHOLESALER_STOCK_DEFECTS_EXAMPLE,
   WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE,
   WHOLESALER_STOCK_LOTS_EXAMPLE,
@@ -65,8 +74,9 @@ import {
 
 /**
  * BE-25 (FE-23 §8, §9): optovik kabineti — qoldiq sahifasi: partiyalar, hali qaytarilmagan brak, jarayondagi tovar,
- * harakatlar jurnali va akt PDF (brak akti BA-, topshirish aktidan ko‘chirma T-).
- * Optovik JWT dan; har qanday holatdagi optovik o‘qiy oladi (panel kabi). Javobda faqat o‘z postavkalari va variantlari.
+ * harakatlar jurnali, akt PDF (brak akti BA-, topshirish aktidan ko‘chirma T-) va partiyani qaytarib olish so‘rovi.
+ * Optovik JWT dan; har qanday holatdagi optovik o‘qiy oladi (panel kabi), so‘rovni faqat faol optovik yuboradi. Javobda
+ * faqat o‘z postavkalari va variantlari.
  */
 @ApiTags('wholesaler')
 @ApiBearerAuth()
@@ -79,13 +89,14 @@ export class WholesalerStockController {
     @Inject(RmqClient.CATALOG) private readonly catalog: ClientProxy,
     @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
     @Inject(RmqClient.CHECKOUT) private readonly checkout: ClientProxy,
+    @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
   ) {}
 
   @Get('lots')
   @ApiOperation({
     summary: 'Partiyalar — qabul qilingan postavka qatorlari (FE-23 §8)',
     description:
-      'Yangisi tepada, 500 tagacha. `id` — postavka qatori ID si, `number` — postavka raqami (PS-…). `onHand`: muddatli — ombor partiyasi (`stockLotId` = admin `GET /admin/inventory/lots` dagi `id`); muddatsiz — SKU qoldig‘i eng yangi qatorlarga taqsimlanadi (eski partiya avval chiqadi). `status`: `ON_SALE`, `WITHDRAWN` (muddatiga < 60 kun — sotuvdan chiqarilgan), `EMPTY`; `COUNTING` chiqmaydi. `expiryWarning` — sotuvdan chiqishiga ≤ 14 kun [taklif]. Boshqa optovik mahsuloti — bo‘sh ro‘yxat.',
+      'Yangisi tepada, 500 tagacha. `id` — postavka qatori ID si, `number` — postavka raqami (PS-…). `onHand`: muddatli — ombor partiyasi (`stockLotId` = admin `GET /admin/inventory/lots` dagi `id`); muddatsiz — SKU qoldig‘i eng yangi qatorlarga taqsimlanadi (eski partiya avval chiqadi). `status`: `ON_SALE`, `WITHDRAWN` (muddatiga < 60 kun — sotuvdan chiqarilgan), `EMPTY`; `COUNTING` chiqmaydi. `expiryWarning` — sotuvdan chiqishiga ≤ 14 kun [taklif]. `returnRequest` — ochiq qaytarib olish so‘rovi (`RR-…`, `REQUESTED`/`SCHEDULED`) yoki null. Boshqa optovik mahsuloti — bo‘sh ro‘yxat.',
   })
   @ApiOkResponse({
     type: WholesalerStockLotsDto,
@@ -103,6 +114,68 @@ export class WholesalerStockController {
       { cmd: WHOLESALER_STOCK_RPC.LOTS },
       { wholesalerId: wholesaler.id, productId: query.productId ?? null },
     );
+  }
+
+  @Post('lots/:id/return-request')
+  @ApiOperation({
+    summary: 'Partiyani qaytarib olish so‘rovi (FE-23 §9)',
+    description:
+      'Faqat faol optovik (aks holda 403). `id` — `GET /wholesaler/stock/lots` dagi partiya (postavka qatori). Tekshiruv tartibi: o‘z `RECEIVED`/`DISCREPANCY` postavka qatori emas (boshqa optovikniki ham) — 404 «Partiya topilmadi»; qoldig‘i 0 — 409 «Partiyada qoldiq yo‘q»; ochiq so‘rov (`REQUESTED`/`SCHEDULED`) bor — 409; `quantity` 1…`onHand` emas — 400 `details[quantity]`; izoh > 500 — 400 `details[comment]`. Shakl xatosi (butun son emas, < 1, ortiqcha maydon) — global validatsiya, partiyadan oldin 400. ' +
+      'Har qanday qoldiqli partiya (sotuvda ham) so‘raladi [taklif]; qoldiq o‘zgarmaydi — olib ketish kuni va aktni ombor kelishadi (OMB-6, M2) [taklif]. Admin va omborchi `GET /admin/inventory/lot-return-requests` da ko‘radi, admin va superadminga xabar boradi. Partiyalar ro‘yxatida `returnRequest`.',
+  })
+  @ApiCreatedResponse({
+    type: WholesalerLotReturnRequestResultDto,
+    example: WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE,
+  })
+  @ApiBadRequestResponse({
+    description:
+      '`quantity` butun son emas yoki 1…`onHand` dan tashqarida, izoh > 500 (`details[quantity|comment]`)',
+  })
+  @ApiForbiddenResponse({ description: 'Optovik yozuvi yo‘q yoki faol emas' })
+  @ApiNotFoundResponse({
+    description:
+      'Partiya topilmadi (yo‘q, qabul qilinmagan yoki boshqa optovikniki)',
+  })
+  @ApiConflictResponse({
+    description: 'Partiyada qoldiq yo‘q yoki ochiq so‘rov allaqachon bor',
+  })
+  async returnRequest(
+    @Param('id') id: string,
+    @Body() dto: WholesalerLotReturnRequestDto,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<WholesalerLotReturnRequestResultDto> {
+    const wholesaler = await ownWholesaler(this.catalog, user, {
+      active: true,
+    });
+    const result = await sendRpc<WholesalerLotReturnRequestResultDto>(
+      this.inventory,
+      { cmd: LOT_RETURN_REQUEST_RPC.CREATE },
+      {
+        wholesalerId: wholesaler.id,
+        lotId: id,
+        quantity: dto.quantity,
+        comment: dto.comment ?? null,
+        actorId: user.sub,
+      },
+    );
+    void sendRpc(
+      this.identity,
+      { cmd: 'identity.audit.log' },
+      {
+        actorId: user.sub,
+        action: 'inventory.lot.return-request',
+        entityType: 'LotReturnRequest',
+        entityId: result.id,
+        meta: {
+          wholesalerId: wholesaler.id,
+          lotId: result.lotId,
+          quantity: result.quantity,
+          ip: ip ?? null,
+        },
+      },
+    ).catch(() => undefined);
+    return result;
   }
 
   @Get('defects')

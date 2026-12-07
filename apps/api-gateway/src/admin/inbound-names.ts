@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
+  AdminLotReturnRequestDto,
   CATALOG_DISPLAY_LOOKUP,
   CatalogDisplayLookupResult,
   IDENTITY_USER_NAMES,
@@ -104,5 +105,33 @@ export async function withLotNames(
   return lots.map((lot) => ({
     ...lot,
     wholesalerName: shops.get(String(lot.wholesalerId)) ?? null,
+  }));
+}
+
+/**
+ * BE-25 (FE-23 §9): qaytarib olish so‘rovlariga optovik nomi va so‘ragan foydalanuvchi ismi (xodimlar paneli). Katalog
+ * yoki identity javob bermasa — null, ro‘yxat baribir qaytadi.
+ */
+export async function withReturnRequestNames(
+  clients: { catalog: ClientProxy; identity: ClientProxy },
+  items: AdminLotReturnRequestDto[],
+): Promise<AdminLotReturnRequestDto[]> {
+  if (!items.length) return items;
+  const [display, users] = await Promise.all([
+    lookup<CatalogDisplayLookupResult>(
+      clients.catalog,
+      CATALOG_DISPLAY_LOOKUP,
+      { shopIds: unique(items.map((item) => item.wholesalerId)) },
+    ),
+    lookup<UserNameRow[]>(clients.identity, IDENTITY_USER_NAMES, {
+      ids: unique(items.map((item) => item.requestedBy)),
+    }),
+  ]);
+  const shops = new Map(display?.shops.map((s) => [String(s.id), s.name]));
+  const people = new Map(users?.map((u) => [String(u.id), u.name]));
+  return items.map((item) => ({
+    ...item,
+    wholesalerName: shops.get(String(item.wholesalerId)) ?? null,
+    requestedByName: people.get(String(item.requestedBy)) ?? null,
   }));
 }

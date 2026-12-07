@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum, IsOptional } from 'class-validator';
 import { IsLeadBigintId, isLeadBigintId } from './lead.dto';
+import { WholesalerStockLotReturnRequestDto } from './lot-return-request.dto';
 import { LeadOrderStatus } from './order-events.dto';
 import type { AttentionVariant } from './wholesaler-attention.dto';
 import { IsSalesDay, wholesalerSalesPeriod } from './wholesaler-sales.dto';
@@ -83,6 +84,10 @@ export enum WholesalerDefectOrigin {
 /** Brak akti raqami (ega savoli 83): buyurtma bo‘yicha — `BA-001284`. */
 export const defectActNumber = (orderRef: string) =>
   `BA-${String(orderRef).padStart(6, '0')}`;
+
+/** Partiyani qaytarib olish so‘rovi raqami: `RR-000001` (inventory `lot_return_request.id`). */
+export const lotReturnRequestNumber = (requestId: string) =>
+  `RR-${String(requestId).padStart(6, '0')}`;
 
 /** Elchi’ga (kuryerga) topshirish akti raqami: `T-000042` (checkout `handover_act.id`). */
 export const handoverActNumber = (actId: string) =>
@@ -223,6 +228,15 @@ export class WholesalerStockLotDto {
       'Sotuvda, lekin sotuvdan chiqishiga 14 kun va kamroq qoldi [taklif: FE-23 ochiq savol 4]',
   })
   expiryWarning: boolean;
+
+  @ApiProperty({
+    nullable: true,
+    type: WholesalerStockLotReturnRequestDto,
+    example: null,
+    description:
+      'Shu partiya bo‘yicha ochiq qaytarib olish so‘rovi (`REQUESTED` yoki `SCHEDULED`; bitta partiyada bittadan ko‘p emas) — «so‘rov yuborilgan»; yo‘q yoki yopilgan — null',
+  })
+  returnRequest: WholesalerStockLotReturnRequestDto | null;
 }
 
 export class WholesalerStockLotsDto {

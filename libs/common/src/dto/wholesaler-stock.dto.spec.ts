@@ -4,6 +4,7 @@ import { LeadOrderStatus } from './order-events.dto';
 import {
   defectActNumber,
   handoverActNumber,
+  lotReturnRequestNumber,
   movementsView,
   parseStockActFile,
   shippedOrderIds,
@@ -123,6 +124,12 @@ describe('parseStockActFile', () => {
       '',
     ])
       expect(parseStockActFile(file)).toBeNull();
+  });
+
+  it('RR- (partiyani qaytarib olish so‘rovi) — 6 raqamgacha nol bilan; akt emas — fayl sifatida 404', () => {
+    expect(lotReturnRequestNumber('1')).toBe('RR-000001');
+    expect(lotReturnRequestNumber('1234567')).toBe('RR-1234567');
+    expect(parseStockActFile(`${lotReturnRequestNumber('1')}.pdf`)).toBeNull();
   });
 });
 
