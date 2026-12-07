@@ -417,8 +417,12 @@ export class WholesalerProfileChangesController {
         ref,
       );
     } catch (error) {
-      // javob kelmadi (500, 504) — so‘rov tekshiruvga tushgan bo‘lishi mumkin: holat «noma’lum» auditda
-      if (!isRejected(error))
+      // javob kelmadi (500, 504) — so‘rov tekshiruvga tushgan bo‘lishi mumkin: holat «noma’lum» auditda va logda
+      if (!isRejected(error)) {
+        this.logger.warn(
+          `bank so‘rovi ${id} tasdig‘i natijasi noma’lum (foydalanuvchi ${user.sub}, optovik ${wholesaler.id}) — ` +
+            `${(error as Error)?.message}`,
+        );
         this.audit(
           user.sub,
           'wholesaler.bank-change.request',
@@ -426,6 +430,7 @@ export class WholesalerProfileChangesController {
           ip,
           { requestId: id, unknown: true },
         );
+      }
       throw error;
     }
     this.audit(user.sub, 'wholesaler.bank-change.request', wholesaler.id, ip, {

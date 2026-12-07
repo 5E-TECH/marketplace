@@ -342,12 +342,18 @@ export class AdminWholesalerCabinetController {
         },
       );
     } catch (error) {
-      if (!isRejected(error))
+      // javob kelmadi (500, 504) — qaror yozilgan bo‘lishi mumkin: «noma’lum» audit va log
+      if (!isRejected(error)) {
+        this.logger.warn(
+          `${action} ${requestId} natijasi noma’lum (admin ${admin.sub}, optovik ${id}, ${dto.decision}) — ` +
+            `${(error as Error)?.message}`,
+        );
         this.audit(admin.sub, action, id, ip, {
           requestId,
           decision: dto.decision,
           unknown: true,
         });
+      }
       throw error;
     }
     const { wholesaler, audit } = reviewed;
