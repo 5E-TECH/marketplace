@@ -70,8 +70,11 @@ export function isSalesDay(value: unknown): value is string {
 const dayError = (field: 'from' | 'to') =>
   `${field} YYYY-MM-DD sana bo‘lishi kerak`;
 
-/** So‘rov maydoni: bitta xabar (format ham, mavjud bo‘lmagan sana ham) — `details` da bir qator. */
-function IsSalesDay(field: 'from' | 'to'): PropertyDecorator {
+/**
+ * So‘rov maydoni: bitta xabar (format ham, mavjud bo‘lmagan sana ham) — `details` da bir qator. Davr so‘rovlari (sotuv,
+ * qoldiq harakatlari) uchun bir xil.
+ */
+export function IsSalesDay(field: 'from' | 'to'): PropertyDecorator {
   return ValidateBy({
     name: 'isSalesDay',
     validator: {
@@ -87,12 +90,14 @@ function validDay(value: unknown, field: 'from' | 'to'): string {
 }
 
 /**
- * Davr — Toshkent kunlari, ikkalasi ham kiradi: haqiqiy sana, `from ≤ to`, ko‘pi bilan 366 kun. Aks holda 400
- * `details[field]`. Gateway (so‘rov) va ichki RPC lar (checkout, finance) bitta qoida bilan tekshiradi.
+ * Davr — Toshkent kunlari, ikkalasi ham kiradi: haqiqiy sana, `from ≤ to`, ko‘pi bilan `maxDays` (sotuvda 366) kun. Aks
+ * holda 400 `details[field]`. Gateway (so‘rov) va ichki RPC lar (checkout, finance, inventory) bitta qoida bilan
+ * tekshiradi.
  */
 export function wholesalerSalesPeriod(
   from: unknown,
   to: unknown,
+  maxDays: number = WHOLESALER_SALES_MAX_DAYS,
 ): { from: string; to: string } {
   const start = validDay(from, 'from');
   const end = validDay(to, 'to');
@@ -106,8 +111,7 @@ export function wholesalerSalesPeriod(
     (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) /
       86_400_000 +
     1;
-  if (days > WHOLESALER_SALES_MAX_DAYS)
-    fieldError('to', `Davr ${WHOLESALER_SALES_MAX_DAYS} kundan oshmasin`);
+  if (days > maxDays) fieldError('to', `Davr ${maxDays} kundan oshmasin`);
   return { from: start, to: end };
 }
 

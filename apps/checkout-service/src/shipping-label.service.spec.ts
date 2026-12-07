@@ -170,6 +170,52 @@ describe('ShippingLabelService (C1.45)', () => {
     expect(text).toContain('Topshirdi (ombor): ____________________');
   });
 
+  it('BE-25 (FE-23 §9): aktdan optovik ko‘chirmasi — DejaVu, T- raqami, posilka va dona, QR va imzo chizig‘i yo‘q', async () => {
+    const result = await new ShippingLabelService().generateHandoverExtract({
+      number: 'T-000042',
+      createdAt: '2027-01-13 15:10',
+      createdByLabel: 'Jasur T., omborchi',
+      lines: [
+        {
+          orderNumber: 'L-1262',
+          shipmentId: '1251131',
+          productName: 'Витамин С 1000 мг',
+          sku: 'VIT-1',
+          quantity: 2,
+        },
+        {
+          orderNumber: 'L-1262',
+          shipmentId: '1251131',
+          productName: 'Simsiz quloqchin',
+          sku: null,
+          quantity: 1,
+        },
+        {
+          orderNumber: 'L-1263',
+          shipmentId: '1251132',
+          productName: 'Simsiz quloqchin',
+          sku: null,
+          quantity: 3,
+        },
+      ],
+    });
+    expect(result.fileName).toBe('topshirish-akti_T-000042.pdf');
+    const { text, fonts } = inspectPdf(pdfBuffer(result.base64));
+    expect(fonts.every((f) => /\+DejaVuSansCondensed(-Bold)?$/.test(f))).toBe(
+      true,
+    );
+    expect(text).toContain(
+      'Elchi Pochtaga topshirish akti T-000042 — ko‘chirma',
+    );
+    expect(text).toContain('Posilkalar: 2 · Tovar: 6 dona');
+    expect(text).toContain(
+      '1.   L-1262   1251131   Витамин С 1000 мг | VIT-1 | 2',
+    );
+    expect(text).toContain('3.   L-1263   1251132   Simsiz quloqchin | — | 3');
+    expect(text).toContain('Topshirdi (ombor): Jasur T., omborchi');
+    expect(text).not.toContain('____');
+  });
+
   it('topshirish aktida omborchi ismi (dizayn «Topshirdi — ombor: Otabek N.»)', async () => {
     const result = await new ShippingLabelService().generateHandoverAct({
       id: '6',

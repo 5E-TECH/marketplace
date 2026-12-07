@@ -1,10 +1,13 @@
 import {
   ForbiddenException,
+  HttpException,
   NotFoundException,
   StreamableFile,
+  ValidationPipe,
 } from '@nestjs/common';
 import { of, throwError } from 'rxjs';
 import {
+  AllExceptionsFilter,
   INBOUND_RPC,
   parseStockActFile,
   Role,
@@ -13,8 +16,15 @@ import {
   WHOLESALER_ATTENTION_RPC,
   WHOLESALER_CABINET_RPC,
   WHOLESALER_STOCK_RPC,
+  WholesalerHandoversResult,
   WholesalerLotStatus,
+  WholesalerMovementActKind,
+  WholesalerMovementSourceKind,
+  WholesalerMovementsResult,
+  WholesalerMovementType,
   WholesalerReturningVariant,
+  WholesalerStockMovementDto,
+  WholesalerStockMovementsQueryDto,
   WholesalerStockReservedOrdersDto,
 } from '@app/common';
 import { WholesalerShipmentsController } from './wholesaler-shipments.controller';
@@ -23,6 +33,7 @@ import {
   WHOLESALER_STOCK_DEFECTS_EXAMPLE,
   WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE,
   WHOLESALER_STOCK_LOTS_EXAMPLE,
+  WHOLESALER_STOCK_MOVEMENTS_EXAMPLE,
 } from './wholesaler.examples';
 
 const user = { sub: '501', role: Role.WHOLESALER } as never;
@@ -39,6 +50,51 @@ const pdf = {
   contentType: 'application/pdf',
   base64: Buffer.from('%PDF-1.3').toString('base64'),
 };
+const move = (
+  id: string,
+  type: WholesalerMovementType,
+  source: WholesalerStockMovementDto['source'],
+  act: WholesalerStockMovementDto['act'] = null,
+): WholesalerStockMovementDto => ({
+  id,
+  at: new Date('2027-01-13T10:00:00.000Z'),
+  type,
+  productId: '42',
+  productName: 'Mahsulot 42',
+  quantity: type === WholesalerMovementType.SHIPPED ? -2 : 3,
+  onHand: 10,
+  reserved: 1,
+  lotNumber: null,
+  source,
+  act,
+});
+const order = (id: string) => ({
+  kind: WholesalerMovementSourceKind.ORDER,
+  id,
+  number: `L-${id}`,
+});
+const T42 = 'T-000042';
+
+/** Gateway xato javobi (`AllExceptionsFilter`) — frontend `details` ni o‘qiydi. */
+function body(error: unknown) {
+  const json = jest.fn();
+  new AllExceptionsFilter().catch(
+    error as HttpException,
+    {
+      switchToHttp: () => ({
+        getResponse: () => ({ status: () => ({ json }) }),
+        getRequest: () => ({
+          method: 'GET',
+          url: '/wholesaler/stock/movements',
+        }),
+      }),
+    } as never,
+  );
+  return json.mock.calls[0][0] as {
+    statusCode: number;
+    details?: Array<{ field: string; error: string }>;
+  };
+}
 
 describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
   const make = (
@@ -50,6 +106,9 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
       inventoryError?: Error;
       returning?: WholesalerReturningVariant[];
       reserved?: WholesalerStockReservedOrdersDto[];
+      movements?: WholesalerMovementsResult;
+      handovers?: WholesalerHandoversResult;
+      handoverError?: Error;
     } = {},
   ) => {
     const catalog = {
@@ -75,17 +134,27 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
           return of({ items: [{ id: 'RCV-1', quantity: 2 }] });
         if (pattern.cmd === WHOLESALER_STOCK_RPC.RESERVED_ORDERS)
           return of({ items: options.reserved ?? [] });
+        if (pattern.cmd === WHOLESALER_STOCK_RPC.MOVEMENTS)
+          return of(options.movements ?? { items: [], truncated: false });
         return of({ items: [{ id: '348', data }] });
       }),
     };
     const checkout = {
-      send: jest.fn((pattern: { cmd: string }) =>
-        options.checkout === 'fail'
-          ? throwError(() => new Error('checkout yo‘q'))
-          : pattern.cmd === WHOLESALER_STOCK_RPC.RETURNING
-            ? of(options.returning ?? [])
-            : of({ orderId: '1284', shipmentId: '1251177' }),
-      ),
+      send: jest.fn((pattern: { cmd: string }) => {
+        if (options.checkout === 'fail')
+          return throwError(() => new Error('checkout yo‘q'));
+        if (pattern.cmd === WHOLESALER_STOCK_RPC.RETURNING)
+          return of(options.returning ?? []);
+        if (pattern.cmd === WHOLESALER_STOCK_RPC.HANDOVERS)
+          return options.handoverError
+            ? throwError(() => options.handoverError)
+            : of(options.handovers ?? { last: null, orders: [] });
+        if (pattern.cmd === WHOLESALER_STOCK_RPC.HANDOVER_ACT_PDF)
+          return options.handoverError
+            ? throwError(() => options.handoverError)
+            : of({ ...pdf, fileName: 'topshirish-akti_T-000042.pdf' });
+        return of({ orderId: '1284', shipmentId: '1251177' });
+      }),
     };
     return {
       controller: new WholesalerStockController(
@@ -189,8 +258,8 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     );
   });
 
-  it('T-, OT-, noto‘g‘ri raqam yoki optovikda variant yo‘q — 404, ombor so‘ralmaydi; ombor 404 (boshqa optovik akti) o‘zgarmay', async () => {
-    for (const name of ['T-000042.pdf', 'OT-0001.pdf', 'BA-0.pdf', 'akt.pdf']) {
+  it('OT-, noto‘g‘ri raqam yoki optovikda variant yo‘q — 404, ombor so‘ralmaydi; ombor 404 (boshqa optovik akti) o‘zgarmay', async () => {
+    for (const name of ['OT-0001.pdf', 'BA-0.pdf', 'T-0.pdf', 'akt.pdf']) {
       const { controller, inventory } = make();
       await expect(controller.act(name, user, res())).rejects.toThrow(
         new NotFoundException('Akt topilmadi'),
@@ -302,6 +371,333 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     await expect(rejected.controller.inProgress(user)).rejects.toMatchObject({
       status: 400,
     });
+  });
+
+  it('topshirish akti T-: optovik ko‘chirmasi checkout dan (variant so‘ralmaydi, ombor yo‘q); boshqa optovik akti yoki yo‘q akt — checkout 404 o‘zgarmay', async () => {
+    const { controller, catalog, inventory, checkout } = make();
+    const file = await controller.act('T-000042.pdf', user, res());
+    expect(file).toBeInstanceOf(StreamableFile);
+    expect(file.getHeaders()).toMatchObject({
+      type: 'application/pdf',
+      disposition: 'attachment; filename="topshirish-akti_T-000042.pdf"',
+    });
+    expect(checkout.send).toHaveBeenCalledTimes(1);
+    expect(checkout.send).toHaveBeenCalledWith(
+      { cmd: WHOLESALER_STOCK_RPC.HANDOVER_ACT_PDF },
+      { wholesalerId: '15', actId: '42' },
+    );
+    expect(catalog.send).toHaveBeenCalledTimes(1);
+    expect(inventory.send).not.toHaveBeenCalled();
+    const foreign = make({
+      handoverError: new NotFoundException('Akt topilmadi'),
+    });
+    await expect(
+      foreign.controller.act('T-000043.pdf', user, res()),
+    ).rejects.toMatchObject({ status: 404 });
+    const stranger = make({ noRecord: true });
+    await expect(
+      stranger.controller.act('T-000042.pdf', user, res()),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(stranger.checkout.send).not.toHaveBeenCalled();
+  });
+
+  it('harakatlar: davr noto‘g‘ri — 400 details (optovik va xizmatlar so‘ralmaydi); 92 kun — o‘tadi', async () => {
+    const { controller, catalog, inventory, checkout } = make();
+    const details = async (query: { from: string; to: string }) =>
+      body(await controller.movements(query, user).catch((e: unknown) => e))
+        .details;
+    expect(await details({ from: '2027-01-15', to: '2027-01-14' })).toEqual([
+      { field: 'from', error: 'from to dan keyin bo‘lmasin' },
+    ]);
+    expect(await details({ from: '2026-10-14', to: '2027-01-14' })).toEqual([
+      { field: 'to', error: 'Davr 92 kundan oshmasin' },
+    ]);
+    expect(await details({ from: '2027-02-30', to: '2027-03-01' })).toEqual([
+      { field: 'from', error: 'from YYYY-MM-DD sana bo‘lishi kerak' },
+    ]);
+    expect(catalog.send).not.toHaveBeenCalled();
+    expect(inventory.send).not.toHaveBeenCalled();
+    expect(checkout.send).not.toHaveBeenCalled();
+    await expect(
+      controller.movements({ from: '2026-10-15', to: '2027-01-14' }, user),
+    ).resolves.toEqual({
+      items: [],
+      handover: { last: null, openNumber: null },
+      truncated: false,
+    });
+  });
+
+  it('harakatlar so‘rovi (global ValidationPipe): from/to majburiy, type — 7 turdan biri, productId — musbat son, boshqa parametr — 400', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      forbidNonWhitelisted: true,
+    });
+    const check = (query: Record<string, unknown>) =>
+      pipe
+        .transform(query, {
+          type: 'query',
+          metatype: WholesalerStockMovementsQueryDto,
+        })
+        .catch((e: unknown) => e);
+    const details = async (query: Record<string, unknown>) =>
+      body(await check(query)).details;
+    const PERIOD = { from: '2027-01-08', to: '2027-01-14' };
+    expect(await details({ ...PERIOD, type: 'MOVED' })).toEqual([
+      {
+        field: 'type',
+        error:
+          'type — RECEIVED, RESERVED, RELEASED, SHIPPED, RETURNED, DEFECT, WRITTEN_OFF dan biri',
+      },
+    ]);
+    expect(await details({ ...PERIOD, productId: '0' })).toEqual([
+      { field: 'productId', error: 'productId musbat son bo‘lishi kerak' },
+    ]);
+    expect(await details({ to: '2027-01-14' })).toEqual([
+      { field: 'from', error: 'from YYYY-MM-DD sana bo‘lishi kerak' },
+    ]);
+    expect(await details({ ...PERIOD, page: '2' })).toEqual([
+      { field: 'page', error: 'property page should not exist' },
+    ]);
+    await expect(
+      check({ ...PERIOD, type: 'SHIPPED', productId: '42' }),
+    ).resolves.toEqual({ ...PERIOD, type: 'SHIPPED', productId: '42' });
+  });
+
+  it('harakatlar: optovik yozuvi yo‘q — 403; variant yo‘q — bo‘sh jurnal, ombor va checkout so‘ralmaydi', async () => {
+    const PERIOD = { from: '2027-01-08', to: '2027-01-14' };
+    const stranger = make({ noRecord: true });
+    await expect(
+      stranger.controller.movements(PERIOD, user),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const empty = make({ variants: [] });
+    await expect(empty.controller.movements(PERIOD, user)).resolves.toEqual({
+      items: [],
+      handover: { last: null, openNumber: null },
+      truncated: false,
+    });
+    for (const m of [stranger, empty]) {
+      expect(m.inventory.send).not.toHaveBeenCalled();
+      expect(m.checkout.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('harakatlar: ombor — o‘z variantlari (o‘chirilganlari ham), davr va filtr; checkout — bitta so‘rov; aktdagi chiqim — T-, aktsizi — buyurtma', async () => {
+    const variants = [
+      variant('42'),
+      { ...variant('42'), variantId: '942', sku: 'SKU-42-2' },
+      variant('43'),
+    ];
+    const received = move(
+      '896',
+      WholesalerMovementType.RECEIVED,
+      {
+        kind: WholesalerMovementSourceKind.SHIPMENT,
+        id: '110',
+        number: 'PS-000110',
+      },
+      {
+        kind: WholesalerMovementActKind.RECEIVING,
+        id: '110',
+        number: 'PS-000110',
+      },
+    );
+    const { controller, catalog, inventory, checkout } = make({
+      variants,
+      movements: {
+        items: [
+          move('900', WholesalerMovementType.SHIPPED, order('1262')),
+          move('899', WholesalerMovementType.SHIPPED, order('1263')),
+          move('898', WholesalerMovementType.SHIPPED, order('1262')),
+          move('897', WholesalerMovementType.RESERVED, order('1262')),
+          received,
+        ],
+        truncated: true,
+      },
+      handovers: {
+        last: {
+          actId: '42',
+          at: '2027-01-13T10:10:00.000Z',
+          quantity: 7,
+          parcels: 3,
+        },
+        orders: [
+          { orderId: '1262', actId: '42' },
+          { orderId: '9999', actId: '43' },
+        ],
+      },
+    });
+    const result = await controller.movements(
+      {
+        from: '2027-01-08',
+        to: '2027-01-14',
+        type: WholesalerMovementType.SHIPPED,
+        productId: '42',
+      },
+      user,
+    );
+    expect(catalog.send).toHaveBeenCalledWith(
+      { cmd: WHOLESALER_ATTENTION_RPC.CATALOG_VARIANTS },
+      { wholesalerId: '15' },
+    );
+    expect(inventory.send.mock.calls).toEqual([
+      [
+        { cmd: WHOLESALER_STOCK_RPC.MOVEMENTS },
+        {
+          wholesalerId: '15',
+          variants,
+          from: '2027-01-08',
+          to: '2027-01-14',
+          type: 'SHIPPED',
+          productId: '42',
+        },
+      ],
+    ]);
+    expect(checkout.send.mock.calls).toEqual([
+      [
+        { cmd: WHOLESALER_STOCK_RPC.HANDOVERS },
+        {
+          wholesalerId: '15',
+          productIds: ['42', '43'],
+          orderIds: ['1262', '1263'],
+        },
+      ],
+    ]);
+    const handover = {
+      kind: WholesalerMovementSourceKind.HANDOVER,
+      id: T42,
+      number: T42,
+    };
+    const handoverAct = {
+      kind: WholesalerMovementActKind.HANDOVER,
+      id: T42,
+      number: T42,
+    };
+    expect(result.items.map((i) => [i.id, i.source, i.act])).toEqual([
+      ['900', handover, handoverAct],
+      ['899', order('1263'), null],
+      ['898', handover, handoverAct],
+      ['897', order('1262'), null],
+      ['896', received.source, received.act],
+    ]);
+    expect(result.items[0]).toMatchObject({
+      quantity: -2,
+      onHand: 10,
+      reserved: 1,
+      lotNumber: null,
+    });
+    expect(result.handover).toEqual({
+      last: {
+        number: T42,
+        at: new Date('2027-01-13T10:10:00.000Z'),
+        quantity: 7,
+        parcels: 3,
+      },
+      openNumber: null,
+    });
+    expect(result.truncated).toBe(true);
+    // filtrsiz: type va productId — null
+    const plain = make();
+    await plain.controller.movements(
+      { from: '2027-01-08', to: '2027-01-14' },
+      user,
+    );
+    expect(plain.inventory.send).toHaveBeenCalledWith(
+      { cmd: WHOLESALER_STOCK_RPC.MOVEMENTS },
+      expect.objectContaining({ type: null, productId: null }),
+    );
+    expect(plain.checkout.send).toHaveBeenCalledWith(
+      { cmd: WHOLESALER_STOCK_RPC.HANDOVERS },
+      expect.objectContaining({ orderIds: [] }),
+    );
+  });
+
+  it('harakatlar: checkout javob bermasa — jurnal baribir (chiqim buyurtma bilan, last null); ombor javob bermasa — xato, ichki tafsilot chiqmaydi', async () => {
+    const PERIOD = { from: '2027-01-08', to: '2027-01-14' };
+    const shipped = move('900', WholesalerMovementType.SHIPPED, order('1262'));
+    for (const options of [
+      { handoverError: new Error('checkout yo‘q') },
+      { handoverError: new NotFoundException('yo‘q') },
+      { checkout: 'fail' as const },
+    ]) {
+      const { controller } = make({
+        ...options,
+        movements: { items: [shipped], truncated: false },
+      });
+      await expect(controller.movements(PERIOD, user)).resolves.toEqual({
+        items: [shipped],
+        handover: { last: null, openNumber: null },
+        truncated: false,
+      });
+    }
+    const down = make({ inventoryError: new Error('ombor yo‘q') });
+    const error = (await down.controller
+      .movements(PERIOD, user)
+      .catch((e: unknown) => e)) as HttpException;
+    expect(error.getStatus()).toBe(500);
+    expect(error.message).not.toMatch(/yo‘q/);
+    expect(down.checkout.send).not.toHaveBeenCalled();
+    const rejected = make({
+      inventoryError: Object.assign(new Error('type noto‘g‘ri'), {
+        status: 400,
+      }),
+    });
+    await expect(
+      rejected.controller.movements(PERIOD, user),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('Swagger misoli FE-23 §9 harakatlar shartnomasi bilan: qator maydonlari, manba/hujjat turlari, T- va BA- fayl nomlari', () => {
+    const example = WHOLESALER_STOCK_MOVEMENTS_EXAMPLE;
+    expect(Object.keys(example).sort()).toEqual([
+      'handover',
+      'items',
+      'truncated',
+    ]);
+    for (const row of example.items) {
+      expect(Object.keys(row).sort()).toEqual([
+        'act',
+        'at',
+        'id',
+        'lotNumber',
+        'onHand',
+        'productId',
+        'productName',
+        'quantity',
+        'reserved',
+        'source',
+        'type',
+      ]);
+      expect(Object.values(WholesalerMovementType)).toContain(row.type);
+      expect(Object.values(WholesalerMovementSourceKind)).toContain(
+        row.source.kind,
+      );
+      if (row.act)
+        expect(Object.values(WholesalerMovementActKind)).toContain(
+          row.act.kind,
+        );
+      if (row.lotNumber !== null) expect(row.lotNumber).toMatch(/^PS-\d{6}$/);
+    }
+    expect(Object.keys(example.handover).sort()).toEqual([
+      'last',
+      'openNumber',
+    ]);
+    expect(example.handover.openNumber).toBeNull();
+    expect(Object.keys(example.handover.last!).sort()).toEqual([
+      'at',
+      'number',
+      'parcels',
+      'quantity',
+    ]);
+    const actOf = (kind: WholesalerMovementActKind) =>
+      example.items.find((row) => row.act?.kind === kind)!.act!;
+    expect(
+      parseStockActFile(`${actOf(WholesalerMovementActKind.HANDOVER).id}.pdf`),
+    ).toEqual({ kind: 'HANDOVER', actId: '42' });
+    expect(
+      parseStockActFile(`${actOf(WholesalerMovementActKind.DEFECT).id}.pdf`),
+    ).toEqual({ kind: 'DEFECT', orderRef: '1031' });
+    expect(actOf(WholesalerMovementActKind.RECEIVING).id).toMatch(/^\d+$/);
   });
 
   it('Swagger misollari FE-23 §8, §9 maydonlari bilan; COUNTING yo‘q, returnAct — null', () => {

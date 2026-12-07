@@ -7,6 +7,7 @@ import {
   WHOLESALER_CABINET_RPC,
   WHOLESALER_RETURNS_RPC,
   WHOLESALER_STOCK_RPC,
+  WholesalerMovementsInput,
 } from '@app/common';
 import { InboundService } from './inbound.service';
 import { ReturnInspectionService } from './return-inspection.service';
@@ -45,6 +46,12 @@ export class InboundController {
     @Payload() data: Parameters<WholesalerStockService['reservedOrders']>[0],
   ) {
     return this.wholesalerStock.reservedOrders(data);
+  }
+
+  /** BE-25 (FE-23 §9): harakatlar jurnali — davr, HQ qoldig‘i, qabuldagi brak bilan. */
+  @MessagePattern({ cmd: WHOLESALER_STOCK_RPC.MOVEMENTS })
+  wholesalerMovements(@Payload() data: WholesalerMovementsInput) {
+    return this.wholesalerStock.movements(data);
   }
 
   /** BE-25 (FE-23 §7): mahsulot kartasi «Qaytganlar» — saralanib omborga qaytgani va brak (panel hisobi). */

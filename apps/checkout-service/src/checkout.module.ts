@@ -47,6 +47,8 @@ import { WarehouseReturnsController } from './warehouse-returns.controller';
 import { WarehouseReturnsService } from './warehouse-returns.service';
 import { WholesalerSalesController } from './wholesaler-sales.controller';
 import { WholesalerSalesService } from './wholesaler-sales.service';
+import { WholesalerHandoverController } from './wholesaler-handover.controller';
+import { WholesalerHandoverService } from './wholesaler-handover.service';
 import { FulfillmentService } from './fulfillment.service';
 import { ElchiParcelEventsService } from './elchi-parcel-events.service';
 
@@ -146,6 +148,7 @@ import {
     ElchiCheckController,
     ProductOpenOrdersController,
     WholesalerSalesController,
+    WholesalerHandoverController,
   ],
   providers: [
     WarehouseReturnsService,
@@ -175,6 +178,7 @@ import {
     ElchiCheckParcelsService,
     ProductOpenOrdersService,
     WholesalerSalesService,
+    WholesalerHandoverService,
   ],
 })
 export class CheckoutModule {}

@@ -4,6 +4,9 @@ import {
   Role,
   WholesalerDefectOrigin,
   WholesalerLotStatus,
+  WholesalerMovementActKind,
+  WholesalerMovementSourceKind,
+  WholesalerMovementType,
   WholesalerProductCounts,
   WholesalerProductReturnsDto,
   WholesalerProductReturnState,
@@ -11,6 +14,7 @@ import {
   WholesalerStockDefectsDto,
   WholesalerStockInProgressDto,
   WholesalerStockLotsDto,
+  WholesalerStockMovementsDto,
 } from '@app/common';
 import { ADMIN_PRODUCTS_PAGE_EXAMPLE } from '../admin/admin-m1.examples';
 
@@ -233,3 +237,123 @@ export const WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE: WholesalerStockInProgressDto 
     receiving: [],
     reservedOrders: [{ productId: '504', orders: ['L-1232', 'L-1219'] }],
   };
+
+/**
+ * BE-25 (FE-23 §9): harakatlar jurnali — chiqim topshirish akti bilan (T-…), qaytganni saralashdagi brak (BA-…), band,
+ * qabul (PS-…, partiya bilan) va qabuldagi brak (postavka qatoridan, `RCV-…`). `openNumber` — doim null.
+ */
+export const WHOLESALER_STOCK_MOVEMENTS_EXAMPLE: WholesalerStockMovementsDto = {
+  items: [
+    {
+      id: '90412',
+      at: new Date('2027-01-13T10:10:00.000Z'),
+      type: WholesalerMovementType.SHIPPED,
+      productId: '501',
+      productName: 'Simsiz quloqchinlar',
+      quantity: -2,
+      onHand: 88,
+      reserved: 3,
+      lotNumber: null,
+      source: {
+        kind: WholesalerMovementSourceKind.HANDOVER,
+        id: 'T-000042',
+        number: 'T-000042',
+      },
+      act: {
+        kind: WholesalerMovementActKind.HANDOVER,
+        id: 'T-000042',
+        number: 'T-000042',
+      },
+    },
+    {
+      id: '90398',
+      at: new Date('2027-01-13T05:30:00.000Z'),
+      type: WholesalerMovementType.DEFECT,
+      productId: '503',
+      productName: 'Elektr choynak',
+      quantity: 1,
+      onHand: 28,
+      reserved: 2,
+      lotNumber: null,
+      source: {
+        kind: WholesalerMovementSourceKind.RETURN,
+        id: '1031',
+        number: 'L-1031',
+      },
+      act: {
+        kind: WholesalerMovementActKind.DEFECT,
+        id: 'BA-001031',
+        number: 'BA-001031',
+      },
+    },
+    {
+      id: '90377',
+      at: new Date('2027-01-13T04:47:00.000Z'),
+      type: WholesalerMovementType.RESERVED,
+      productId: '501',
+      productName: 'Simsiz quloqchinlar',
+      quantity: 1,
+      onHand: 90,
+      reserved: 5,
+      lotNumber: null,
+      source: {
+        kind: WholesalerMovementSourceKind.ORDER,
+        id: '1250',
+        number: 'L-1250',
+      },
+      act: null,
+    },
+    {
+      id: 'RCV-301',
+      at: new Date('2027-01-12T04:40:00.000Z'),
+      type: WholesalerMovementType.DEFECT,
+      productId: '503',
+      productName: 'Elektr choynak',
+      quantity: 2,
+      onHand: 28,
+      reserved: 2,
+      lotNumber: 'PS-000110',
+      source: {
+        kind: WholesalerMovementSourceKind.SHIPMENT,
+        id: '110',
+        number: 'PS-000110',
+      },
+      act: {
+        kind: WholesalerMovementActKind.RECEIVING,
+        id: '110',
+        number: 'PS-000110',
+      },
+    },
+    {
+      id: '90350',
+      at: new Date('2027-01-12T04:40:00.000Z'),
+      type: WholesalerMovementType.RECEIVED,
+      productId: '503',
+      productName: 'Elektr choynak',
+      quantity: 18,
+      onHand: 28,
+      reserved: 2,
+      lotNumber: 'PS-000110',
+      source: {
+        kind: WholesalerMovementSourceKind.SHIPMENT,
+        id: '110',
+        number: 'PS-000110',
+      },
+      act: {
+        kind: WholesalerMovementActKind.RECEIVING,
+        id: '110',
+        number: 'PS-000110',
+      },
+    },
+  ],
+  handover: {
+    last: {
+      number: 'T-000042',
+      at: new Date('2027-01-13T10:10:00.000Z'),
+      quantity: 12,
+      parcels: 9,
+    },
+    openNumber: null,
+  },
+  truncated: false,
+};
