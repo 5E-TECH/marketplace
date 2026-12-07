@@ -3,10 +3,12 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
   AdminLotReturnRequestDto,
+  AdminShipmentDisputeDto,
   CATALOG_DISPLAY_LOOKUP,
   CatalogDisplayLookupResult,
   IDENTITY_USER_NAMES,
   InboundShipmentDto,
+  ShipmentDisputeDto,
   StockLotDto,
   UserNameRow,
 } from '@app/common';
@@ -60,7 +62,12 @@ export async function withShipmentNames(
     ),
     lookup<UserNameRow[]>(clients.identity, IDENTITY_USER_NAMES, {
       ids: unique(
-        shipments.flatMap((s) => [s.declaredBy, s.receivedBy, s.inTransitBy]),
+        shipments.flatMap((s) => [
+          s.declaredBy,
+          s.receivedBy,
+          s.inTransitBy,
+          ...disputePeople(s.dispute),
+        ]),
       ),
     }),
   ]);
@@ -86,8 +93,77 @@ export async function withShipmentNames(
         ...item,
         expiryTracked: tracked.get(String(item.productId)) ?? null,
       })),
+      // BE-25 13-tur (§6.5): ombor e’tirozni faqat kartada beradi — ro‘yxat va amallar javobida kalit qo‘shilmaydi
+      ...(shipment.dispute !== undefined
+        ? { dispute: staffDispute(shipment.dispute, people) }
+        : {}),
     };
   });
+}
+
+/** E’tirozdagi odamlar: yuborgan optovik foydalanuvchisi va javob bergan xodim. */
+const disputePeople = (dispute: ShipmentDisputeDto | null | undefined) =>
+  dispute ? [dispute.createdBy, dispute.answer?.author?.id] : [];
+
+/**
+ * BE-25 13-tur (FE-23 §6.5): xodimlar panelidagi e’tiroz — ID lar qoladi, ismlar to‘liq (`identity.user.names`);
+ * identity javob bermasa — null, e’tiroz baribir qaytadi. Optovik kabinetidagi ko‘rinish — `cabinetDispute`.
+ */
+export function staffDispute<T extends ShipmentDisputeDto>(
+  dispute: T,
+  people: Map<string, UserNameRow>,
+): T;
+export function staffDispute<T extends ShipmentDisputeDto>(
+  dispute: T | null,
+  people: Map<string, UserNameRow>,
+): T | null;
+export function staffDispute<T extends ShipmentDisputeDto>(
+  dispute: T | null,
+  people: Map<string, UserNameRow>,
+): T | null {
+  if (!dispute) return null;
+  const name = (id: string | null | undefined) =>
+    id ? (people.get(String(id))?.name ?? null) : null;
+  const answer = dispute.answer;
+  return {
+    ...dispute,
+    createdByName: name(dispute.createdBy),
+    answer: answer
+      ? {
+          ...answer,
+          author: answer.author
+            ? { ...answer.author, name: name(answer.author.id) }
+            : null,
+        }
+      : null,
+  };
+}
+
+/**
+ * BE-25 13-tur (FE-23 §6.5): admin e’tirozlar ro‘yxati va javob natijasi — optovik nomi (katalog), yuborgan va javob
+ * bergan to‘liq ismi (identity), sahifaga bittadan so‘rov. Javob bermasa — null, ro‘yxat baribir qaytadi.
+ */
+export async function withDisputeNames(
+  clients: { catalog: ClientProxy; identity: ClientProxy },
+  items: AdminShipmentDisputeDto[],
+): Promise<AdminShipmentDisputeDto[]> {
+  if (!items.length) return items;
+  const [display, users] = await Promise.all([
+    lookup<CatalogDisplayLookupResult>(
+      clients.catalog,
+      CATALOG_DISPLAY_LOOKUP,
+      { shopIds: unique(items.map((item) => item.wholesalerId)) },
+    ),
+    lookup<UserNameRow[]>(clients.identity, IDENTITY_USER_NAMES, {
+      ids: unique(items.flatMap(disputePeople)),
+    }),
+  ]);
+  const shops = new Map(display?.shops.map((s) => [String(s.id), s.name]));
+  const people = new Map(users?.map((u) => [String(u.id), u]));
+  return items.map((item) => ({
+    ...staffDispute(item, people),
+    wholesalerName: shops.get(String(item.wholesalerId)) ?? null,
+  }));
 }
 
 /** BE-25 (FE-16): partiyalarga optovik nomi. */

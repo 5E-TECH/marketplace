@@ -3,11 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { SIGNED_LINK_TTL_SECONDS, SignedLinkDto } from '@app/common';
 
-/** Imzolangan havola nimani ochadi: optovik hujjati, elektron shartnoma PDF i yoki qaytarish so‘rovi rasmi. */
+/**
+ * Imzolangan havola nimani ochadi: optovik hujjati, elektron shartnoma PDF i, qaytarish so‘rovi rasmi yoki qabul aktiga
+ * e’tiroz fayli (BE-25 13-tur, FE-23 §6.5 — optovik va xodim tomoni ham).
+ */
 export type SignedTarget =
   | { t: 'doc'; id: string }
   | { t: 'contract'; w: string }
-  | { t: 'return-photo'; id: string };
+  | { t: 'return-photo'; id: string }
+  | { t: 'dispute-file'; id: string };
 
 export const SIGNED_FILES_PATH = 'signed-files';
 
@@ -56,7 +60,9 @@ export class SignedLinkService {
     }
     if (typeof data.e !== 'number' || data.e * 1000 <= now) return null;
     if (
-      (data.t === 'doc' || data.t === 'return-photo') &&
+      (data.t === 'doc' ||
+        data.t === 'return-photo' ||
+        data.t === 'dispute-file') &&
       typeof data.id === 'string' &&
       /^\d+$/.test(data.id)
     )

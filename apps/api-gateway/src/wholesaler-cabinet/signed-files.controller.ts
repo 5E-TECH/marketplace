@@ -17,6 +17,8 @@ import type { Response } from 'express';
 import {
   AFFILIATE_AUTH_RPC,
   IgnoreAuthCookie,
+  INBOUND_DISPUTE_RPC,
+  InboundDisputeFileRecord,
   LegalDocumentDto,
   LegalDocumentType,
   Public,
@@ -33,6 +35,9 @@ import { SIGNED_FILES_PATH, SignedLinkService } from './signed-link';
 /**
  * BE-30 (TC4): yopiq hujjat faqat imzolangan havola bilan — imzosiz, buzilgan yoki muddati o‘tgan havola — 403.
  * Kirish talab qilinmaydi (havolaning o‘zi ruxsat), shuning uchun keshlanmaydi va boshqa saytga yuborilmaydi.
+ *
+ * BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz fayli (`dispute-file`) — egalik havola berilganda tekshirilgan
+ * (optovik — o‘z postavkasi, xodim — rol), bu yerda faqat fayl ID si bilan.
  */
 @ApiTags('files')
 @Controller(SIGNED_FILES_PATH)
@@ -43,6 +48,7 @@ export class SignedFilesController {
     @Inject(RmqClient.FILE) private readonly files: ClientProxy,
     @Inject(RmqClient.CHECKOUT) private readonly checkout: ClientProxy,
     private readonly links: SignedLinkService,
+    @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
   ) {}
 
   @Public()
@@ -105,6 +111,27 @@ export class SignedFilesController {
       return labelPdf(res, {
         fileName: `qaytarish-rasm-${photo.id}${EXTENSION[file.contentType] ?? ''}`,
         contentType: file.contentType,
+        base64: file.base64,
+      });
+    }
+    if (target.t === 'dispute-file') {
+      const record = await sendRpc<InboundDisputeFileRecord>(
+        this.inventory,
+        { cmd: INBOUND_DISPUTE_RPC.FILE_GET },
+        { fileId: target.id },
+      );
+      const file = await sendRpc<{ contentType: string; base64: string }>(
+        this.files,
+        { cmd: RPC.PRIVATE_GET },
+        { objectKey: record.objectKey },
+      );
+      // tur — inventory yozuvidan (file-service saqlashda baytlardan aniqlagan: PDF, JPEG, PNG), nom — kengaytmasiz
+      const contentType = EXTENSION[record.contentType]
+        ? record.contentType
+        : file.contentType;
+      return labelPdf(res, {
+        fileName: `${safeFileName(String(record.fileName ?? '').replace(/\.[^.]*$/, ''))}${EXTENSION[contentType] ?? ''}`,
+        contentType,
         base64: file.base64,
       });
     }

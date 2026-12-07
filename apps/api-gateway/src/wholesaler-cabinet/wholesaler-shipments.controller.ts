@@ -37,9 +37,11 @@ import type { Response } from 'express';
 import {
   CurrentUser,
   INBOUND_DISPUTE_FILES_MAX,
+  INBOUND_DISPUTE_MESSAGES,
   INBOUND_DISPUTE_RPC,
   INBOUND_DISPUTE_TEXT_MAX,
   INBOUND_DISPUTE_WINDOW_DAYS,
+  InboundDisputeFileRecord,
   INBOUND_RPC,
   InboundShipmentDto,
   InboundShipmentPageDto,
@@ -51,6 +53,7 @@ import {
   Roles,
   sendRpc,
   ShipmentDisputeDto,
+  SignedLinkDto,
   tashkentDate,
   WHOLESALER_CABINET_RPC,
   WholesalerShipmentCancelDto,
@@ -69,6 +72,7 @@ import {
   storeDisputeFiles,
 } from './dispute-uploads';
 import { ownWholesaler } from './own-wholesaler';
+import { SignedLinkService } from './signed-link';
 import { cabinetDispute, cabinetShipments } from './wholesaler-views';
 import { WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE } from './wholesaler.examples';
 
@@ -92,7 +96,7 @@ export const DISPUTE_IMPERSONATION_MESSAGE =
  * xodimning qisqa ismi (`receivedByName`, `inTransitByName`) va `actAt`.
  *
  * BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz (matn va 0…5 fayl) — kartada `dispute` (javob muallifi faqat qisqa
- * ism) va `disputeUntil`.
+ * ism) va `disputeUntil`; ikkala tomon fayllari — 10 daqiqalik imzolangan havola bilan.
  */
 @ApiTags('wholesaler')
 @ApiBearerAuth()
@@ -104,6 +108,7 @@ export class WholesalerShipmentsController {
     @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
     @Inject(RmqClient.FILE) private readonly files: ClientProxy,
+    private readonly links: SignedLinkService,
   ) {}
 
   @Post()
@@ -357,6 +362,43 @@ export class WholesalerShipmentsController {
     });
     // yangi e’tirozda javob yo‘q — ism so‘ralmaydi
     return cabinetDispute(dispute, new Map())!;
+  }
+
+  @Post(':id/dispute/files/:fileId/link')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'E’tiroz faylini ochish — 10 daqiqalik imzolangan havola (FE-23 §6.5)',
+    description:
+      'O‘z postavkasidagi e’tirozning fayli — o‘zi yuborgani ham, admin javobiniki ham (`dispute.attachments[].id`, ' +
+      '`dispute.answer.attachments[].id`). Boshqa optovikning postavkasi, boshqa postavkaning fayli yoki yo‘q fayl — ' +
+      '404 «Fayl topilmadi». Optovik holati tekshirilmaydi; superadmin «nomidan kirish» rejimida ham ochiladi (o‘qish). ' +
+      'Havola `GET /signed-files/{token}` — kirishsiz, keshlanmaydi.',
+  })
+  @ApiOkResponse({ type: SignedLinkDto })
+  @ApiBadRequestResponse({ description: 'Noto‘g‘ri ID' })
+  @ApiForbiddenResponse({ description: 'Optovik yozuvi yo‘q' })
+  @ApiNotFoundResponse({
+    description: 'Fayl topilmadi (boshqa postavka yoki optovikniki ham)',
+  })
+  async disputeFileLink(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Param('fileId', ParseLeadIdPipe) fileId: string,
+    @CurrentUser() user: JwtUser,
+  ): Promise<SignedLinkDto> {
+    const wholesaler = await ownWholesaler(this.catalog, user);
+    // ombor fayl → e’tiroz → postavka va optovikni bitta so‘rovda tekshiradi: begona — 404 (borligi oshkor qilinmaydi)
+    const file = await sendRpc<InboundDisputeFileRecord>(
+      this.inventory,
+      { cmd: INBOUND_DISPUTE_RPC.FILE_GET },
+      { fileId, shipmentId: id, wholesalerId: wholesaler.id },
+    );
+    if (
+      String(file.shipmentId) !== id ||
+      String(file.wholesalerId) !== wholesaler.id
+    )
+      throw new NotFoundException(INBOUND_DISPUTE_MESSAGES.FILE_NOT_FOUND);
+    return this.links.sign({ t: 'dispute-file', id: String(file.id) });
   }
 
   @Get()

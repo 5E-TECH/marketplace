@@ -1,3 +1,11 @@
+import {
+  AdminShipmentDisputeDto,
+  AdminShipmentDisputePageDto,
+  InboundDisputeStatus,
+  InboundShipmentStatus,
+  Role,
+} from '@app/common';
+
 /**
  * BE-25 TC3: M1 javob misollari — servislar qaytaradigan haqiqiy shakl bo‘yicha (checkout `seller-orders.service.ts`
  * adminListOrders/adminGetOrder, catalog `product.service.ts` adminList, notification `markAllRead`). Qiymatlar —
@@ -512,3 +520,75 @@ export const WHOLESALER_ACTS_EXAMPLE = [
     sentAt: null,
   },
 ];
+
+/**
+ * BE-25 13-tur (FE-23 §6.5): `GET /admin/inventory/shipment-disputes` — xodimlar paneli: ID lar va to‘liq ismlar
+ * (optovik kabinetida — qisqa ism, ID siz). Filtrsiz — ochiqlari tepada.
+ */
+const ADMIN_SHIPMENT_DISPUTE_OPEN_EXAMPLE: AdminShipmentDisputeDto = {
+  id: '13',
+  number: 'E-000013',
+  status: InboundDisputeStatus.OPEN,
+  text: 'Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan.',
+  createdAt: new Date('2027-01-15T06:20:00.000Z'),
+  createdBy: '501',
+  createdByName: 'Akmal Karimov',
+  attachments: [
+    { id: '34', name: 'qopqoq.jpg', contentType: 'image/jpeg', size: 245678 },
+  ],
+  answer: null,
+  shipmentId: '15',
+  shipmentNumber: 'PS-000015',
+  shipmentStatus: InboundShipmentStatus.DISCREPANCY,
+  wholesalerId: '15',
+  wholesalerName: 'Gadget Trade MChJ',
+  actAt: new Date('2027-01-14T06:40:00.000Z'),
+  declaredQty: 63,
+  receivedQty: 63,
+  defectiveQty: 2,
+};
+
+/** `POST /admin/inventory/shipments/{id}/dispute/answer` — 200: javob muallifi ID va to‘liq ism bilan, `actChanged` false. */
+export const ADMIN_SHIPMENT_DISPUTE_ANSWERED_EXAMPLE: AdminShipmentDisputeDto =
+  {
+    ...ADMIN_SHIPMENT_DISPUTE_OPEN_EXAMPLE,
+    id: '12',
+    number: 'E-000012',
+    status: InboundDisputeStatus.ANSWERED,
+    attachments: [
+      { id: '31', name: 'qopqoq.jpg', contentType: 'image/jpeg', size: 245678 },
+      {
+        id: '32',
+        name: 'yuk-xati.pdf',
+        contentType: 'application/pdf',
+        size: 482113,
+      },
+    ],
+    answer: {
+      text: 'Video tekshirildi: 2 dona qadog‘i yirtilgan edi, akt to‘g‘ri.',
+      at: new Date('2027-01-16T09:30:00.000Z'),
+      author: { id: '3', name: 'Nodira Karimova', role: Role.ADMIN },
+      attachments: [
+        {
+          id: '33',
+          name: 'video-kadr.png',
+          contentType: 'image/png',
+          size: 318204,
+        },
+      ],
+      actChanged: false,
+    },
+    shipmentId: '14',
+    shipmentNumber: 'PS-000014',
+  };
+
+export const ADMIN_SHIPMENT_DISPUTES_PAGE_EXAMPLE: AdminShipmentDisputePageDto =
+  {
+    items: [
+      ADMIN_SHIPMENT_DISPUTE_OPEN_EXAMPLE,
+      ADMIN_SHIPMENT_DISPUTE_ANSWERED_EXAMPLE,
+    ],
+    total: 2,
+    page: 1,
+    limit: 20,
+  };

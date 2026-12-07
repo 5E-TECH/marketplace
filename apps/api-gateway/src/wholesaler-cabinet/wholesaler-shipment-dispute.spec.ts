@@ -10,7 +10,11 @@ import {
   ServiceUnavailableException,
   ValidationPipe,
 } from '@nestjs/common';
-import { INTERCEPTORS_METADATA } from '@nestjs/common/constants';
+import { ConfigService } from '@nestjs/config';
+import {
+  HTTP_CODE_METADATA,
+  INTERCEPTORS_METADATA,
+} from '@nestjs/common/constants';
 import { lastValueFrom, of, throwError, TimeoutError } from 'rxjs';
 import {
   AllExceptionsFilter,
@@ -45,6 +49,7 @@ import {
   WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE,
 } from './wholesaler.examples';
 import { cabinetDispute } from './wholesaler-views';
+import { SignedLinkService } from './signed-link';
 
 /**
  * BE-25 13-tur (FE-23 §6.5): optovik qabul aktiga e’tiroz — gateway. Ombor, file-service va identity — soxta ClientProxy;
@@ -193,6 +198,7 @@ const make = (options: MakeOptions = {}) => {
       inventory as never,
       identity as never,
       files as never,
+      {} as never,
     ),
     catalog,
     inventory,
@@ -901,6 +907,7 @@ describe('BE-25 13-tur (FE-23 §6.5): kartadagi e’tiroz — xodim ID si yo‘q
         inventory as never,
         identity as never,
         { send: jest.fn() } as never,
+        {} as never,
       ),
       identity,
     };
@@ -961,5 +968,130 @@ describe('BE-25 13-tur (FE-23 §6.5): kartadagi e’tiroz — xodim ID si yo‘q
     const { dispute: _omit, ...listed } = shipment();
     const page = await make(listed).controller.list({} as never, user);
     expect(Object.keys(page.items[0])).not.toContain('dispute');
+  });
+});
+
+/** BE-25 13-tur (FE-23 §6.5): optovik e’tiroz faylini ochadi — o‘z postavkasi, ikkala tomon fayli. */
+describe('BE-25 13-tur (FE-23 §6.5): POST /wholesaler/shipments/{id}/dispute/files/{fileId}/link', () => {
+  const svc = new SignedLinkService(
+    new ConfigService({ JWT_SECRET: 'test-secret-0123456789abcdef' }),
+  );
+  const record = (over: Record<string, unknown> = {}) => ({
+    id: '33',
+    disputeId: '12',
+    shipmentId: '9',
+    wholesalerId: '15',
+    side: 'STAFF',
+    objectKey:
+      'private/inbound-disputes/9/00000000-0000-4000-8000-000000000003.png',
+    fileName: 'kadr.png',
+    contentType: 'image/png',
+    size: 20,
+    ...over,
+  });
+  const setup = (
+    options: {
+      fileError?: HttpException;
+      file?: Record<string, unknown>;
+      shopStatus?: ShopStatus;
+      noRecord?: boolean;
+    } = {},
+  ) => {
+    const catalog = {
+      send: jest.fn(() =>
+        options.noRecord
+          ? throwError(() => new NotFoundException('Optovik topilmadi'))
+          : of({ id: '15', status: options.shopStatus ?? ShopStatus.ACTIVE }),
+      ),
+    };
+    const inventory = {
+      send: jest.fn(() =>
+        options.fileError
+          ? rpcError(options.fileError)
+          : of(options.file ?? record()),
+      ),
+    };
+    const identity = { send: jest.fn(() => of(undefined)) };
+    return {
+      controller: new WholesalerShipmentsController(
+        catalog as never,
+        inventory as never,
+        identity as never,
+        { send: jest.fn() } as never,
+        svc,
+      ),
+      inventory,
+      identity,
+    };
+  };
+  const tokenOf = (url: string) => url.split('/').pop()!;
+
+  it('o‘z postavkasi: ombor fayl, postavka va optovikni (JWT dan) birga tekshiradi; havola 10 daqiqa, `dispute-file`; audit yo‘q', async () => {
+    const { controller, inventory, identity } = setup();
+    const link = await controller.disputeFileLink('9', '33', user);
+    expect(inventory.send).toHaveBeenCalledWith(
+      { cmd: INBOUND_DISPUTE_RPC.FILE_GET },
+      { fileId: '33', shipmentId: '9', wholesalerId: '15' },
+    );
+    expect(link.url).toMatch(/^\/api\/v1\/signed-files\/[\w-]+\.[\w-]+$/);
+    expect(svc.verify(tokenOf(link.url))).toEqual({
+      t: 'dispute-file',
+      id: '33',
+    });
+    expect(Date.parse(link.expiresAt) - Date.now()).toBeGreaterThan(9 * 60_000);
+    expect(identity.send).not.toHaveBeenCalled();
+  });
+
+  it('fayl boshqa postavka yoki optovikniki, yo‘q — ombor 404 «Fayl topilmadi» o‘zgarmay; havola yo‘q', async () => {
+    const { controller } = setup({
+      fileError: new NotFoundException(INBOUND_DISPUTE_MESSAGES.FILE_NOT_FOUND),
+    });
+    const error = await controller
+      .disputeFileLink('9', '33', user)
+      .catch((e: unknown) => e);
+    expect(body(error)).toMatchObject({
+      statusCode: 404,
+      message: 'Fayl topilmadi',
+    });
+    // ikkinchi qavat: ombor boshqa postavka yoki optovik yozuvini qaytarsa ham — 404
+    for (const file of [
+      record({ shipmentId: '10' }),
+      record({ wholesalerId: '16' }),
+    ])
+      await expect(
+        setup({ file }).controller.disputeFileLink('9', '33', user),
+      ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('o‘qish: superadmin «nomidan kirish» va to‘xtatilgan optovik — ochiladi; optovik yozuvi yo‘q — 403', async () => {
+    const impersonated = {
+      sub: '501',
+      role: Role.WHOLESALER,
+      impersonatedBy: '1',
+    } as never;
+    await expect(
+      setup().controller.disputeFileLink('9', '33', impersonated),
+    ).resolves.toMatchObject({ url: expect.any(String) });
+    await expect(
+      setup({ shopStatus: ShopStatus.SUSPENDED }).controller.disputeFileLink(
+        '9',
+        '33',
+        user,
+      ),
+    ).resolves.toMatchObject({ url: expect.any(String) });
+    const none = setup({ noRecord: true });
+    await expect(
+      none.controller.disputeFileLink('9', '33', user),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(none.inventory.send).not.toHaveBeenCalled();
+  });
+
+  it('yo‘l: 200 (POST, lekin yaratmaydi)', () => {
+    expect(
+      Reflect.getMetadata(
+        HTTP_CODE_METADATA,
+        WholesalerShipmentsController.prototype.disputeFileLink,
+      ),
+    ).toBe(200);
   });
 });

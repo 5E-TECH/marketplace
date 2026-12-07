@@ -6,11 +6,15 @@ import {
   HttpStatus,
   Inject,
   Ip,
+  Logger,
+  NotFoundException,
   Param,
   Post,
   Query,
   Res,
   StreamableFile,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { randomUUID } from 'crypto';
@@ -18,7 +22,9 @@ import { ClientProxy } from '@nestjs/microservices';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -28,9 +34,14 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   AdminLotReturnRequestPageDto,
   AdminLotReturnRequestQueryDto,
+  AdminShipmentDisputeAnswerCreateDto,
+  AdminShipmentDisputeDto,
+  AdminShipmentDisputePageDto,
+  AdminShipmentDisputeQueryDto,
   AdminStockAdjustDto,
   AdminStockInboundDto,
   AdminStockMovementsPageDto,
@@ -40,6 +51,11 @@ import {
   AuthErrorResponseDto,
   CurrentUser,
   DeclareInboundDto,
+  INBOUND_DISPUTE_ANSWER_MAX,
+  INBOUND_DISPUTE_FILES_MAX,
+  INBOUND_DISPUTE_MESSAGES,
+  INBOUND_DISPUTE_RPC,
+  InboundDisputeFileRecord,
   INBOUND_RPC,
   InboundShipmentDto,
   InboundShipmentPageDto,
@@ -53,11 +69,22 @@ import {
   Roles,
   RmqClient,
   sendRpc,
+  SignedLinkDto,
 } from '@app/common';
 
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { LabelDocument, labelPdf } from '../orders/label-pdf';
 import {
+  checkDisputeUploads,
+  discardDisputeFiles,
+  disputeRpcDeadline,
+  DisputeUploadInterceptor,
+  isRejected,
+  storeDisputeFiles,
+} from '../wholesaler-cabinet/dispute-uploads';
+import { SignedLinkService } from '../wholesaler-cabinet/signed-link';
+import {
+  withDisputeNames,
   withLotNames,
   withReturnRequestNames,
   withShipmentNames,
@@ -71,7 +98,11 @@ const stockResultExample = (
   schema: { example: { operation, stockId: '31', onHand, reserved: 4 } },
 });
 
-import { ADMIN_STOCK_MOVEMENTS_EXAMPLE } from './admin-m1.examples';
+import {
+  ADMIN_SHIPMENT_DISPUTE_ANSWERED_EXAMPLE,
+  ADMIN_SHIPMENT_DISPUTES_PAGE_EXAMPLE,
+  ADMIN_STOCK_MOVEMENTS_EXAMPLE,
+} from './admin-m1.examples';
 
 @ApiTags('admin-inventory')
 @ApiBearerAuth()
@@ -79,10 +110,14 @@ import { ADMIN_STOCK_MOVEMENTS_EXAMPLE } from './admin-m1.examples';
 @Roles(Role.ADMIN, Role.WAREHOUSE, Role.SUPERADMIN)
 @Controller('admin/inventory')
 export class AdminInventoryController {
+  private readonly logger = new Logger(AdminInventoryController.name);
+
   constructor(
     @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
     @Inject(RmqClient.CATALOG) private readonly catalog: ClientProxy,
+    @Inject(RmqClient.FILE) private readonly files: ClientProxy,
+    private readonly links: SignedLinkService,
   ) {}
 
   private names(shipments: InboundShipmentDto[]) {
@@ -220,7 +255,13 @@ export class AdminInventoryController {
   }
 
   @Get('shipments/:id')
-  @ApiOperation({ summary: 'Postavka kartasi' })
+  @ApiOperation({
+    summary: 'Postavka kartasi',
+    description:
+      'BE-25 13-tur (FE-23 §6.5): `dispute` — qabul aktiga e’tiroz (yo‘q — null): `createdBy` — yuborgan optovik ' +
+      'foydalanuvchisi, `createdByName` va javob muallifi `name` — to‘liq ism (identity javob bermasa null), muallif ' +
+      '`id` — xodim ID si. `disputeUntil` — optovik e’tirozi muddati (akt yo‘q — null).',
+  })
   @ApiOkResponse({ type: InboundShipmentDto })
   @ApiNotFoundResponse({ description: 'Postavka topilmadi' })
   async shipment(
@@ -349,6 +390,236 @@ export class AdminInventoryController {
         page.items,
       ),
     };
+  }
+
+  /**
+   * BE-25 13-tur (FE-23 §6.5): optovik qabul aktiga e’tirozlari — admin, superadmin va omborchi ko‘radi (javob — faqat
+   * admin va superadmin). Hozircha frontend oynasi yo‘q (FE-26 dan keyin) [taklif].
+   */
+  @Get('shipment-disputes')
+  @ApiOperation({
+    summary: 'Qabul aktiga e’tirozlar (optovik kabinetidan, FE-23 §6.5)',
+    description:
+      'Filtrsiz — ochiqlari (`OPEN`) tepada, keyin yangisi; `status` berilsa — yangisi tepada. Sahifalab (`page`, ' +
+      '`limit` ≤ 100), `wholesalerId` — ixtiyoriy. Har e’tirozda postavka (`shipmentNumber`, holati, akt payti ' +
+      '`actAt`, qatorlar yig‘indisi: e’lon, kelgan — brak bilan birga, brak; yaroqli = kelgan − brak), optovik va ' +
+      'fayllar (ID — `…/dispute/files/{fileId}/link` uchun). `wholesalerName`, `createdByName`, javob muallifi ismi — ' +
+      'katalog va identity dan, to‘liq (javob bermasa null). Omborchi ham ko‘radi.',
+  })
+  @ApiOkResponse({
+    type: AdminShipmentDisputePageDto,
+    example: ADMIN_SHIPMENT_DISPUTES_PAGE_EXAMPLE,
+  })
+  @ApiBadRequestResponse({
+    description: '`status`, `wholesalerId`, `page` yoki `limit` noto‘g‘ri',
+  })
+  async shipmentDisputes(
+    @Query() query: AdminShipmentDisputeQueryDto,
+  ): Promise<AdminShipmentDisputePageDto> {
+    const page = await sendRpc<AdminShipmentDisputePageDto>(
+      this.inventory,
+      { cmd: INBOUND_DISPUTE_RPC.LIST },
+      {
+        status: query.status ?? null,
+        wholesalerId: query.wholesalerId ?? null,
+        page: query.page,
+        limit: query.limit,
+      },
+    );
+    return {
+      ...page,
+      items: await withDisputeNames(
+        { catalog: this.catalog, identity: this.identity },
+        page.items,
+      ),
+    };
+  }
+
+  /**
+   * BE-25 13-tur (FE-23 §6.5): e’tirozga javob — bitta va yakuniy, faqat admin va superadmin [taklif: omborchi o‘z
+   * sanog‘ini o‘zi baholamaydi]. Akt o‘zgarmaydi (`actChanged` doim false; maydon qabul qilinmaydi).
+   */
+  @Post('shipments/:id/dispute/answer')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Qabul aktiga e’tirozga javob (FE-23 §6.5)',
+    description:
+      'Faqat ADMIN va SUPERADMIN (omborchi — 403). Tekshiruv tartibi: postavka (404) → e’tiroz (404 «E’tiroz ' +
+      'topilmadi») → javob yo‘q (409 «E’tirozga allaqachon javob berilgan») → matn (1…' +
+      `${INBOUND_DISPUTE_ANSWER_MAX}, bo‘shliqlar qirqiladi — 400 \`details[text]\`) → fayllar (0…` +
+      `${INBOUND_DISPUTE_FILES_MAX}, yuklangan tartibda; tur fayl tarkibidan — bo‘sh \`FILE_REQUIRED\`, 10 MB dan katta ` +
+      '`FILE_TOO_LARGE`, boshqa tur `FILE_TYPE_INVALID`; hammasi 400, nom `message` da). Fayllar yopiq saqlanadi. ' +
+      'Akt o‘zgarmaydi: `actChanged` doim false, so‘rovda berilsa — 400. Javob optovik kartasida (muallif — qisqa ism) ' +
+      'va kabinet xabari bilan boradi. Audit `inventory.inbound.dispute.answer`. Bir daqiqada 30 tadan ortiq — 429.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['text'],
+      properties: {
+        text: {
+          type: 'string',
+          minLength: 1,
+          maxLength: INBOUND_DISPUTE_ANSWER_MAX,
+          example:
+            'Video tekshirildi: 2 dona qadog‘i yirtilgan edi, akt to‘g‘ri.',
+        },
+        files: {
+          type: 'array',
+          maxItems: INBOUND_DISPUTE_FILES_MAX,
+          description:
+            'Har faylni `files` nomi bilan qo‘shing (`files[]` emas): JPG, PNG yoki PDF, har biri 10 MB gacha',
+          items: { type: 'string', format: 'binary' },
+        },
+      },
+    },
+  })
+  @ApiOkResponse({
+    type: AdminShipmentDisputeDto,
+    example: ADMIN_SHIPMENT_DISPUTE_ANSWERED_EXAMPLE,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Matn bo‘sh yoki uzun (`details[text]`); 5 tadan ko‘p fayl yoki `files` dan boshqa maydon (`details[files]`); ' +
+      'fayl bo‘sh (`FILE_REQUIRED`), 10 MB dan katta (`FILE_TOO_LARGE`), JPG/PNG/PDF emas (`FILE_TYPE_INVALID`); ' +
+      'ortiqcha maydon, masalan `actChanged` (`property X should not exist`); noto‘g‘ri ID',
+  })
+  @ApiForbiddenResponse({ description: 'Omborchi va boshqa rollar' })
+  @ApiNotFoundResponse({ description: 'Postavka yoki e’tiroz topilmadi' })
+  @ApiConflictResponse({ description: 'E’tirozga allaqachon javob berilgan' })
+  @UseInterceptors(DisputeUploadInterceptor)
+  async answerDispute(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Body() dto: AdminShipmentDisputeAnswerCreateDto,
+    @UploadedFiles() uploads: Express.Multer.File[] | undefined,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<AdminShipmentDisputeDto> {
+    const text = dto?.text;
+    // fayllar saqlanishidan oldin: postavka, e’tiroz, javob yo‘qligi, matn — xatoda file-service ga hech narsa yozilmaydi
+    const checked = await sendRpc<{ disputeId: string } | undefined>(
+      this.inventory,
+      { cmd: INBOUND_DISPUTE_RPC.ANSWER_CHECK },
+      { shipmentId: id, text },
+    );
+    const stored = await storeDisputeFiles(
+      this.files,
+      id,
+      checkDisputeUploads(uploads),
+    );
+    let answered: AdminShipmentDisputeDto;
+    try {
+      answered = await sendRpc<AdminShipmentDisputeDto>(
+        this.inventory,
+        { cmd: INBOUND_DISPUTE_RPC.ANSWER },
+        {
+          shipmentId: id,
+          actorId: user.sub,
+          actorRole: user.role,
+          text,
+          files: stored,
+          deadline: disputeRpcDeadline(),
+        },
+      );
+    } catch (error) {
+      if (isRejected(error)) await discardDisputeFiles(this.files, stored);
+      // javob kelmadi (500, 504) — yozilgan bo‘lishi mumkin: fayllar qoladi, holat auditda
+      else
+        this.auditDispute(
+          user.sub,
+          'inventory.inbound.dispute.answer',
+          id,
+          ip,
+          {
+            disputeId: checked?.disputeId ?? null,
+            files: stored.length,
+            unknown: true,
+          },
+        );
+      throw error;
+    }
+    this.auditDispute(user.sub, 'inventory.inbound.dispute.answer', id, ip, {
+      disputeId: answered.id,
+      files: stored.length,
+    });
+    const [result] = await withDisputeNames(
+      { catalog: this.catalog, identity: this.identity },
+      [answered],
+    );
+    return result;
+  }
+
+  /**
+   * BE-25 13-tur (FE-23 §6.5): e’tiroz fayli (optovikniki yoki javobniki) — 10 daqiqalik imzolangan havola. Admin,
+   * superadmin va omborchi; audit — best-effort (yozilmasa ham havola beriladi, hujjat havolasi kabi).
+   */
+  @Post('shipments/:id/dispute/files/:fileId/link')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'E’tiroz faylini ochish — 10 daqiqalik imzolangan havola',
+    description:
+      'Fayl shu postavka e’tiroziga tegishli bo‘lishi shart (optovik yoki xodim tomoni), aks holda 404 «Fayl ' +
+      'topilmadi». Havola `GET /signed-files/{token}` — kirishsiz, keshlanmaydi. Audit ' +
+      '`inventory.inbound.dispute.file.link` (best-effort).',
+  })
+  @ApiOkResponse({ type: SignedLinkDto })
+  @ApiBadRequestResponse({ description: 'Noto‘g‘ri ID' })
+  @ApiNotFoundResponse({ description: 'Fayl topilmadi' })
+  async disputeFileLink(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Param('fileId', ParseLeadIdPipe) fileId: string,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<SignedLinkDto> {
+    const file = await sendRpc<InboundDisputeFileRecord>(
+      this.inventory,
+      { cmd: INBOUND_DISPUTE_RPC.FILE_GET },
+      { fileId, shipmentId: id },
+    );
+    if (String(file.shipmentId) !== id)
+      throw new NotFoundException(INBOUND_DISPUTE_MESSAGES.FILE_NOT_FOUND);
+    this.auditDispute(user.sub, 'inventory.inbound.dispute.file.link', id, ip, {
+      fileId: String(file.id),
+      side: file.side,
+    });
+    return this.links.sign({ t: 'dispute-file', id: String(file.id) });
+  }
+
+  /**
+   * E’tiroz auditi — `InboundShipment` bo‘yicha (qoldiq auditidan alohida); fire-and-forget: audit yozilmasa ham amal
+   * va havola qaytadi. Matn auditga kirmaydi (bazada o‘zgarmas).
+   */
+  private auditDispute(
+    actorId: string,
+    action: string,
+    shipmentId: string,
+    ip: string | undefined,
+    meta: Record<string, unknown>,
+  ): void {
+    try {
+      void sendRpc(
+        this.identity,
+        { cmd: 'identity.audit.log' },
+        {
+          actorId,
+          action,
+          entityType: 'InboundShipment',
+          entityId: shipmentId,
+          meta: { ...meta, ip: ip ?? null },
+        },
+      ).catch((error: unknown) =>
+        this.logger.warn(
+          `${action} (${shipmentId}): audit yozilmadi — ${(error as Error)?.message}`,
+        ),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `${action} (${shipmentId}): audit yozilmadi — ${(error as Error)?.message}`,
+      );
+    }
   }
 
   @Get('stock')
