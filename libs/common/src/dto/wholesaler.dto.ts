@@ -14,6 +14,10 @@ import {
   MinLength,
 } from 'class-validator';
 import { ShopStatus, WholesalerLegalType } from '../enums';
+import {
+  WholesalerBankChangeViewDto,
+  WholesalerRequisitesChangeViewDto,
+} from './wholesaler-change-request.dto';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -316,6 +320,24 @@ export class WholesalerDto {
       '`GET /admin/wholesalers`, `GET /admin/wholesalers/{id}` da. Kabinet egasi yo‘q yoki identity javob bermasa — null',
   })
   cabinet?: WholesalerCabinetDto | null;
+  /**
+   * BE-25 13-tur (FE-23 §10): kalit kabinet va admin javoblarida doim bor (so‘rov yo‘q — null; frontend kalit borligiga
+   * qaraydi). Ichki RPC (`catalog.wholesaler.me` bayroqsiz, shartnoma PDF) da yo‘q bo‘lishi mumkin.
+   */
+  @ApiPropertyOptional({
+    type: WholesalerRequisitesChangeViewDto,
+    nullable: true,
+    description:
+      'Rekvizit o‘zgarishi so‘rovi. Kabinet: `PENDING` yoki rad etilgan (`REJECTED`, 30 kun, yopilmagan); admin: faqat `PENDING`. Yo‘q — null',
+  })
+  requisitesChangeRequest?: WholesalerRequisitesChangeViewDto | null;
+  @ApiPropertyOptional({
+    type: WholesalerBankChangeViewDto,
+    nullable: true,
+    description:
+      'Bank hisobi o‘zgarishi so‘rovi (SMS kod bilan tasdiqlangan). Kabinet: `PENDING` yoki rad etilgan (`REJECTED`, 30 kun, yopilmagan); admin: faqat `PENDING`. Tasdiqlanguncha to‘lovlar joriy hisobga. Yo‘q — null',
+  })
+  bankChangeRequest?: WholesalerBankChangeViewDto | null;
 }
 
 /**

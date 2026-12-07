@@ -32,6 +32,14 @@ export enum ErrorCode {
   ALREADY_PENDING = 'ALREADY_PENDING',
   ALREADY_VERIFIED = 'ALREADY_VERIFIED',
   NAME_CHANGED = 'NAME_CHANGED',
+  /**
+   * BE-25 13-tur (FE-23 §10): optovik rekvizit/bank so‘rovi — ochiq so‘rov bor (409), so‘rov yopilgan (409), so‘rovdan
+   * keyin rekvizit o‘zgargan (409, tasdiqlab bo‘lmaydi), kirish raqami yaqinda almashgan — bank o‘zgarmaydi (409).
+   */
+  CHANGE_REQUEST_PENDING = 'CHANGE_REQUEST_PENDING',
+  CHANGE_REQUEST_CLOSED = 'CHANGE_REQUEST_CLOSED',
+  CHANGE_REQUEST_STALE = 'CHANGE_REQUEST_STALE',
+  RECENT_PHONE_CHANGE = 'RECENT_PHONE_CHANGE',
   FILE_REQUIRED = 'FILE_REQUIRED',
   FILE_TOO_LARGE = 'FILE_TOO_LARGE',
   FILE_TYPE_INVALID = 'FILE_TYPE_INVALID',

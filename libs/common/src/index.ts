@@ -135,6 +135,8 @@ export * from './dto/lead-report.dto';
 
 // BE-04: migratsiya CLI va servis bazasi ta’rifi
 export * from './database/migrate-cli';
+// BE-25 13-tur (FE-23 §10): optovik rekvizit/bank so‘rovi va kirish raqamini almashtirish
+export * from './dto/wholesaler-change-request.dto';
 // BE-07: optovik (admin kiritadi)
 export * from './dto/wholesaler.dto';
 export * from './dto/wholesaler-cabinet.dto';
