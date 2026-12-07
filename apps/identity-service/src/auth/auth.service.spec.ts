@@ -194,6 +194,36 @@ describe('AuthService (C0.4)', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('BE-25 13-tur: optovik PATCH /auth/profile bilan kirish raqamini o‘zgartira olmaydi — 403, saqlanmaydi; ism — mumkin', async () => {
+    const users = (service as any).users;
+    const wholesaler = await users.save(
+      users.create({
+        name: 'Optovik',
+        phone: '+998901112244',
+        passwordHash: 'x',
+        role: Role.WHOLESALER,
+        isActive: true,
+      }),
+    );
+    saveSpy.mockClear();
+    await expect(
+      service.updateProfile(wholesaler.id, { phone: '+998935554433' }),
+    ).rejects.toThrow(
+      new ForbiddenException(
+        'Kirish raqami profil sahifasida SMS kod bilan almashtiriladi',
+      ),
+    );
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(wholesaler.phone).toBe('+998901112244');
+    // hozirgi raqam bilan (o‘zgarishsiz) va ism — avvalgidek
+    await expect(
+      service.updateProfile(wholesaler.id, {
+        phone: '+998901112244',
+        name: 'Yangi',
+      }),
+    ).resolves.toMatchObject({ phone: '+998901112244', name: 'Yangi' });
+  });
+
   it('TC4: dublikat telefon -> 409', async () => {
     await service.register({
       name: 'A',

@@ -109,9 +109,10 @@ describe('BE-25 (FE-23 §1): optovik kabineti profili — kabinet ma’lumoti, x
       }),
     );
     const profile = await controller.profile(wholesalerUser);
+    // BE-25 13-tur: profil — rekvizit va bank so‘rovlari bilan
     expect(catalog.send).toHaveBeenCalledWith(
       { cmd: 'catalog.wholesaler.me' },
-      { ownerUserId: '501' },
+      { ownerUserId: '501', withChanges: true },
     );
     expect(identity.send).toHaveBeenCalledWith(
       { cmd: 'identity.wholesaler.cabinet-info' },

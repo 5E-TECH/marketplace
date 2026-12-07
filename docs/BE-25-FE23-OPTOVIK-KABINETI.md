@@ -286,14 +286,193 @@ Env yo‘q. Yangi ichki RPC lar: `checkout.wholesaler.product-orders`, `checkout
 - Topshirish akti raqami `T-0042` (mock bilan bir xil); `source.id` buyurtmada raqamli ID, `L-…` emas (frontend
   o‘qimaydi).
 
+## 13-tur (2026-12-08): rekvizit, bank va kirish raqamini o‘zgartirish, qabul aktiga e’tiroz
+
+### Yangi yo‘llar (§10)
+
+| Yo‘l | Javob |
+|---|---|
+| `POST /wholesaler/profile/requisites-change` | `{name, directorName, address?, documentId?}` → 201 rekvizit so‘rovi (`PENDING`). Env `WHOLESALER_REQUISITES_CHANGE_ENABLED` o‘chiq bo‘lsa (standart) — 501 «Rekvizitlarni o‘zgartirish hozircha admin orqali — admin bilan bog‘laning» |
+| `DELETE /wholesaler/profile/requisites-change/{id}` | 200 `{id, status}` — `PENDING` bekor qilinadi (`CANCELLED`), `REJECTED` yashiriladi (holati `REJECTED` qoladi) |
+| `POST /wholesaler/profile/bank-change` | `{bankName, bankMfo, bankAccount, documentId}` → 201 `{requestId, sentTo, expiresAt}` — kod optovikning kirish raqamiga |
+| `POST /wholesaler/profile/bank-change/{id}/confirm` | `{code}` → 201 bank so‘rovi (`PENDING`) |
+| `DELETE /wholesaler/profile/bank-change/{id}` | 200 `{id, status}` — rekvizit bilan bir xil |
+| `POST /wholesaler/profile/phone-change` | `{phone}` → 201 `{requestId, sentTo, expiresAt}` — kod yangi raqamga |
+| `POST /wholesaler/profile/phone-change/{id}/confirm` | `{code}` → 200 `{phone}`. Hamma sessiya yopiladi, joriy token ham o‘ladi |
+| `POST /admin/wholesalers/{id}/bank-change/{requestId}/review` | `{decision: APPROVE\|REJECT, note?}` → 200 to‘liq optovik (admin ko‘rinishi). ADMIN, SUPERADMIN |
+| `POST /admin/wholesalers/{id}/requisites-change/{requestId}/review` | Xuddi shunday, rekvizit uchun |
+
+Mavjud yo‘llarga qo‘shilgan maydonlar: `GET /wholesaler/profile` va admin optovik javoblari (`GET /admin/wholesalers`,
+`GET /admin/wholesalers/{id}`, `PATCH`, `review`) — `requisitesChangeRequest` va `bankChangeRequest` (yo‘q bo‘lsa
+null, kalit doim bor). Kabinetda `PENDING` yoki 30 kun ichidagi `REJECTED` (`note`, `decidedAt` bilan), adminda faqat
+`PENDING`. Omborchi (`WAREHOUSE`) ro‘yxatida bu kalitlar yo‘q.
+
+`PATCH /auth/profile` — WHOLESALER `phone` yuborsa 403 «Kirish raqami profil sahifasida SMS kod bilan almashtiriladi»
+(gateway va identity). Boshqa rollar va `name`, `avatar`, `password` o‘zgarmadi.
+
+### Rekvizit va bank so‘rovi
+
+- Bitta optovikda har tur bo‘yicha bitta ochiq so‘rov (`AWAITING_CODE` yoki `PENDING`) — qisman noyob indeks; yangi
+  so‘rov ochiq `PENDING` bo‘lsa 409 `CHANGE_REQUEST_PENDING`. Kod kutayotgan bank so‘rovi ustidan yangisi yuborilsa
+  eskisi bekor bo‘ladi (`SUPERSEDED`) — «kodni qayta yuborish» va «Orqaga → Keyingi» 409 bermaydi.
+- Yangi so‘rov va bank kodi faqat `ACTIVE` optovikka; bekor qilish har qanday holatda.
+- Bank: avval catalog so‘rov yozadi (`AWAITING_CODE`), keyin identity kod yuboradi; kod yuborilmasa so‘rov darhol
+  bekor qilinadi (`OTP_NOT_SENT`) va asl xato qaytadi. Tasdiqda avval so‘rov holati tekshiriladi (kod sarflanmaydi),
+  keyin kod, keyin `PENDING`. Javob yo‘qolib qayta yuborilgan tasdiq — o‘sha `PENDING` qaytadi.
+- Kod xatolari: 400 `OTP_INVALID` (`attemptsLeft`), 410 `OTP_EXPIRED` (muddati o‘tgan yoki so‘rov bekor/almashgan),
+  423 `OTP_BLOCKED` (`retryAfterSeconds`). Bir soatda har tur bo‘yicha 5 tagacha so‘rov — 429.
+- `PENDING` bo‘lganda optovikning hozirgi qiymatlari (`base`) saqlanadi. Tasdiqlashda optovik kartasi shu orada
+  o‘zgargan bo‘lsa — 409 `CHANGE_REQUEST_STALE` «Rekvizit so‘rovdan keyin o‘zgargan — rad eting, optovik qayta
+  so‘rasin». Tasdiqlanguncha moliya eski hisobga to‘laydi.
+- Rekvizit so‘rovida `address` bo‘sh — hozirgisi qoladi (so‘rov bilan o‘chirib bo‘lmaydi). STIR o‘zgarmaydi (`tin`
+  yuborilsa 400). Qiymatlar bir xil va hujjat yo‘q — 400 «Rekvizitlarda o‘zgarish yo‘q».
+- Audit: `wholesaler.requisites-change.request`, `wholesaler.requisites-change.cancel`, `wholesaler.bank-change.request`
+  (tasdiqdan keyin), `wholesaler.bank-change.cancel`, `wholesaler.bank.review`, `wholesaler.requisites.review`. Hisob
+  raqamidan faqat oxirgi 4 raqam. Servis yozib bo‘lgan, lekin javobi kelmagan (500, 504) tasdiq va qaror — audit
+  `unknown: true` va gateway logida ogohlantirish (raqam almashtirishda ham); so‘rov qatorining o‘zi to‘liq iz.
+
+### Kirish raqamini almashtirish
+
+- Kod yangi raqamga (bitta kod), `PC:<userId>` maqsadi bilan — ikki optovik bir raqamni so‘rasa bir-birining kodini
+  buzmaydi. Yangi raqam boshqa hisobda bo‘lsa (o‘chirilganida ham) — 409 `PHONE_ALREADY_REGISTERED`; tasdiq paytida
+  band bo‘lib qolsa ham 409, kod sarflanmaydi.
+- Tasdiqdan keyin: `users.phone` yangi, `auth_version` +1, hamma sessiya yopiladi. Do‘kon telefoni (`shop.phone`)
+  faqat eski kirish raqamiga teng bo‘lsa yangilanadi. Eski raqamga SMS ogohlantirish boradi (yangi raqamdan faqat oxirgi
+  2 raqam). Audit `wholesaler.phone.change` (oxirgi 4 raqam).
+- Kirish raqami almashtirilgandan keyin 72 soat bank kodi yuborilmaydi va tekshirilmaydi — 409 `RECENT_PHONE_CHANGE`
+  (kod raqam almashishidan oldin olingan bo‘lsa ham). Bank kodi ham foydalanuvchiga bog‘langan (`BC:<userId>`): raqam
+  boshqa hisobga o‘tsa, oldingi egasining kodi yangi egasining so‘rovini tasdiqlamaydi; tasdiqda eski raqamdagi
+  ishlatilmagan bank kodi bekor qilinadi.
+- Raqam almashtirish har qanday do‘kon holatida ishlaydi, impersonation rejimida — yo‘q (403).
+
+### Xabarlar (§10)
+
+- Yangi so‘rov — hamma faol ADMIN va SUPERADMIN ga ilova ichida (`wholesaler_change_requested`).
+- Qaror — optovikka ilova ichida (`wholesaler_change_reviewed`, rad etishda izoh bilan); bank tasdiqlanganda kirish
+  raqamiga SMS ham «bank hisobingiz …1234 ga almashtirildi».
+- Raqam almashtirildi — eski raqamga SMS va ilova ichida (`account_phone_changed`).
+- SMS kodlar: `BANK_CHANGE` (kirish raqamiga), `PHONE_CHANGE` (yangi raqamga). Hisob raqami SMS kodda yo‘q.
+
+### Yangi yo‘llar (§6.5)
+
+| Yo‘l | Javob |
+|---|---|
+| `POST /wholesaler/shipments/{id}/disputes` | multipart: `text` (1…1000) va 0…5 ta `files` (JPG, PNG, PDF, har biri ≤ 10 MB) → 201 e’tiroz |
+| `POST /wholesaler/shipments/{id}/dispute/files/{fileId}/link` | 200 `{url, expiresAt}` — ikkala tomon fayli, 10 daqiqa |
+| `GET /admin/inventory/shipment-disputes?status&wholesalerId&page&limit` | `{items, total, page, limit}` — ochiqlari tepada. ADMIN, SUPERADMIN, WAREHOUSE |
+| `POST /admin/inventory/shipments/{id}/dispute/answer` | multipart: `text` (1…2000) va 0…5 ta `files` → 200. Faqat ADMIN, SUPERADMIN |
+| `POST /admin/inventory/shipments/{id}/dispute/files/{fileId}/link` | 200 `{url, expiresAt}`. ADMIN, SUPERADMIN, WAREHOUSE |
+
+Mavjud yo‘llarga qo‘shilgan maydonlar: `GET /wholesaler/shipments/{id}` — `dispute` (yoki null) va `disputeUntil`
+(ISO yoki null); ro‘yxatda faqat `disputeUntil`. Admin postavka kartasida `dispute` to‘liq ismlar bilan.
+
+### E’tiroz qoidalari
+
+- Faqat `RECEIVED` va `DISCREPANCY` aktiga, aktdan (`receivedAt`) keyin 14 kun ichida, bitta aktga bitta e’tiroz.
+  Tekshirish tartibi (frontend mock bilan bir xil): 404 «Postavka topilmadi» (boshqa optovikniki ham) → 409 holat →
+  409 «Bu aktga e’tiroz allaqachon yuborilgan» → 409 «E’tiroz muddati o‘tgan — akt 14 kun ichida e’tiroz qilinadi» →
+  400 `details[text]`.
+- Fayl turi bosh baytlardan aniqlanadi; bo‘sh, 10 MB dan katta yoki boshqa turdagi fayl — 400, xabarda fayl nomi
+  (««a.jpg» — JPG, PNG yoki PDF emas»). Avval tekshiruv, keyin fayllar saqlanadi, keyin e’tiroz yoziladi; e’tiroz rad
+  etilsa saqlangan fayllar o‘chiriladi.
+- Matnda qator oxiri `\r\n` → `\n` (brauzer FormData CRLF yuboradi), NUL olib tashlanadi, chetlari kesiladi — keyin
+  uzunlik tekshiriladi.
+- Takror yetkazilgan so‘rov (servis yozgan, javob yo‘qolgan, navbat qayta bergan): hamma fayl kaliti shu e’tirozniki
+  bo‘lsa — o‘sha e’tiroz (yoki javob) qaytadi, 409 emas; aks holda gateway yozilgan e’tiroz fayllarini o‘chirib
+  yuborardi. Yangi fayl bilan ikkinchi e’tiroz — 409, uning fayllari o‘chiriladi.
+- Kabinetda xodim ID si chiqmaydi: `createdBy`, `createdByName` null, javob muallifi `{id: null, name: 'Nodira K.',
+  role}`; identity javob bermasa `name` ham null.
+- Javob bitta va yakuniy (`OPEN` → `ANSWERED`), `actChanged` doim false — aktni tuzatish bu turda yo‘q. Omborchi
+  ko‘radi, javob bermaydi.
+- Xabarlar: e’tiroz — faol ADMIN, SUPERADMIN va WAREHOUSE ga (`inbound_dispute_opened`), javob — optovikka
+  (`inbound_dispute_answered`). Xabar matnida e’tiroz va javob matni, xodim ismi yo‘q.
+- Audit: `inventory.inbound.dispute`, `inventory.inbound.dispute.answer`, `inventory.inbound.dispute.file.link` (admin).
+
+### Qabul qilingan qarorlar [taklif]
+
+1. Bank va rekvizitni ADMIN yoki SUPERADMIN tasdiqlaydi (ega savollari 37, 118); tasdiqlanguncha eski hisob amal
+   qiladi.
+2. Rekvizit so‘rovi backendda to‘liq, lekin kabinetdagi POST env bayrog‘i bilan o‘chiq — admin frontendida rekvizit
+   so‘rovini ko‘rib chiqish oynasi hali yo‘q; yoqilsa optovik «Tahrirlash» o‘chiq holda qolib ketardi. Bekor qilish va
+   admin qarori yo‘li doim ochiq.
+3. Kirish raqamini almashtirishda bitta kod — yangi raqamga (frontendda bitta kod qadami; ega savoli 99). Bu ikki kodli
+   (eski va yangi raqam) variantdan kuchsizroq: o‘g‘irlangan sessiya bilan raqamni almashtirish mumkin. Jadvalda eski
+   raqam kodi uchun ustun bor — keyin qo‘shish buzmaydi. Cheklov: raqam almashtirilgandan keyin 72 soat bank
+   o‘zgarmaydi, eski raqamga ogohlantirish SMS boradi.
+4. Rad etilgan so‘rov kabinetda 30 kun ko‘rinadi (yashirilmasa yoki yangisi bilan almashtirilmasa).
+5. `shop.phone` faqat eski kirish raqamiga teng bo‘lsa yangilanadi — admin kiritgan aloqa raqami o‘zgarmaydi.
+6. Kod kutayotgan bank so‘rovini yangisi almashtiradi (409 emas); `PENDING` esa 409.
+7. Admin `PATCH /admin/wholesalers/{id}` bilan bank yoki rekvizitni hamon to‘g‘ridan-to‘g‘ri o‘zgartira oladi (kodsiz).
+   Shundan keyin ochiq so‘rovni tasdiqlash 409 `CHANGE_REQUEST_STALE` beradi — admin rad etadi, optovik qayta so‘raydi.
+8. E’tiroz muddati — aktdan 14×24 soat (ombor video va tovar dalili saqlanish muddati). Eski aktlar uchun imtiyoz yo‘q
+   — prodda ma’lumot yo‘q.
+9. Bitta aktga bitta e’tiroz: javobdan keyin ikkinchisi, qayta ochish va qaytarib olish yo‘q.
+10. Har qanday do‘kon holatidagi optovik (to‘xtatilgani ham) e’tiroz bera oladi va faylini ocha oladi; impersonation
+    rejimida e’tiroz yuborilmaydi, fayl ochiladi.
+11. Yangi `/admin/wholesalers/attention` turlari qo‘shilmadi — frontend noma’lum turda yiqiladi. Admin so‘rovni optovik
+    kartasidan va xabardan ko‘radi.
+
+### Migratsiyalar
+
+- catalog `1800000000900` — `catalog.wholesaler_change_request`: tur, holat, so‘ralgan qiymatlar, `base` (JSONB), izoh,
+  kod muddati, kim/qachon; holatlar uchun CHECK lar, ochiq so‘rov uchun qisman noyob indeks `(shop_id, kind)`.
+- inventory `1800000000950` — `inventory.inbound_dispute` (bitta postavkaga bitta, `OPEN`/`ANSWERED`; `(status, id)`,
+  `(wholesaler_id, id)` indekslari) va `inventory.inbound_dispute_file` (ikkala tomon fayllari, kalit noyob).
+- identity `1800000001000` — `identity.phone_change_request`: foydalanuvchiga bitta kutayotgan so‘rov (qisman noyob
+  indeks), `(user_id, created_at)` indeksi (soatlik chegara va 72 soat tekshiruvi).
+
+Env: `WHOLESALER_REQUISITES_CHANGE_ENABLED` (`on`/`off`, standart `off`) — `.env.example` da. Yangi hodisalar
+(`docs/EVENTS.md`): `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`,
+`identity.phone.changed`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`;
+`auth.verification-code.requested` ga `PHONE_CHANGE`, `BANK_CHANGE` maqsadlari qo‘shildi.
+
+### Frontend (Bahodir) uchun
+
+- `contract/pending-endpoints.json` dan o‘chirish mumkin: `POST /wholesaler/profile/bank-change`,
+  `POST /wholesaler/profile/bank-change/{}/confirm`, `POST /wholesaler/profile/phone-change`,
+  `POST /wholesaler/profile/phone-change/{}/confirm`, `DELETE /wholesaler/profile/requisites-change/{}`,
+  `DELETE /wholesaler/profile/bank-change/{}`, `POST /wholesaler/shipments/{}/disputes`.
+  `POST /wholesaler/profile/requisites-change` bor, lekin hozircha 501 (yuqorida).
+- Admin rekvizit so‘rovi oynasi kerak: kartadagi `requisitesChangeRequest` (faqat `PENDING`) →
+  `POST /admin/wholesalers/{id}/requisites-change/{requestId}/review {decision, note?}`. Oyna chiqqach bayroq yoqiladi.
+  Bank oynasiga `note` maydoni qo‘shish mumkin (rad etishda optovikka ko‘rinadi).
+- Xato kodlari mockdagidan farq qiladi: `OTP_INVALID` (400, `attemptsLeft`), `OTP_EXPIRED` (410), `OTP_BLOCKED`
+  (423, `retryAfterSeconds`) — frontend status bo‘yicha ajratadi, ishlaydi. Yangi: 409 `RECENT_PHONE_CHANGE` bank
+  POST da (alohida izoh yaxshi bo‘lardi), 409 `CHANGE_REQUEST_STALE` admin qarorida.
+- Raqam tasdig‘idan keyin token o‘ladi: javob yo‘qolib qayta yuborilgan tasdiq 401 oladi — muvaffaqiyat deb chiqib
+  ketish kerak (hozir ham `logout` → `/login`).
+- Kirish raqamida eski raqamga ham kod (ikkinchi qadam) qo‘shish tavsiya qilinadi (ega savoli 99).
+- `REJECTED` banneri uchun «yopish» tugmasi — `DELETE …/{id}` (ixtiyoriy). `DELETE` javobidagi `status` ni o‘qish
+  kerak: admin shu orada rad etgan bo‘lsa javob `{status: 'REJECTED'}` (so‘rov yopildi, rad etilgan), «bekor qilindi»
+  emas — bu holda «rad etilgan» xabarini ko‘rsatish taklif qilinadi.
+- Tarix (History) tabida yangi audit nomlari xom ko‘rinadi: `wholesaler.bank-change.request`,
+  `wholesaler.bank-change.cancel`, `wholesaler.requisites-change.request`, `wholesaler.requisites-change.cancel`,
+  `wholesaler.requisites.review`, `wholesaler.phone.change` — matn qo‘shish kerak.
+- E’tiroz: tugmani `now ≥ disputeUntil` bo‘lsa yashirish (aks holda 409). Backend `RECEIVED` aktga ham qabul qiladi.
+  Endi 404 — haqiqiy «topilmadi»; «backendda yo‘q» faqat 405 da. Bo‘sh (0 bayt) fayl 400 oladi — oldindan
+  filtrlash yaxshi. e2e fixture `qopqoq.jpg` (ichida `jpeg` matni) haqiqiy backendda 400 oladi.
+- Javob muallifi `{id: null, name: null, role}` bo‘lishi mumkin (identity javob bermasa): `readPerson` hozir id va nom
+  bo‘sh bo‘lsa rolni o‘qimasdan null qaytaradi — rolni avval o‘qib, uchalasi ham bo‘sh bo‘lsagina null qaytarish
+  taklif qilinadi.
+- Matn uzunligi: brauzer FormData da har qator oxirini CRLF qiladi — backend uni LF ga keltirib sanaydi, `maxLength`
+  1000 li textarea bilan mos.
+- 503 (kech yetgan so‘rov, MinIO ishlamasa) umumiy «Ichki xato…» matni bilan keladi; qayta yuborishda 409 «allaqachon
+  yuborilgan» bo‘lsa — e’tiroz yozilgan, karta yangilanadi.
+- Fayl yuklab olish: `attachments[].id` → `…/dispute/files/{fileId}/link` → `url` 10 daqiqa ichida ochiladi. Yuklangan
+  fayl nomi faqat lotin harflari (kirill nom `hujjat.pdf` bo‘ladi) — ekranda `attachments[].name` ko‘rsatilsin.
+- Admin (FE-26) uchun e’tiroz ro‘yxati, javob va fayl havolasi yo‘llari tayyor; WAREHOUSE ga javob tugmasi
+  ko‘rsatilmasin (403).
+
 ## Qurilmagan (keyingi turlar yoki ega qarori)
 
 Keyingi turlar (ega qarori kerak emas):
 
-- §10 rekvizit, bank va kirish raqamini o‘zgartirish so‘rovlari va ularni admin ko‘rib chiqishi. 118-savol (bankni kim
-  tasdiqlaydi) to‘smaydi: standart — admin tasdiqlaydi, tasdiqlanguncha eski hisob amal qiladi.
-- §6.5 qabul aktiga e’tiroz va admin javobi.
 - §6.6 `receivingStartedAt` — FE-16 qabul sahifasi bilan birga.
+- Rekvizit so‘rovini kabinetda yoqish (`WHOLESALER_REQUISITES_CHANGE_ENABLED=on`) — admin frontendida ko‘rib chiqish
+  oynasi chiqqach.
+- Admin uchun e’tiroz oynasi (FE-26) — backend yo‘llari tayyor.
+- E’tirozdan keyin aktni tuzatish (`actChanged = true`), javob muddati (SLA), egasiz fayllarni tozalash.
+- O‘g‘irlangan kirish raqamini admin tiklashi — hozir superadmin hisobni bloklaydi.
 
 Ega qarori yoki M2:
 
@@ -303,6 +482,9 @@ Ega qarori yoki M2:
 - FE-25 admin kartasi uchun «Sotuv», «Qaytganlar» yo‘llari — ichki RPC lar tayyor, admin yo‘li qurilmagan.
 - §4 qoralama (`draft`, `submit`) — ega savoli 43 tavsiyasi: taxtadan olinadi.
 - `contractFile` — shartnoma skani saqlanmaydi (ega savoli 35).
+- Kirish raqamini almashtirishda eski raqamga ham kod (ega savoli 99) — jadval tayyor (`old_code_verified_at`).
+- `PATCH /auth/profile` orqali parol eski parolsiz o‘zgaradi, AFFILIATE kirish raqamini kodsiz o‘zgartiradi — ochiq xavf,
+  ega qarori.
 
 Ma’lum cheklov: o‘chirilgan mahsulot braki `/stock/defects` da bor, panel `stockTotals.defective` esa faqat
 o‘chirilmagan mahsulotlarni sanaydi — bunday optovikda ro‘yxat jami paneldan ko‘p bo‘lishi mumkin.

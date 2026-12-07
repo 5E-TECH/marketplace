@@ -22,6 +22,12 @@ import {
   WholesalerRecord,
 } from '@app/common';
 import { Shop, WHOLESALER_PRIVATE_COLUMNS } from './entities/shop.entity';
+import {
+  loadShopChanges,
+  loadWholesalerChanges,
+  NO_WHOLESALER_CHANGES,
+  WholesalerChanges,
+} from './wholesaler-cabinet/wholesaler-change-request.views';
 
 /**
  * BE-07: optovik (TZ 6.9, OPT-1). Ishga tushishda admin kiritadi (FE-25) — foydalanuvchisiz, rekvizitlar va
@@ -57,7 +63,12 @@ export class WholesalerService {
       const repo = manager.getRepository(Shop);
       const saved = await this.save(shop, repo);
       saved.slug = `${slugify(saved.name)}-${saved.id}`;
-      return this.view(await this.save(saved, repo));
+      // yangi optovikda o‘zgarish so‘rovi bo‘lmaydi
+      return toWholesalerDto(
+        await this.save(saved, repo),
+        'admin',
+        NO_WHOLESALER_CHANGES,
+      );
     });
   }
 
@@ -85,8 +96,20 @@ export class WholesalerService {
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
+    // BE-25 13-tur: ochiq rekvizit/bank so‘rovlari — sahifaga bitta so‘rov
+    const changes = await loadWholesalerChanges(
+      this.shops.manager,
+      rows.map((row) => row.id),
+      'admin',
+    );
     return {
-      items: rows.map((row) => this.view(row)),
+      items: rows.map((row) =>
+        toWholesalerDto(
+          row,
+          'admin',
+          changes.get(String(row.id)) ?? NO_WHOLESALER_CHANGES,
+        ),
+      ),
       total,
       page,
       limit,
@@ -111,7 +134,10 @@ export class WholesalerService {
     return this.shops.manager.transaction(async (manager) => {
       const repo = manager.getRepository(Shop);
       const shop = await this.find(id, repo, true);
-      return this.view(await this.save(this.apply(shop, dto, actorId), repo));
+      return this.view(
+        await this.save(this.apply(shop, dto, actorId), repo),
+        manager,
+      );
     });
   }
 
@@ -233,8 +259,16 @@ export class WholesalerService {
     }
   }
 
-  private view(shop: Shop): WholesalerRecord {
-    return toWholesalerDto(shop, 'admin');
+  /** Admin yozuvi — ochiq (`PENDING`) rekvizit va bank so‘rovlari bilan (BE-25 13-tur). */
+  private async view(
+    shop: Shop,
+    manager = this.shops.manager,
+  ): Promise<WholesalerRecord> {
+    return toWholesalerDto(
+      shop,
+      'admin',
+      await loadShopChanges(manager, shop.id, 'admin'),
+    );
   }
 }
 
@@ -245,10 +279,15 @@ const iso = (value: Date | string | null | undefined) =>
  * Optovik javobi (admin va optovik kabineti — BE-30): rekvizitlar bilan, shuning uchun faqat yopiq API larda.
  * `statusChangedBy` (ism) — gateway admin javobida to‘ldiradi; admin ko‘rinishida ichki `statusChangedById` bilan,
  * kabinetda ID umuman berilmaydi (optovik xodim ismini ham, ID sini ham ko‘rmaydi).
+ *
+ * BE-25 13-tur: `changes` berilsa — `requisitesChangeRequest` va `bankChangeRequest` kalitlari doim (yo‘q — null);
+ * berilmasa (ichki: `catalog.wholesaler.me` bayroqsiz, shartnoma PDF) kalitlar umuman yo‘q — «so‘rov yo‘q» deb
+ * o‘qilmasin.
  */
 export function toWholesalerDto(
   shop: Shop,
   view: 'admin' | 'cabinet',
+  changes?: WholesalerChanges,
 ): WholesalerRecord {
   const dto: WholesalerRecord = {
     id: String(shop.id),
@@ -284,6 +323,10 @@ export function toWholesalerDto(
           }
         : null,
   };
+  if (changes) {
+    dto.requisitesChangeRequest = changes.requisites;
+    dto.bankChangeRequest = changes.bank;
+  }
   if (view === 'admin')
     dto.statusChangedById =
       shop.statusChangedBy == null ? null : String(shop.statusChangedBy);

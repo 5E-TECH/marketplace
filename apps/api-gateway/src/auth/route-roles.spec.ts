@@ -202,6 +202,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/inventory/lots',
     // BE-25 (FE-23 §9): optovik kabinetidan partiyani qaytarib olish so‘rovlari
     'GET /admin/inventory/lot-return-requests',
+    // BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tirozlarni ko‘radi va fayllarini ochadi; javob — faqat admin, superadmin
+    'GET /admin/inventory/shipment-disputes',
+    'POST /admin/inventory/shipments/:id/dispute/files/:fileId/link',
     'GET /admin/inventory/shipments',
     'GET /admin/inventory/shipments/:id',
     'GET /admin/inventory/shipments/:id/act.pdf',

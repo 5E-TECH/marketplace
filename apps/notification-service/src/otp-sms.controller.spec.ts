@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { OtpSmsController } from './otp-sms.controller';
+import { OtpSmsController, otpText } from './otp-sms.controller';
 
 describe('BE-06 TC4: SMS kod hodisasi notification-service ga yetadi', () => {
   const event = { phone: '+998901234567', code: '305918', purpose: 'REGISTER' };
@@ -115,5 +115,37 @@ describe('BE-06 TC4: SMS kod hodisasi notification-service ga yetadi', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('BE-25 13-tur: kirish raqamini almashtirish va bank hisobi kodlari — o‘z matni; noma’lum maqsad — umumiy matn', async () => {
+    const sms = {
+      isConfigured: () => true,
+      send: jest.fn(async () => undefined),
+    };
+    await new OtpSmsController(sms as never, config({})).onCode({
+      phone: '+998935554433',
+      code: '481516',
+      purpose: 'PHONE_CHANGE',
+    });
+    expect(sms.send).toHaveBeenCalledWith({
+      recipient: '+998935554433',
+      title: 'Elchi',
+      body: '481516 — kirish raqamini almashtirish kodi. 5 daqiqa amal qiladi. Kodni hech kimga aytmang.',
+    });
+    // bank hisobi kodi — kirish raqamiga, o‘z matni; hisob raqami SMS da yo‘q
+    await new OtpSmsController(sms as never, config({})).onCode({
+      phone: '+998901110015',
+      code: '271828',
+      purpose: 'BANK_CHANGE',
+    });
+    expect(sms.send).toHaveBeenLastCalledWith({
+      recipient: '+998901110015',
+      title: 'Elchi',
+      body: '271828 — bank hisobini o‘zgartirish kodi. 5 daqiqa amal qiladi. Kodni hech kimga aytmang.',
+    });
+    // bazadagi foydalanuvchi maqsadi (`PC:<id>`) SMS ga hech qachon chiqmaydi — matn faqat `PHONE_CHANGE` dan
+    expect(otpText('481516', 'PC:501')).toBe(
+      '481516 — tasdiqlash kodi. 5 daqiqa amal qiladi. Kodni hech kimga aytmang.',
+    );
   });
 });

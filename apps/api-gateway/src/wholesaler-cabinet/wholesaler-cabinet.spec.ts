@@ -110,6 +110,7 @@ describe('BE-30 TC4: imzolangan havola', () => {
       files as never,
       checkout as never,
       svc,
+      {} as never,
     );
     const res = { setHeader: jest.fn() };
     await expect(
@@ -159,6 +160,124 @@ describe('BE-30 TC4: imzolangan havola', () => {
   });
 });
 
+describe('BE-25 13-tur (FE-23 §6.5): e’tiroz fayli — imzolangan havola', () => {
+  it('verify: `dispute-file` va raqamli ID — o‘tadi; raqamsiz ID yoki boshqa tur — null', () => {
+    const svc = links();
+    expect(
+      svc.verify(tokenOf(svc.sign({ t: 'dispute-file', id: '12' }).url)),
+    ).toEqual({ t: 'dispute-file', id: '12' });
+    expect(
+      svc.verify(
+        tokenOf(svc.sign({ t: 'dispute-file', id: '12; DROP' } as never).url),
+      ),
+    ).toBeNull();
+    expect(
+      svc.verify(tokenOf(svc.sign({ t: 'dispute', id: '12' } as never).url)),
+    ).toBeNull();
+  });
+
+  it('controller: ombordan faqat fayl ID si bilan (FILE_GET), keyin yopiq fayl; tur va kengaytma — ombor yozuvidan, nom ASCII', async () => {
+    const svc = links();
+    const inventory = {
+      send: jest.fn(() =>
+        of({
+          id: '31',
+          disputeId: '12',
+          shipmentId: '14',
+          wholesalerId: '15',
+          side: 'WHOLESALER',
+          objectKey:
+            'private/inbound-disputes/14/00000000-0000-4000-8000-000000000001.pdf',
+          fileName: 'Юк хати №1.pdf',
+          contentType: 'application/pdf',
+          size: 482113,
+        }),
+      ),
+    };
+    const files = {
+      send: jest.fn(() =>
+        of({
+          // MinIO metama’lumoti emas — ombor yozuvidagi tur (file-service baytlardan aniqlagan)
+          contentType: 'text/html',
+          base64: Buffer.from('%PDF-1.7').toString('base64'),
+        }),
+      ),
+    };
+    const catalog = { send: jest.fn() };
+    const checkout = { send: jest.fn() };
+    const controller = new SignedFilesController(
+      catalog as never,
+      {} as never,
+      files as never,
+      checkout as never,
+      svc,
+      inventory as never,
+    );
+    const res = { setHeader: jest.fn() };
+    const file = await controller.get(
+      tokenOf(svc.sign({ t: 'dispute-file', id: '31' }).url),
+      res as never,
+    );
+    expect(inventory.send).toHaveBeenCalledWith(
+      { cmd: 'inventory.inbound.dispute-file' },
+      { fileId: '31' },
+    );
+    expect(files.send).toHaveBeenCalledWith(
+      { cmd: 'file.private.get' },
+      {
+        objectKey:
+          'private/inbound-disputes/14/00000000-0000-4000-8000-000000000001.pdf',
+      },
+    );
+    expect(file.getHeaders()).toMatchObject({
+      type: 'application/pdf',
+      disposition: 'attachment; filename="No1.pdf"',
+    });
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'private, no-store',
+    );
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'X-Content-Type-Options',
+      'nosniff',
+    );
+    expect(catalog.send).not.toHaveBeenCalled();
+    expect(checkout.send).not.toHaveBeenCalled();
+
+    // JPEG — nom kengaytmasi almashtiriladi (foydalanuvchi nomidagi «.html» emas)
+    inventory.send.mockReturnValueOnce(
+      of({
+        id: '33',
+        objectKey:
+          'private/inbound-disputes/14/00000000-0000-4000-8000-000000000003.jpg',
+        fileName: 'kadr.html',
+        contentType: 'image/jpeg',
+      }) as never,
+    );
+    const photo = await controller.get(
+      tokenOf(svc.sign({ t: 'dispute-file', id: '33' }).url),
+      res as never,
+    );
+    expect(photo.getHeaders()).toMatchObject({
+      type: 'image/jpeg',
+      disposition: 'attachment; filename="kadr.jpg"',
+    });
+
+    // fayl yo‘q (o‘chirilgan) — ombor 404 o‘zgarmay qaytadi, yopiq fayl o‘qilmaydi
+    inventory.send.mockReturnValueOnce(
+      throwError(() => ({ status: 404, message: 'Fayl topilmadi' })) as never,
+    );
+    files.send.mockClear();
+    await expect(
+      controller.get(
+        tokenOf(svc.sign({ t: 'dispute-file', id: '99' }).url),
+        res as never,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(files.send).not.toHaveBeenCalled();
+  });
+});
+
 describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan optovik', () => {
   const profile = (status: ShopStatus) => ({ id: '15', status });
   const make = (
@@ -190,6 +309,8 @@ describe('BE-30 postavka: faqat o‘z postavkasi, e’lon — faqat tasdiqlangan
         catalog as never,
         inventory as never,
         identity as never,
+        { send: jest.fn() } as never,
+        links(),
       ),
       inventory,
       identity,
@@ -277,6 +398,8 @@ describe('BE-25 (FE-23 §6): optovik postavka amallari', () => {
         catalog as never,
         inventory as never,
         identity as never,
+        { send: jest.fn() } as never,
+        links(),
       ),
       inventory,
       identity,

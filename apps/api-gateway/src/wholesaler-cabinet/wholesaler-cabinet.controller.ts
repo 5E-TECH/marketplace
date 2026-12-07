@@ -78,7 +78,9 @@ export class WholesalerCabinetController {
       'Optovik profili: rekvizitlar, holat (PENDING — admin ko‘rmoqda), shartnoma',
     description:
       '`cabinet` — kirish raqami, admin taklifi, birinchi va oxirgi kirish (identity; javob bermasa null). ' +
-      '`statusChangedBy` — doim null (xodim ismi kabinetga chiqmaydi). `documentRequest` — admin so‘ragan hujjat.',
+      '`statusChangedBy` — doim null (xodim ismi kabinetga chiqmaydi). `documentRequest` — admin so‘ragan hujjat. ' +
+      '`requisitesChangeRequest`, `bankChangeRequest` — rekvizit va bank o‘zgarishi so‘rovi (`PENDING` yoki rad ' +
+      'etilgan, 30 kun); kalitlar doim bor, so‘rov yo‘q — null.',
   })
   @ApiOkResponse({ type: WholesalerProfileDto })
   @ApiNotFoundResponse({
@@ -90,7 +92,8 @@ export class WholesalerCabinetController {
       await sendRpc<WholesalerRecord>(
         this.catalog,
         { cmd: RPC.ME },
-        { ownerUserId: user.sub },
+        // BE-25 13-tur (FE-23 §10): rekvizit va bank so‘rovlari bilan (kalitlar doim, yo‘q — null)
+        { ownerUserId: user.sub, withChanges: true },
       ),
     );
   }
@@ -99,6 +102,9 @@ export class WholesalerCabinetController {
   @ApiOperation({
     summary:
       'Ro‘yxatni yakunlash yoki rad etilgan arizani qayta yuborish: rekvizitlar, shartnoma va rozilik (boshqa holatda yozuv o‘zgarmaydi)',
+    description:
+      'Javob — `GET /wholesaler/profile` bilan bir xil (frontend profil keshiga yozadi): `requisitesChangeRequest`, ' +
+      '`bankChangeRequest` kalitlari doim (yangi optovikda — null).',
   })
   @ApiCreatedResponse({ type: WholesalerProfileDto })
   @ApiOkResponse({ type: WholesalerProfileDto })
@@ -130,7 +136,7 @@ export class WholesalerCabinetController {
     const existing = await sendRpc<WholesalerRecord>(
       this.catalog,
       { cmd: RPC.ME },
-      { ownerUserId: user.sub },
+      { ownerUserId: user.sub, withChanges: true },
     ).catch((e: unknown) => {
       if (e instanceof HttpException && e.getStatus() === 404) return null;
       throw e;
@@ -204,7 +210,7 @@ export class WholesalerCabinetController {
   @ApiOperation({
     summary: 'Elektron komissiya shartnomasini kabinetda imzolash (FE-23 §3)',
     description:
-      'Admin kiritgan (qog‘oz shartnomali) optovik birinchi kirganda yoki yangi versiya e’lon qilingach: joriy shartnoma va rozilik versiyasi qabul qilinadi (`contractVersion`, `contractAcceptedAt`). Qog‘oz shartnomasi (raqam va sana) bo‘lmasa — `contractNumber = OPT-E-<id>`, `contractDate` = bugun; bo‘lsa — o‘zgarmaydi. Audit `wholesaler.contract.accept`.',
+      'Admin kiritgan (qog‘oz shartnomali) optovik birinchi kirganda yoki yangi versiya e’lon qilingach: joriy shartnoma va rozilik versiyasi qabul qilinadi (`contractVersion`, `contractAcceptedAt`). Qog‘oz shartnomasi (raqam va sana) bo‘lmasa — `contractNumber = OPT-E-<id>`, `contractDate` = bugun; bo‘lsa — o‘zgarmaydi. Audit `wholesaler.contract.accept`. Javob — profil (`GET /wholesaler/profile` shakli, `requisitesChangeRequest` va `bankChangeRequest` bilan; frontend profil keshiga yozadi).',
   })
   @ApiOkResponse({ type: WholesalerProfileDto })
   @ApiBadRequestResponse({

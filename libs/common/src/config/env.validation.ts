@@ -97,6 +97,11 @@ export const envValidationSchema = Joi.object({
   // BE-26: prod’da Swagger sukut bo‘yicha yopiq; monitor ko‘rsatkichlari tokeni (gateway `health/ops`)
   SWAGGER_ENABLED: Joi.string().valid('on', 'off', 'true', 'false').optional(),
   MONITOR_TOKEN: Joi.string().min(16).optional(),
+  // BE-25 13-tur (FE-23 §10): optovik kabinetidan rekvizit o‘zgarishi so‘rovi (gateway). Admin panelida ko‘rib chiqish
+  // oynasi chiqquncha o‘chiq (sukut) — `POST /wholesaler/profile/requisites-change` 501.
+  WHOLESALER_REQUISITES_CHANGE_ENABLED: Joi.string()
+    .valid('on', 'off', 'true', 'false')
+    .optional(),
 
   // Integratsiya kalitlari shifri (AES)
   INTEGRATION_CREDENTIAL_SECRET: Joi.string().min(16).required(),

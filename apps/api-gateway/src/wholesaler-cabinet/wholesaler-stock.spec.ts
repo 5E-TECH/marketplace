@@ -851,6 +851,8 @@ describe('BE-25 (FE-23 §6.6): kabinet postavkasi — kim kiritgan, xodimning qi
         catalog as never,
         inventory as never,
         identity as never,
+        { send: jest.fn() } as never,
+        {} as never,
       ),
       inventory,
       identity,

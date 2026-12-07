@@ -1,5 +1,9 @@
 import { of } from 'rxjs';
-import { LOT_RETURN_REQUESTED_EVENT } from '@app/common';
+import {
+  INBOUND_DISPUTE_ANSWERED_EVENT,
+  INBOUND_DISPUTE_OPENED_EVENT,
+  LOT_RETURN_REQUESTED_EVENT,
+} from '@app/common';
 import { InventoryOutboxRelayService } from './inventory-outbox-relay.service';
 
 describe('InventoryOutboxRelayService', () => {
@@ -58,5 +62,35 @@ describe('InventoryOutboxRelayService', () => {
         catalogClient as never,
       ).relayPending(),
     ).rejects.toThrow('notification klienti sozlanmagan');
+  });
+
+  it('BE-25 13-tur: qabul aktiga e’tiroz va javobi — notification navbatiga (katalogga emas)', async () => {
+    for (const eventType of [
+      INBOUND_DISPUTE_OPENED_EVENT,
+      INBOUND_DISPUTE_ANSWERED_EVENT,
+    ]) {
+      const event = {
+        eventType,
+        payload: { disputeId: '12', number: 'E-000012' },
+      };
+      const outbox = {
+        relayPending: jest.fn(async (publish) => {
+          await publish(event);
+          return 1;
+        }),
+      };
+      const catalogClient = { emit: jest.fn(() => of(undefined)) };
+      const notificationClient = { emit: jest.fn(() => of(undefined)) };
+      await new InventoryOutboxRelayService(
+        outbox as never,
+        catalogClient as never,
+        notificationClient as never,
+      ).relayPending();
+      expect(notificationClient.emit).toHaveBeenCalledWith(
+        eventType,
+        event.payload,
+      );
+      expect(catalogClient.emit).not.toHaveBeenCalled();
+    }
   });
 });

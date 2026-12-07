@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'minio';
+import { INBOUND_DISPUTE_RPC } from '@app/common';
+import { FileServiceController } from './file-service.controller';
 import { FileServiceService } from './file-service.service';
 
 jest.mock('minio', () => ({ Client: jest.fn() }));
@@ -125,5 +127,49 @@ describe('FileServiceService', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(minio.putObject).not.toHaveBeenCalled();
+  });
+});
+
+describe('FileServiceController — BE-25 13-tur: e’tiroz fayllari', () => {
+  it('saqlash va o‘chirish yo‘llari PrivateFileService ga o‘zgarmay boradi', async () => {
+    const privateFiles = {
+      storeInboundDisputeFile: jest.fn(async () => ({ objectKey: 'k' })),
+      removeInboundDisputeFile: jest.fn(async () => ({ removed: true })),
+    };
+    const controller = new FileServiceController(
+      {} as never,
+      {} as never,
+      privateFiles as never,
+    );
+    const store = {
+      shipmentId: '14',
+      fileName: 'a.pdf',
+      base64: 'JVBERi0=',
+      deadline: 1,
+    };
+    await expect(controller.storeInboundDisputeFile(store)).resolves.toEqual({
+      objectKey: 'k',
+    });
+    expect(privateFiles.storeInboundDisputeFile).toHaveBeenCalledWith(store);
+    await expect(
+      controller.removeInboundDisputeFile({ objectKey: 'k' }),
+    ).resolves.toEqual({ removed: true });
+    expect(privateFiles.removeInboundDisputeFile).toHaveBeenCalledWith({
+      objectKey: 'k',
+    });
+    expect(INBOUND_DISPUTE_RPC.STORE_FILE).toBe('file.inbound-dispute.store');
+    expect(INBOUND_DISPUTE_RPC.REMOVE_FILE).toBe('file.inbound-dispute.remove');
+    // naqshlar controller metodlarida
+    const pattern = (method: keyof FileServiceController) =>
+      Reflect.getMetadata(
+        'microservices:pattern',
+        FileServiceController.prototype[method],
+      ) as unknown[];
+    expect(pattern('storeInboundDisputeFile')).toEqual([
+      { cmd: INBOUND_DISPUTE_RPC.STORE_FILE },
+    ]);
+    expect(pattern('removeInboundDisputeFile')).toEqual([
+      { cmd: INBOUND_DISPUTE_RPC.REMOVE_FILE },
+    ]);
   });
 });

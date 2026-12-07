@@ -3,8 +3,10 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
   IDENTITY_USER_NAMES,
+  InboundDisputeAttachmentDto,
   InboundShipmentDto,
   Role,
+  ShipmentDisputeDto,
   shortPersonName,
   UserNameRow,
   WHOLESALER_CABINET_INFO_LIMIT,
@@ -149,11 +151,76 @@ export async function adminWholesaler(
   return view;
 }
 
+/** Xodimning qisqa ismi («Nodira K.»); identity bermagan yoki foydalanuvchi optovik — null. */
+function staffShortName(
+  people: Map<string, UserNameRow>,
+  id: string | null | undefined,
+): string | null {
+  const row = id ? people.get(String(id)) : undefined;
+  return row?.name && row.role !== Role.WHOLESALER
+    ? shortPersonName(row.name)
+    : null;
+}
+
+const attachmentView = (
+  file: InboundDisputeAttachmentDto,
+): InboundDisputeAttachmentDto => ({
+  id: file.id,
+  name: file.name,
+  contentType: file.contentType,
+  size: file.size,
+});
+
+/**
+ * BE-25 13-tur (FE-23 §6.5): optovik kabinetidagi qabul aktiga e’tiroz (karta va `POST …/disputes` javobi). Xodim ID si
+ * hech qayerda yo‘q: `createdBy`, `createdByName` — null (o‘zi yuborgan), javob muallifi — `{id: null, name: «Nodira
+ * K.», role}` [taklif]; identity ism bermasa `name` ham null (rol qoladi). Maydonlar aniq ro‘yxat bilan ko‘chiriladi —
+ * ombor javobiga yangi ichki maydon qo‘shilsa kabinetga o‘tib ketmaydi. `people` — `identity.user.names` natijasi
+ * (javob yo‘q bo‘lsa — bo‘sh).
+ */
+export function cabinetDispute(
+  dispute: ShipmentDisputeDto | null | undefined,
+  people: Map<string, UserNameRow>,
+): ShipmentDisputeDto | null {
+  if (!dispute) return null;
+  const answer = dispute.answer;
+  const author = answer?.author;
+  return {
+    id: dispute.id,
+    number: dispute.number,
+    status: dispute.status,
+    text: dispute.text,
+    createdAt: dispute.createdAt,
+    createdBy: null,
+    createdByName: null,
+    attachments: (dispute.attachments ?? []).map(attachmentView),
+    answer: answer
+      ? {
+          text: answer.text,
+          at: answer.at,
+          author: author
+            ? {
+                id: null,
+                name: staffShortName(people, author.id),
+                role: author.role ?? null,
+              }
+            : null,
+          attachments: (answer.attachments ?? []).map(attachmentView),
+          // akt tuzatish oqimi yo‘q [taklif]
+          actChanged: answer.actChanged === true,
+        }
+      : null,
+  };
+}
+
 /**
  * BE-25 (FE-23 §6.6): optovik kabinetidagi postavka (ro‘yxat va karta). `declaredByRole` — kim kiritgan (optovikning
  * o‘zi — `WHOLESALER`; aks holda kabinet o‘z arizasini «admin kiritgan» deb ko‘rsatadi). Xodim qabul qilgan yoki
  * «Yo‘lda» belgilagan bo‘lsa — faqat qisqa ism («Jasur T.», qabul aktidagi kabi) [taklif]; to‘liq ism va kiritgan xodim
  * ismi berilmaydi. Identity javob bermasa — ismlar null, o‘z arizasi baribir `WHOLESALER`.
+ *
+ * BE-25 13-tur (§6.5): kartadagi `dispute` — `cabinetDispute` ko‘rinishida (javob muallifi ham shu bitta ism so‘rovida);
+ * ro‘yxatda ombor `dispute` bermaydi — kalit qo‘shilmaydi.
  */
 export async function cabinetShipments(
   identity: ClientProxy,
@@ -164,7 +231,12 @@ export async function cabinetShipments(
   const ids = [
     ...new Set(
       shipments
-        .flatMap((s) => [s.declaredBy, s.receivedBy, s.inTransitBy])
+        .flatMap((s) => [
+          s.declaredBy,
+          s.receivedBy,
+          s.inTransitBy,
+          s.dispute?.answer?.author?.id,
+        ])
         .filter((id): id is string => !!id && String(id) !== own)
         .map(String),
     ),
@@ -179,25 +251,22 @@ export async function cabinetShipments(
       : String(id) === own
         ? Role.WHOLESALER
         : (people.get(String(id))?.role ?? null);
-  const staffName = (id: string | null | undefined): string | null => {
-    const row = id ? people.get(String(id)) : undefined;
-    return row?.name && row.role !== Role.WHOLESALER
-      ? shortPersonName(row.name)
-      : null;
-  };
   return shipments.map((shipment) => ({
     ...shipment,
     declaredByName: null,
     declaredByRole: role(shipment.declaredBy),
     receivedByName:
       shipment.receivedBy && String(shipment.receivedBy) !== own
-        ? staffName(shipment.receivedBy)
+        ? staffShortName(people, shipment.receivedBy)
         : null,
     inTransitByName:
       shipment.inTransitBy &&
       shipment.inTransitByRole !== Role.WHOLESALER &&
       String(shipment.inTransitBy) !== own
-        ? staffName(shipment.inTransitBy)
+        ? staffShortName(people, shipment.inTransitBy)
         : null,
+    ...(shipment.dispute !== undefined
+      ? { dispute: cabinetDispute(shipment.dispute, people) }
+      : {}),
   }));
 }

@@ -1,18 +1,26 @@
 import {
   DeliveryDisplayMode,
+  InboundDisputeStatus,
   LotReturnRequestStatus,
   ProductStatus,
   Role,
+  ShipmentDisputeDto,
+  WholesalerBankChangeViewDto,
+  WholesalerChangeCancelResultDto,
+  WholesalerChangeChallengeDto,
+  WholesalerChangeStatus,
   WholesalerDefectOrigin,
   WholesalerLotReturnRequestResultDto,
   WholesalerLotStatus,
   WholesalerMovementActKind,
   WholesalerMovementSourceKind,
   WholesalerMovementType,
+  WholesalerPhoneChangeResultDto,
   WholesalerProductCounts,
   WholesalerProductReturnsDto,
   WholesalerProductReturnState,
   WholesalerProductSalesDto,
+  WholesalerRequisitesChangeViewDto,
   WholesalerStockDefectsDto,
   WholesalerStockInProgressDto,
   WholesalerStockLotsDto,
@@ -377,3 +385,123 @@ export const WHOLESALER_STOCK_MOVEMENTS_EXAMPLE: WholesalerStockMovementsDto = {
   },
   truncated: false,
 };
+
+/**
+ * BE-25 13-tur (FE-23 §10): `POST /wholesaler/profile/requisites-change` — 201; profil javobidagi
+ * `requisitesChangeRequest` ham shu shaklda (kabinetda `PENDING` yoki rad etilgani — `REJECTED`, `note`, `decidedAt`).
+ * Kim so‘ragani va kim qaror qilgani (xodim) yo‘q.
+ */
+export const WHOLESALER_REQUISITES_CHANGE_EXAMPLE: WholesalerRequisitesChangeViewDto =
+  {
+    id: '12',
+    status: WholesalerChangeStatus.PENDING,
+    name: 'Gadget Trade Group MChJ',
+    directorName: 'Karimov Akmal Botirovich',
+    address: 'Toshkent, Chilonzor 5',
+    file: { id: '17', fileName: 'guvohnoma.pdf' },
+    fileName: 'guvohnoma.pdf',
+    requestedAt: '2026-12-07T09:15:00.000Z',
+    note: null,
+    decidedAt: null,
+  };
+
+/**
+ * BE-25 13-tur (FE-23 §10, FE-25 §8): bank hisobi so‘rovi — profil javobidagi `bankChangeRequest` (admin kartasida faqat
+ * `PENDING`). Bank xati (`file`) doim bor.
+ */
+export const WHOLESALER_BANK_CHANGE_EXAMPLE: WholesalerBankChangeViewDto = {
+  id: '13',
+  status: WholesalerChangeStatus.PENDING,
+  bankName: 'Kapitalbank',
+  bankMfo: '00873',
+  bankAccount: '20208000405128739001',
+  file: { id: '18', fileName: 'bank-xati.pdf' },
+  fileName: 'bank-xati.pdf',
+  requestedAt: '2026-12-07T09:20:00.000Z',
+  note: null,
+  decidedAt: null,
+};
+
+/**
+ * BE-25 13-tur (FE-23 §10): `POST /wholesaler/profile/bank-change` — 201. Kod optovikning o‘z kirish raqamiga
+ * (`sentTo` — to‘liq), `expiresAt` — kod muddati (5 daqiqa); `requestId` — tasdiq yo‘li uchun.
+ */
+export const WHOLESALER_BANK_CHANGE_CHALLENGE_EXAMPLE: WholesalerChangeChallengeDto =
+  {
+    requestId: '13',
+    sentTo: '+998901110015',
+    expiresAt: '2026-12-07T09:20:00.000Z',
+  };
+
+/** BE-25 13-tur (FE-23 §10): `DELETE /wholesaler/profile/requisites-change|bank-change/{id}` — 200. */
+export const WHOLESALER_CHANGE_CANCEL_EXAMPLE: WholesalerChangeCancelResultDto =
+  {
+    id: '12',
+    status: WholesalerChangeStatus.CANCELLED,
+  };
+
+/**
+ * BE-25 13-tur (FE-23 §10): `POST /wholesaler/profile/phone-change` — 201. Kod YANGI raqamga (`sentTo` — o‘sha raqam,
+ * to‘liq), `expiresAt` — kod muddati (5 daqiqa; frontend teskari sanog‘i shundan).
+ */
+export const WHOLESALER_PHONE_CHANGE_CHALLENGE_EXAMPLE: WholesalerChangeChallengeDto =
+  {
+    requestId: '7',
+    sentTo: '+998935554433',
+    expiresAt: '2026-12-07T09:20:00.000Z',
+  };
+
+/** BE-25 13-tur (FE-23 §10): `POST /wholesaler/profile/phone-change/{id}/confirm` — 200, yangi kirish raqami. */
+export const WHOLESALER_PHONE_CHANGE_RESULT_EXAMPLE: WholesalerPhoneChangeResultDto =
+  {
+    phone: '+998935554433',
+  };
+
+/**
+ * BE-25 13-tur (FE-23 §6.5): `POST /wholesaler/shipments/{id}/disputes` — 201, kabinet ko‘rinishida: `createdBy`,
+ * `createdByName` — null, fayllar yuklangan tartibda (nom — tozalangan, kengaytma tarkibdan aniqlangan turdan), javob
+ * hali yo‘q. Kartada (`GET /wholesaler/shipments/{id}` → `dispute`) ham shu shakl.
+ */
+export const WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE: ShipmentDisputeDto = {
+  id: '12',
+  number: 'E-000012',
+  status: InboundDisputeStatus.OPEN,
+  text: 'Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan.',
+  createdAt: new Date('2027-01-15T06:20:00.000Z'),
+  createdBy: null,
+  createdByName: null,
+  attachments: [
+    { id: '31', name: 'qopqoq.jpg', contentType: 'image/jpeg', size: 245678 },
+    {
+      id: '32',
+      name: 'yuk-xati.pdf',
+      contentType: 'application/pdf',
+      size: 482113,
+    },
+  ],
+  answer: null,
+};
+
+/**
+ * BE-25 13-tur (FE-23 §6.5): kartadagi javob berilgan e’tiroz — muallif faqat qisqa ism va rol (xodim ID si yo‘q;
+ * identity javob bermasa `name` ham null), `actChanged` doim false (akt tuzatish oqimi yo‘q) [taklif].
+ */
+export const WHOLESALER_SHIPMENT_DISPUTE_ANSWERED_EXAMPLE: ShipmentDisputeDto =
+  {
+    ...WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE,
+    status: InboundDisputeStatus.ANSWERED,
+    answer: {
+      text: 'Video tekshirildi: 2 dona qadog‘i yirtilgan edi, akt to‘g‘ri.',
+      at: new Date('2027-01-16T09:30:00.000Z'),
+      author: { id: null, name: 'Nodira K.', role: Role.ADMIN },
+      attachments: [
+        {
+          id: '33',
+          name: 'video-kadr.png',
+          contentType: 'image/png',
+          size: 318204,
+        },
+      ],
+      actChanged: false,
+    },
+  };

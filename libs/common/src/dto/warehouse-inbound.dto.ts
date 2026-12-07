@@ -16,6 +16,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Role } from '../enums';
+// aylana yo‘q: `inbound-dispute.dto` bu fayldan hech narsa import qilmaydi
+import { ShipmentDisputeDto } from './inbound-dispute.dto';
 
 /**
  * Ombor qabuli va qaytganlarni saralash (BE-17; TZ 6.6 OMB-1, OMB-2, OMB-3, OMB-6; T4 `inbound_shipment`,
@@ -488,6 +490,22 @@ export class InboundShipmentDto {
       'BE-25 (FE-23 §6.6): qabul akti tuzilgan payt — `RECEIVED`, `DISCREPANCY` da `receivedAt` (akt qabul yakunida tuziladi), qolganida null',
   })
   actAt?: Date | null;
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2026-12-15T06:40:00.000Z',
+    description:
+      'BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz muddati — `RECEIVED`, `DISCREPANCY` da `receivedAt` + 14 kun [taklif], qolganida null. Kartada (`GET …/{id}`) tugma uchun; e’tiroz yuborilgandan keyin ham keladi. Muddat o‘tgan — `POST …/disputes` 409',
+  })
+  disputeUntil?: Date | null;
+  @ApiPropertyOptional({
+    type: ShipmentDisputeDto,
+    nullable: true,
+    description:
+      'BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz va javobi — faqat kartada (`GET …/{id}`), ro‘yxatda yo‘q; e’tiroz yo‘q — null',
+  })
+  dispute?: ShipmentDisputeDto | null;
   @ApiProperty({ type: [InboundShipmentItemDto] })
   items: InboundShipmentItemDto[];
   @ApiProperty({ example: '2026-11-28T10:05:00.000Z' }) createdAt: Date;

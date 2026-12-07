@@ -829,6 +829,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Impersonation rejimida parol yoki telefon; optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat `POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi"
           }
         },
         "security": [
@@ -5193,7 +5196,7 @@
         ]
       },
       "get": {
-        "description": "Omborchiga faqat `id`, `name`, `status`, `tin`, `contractNumber`, `contractDate` — bank rekvizitlari, telefon va kabinet egasisiz. Admin javobida `cabinet` (identity dan, sahifaga bitta so‘rov; javob bermasa — null) va `statusChangedBy` (ism).",
+        "description": "Omborchiga faqat `id`, `name`, `status`, `tin`, `contractNumber`, `contractDate` — bank rekvizitlari, telefon va kabinet egasisiz. Admin javobida `cabinet` (identity dan, sahifaga bitta so‘rov; javob bermasa — null) va `statusChangedBy` (ism). BE-25 13-tur: `bankChangeRequest`, `requisitesChangeRequest` — kabinetdan so‘ralgan, tekshiruvdagi (`PENDING`) bank va rekvizit o‘zgarishi; kalitlar doim, yo‘q — null (omborchiga chiqmaydi).",
         "operationId": "AdminWholesalersController_list",
         "parameters": [
           {
@@ -5434,7 +5437,7 @@
     },
     "/api/v1/admin/wholesalers/{id}": {
       "get": {
-        "description": "`cabinet` — identity dan (javob bermasa null), `statusChangedBy` — holatni o‘zgartirgan foydalanuvchi ismi.",
+        "description": "`cabinet` — identity dan (javob bermasa null), `statusChangedBy` — holatni o‘zgartirgan foydalanuvchi ismi. BE-25 13-tur (FE-25 §8): `bankChangeRequest`, `requisitesChangeRequest` — faqat tekshiruvdagi (`PENDING`) so‘rov («Ko‘rib chiqish» havolasi; rad etilgan yoki tasdiqlangani — null); qaror — `POST {id}/bank-change|requisites-change/{requestId}/review`.",
         "operationId": "AdminWholesalersController_get",
         "parameters": [
           {
@@ -8311,6 +8314,7 @@
     },
     "/api/v1/admin/inventory/shipments/{id}": {
       "get": {
+        "description": "BE-25 13-tur (FE-23 §6.5): `dispute` — qabul aktiga e’tiroz (yo‘q — null): `createdBy` — yuborgan optovik foydalanuvchisi, `createdByName` va javob muallifi `name` — to‘liq ism (identity javob bermasa null), muallif `id` — xodim ID si. `disputeUntil` — optovik e’tirozi muddati (akt yo‘q — null).",
         "operationId": "AdminInventoryController_shipment",
         "parameters": [
           {
@@ -8595,6 +8599,348 @@
           }
         ],
         "summary": "Partiyani qaytarib olish so‘rovlari (optovik kabinetidan)",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/shipment-disputes": {
+      "get": {
+        "description": "Filtrsiz — ochiqlari (`OPEN`) tepada, keyin yangisi; `status` berilsa — yangisi tepada. Sahifalab (`page`, `limit` ≤ 100), `wholesalerId` — ixtiyoriy. Har e’tirozda postavka (`shipmentNumber`, holati, akt payti `actAt`, qatorlar yig‘indisi: e’lon, kelgan — brak bilan birga, brak; yaroqli = kelgan − brak), optovik va fayllar (ID — `…/dispute/files/{fileId}/link` uchun). `wholesalerName`, `createdByName`, javob muallifi ismi — katalog va identity dan, to‘liq (javob bermasa null). Omborchi ham ko‘radi.",
+        "operationId": "AdminInventoryController_shipmentDisputes",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu holatdagi e’tirozlar (berilmasa — hammasi, ochiqlari tepada)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "ANSWERED"
+              ]
+            }
+          },
+          {
+            "name": "wholesalerId",
+            "required": false,
+            "in": "query",
+            "description": "Optovik ID si",
+            "schema": {
+              "example": "15",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminShipmentDisputePageDto"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "13",
+                      "number": "E-000013",
+                      "status": "OPEN",
+                      "text": "Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan.",
+                      "createdAt": "2027-01-15T06:20:00.000Z",
+                      "createdBy": "501",
+                      "createdByName": "Akmal Karimov",
+                      "attachments": [
+                        {
+                          "id": "34",
+                          "name": "qopqoq.jpg",
+                          "contentType": "image/jpeg",
+                          "size": 245678
+                        }
+                      ],
+                      "answer": null,
+                      "shipmentId": "15",
+                      "shipmentNumber": "PS-000015",
+                      "shipmentStatus": "DISCREPANCY",
+                      "wholesalerId": "15",
+                      "wholesalerName": "Gadget Trade MChJ",
+                      "actAt": "2027-01-14T06:40:00.000Z",
+                      "declaredQty": 63,
+                      "receivedQty": 63,
+                      "defectiveQty": 2
+                    },
+                    {
+                      "id": "12",
+                      "number": "E-000012",
+                      "status": "ANSWERED",
+                      "text": "Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan.",
+                      "createdAt": "2027-01-15T06:20:00.000Z",
+                      "createdBy": "501",
+                      "createdByName": "Akmal Karimov",
+                      "attachments": [
+                        {
+                          "id": "31",
+                          "name": "qopqoq.jpg",
+                          "contentType": "image/jpeg",
+                          "size": 245678
+                        },
+                        {
+                          "id": "32",
+                          "name": "yuk-xati.pdf",
+                          "contentType": "application/pdf",
+                          "size": 482113
+                        }
+                      ],
+                      "answer": {
+                        "text": "Video tekshirildi: 2 dona qadog‘i yirtilgan edi, akt to‘g‘ri.",
+                        "at": "2027-01-16T09:30:00.000Z",
+                        "author": {
+                          "id": "3",
+                          "name": "Nodira Karimova",
+                          "role": "ADMIN"
+                        },
+                        "attachments": [
+                          {
+                            "id": "33",
+                            "name": "video-kadr.png",
+                            "contentType": "image/png",
+                            "size": 318204
+                          }
+                        ],
+                        "actChanged": false
+                      },
+                      "shipmentId": "14",
+                      "shipmentNumber": "PS-000014",
+                      "shipmentStatus": "DISCREPANCY",
+                      "wholesalerId": "15",
+                      "wholesalerName": "Gadget Trade MChJ",
+                      "actAt": "2027-01-14T06:40:00.000Z",
+                      "declaredQty": 63,
+                      "receivedQty": 63,
+                      "defectiveQty": 2
+                    }
+                  ],
+                  "total": 2,
+                  "page": 1,
+                  "limit": 20
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`status`, `wholesalerId`, `page` yoki `limit` noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qabul aktiga e’tirozlar (optovik kabinetidan, FE-23 §6.5)",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/shipments/{id}/dispute/answer": {
+      "post": {
+        "description": "Faqat ADMIN va SUPERADMIN (omborchi — 403). Tekshiruv tartibi: postavka (404) → e’tiroz (404 «E’tiroz topilmadi») → javob yo‘q (409 «E’tirozga allaqachon javob berilgan») → matn (1…2000, bo‘shliqlar qirqiladi — 400 `details[text]`) → fayllar (0…5, yuklangan tartibda; tur fayl tarkibidan — bo‘sh `FILE_REQUIRED`, 10 MB dan katta `FILE_TOO_LARGE`, boshqa tur `FILE_TYPE_INVALID`; hammasi 400, nom `message` da). Fayllar yopiq saqlanadi. Akt o‘zgarmaydi: `actChanged` doim false, so‘rovda berilsa — 400. Javob optovik kartasida (muallif — qisqa ism) va kabinet xabari bilan boradi. Audit `inventory.inbound.dispute.answer`. Bir daqiqada 30 tadan ortiq — 429.",
+        "operationId": "AdminInventoryController_answerDispute",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "example": "Video tekshirildi: 2 dona qadog‘i yirtilgan edi, akt to‘g‘ri."
+                  },
+                  "files": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "description": "Har faylni `files` nomi bilan qo‘shing (`files[]` emas): JPG, PNG yoki PDF, har biri 10 MB gacha",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminShipmentDisputeDto"
+                },
+                "example": {
+                  "id": "12",
+                  "number": "E-000012",
+                  "status": "ANSWERED",
+                  "text": "Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan.",
+                  "createdAt": "2027-01-15T06:20:00.000Z",
+                  "createdBy": "501",
+                  "createdByName": "Akmal Karimov",
+                  "attachments": [
+                    {
+                      "id": "31",
+                      "name": "qopqoq.jpg",
+                      "contentType": "image/jpeg",
+                      "size": 245678
+                    },
+                    {
+                      "id": "32",
+                      "name": "yuk-xati.pdf",
+                      "contentType": "application/pdf",
+                      "size": 482113
+                    }
+                  ],
+                  "answer": {
+                    "text": "Video tekshirildi: 2 dona qadog‘i yirtilgan edi, akt to‘g‘ri.",
+                    "at": "2027-01-16T09:30:00.000Z",
+                    "author": {
+                      "id": "3",
+                      "name": "Nodira Karimova",
+                      "role": "ADMIN"
+                    },
+                    "attachments": [
+                      {
+                        "id": "33",
+                        "name": "video-kadr.png",
+                        "contentType": "image/png",
+                        "size": 318204
+                      }
+                    ],
+                    "actChanged": false
+                  },
+                  "shipmentId": "14",
+                  "shipmentNumber": "PS-000014",
+                  "shipmentStatus": "DISCREPANCY",
+                  "wholesalerId": "15",
+                  "wholesalerName": "Gadget Trade MChJ",
+                  "actAt": "2027-01-14T06:40:00.000Z",
+                  "declaredQty": 63,
+                  "receivedQty": 63,
+                  "defectiveQty": 2
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Matn bo‘sh yoki uzun (`details[text]`); 5 tadan ko‘p fayl yoki `files` dan boshqa maydon (`details[files]`); fayl bo‘sh (`FILE_REQUIRED`), 10 MB dan katta (`FILE_TOO_LARGE`), JPG/PNG/PDF emas (`FILE_TYPE_INVALID`); ortiqcha maydon, masalan `actChanged` (`property X should not exist`); noto‘g‘ri ID"
+          },
+          "403": {
+            "description": "Omborchi va boshqa rollar"
+          },
+          "404": {
+            "description": "Postavka yoki e’tiroz topilmadi"
+          },
+          "409": {
+            "description": "E’tirozga allaqachon javob berilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qabul aktiga e’tirozga javob (FE-23 §6.5)",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/shipments/{id}/dispute/files/{fileId}/link": {
+      "post": {
+        "description": "Fayl shu postavka e’tiroziga tegishli bo‘lishi shart (optovik yoki xodim tomoni), aks holda 404 «Fayl topilmadi». Havola `GET /signed-files/{token}` — kirishsiz, keshlanmaydi. Audit `inventory.inbound.dispute.file.link` (best-effort).",
+        "operationId": "AdminInventoryController_disputeFileLink",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedLinkDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Noto‘g‘ri ID"
+          },
+          "404": {
+            "description": "Fayl topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "E’tiroz faylini ochish — 10 daqiqalik imzolangan havola",
         "tags": [
           "admin-inventory"
         ]
@@ -13204,7 +13550,7 @@
     },
     "/api/v1/wholesaler/profile": {
       "get": {
-        "description": "`cabinet` — kirish raqami, admin taklifi, birinchi va oxirgi kirish (identity; javob bermasa null). `statusChangedBy` — doim null (xodim ismi kabinetga chiqmaydi). `documentRequest` — admin so‘ragan hujjat.",
+        "description": "`cabinet` — kirish raqami, admin taklifi, birinchi va oxirgi kirish (identity; javob bermasa null). `statusChangedBy` — doim null (xodim ismi kabinetga chiqmaydi). `documentRequest` — admin so‘ragan hujjat. `requisitesChangeRequest`, `bankChangeRequest` — rekvizit va bank o‘zgarishi so‘rovi (`PENDING` yoki rad etilgan, 30 kun); kalitlar doim bor, so‘rov yo‘q — null.",
         "operationId": "WholesalerCabinetController_profile",
         "parameters": [],
         "responses": {
@@ -13233,6 +13579,7 @@
         ]
       },
       "post": {
+        "description": "Javob — `GET /wholesaler/profile` bilan bir xil (frontend profil keshiga yozadi): `requisitesChangeRequest`, `bankChangeRequest` kalitlari doim (yangi optovikda — null).",
         "operationId": "WholesalerCabinetController_complete",
         "parameters": [],
         "requestBody": {
@@ -13307,7 +13654,7 @@
     },
     "/api/v1/wholesaler/contract/accept": {
       "post": {
-        "description": "Admin kiritgan (qog‘oz shartnomali) optovik birinchi kirganda yoki yangi versiya e’lon qilingach: joriy shartnoma va rozilik versiyasi qabul qilinadi (`contractVersion`, `contractAcceptedAt`). Qog‘oz shartnomasi (raqam va sana) bo‘lmasa — `contractNumber = OPT-E-<id>`, `contractDate` = bugun; bo‘lsa — o‘zgarmaydi. Audit `wholesaler.contract.accept`.",
+        "description": "Admin kiritgan (qog‘oz shartnomali) optovik birinchi kirganda yoki yangi versiya e’lon qilingach: joriy shartnoma va rozilik versiyasi qabul qilinadi (`contractVersion`, `contractAcceptedAt`). Qog‘oz shartnomasi (raqam va sana) bo‘lmasa — `contractNumber = OPT-E-<id>`, `contractDate` = bugun; bo‘lsa — o‘zgarmaydi. Audit `wholesaler.contract.accept`. Javob — profil (`GET /wholesaler/profile` shakli, `requisitesChangeRequest` va `bankChangeRequest` bilan; frontend profil keshiga yozadi).",
         "operationId": "WholesalerCabinetController_acceptContract",
         "parameters": [],
         "requestBody": {
@@ -14496,6 +14843,7 @@
         ]
       },
       "get": {
+        "description": "BE-25 13-tur (§6.5): `dispute` — qabul aktiga e’tiroz (yo‘q — null): `createdBy`, `createdByName` — null, javob muallifi `{id: null, name: «Nodira K.», role}` (identity javob bermasa `name` ham null). `disputeUntil` — e’tiroz muddati (akt yo‘q — null).",
         "operationId": "WholesalerShipmentsController_get",
         "parameters": [
           {
@@ -14621,6 +14969,163 @@
           }
         ],
         "summary": "Qabulgacha bekor qilish (FE-23 §6.2)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/shipments/{id}/disputes": {
+      "post": {
+        "description": "Faqat `RECEIVED` yoki `DISCREPANCY` (akt bor), bitta aktga bitta e’tiroz, akt tuzilganidan 14 kun ichida (kartada `disputeUntil`) [taklif]. Optovik holati tekshirilmaydi (to‘xtatilgan ham yuboradi). Tekshiruv tartibi: postavka (boshqa optovikniki ham — 404) → akt (409) → takror (409) → muddat (409) → matn (1…1000, bo‘shliqlar qirqiladi — 400 `details[text]`) → fayllar: yuklangan tartibda, tur fayl tarkibidan (nom va MIME emas) — bo‘sh `FILE_REQUIRED`, 10 MB dan katta `FILE_TOO_LARGE`, boshqa tur `FILE_TYPE_INVALID` (hammasi 400, nom `message` da). Fayllar yopiq saqlanadi. Superadmin «nomidan kirish» — 403. Javobni admin beradi — kartada `dispute.answer`. Audit `inventory.inbound.dispute`. Bir daqiqada 10 tadan ortiq — 429.",
+        "operationId": "WholesalerShipmentsController_dispute",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "example": "Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan."
+                  },
+                  "files": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "description": "Har faylni `files` nomi bilan qo‘shing (`files[]` emas): JPG, PNG yoki PDF, har biri 10 MB gacha",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShipmentDisputeDto"
+                },
+                "example": {
+                  "id": "12",
+                  "number": "E-000012",
+                  "status": "OPEN",
+                  "text": "Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan.",
+                  "createdAt": "2027-01-15T06:20:00.000Z",
+                  "createdBy": null,
+                  "createdByName": null,
+                  "attachments": [
+                    {
+                      "id": "31",
+                      "name": "qopqoq.jpg",
+                      "contentType": "image/jpeg",
+                      "size": 245678
+                    },
+                    {
+                      "id": "32",
+                      "name": "yuk-xati.pdf",
+                      "contentType": "application/pdf",
+                      "size": 482113
+                    }
+                  ],
+                  "answer": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Matn bo‘sh yoki uzun (`details[text]`); 5 tadan ko‘p fayl yoki `files` dan boshqa maydon (`details[files]`); fayl bo‘sh (`FILE_REQUIRED`), 10 MB dan katta (`FILE_TOO_LARGE`), JPG/PNG/PDF emas (`FILE_TYPE_INVALID`); ortiqcha maydon (`property X should not exist`); noto‘g‘ri ID"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q; superadmin «nomidan kirish» rejimi"
+          },
+          "404": {
+            "description": "Postavka yo‘q yoki boshqa optovikniki"
+          },
+          "409": {
+            "description": "Akt yo‘q (qabul qilinmagan yoki bekor), e’tiroz allaqachon yuborilgan yoki muddati o‘tgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qabul aktiga e’tiroz (FE-23 §6.5)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/shipments/{id}/dispute/files/{fileId}/link": {
+      "post": {
+        "description": "O‘z postavkasidagi e’tirozning fayli — o‘zi yuborgani ham, admin javobiniki ham (`dispute.attachments[].id`, `dispute.answer.attachments[].id`). Boshqa optovikning postavkasi, boshqa postavkaning fayli yoki yo‘q fayl — 404 «Fayl topilmadi». Optovik holati tekshirilmaydi; superadmin «nomidan kirish» rejimida ham ochiladi (o‘qish). Havola `GET /signed-files/{token}` — kirishsiz, keshlanmaydi.",
+        "operationId": "WholesalerShipmentsController_disputeFileLink",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedLinkDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Noto‘g‘ri ID"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q"
+          },
+          "404": {
+            "description": "Fayl topilmadi (boshqa postavka yoki optovikniki ham)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "E’tiroz faylini ochish — 10 daqiqalik imzolangan havola (FE-23 §6.5)",
         "tags": [
           "wholesaler"
         ]
@@ -15181,6 +15686,444 @@
         ]
       }
     },
+    "/api/v1/wholesaler/profile/requisites-change": {
+      "post": {
+        "description": "Faqat faol optovik. `WHOLESALER_REQUISITES_CHANGE_ENABLED` o‘chiq (sukut) — 501 (admin panelida ko‘rib chiqish oynasi chiqquncha) [taklif]. STIR o‘zgarmaydi: tanada `tin` — 400. `address` berilmasa yoki bo‘sh — manzil o‘zgarmaydi (javobda null). `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati; boshqasi — 400 `details[documentId]`. Qiymatlar hozirgisi bilan bir xil va hujjatsiz — 400; bir xil + hujjat — so‘rov bo‘ladi. Ochiq (`PENDING`) so‘rov bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — 429. Yangi so‘rov rad etilgan eski so‘rovni kabinetdan yopadi. Superadmin «nomidan kirish» — 403. Audit `wholesaler.requisites-change.request` (o‘zgargan maydon nomlari).",
+        "operationId": "WholesalerProfileChangesController_requestRequisitesChange",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerRequisitesChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerRequisitesChangeViewDto"
+                },
+                "example": {
+                  "id": "12",
+                  "status": "PENDING",
+                  "name": "Gadget Trade Group MChJ",
+                  "directorName": "Karimov Akmal Botirovich",
+                  "address": "Toshkent, Chilonzor 5",
+                  "file": {
+                    "id": "17",
+                    "fileName": "guvohnoma.pdf"
+                  },
+                  "fileName": "guvohnoma.pdf",
+                  "requestedAt": "2026-12-07T09:15:00.000Z",
+                  "note": null,
+                  "decidedAt": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nom yoki rahbar yo‘q, `tin` yuborilgan, asos hujjat topilmadi (`details[documentId]`), o‘zgarish yo‘q"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi"
+          },
+          "409": {
+            "description": "Oldingi so‘rov hali tekshiruvda (`CHANGE_REQUEST_PENDING`)"
+          },
+          "429": {
+            "description": "Bir soatda 5 tadan ortiq so‘rov (`RATE_LIMITED`)"
+          },
+          "501": {
+            "description": "Kabinetdan rekvizit so‘rovi hali yoqilmagan (`NOT_IMPLEMENTED`) — admin orqali"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rekvizit o‘zgarishi so‘rovi: nom, rahbar, manzil, asos hujjat (FE-23 §10)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/profile/requisites-change/{id}": {
+      "delete": {
+        "description": "Tekshiruvdagi (`PENDING`) so‘rov — `CANCELLED`; rad etilgani (`REJECTED`) — kabinetdan yopiladi (holati o‘zgarmaydi). Takror — o‘sha javob. Tasdiqlangani — 409 `CHANGE_REQUEST_CLOSED`. Boshqa optovikniki, noma’lum yoki noto‘g‘ri ID — 404. Har qanday holatdagi optovik (to‘xtatilgan ham). Audit `wholesaler.requisites-change.cancel`.",
+        "operationId": "WholesalerProfileChangesController_cancelRequisitesChange",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerChangeCancelResultDto"
+                },
+                "example": {
+                  "id": "12",
+                  "status": "CANCELLED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q; «nomidan kirish» rejimi"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "So‘rov tasdiqlangan — bekor qilib bo‘lmaydi (`CHANGE_REQUEST_CLOSED`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rekvizit so‘rovini qaytarib olish yoki rad etilganini yopish",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/profile/bank-change": {
+      "post": {
+        "description": "Faqat faol optovik. Avval so‘rov tekshiriladi (SMS sarflanmasin): MFO 5 raqam, hisob 20 raqam, hozirgi hisob bilan bir xil — 400 `details[bankAccount]`; `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati, yo‘q yoki boshqasi — 400 `details[documentId]`; tekshiruvdagi (`PENDING`) bank so‘rovi bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — 429. Keyin 6 raqamli kod optovikning o‘z kirish raqamiga (5 daqiqa, `sentTo` — o‘sha raqam to‘liq). Kod kutayotgan eski so‘rov (va uning kodi) almashtiriladi — «Qayta yuborish» va «Orqaga → Davom» shu yo‘lni qayta chaqiradi (409 emas). Kod yuborilmasa (identity xatosi) so‘rov bekor bo‘ladi va xato o‘zgarmay qaytadi. [taklif] Kirish raqami oxirgi 72 soatda almashtirilgan — 409 `RECENT_PHONE_CHANGE`. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Superadmin «nomidan kirish» — 403. Hisob hali o‘zgarmaydi: tasdiqlangan kod bilan so‘rov admin tekshiruviga tushadi, to‘lovlar admin tasdiqlaguncha eski hisobga.",
+        "operationId": "WholesalerProfileChangesController_requestBankChange",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerBankChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerChangeChallengeDto"
+                },
+                "example": {
+                  "requestId": "13",
+                  "sentTo": "+998901110015",
+                  "expiresAt": "2026-12-07T09:20:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bank nomi, MFO yoki hisob formati; hozirgi hisob (`details[bankAccount]`); bank xati yo‘q yoki topilmadi (`details[documentId]`)"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi"
+          },
+          "409": {
+            "description": "Oldingi bank so‘rovi hali tekshiruvda (`CHANGE_REQUEST_PENDING`); kirish raqami yaqinda almashtirilgan (`RECENT_PHONE_CHANGE`)"
+          },
+          "423": {
+            "description": "`OTP_BLOCKED` — 3 xato koddan keyin 15 daqiqa; `retryAfterSeconds`, `Retry-After`"
+          },
+          "429": {
+            "description": "Daqiqada 3 tadan yoki soatda 5 tadan ortiq so‘rov (`RATE_LIMITED`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bank hisobini o‘zgartirish, 1-qadam: yangi hisob va bank xati — kirish raqamiga SMS kod (FE-23 §10)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/profile/bank-change/{id}/confirm": {
+      "post": {
+        "description": "Kod to‘g‘ri — so‘rov admin tekshiruviga tushadi (`PENDING`), adminlarga kabinet xabari; javob — profil `bankChangeRequest` shakli. Hisob admin tasdiqlaguncha o‘zgarmaydi (to‘lovlar eski hisobga). Kod tekshirilishidan oldin so‘rov tekshiriladi (kod behuda sarflanmasin): boshqa optovikniki, noma’lum yoki noto‘g‘ri ID — 404; bekor qilingan yoki yangi kod so‘ralgan — 410; ko‘rib chiqilgan — 409. Allaqachon `PENDING` (javob yo‘qolib, tasdiq qayta yuborilgan) — o‘sha so‘rov, kod qayta tekshirilmaydi. Kod noto‘g‘ri — 400 `OTP_INVALID` (`attemptsLeft`); muddati o‘tgan — 410 `OTP_EXPIRED`; 3-xato — 423. Faqat faol optovik; «nomidan kirish» — 403. Audit `wholesaler.bank-change.request` (hisobning faqat oxirgi 4 raqami).",
+        "operationId": "WholesalerProfileChangesController_confirmBankChange",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerChangeCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerBankChangeViewDto"
+                },
+                "example": {
+                  "id": "13",
+                  "status": "PENDING",
+                  "bankName": "Kapitalbank",
+                  "bankMfo": "00873",
+                  "bankAccount": "20208000405128739001",
+                  "file": {
+                    "id": "18",
+                    "fileName": "bank-xati.pdf"
+                  },
+                  "fileName": "bank-xati.pdf",
+                  "requestedAt": "2026-12-07T09:20:00.000Z",
+                  "note": null,
+                  "decidedAt": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Kod noto‘g‘ri (`OTP_INVALID`, `attemptsLeft`)"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "So‘rov allaqachon ko‘rib chiqilgan (`CHANGE_REQUEST_CLOSED`)"
+          },
+          "410": {
+            "description": "Kod muddati o‘tgan, yangi kod so‘ralgan yoki so‘rov bekor qilingan (`OTP_EXPIRED`) — qayta so‘rang"
+          },
+          "423": {
+            "description": "`OTP_BLOCKED` — 3 xato koddan keyin 15 daqiqa"
+          },
+          "429": {
+            "description": "Daqiqada 5 tadan ortiq urinish"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bank hisobini o‘zgartirish, 2-qadam: SMS kod — so‘rov admin tekshiruviga (PENDING)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/profile/bank-change/{id}": {
+      "delete": {
+        "description": "Kod kutayotgan yoki tekshiruvdagi so‘rov — `CANCELLED`; rad etilgani — kabinetdan yopiladi. Takror — o‘sha javob. Tasdiqlangani — 409. Boshqa optovikniki, noma’lum yoki noto‘g‘ri ID — 404. Har qanday holatdagi optovik. Audit `wholesaler.bank-change.cancel`.",
+        "operationId": "WholesalerProfileChangesController_cancelBankChange",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerChangeCancelResultDto"
+                },
+                "example": {
+                  "id": "12",
+                  "status": "CANCELLED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q; «nomidan kirish» rejimi"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "So‘rov tasdiqlangan — bekor qilib bo‘lmaydi (`CHANGE_REQUEST_CLOSED`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bank hisobi so‘rovini qaytarib olish yoki rad etilganini yopish",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/profile/phone-change": {
+      "post": {
+        "description": "Kod YANGI raqamga (5 daqiqa), `sentTo` — o‘sha raqam. Optovikning har qanday holatida (hisob xavfsizligi), lekin superadmin «nomidan kirish» rejimida — 403. Raqam `+998` va 9 raqam; operator ro‘yxatda bo‘lmasa — 400 `PHONE_OPERATOR_INVALID`; hozirgi raqam — 400; boshqa hisobniki — 409 `PHONE_ALREADY_REGISTERED`. Kutayotgan eski so‘rov (va uning kodi) bekor bo‘ladi — «Qayta yuborish» shu yo‘lni qayta chaqiradi. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Bir soatda 5 tadan ortiq so‘rov — 429. Kod faqat shu foydalanuvchiniki: boshqa hisob shu raqamni so‘rasa ham kodi va xato hisobi alohida. [taklif, 99-savol] Eski raqamga kod so‘ralmaydi (frontendda bitta kod oynasi).",
+        "operationId": "WholesalerProfileChangesController_requestPhoneChange",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerPhoneChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerChangeChallengeDto"
+                },
+                "example": {
+                  "requestId": "7",
+                  "sentTo": "+998935554433",
+                  "expiresAt": "2026-12-07T09:20:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Raqam formati, operator (`PHONE_OPERATOR_INVALID`) yoki hozirgi raqam — `details[phone]`"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q; «nomidan kirish» rejimi"
+          },
+          "409": {
+            "description": "Raqam boshqa hisobga biriktirilgan (`PHONE_ALREADY_REGISTERED`)"
+          },
+          "423": {
+            "description": "`OTP_BLOCKED` — shu raqamga 3 xato koddan keyin 15 daqiqa; `retryAfterSeconds`, `Retry-After`"
+          },
+          "429": {
+            "description": "Daqiqada 3 tadan yoki soatda 5 tadan ortiq so‘rov (`RATE_LIMITED`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kirish raqamini almashtirish, 1-qadam: yangi raqamga SMS kod (FE-23 §10)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/profile/phone-change/{id}/confirm": {
+      "post": {
+        "description": "Kod to‘g‘ri — kirish raqami almashadi, eski raqam bilan kirib bo‘lmaydi; `auth_version` +1 (hamma access token, shu so‘rovniki ham, darhol yaroqsiz) va hamma refresh sessiyalar (shu qurilma ham) yopiladi. Javobdan keyin frontend `POST /auth/logout` (eskirgan token bilan ham ishlaydi) va `/login`. Javob yo‘qolib, tasdiq qayta yuborilsa — 401 (token o‘lgan): bu kutilgan holat, raqam almashgan — yangi raqam bilan kiring. Optovik yozuvidagi aloqa raqami (`phone`) eski kirish raqamiga teng bo‘lsa, u ham yangilanadi [taklif]. Xatolar: boshqaning, noma’lum yoki noto‘g‘ri ID — 404; kod noto‘g‘ri — 400 `OTP_INVALID` (`attemptsLeft`); muddati o‘tgan yoki yangi kod so‘ralgan — 410 `OTP_EXPIRED`; 3-xato — 423; raqam shu orada boshqa hisobga biriktirilgan — 409 `PHONE_ALREADY_REGISTERED` (kod ishlatilmaydi). «Nomidan kirish» — 403. Audit `wholesaler.phone.change` (raqamlarning faqat oxirgi 4 raqami).",
+        "operationId": "WholesalerProfileChangesController_confirmPhoneChange",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerChangeCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerPhoneChangeResultDto"
+                },
+                "example": {
+                  "phone": "+998935554433"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Kod noto‘g‘ri (`OTP_INVALID`, `attemptsLeft`)"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q; «nomidan kirish» rejimi"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "Raqam shu orada boshqa hisobga biriktirilgan (`PHONE_ALREADY_REGISTERED`)"
+          },
+          "410": {
+            "description": "Kod muddati o‘tgan yoki yangi kod so‘ralgan (`OTP_EXPIRED`) — qayta so‘rang"
+          },
+          "423": {
+            "description": "`OTP_BLOCKED` — 3 xato koddan keyin 15 daqiqa"
+          },
+          "429": {
+            "description": "Daqiqada 5 tadan ortiq urinish"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kirish raqamini almashtirish, 2-qadam: SMS kod — raqam almashadi, hamma sessiyalar yopiladi",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
     "/api/v1/admin/wholesalers/{id}/review": {
       "post": {
         "description": "`REQUEST_DOCUMENTS` (FE-23 §2): holat `PENDING` qoladi, `documentRequest {note, at}` yoziladi (takror — yangilanadi), optovik yangi KYC hujjat yuklaganda, tasdiq yoki radda yopiladi. Audit: `wholesaler.review` yoki `wholesaler.document-request`. Tasdiq va radda `statusChangedAt`, `statusChangedBy` (shu admin).",
@@ -15229,6 +16172,134 @@
           }
         ],
         "summary": "O‘zi ro‘yxatdan o‘tgan optovik: tasdiq (ACTIVE), rad (REJECTED, sabab majburiy) yoki qo‘shimcha hujjat so‘rash",
+        "tags": [
+          "admin-wholesalers"
+        ]
+      }
+    },
+    "/api/v1/admin/wholesalers/{id}/bank-change/{requestId}/review": {
+      "post": {
+        "description": "`requestId` — admin javobidagi `bankChangeRequest.id` (faqat `PENDING`). `APPROVE` — bank nomi, MFO va hisob optovik yozuviga bitta tranzaksiyada yoziladi; to‘lovlar shundan keyin yangi hisobga (tasdiqlanguncha — eskisiga). `REJECT` — eskisi qoladi; `note` (ixtiyoriy) optovik kabinetida rad etish sababi sifatida ko‘rinadi. Kim tasdiqlaydi — ADMIN va SUPERADMIN [taklif, 37-savol]. Javob — to‘liq optovik yozuvi (`bankChangeRequest` endi null). Audit `wholesaler.bank.review` (`meta.decision`, eski va yangi hisobning oxirgi 4 raqami, MFO — to‘liq hisob yo‘q).",
+        "operationId": "AdminWholesalerCabinetController_reviewBankChange",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewWholesalerChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` yoki `requestId` musbat son emas; `decision` noto‘g‘ri"
+          },
+          "404": {
+            "description": "Optovik topilmadi; so‘rov topilmadi (boshqa optovikniki yoki boshqa tur)"
+          },
+          "409": {
+            "description": "So‘rov allaqachon ko‘rib chiqilgan yoki bekor qilingan (`CHANGE_REQUEST_CLOSED`); so‘rovdan keyin optovik rekviziti o‘zgargan — tasdiqlab bo‘lmaydi, rad eting (`CHANGE_REQUEST_STALE`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kabinetdan so‘ralgan bank hisobi: tasdiq (yangi hisob yoziladi) yoki rad (FE-25 §8)",
+        "tags": [
+          "admin-wholesalers"
+        ]
+      }
+    },
+    "/api/v1/admin/wholesalers/{id}/requisites-change/{requestId}/review": {
+      "post": {
+        "description": "`requestId` — admin javobidagi `requisitesChangeRequest.id` (faqat `PENDING`). `APPROVE` — nom, rahbar va manzil (so‘ralgan bo‘lsa) optovik yozuviga yoziladi; STIR va slug o‘zgarmaydi. `REJECT` — eskisi qoladi, `note` optovikka ko‘rinadi. Bank tasdig‘i bilan bir xil qoidalar. Audit `wholesaler.requisites.review` (`meta.decision`, o‘zgargan maydon nomlari).",
+        "operationId": "AdminWholesalerCabinetController_reviewRequisitesChange",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewWholesalerChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` yoki `requestId` musbat son emas; `decision` noto‘g‘ri"
+          },
+          "404": {
+            "description": "Optovik topilmadi; so‘rov topilmadi (boshqa optovikniki yoki boshqa tur)"
+          },
+          "409": {
+            "description": "So‘rov allaqachon ko‘rib chiqilgan yoki bekor qilingan (`CHANGE_REQUEST_CLOSED`); so‘rovdan keyin rekvizit o‘zgargan (`CHANGE_REQUEST_STALE`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kabinetdan so‘ralgan rekvizit (nom, rahbar, manzil): tasdiq yoki rad (FE-23 §10)",
         "tags": [
           "admin-wholesalers"
         ]
@@ -23242,6 +24313,172 @@
           "lastActiveAt"
         ]
       },
+      "WholesalerChangeFileDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "18"
+          },
+          "fileName": {
+            "type": "string",
+            "example": "bank-xati.pdf"
+          }
+        },
+        "required": [
+          "id",
+          "fileName"
+        ]
+      },
+      "WholesalerRequisitesChangeViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "REJECTED"
+            ],
+            "example": "PENDING",
+            "description": "Kabinetda `PENDING` yoki `REJECTED` (izoh bilan); admin javobida faqat `PENDING`"
+          },
+          "name": {
+            "type": "string",
+            "example": "Gadget Trade Group MChJ"
+          },
+          "directorName": {
+            "type": "string",
+            "example": "Karimov Akmal Botirovich"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true,
+            "example": "Toshkent, Chilonzor 5",
+            "description": "null — manzil o‘zgarmaydi"
+          },
+          "file": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerChangeFileDto"
+              }
+            ]
+          },
+          "fileName": {
+            "type": "string",
+            "nullable": true,
+            "example": "guvohnoma.pdf",
+            "description": "`file.fileName` bilan bir xil (kabinet shakli)"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-07T09:15:00.000Z"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Admin izohi (radda)"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": null,
+            "description": "Qaror vaqti (`REJECTED`); `PENDING` da null"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "name",
+          "directorName",
+          "address",
+          "file",
+          "fileName",
+          "requestedAt",
+          "note",
+          "decidedAt"
+        ]
+      },
+      "WholesalerBankChangeViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "13"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "REJECTED"
+            ],
+            "example": "PENDING",
+            "description": "Kabinetda `PENDING` yoki `REJECTED` (izoh bilan); admin javobida faqat `PENDING`"
+          },
+          "bankName": {
+            "type": "string",
+            "example": "Kapitalbank"
+          },
+          "bankMfo": {
+            "type": "string",
+            "example": "00873"
+          },
+          "bankAccount": {
+            "type": "string",
+            "example": "20208000405128739001"
+          },
+          "file": {
+            "description": "Bank xati",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerChangeFileDto"
+              }
+            ]
+          },
+          "fileName": {
+            "type": "string",
+            "example": "bank-xati.pdf"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-07T09:15:00.000Z"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Admin izohi (radda)"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": null,
+            "description": "Qaror vaqti (`REJECTED`); `PENDING` da null"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "bankName",
+          "bankMfo",
+          "bankAccount",
+          "file",
+          "fileName",
+          "requestedAt",
+          "note",
+          "decidedAt"
+        ]
+      },
       "WholesalerDto": {
         "type": "object",
         "properties": {
@@ -23383,6 +24620,26 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/WholesalerCabinetDto"
+              }
+            ]
+          },
+          "requisitesChangeRequest": {
+            "nullable": true,
+            "description": "Rekvizit o‘zgarishi so‘rovi. Kabinet: `PENDING` yoki rad etilgan (`REJECTED`, 30 kun, yopilmagan); admin: faqat `PENDING`. Yo‘q — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerRequisitesChangeViewDto"
+              }
+            ]
+          },
+          "bankChangeRequest": {
+            "nullable": true,
+            "description": "Bank hisobi o‘zgarishi so‘rovi (SMS kod bilan tasdiqlangan). Kabinet: `PENDING` yoki rad etilgan (`REJECTED`, 30 kun, yopilmagan); admin: faqat `PENDING`. Tasdiqlanguncha to‘lovlar joriy hisobga. Yo‘q — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerBankChangeViewDto"
               }
             ]
           }
@@ -25170,6 +26427,193 @@
           "items"
         ]
       },
+      "InboundDisputeAttachmentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "31",
+            "description": "Fayl ID si — yuklab olish havolasi uchun (`…/dispute/files/{fileId}/link`)"
+          },
+          "name": {
+            "type": "string",
+            "example": "qopqoq.jpg",
+            "description": "Yuklangan nom (yo‘l va boshqaruv belgilarisiz); kengaytma — fayl tarkibidan aniqlangan turdan"
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/jpeg",
+              "image/png"
+            ],
+            "example": "image/jpeg"
+          },
+          "size": {
+            "type": "number",
+            "example": 245678,
+            "description": "Bayt"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "contentType",
+          "size"
+        ]
+      },
+      "InboundDisputePersonDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Xodimlar panelida — foydalanuvchi ID si; optovik kabinetida doim null (xodim ID si ko‘rsatilmaydi)"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "example": "Nodira K.",
+            "description": "Xodimlar panelida — to‘liq ism, optovik kabinetida — qisqa («Nodira K.»); identity javob bermasa — null"
+          },
+          "role": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "AFFILIATE",
+              "WHOLESALER",
+              "OPERATOR_LEAD",
+              "SUPERVISOR",
+              "WAREHOUSE",
+              "FINANCE",
+              "ADMIN",
+              "SUPERADMIN"
+            ],
+            "example": "ADMIN"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role"
+        ]
+      },
+      "ShipmentDisputeAnswerDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "example": "Video tekshirildi: 2 dona qadog‘i yirtilgan edi."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-16T09:30:00.000Z"
+          },
+          "author": {
+            "nullable": true,
+            "description": "Javob bergan xodim (ADMIN yoki SUPERADMIN)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InboundDisputePersonDto"
+              }
+            ]
+          },
+          "attachments": {
+            "description": "Javob fayllari (0…5)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboundDisputeAttachmentDto"
+            }
+          },
+          "actChanged": {
+            "type": "boolean",
+            "example": false,
+            "description": "Akt tuzatildimi — hozircha doim false (akt tuzatish oqimi yo‘q) [taklif]"
+          }
+        },
+        "required": [
+          "text",
+          "at",
+          "author",
+          "attachments",
+          "actChanged"
+        ]
+      },
+      "ShipmentDisputeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12",
+            "description": "E’tiroz ID si (raqam satr ko‘rinishida)"
+          },
+          "number": {
+            "type": "string",
+            "example": "E-000012",
+            "description": "E’tiroz raqami"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "ANSWERED"
+            ],
+            "example": "OPEN"
+          },
+          "text": {
+            "type": "string",
+            "example": "Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-15T06:20:00.000Z"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Xodimlar panelida — e’tirozni yuborgan optovik foydalanuvchisi; optovik kabinetida null"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Xodimlar panelida — to‘liq ism (identity javob bermasa null); optovik kabinetida null"
+          },
+          "attachments": {
+            "description": "Optovik fayllari (0…5), yuklangan tartibda",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboundDisputeAttachmentDto"
+            }
+          },
+          "answer": {
+            "nullable": true,
+            "description": "Javob hali yo‘q — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ShipmentDisputeAnswerDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "text",
+          "createdAt",
+          "createdBy",
+          "createdByName",
+          "attachments",
+          "answer"
+        ]
+      },
       "InboundShipmentItemDto": {
         "type": "object",
         "properties": {
@@ -25388,6 +26832,23 @@
             "nullable": true,
             "example": "2026-12-01T06:40:00.000Z",
             "description": "BE-25 (FE-23 §6.6): qabul akti tuzilgan payt — `RECEIVED`, `DISCREPANCY` da `receivedAt` (akt qabul yakunida tuziladi), qolganida null"
+          },
+          "disputeUntil": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2026-12-15T06:40:00.000Z",
+            "description": "BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz muddati — `RECEIVED`, `DISCREPANCY` da `receivedAt` + 14 kun [taklif], qolganida null. Kartada (`GET …/{id}`) tugma uchun; e’tiroz yuborilgandan keyin ham keladi. Muddat o‘tgan — `POST …/disputes` 409"
+          },
+          "dispute": {
+            "nullable": true,
+            "description": "BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz va javobi — faqat kartada (`GET …/{id}`), ro‘yxatda yo‘q; e’tiroz yo‘q — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ShipmentDisputeDto"
+              }
+            ]
           },
           "items": {
             "type": "array",
@@ -25756,6 +27217,184 @@
           "total",
           "page",
           "limit"
+        ]
+      },
+      "AdminShipmentDisputeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12",
+            "description": "E’tiroz ID si (raqam satr ko‘rinishida)"
+          },
+          "number": {
+            "type": "string",
+            "example": "E-000012",
+            "description": "E’tiroz raqami"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "ANSWERED"
+            ],
+            "example": "OPEN"
+          },
+          "text": {
+            "type": "string",
+            "example": "Qopqoqlar sanalmagan: 2 quti ichida 12 tadan emas, 10 tadan."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-15T06:20:00.000Z"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Xodimlar panelida — e’tirozni yuborgan optovik foydalanuvchisi; optovik kabinetida null"
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Xodimlar panelida — to‘liq ism (identity javob bermasa null); optovik kabinetida null"
+          },
+          "attachments": {
+            "description": "Optovik fayllari (0…5), yuklangan tartibda",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboundDisputeAttachmentDto"
+            }
+          },
+          "answer": {
+            "nullable": true,
+            "description": "Javob hali yo‘q — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ShipmentDisputeAnswerDto"
+              }
+            ]
+          },
+          "shipmentId": {
+            "type": "string",
+            "example": "14"
+          },
+          "shipmentNumber": {
+            "type": "string",
+            "example": "PS-000014",
+            "description": "Postavka va akt raqami"
+          },
+          "shipmentStatus": {
+            "type": "string",
+            "enum": [
+              "DECLARED",
+              "IN_TRANSIT",
+              "RECEIVED",
+              "DISCREPANCY",
+              "CANCELLED"
+            ],
+            "example": "DISCREPANCY"
+          },
+          "wholesalerId": {
+            "type": "string",
+            "example": "15"
+          },
+          "wholesalerName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Gadget Trade MChJ",
+            "description": "Katalogdan; javob bermasa — null"
+          },
+          "actAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": "2027-01-14T06:40:00.000Z",
+            "description": "Akt tuzilgan payt (`receivedAt`)"
+          },
+          "declaredQty": {
+            "type": "number",
+            "example": 63,
+            "description": "Postavka qatorlari: e’lon jami"
+          },
+          "receivedQty": {
+            "type": "number",
+            "example": 63,
+            "description": "Kelgan jami (yaroqli = kelgan − brak)"
+          },
+          "defectiveQty": {
+            "type": "number",
+            "example": 2,
+            "description": "Brak jami"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "text",
+          "createdAt",
+          "createdBy",
+          "createdByName",
+          "attachments",
+          "answer",
+          "shipmentId",
+          "shipmentNumber",
+          "shipmentStatus",
+          "wholesalerId",
+          "wholesalerName",
+          "actAt",
+          "declaredQty",
+          "receivedQty",
+          "defectiveQty"
+        ]
+      },
+      "AdminShipmentDisputePageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminShipmentDisputeDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit"
+        ]
+      },
+      "SignedLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "/api/v1/signed-files/eyJ….c2ln"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
         ]
       },
       "AdminStockItemDto": {
@@ -26520,22 +28159,6 @@
           "items",
           "history",
           "photos"
-        ]
-      },
-      "SignedLinkDto": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string",
-            "example": "/api/v1/signed-files/eyJ….c2ln"
-          },
-          "expiresAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "expiresAt"
         ]
       },
       "ReturnApproveDto": {
@@ -30994,6 +32617,26 @@
                 "$ref": "#/components/schemas/WholesalerCabinetDto"
               }
             ]
+          },
+          "requisitesChangeRequest": {
+            "nullable": true,
+            "description": "Rekvizit o‘zgarishi so‘rovi. Kabinet: `PENDING` yoki rad etilgan (`REJECTED`, 30 kun, yopilmagan); admin: faqat `PENDING`. Yo‘q — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerRequisitesChangeViewDto"
+              }
+            ]
+          },
+          "bankChangeRequest": {
+            "nullable": true,
+            "description": "Bank hisobi o‘zgarishi so‘rovi (SMS kod bilan tasdiqlangan). Kabinet: `PENDING` yoki rad etilgan (`REJECTED`, 30 kun, yopilmagan); admin: faqat `PENDING`. Tasdiqlanguncha to‘lovlar joriy hisobga. Yo‘q — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerBankChangeViewDto"
+              }
+            ]
           }
         },
         "required": [
@@ -32575,6 +34218,151 @@
           "truncated"
         ]
       },
+      "WholesalerRequisitesChangeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Gadget Trade Group MChJ",
+            "maxLength": 255
+          },
+          "directorName": {
+            "type": "string",
+            "example": "Karimov Akmal Botirovich",
+            "maxLength": 255
+          },
+          "address": {
+            "type": "string",
+            "example": "Toshkent, Chilonzor 5",
+            "maxLength": 1000,
+            "description": "Berilmasa yoki bo‘sh — manzil o‘zgarmaydi (o‘chirib bo‘lmaydi)"
+          },
+          "documentId": {
+            "type": "string",
+            "example": "17",
+            "description": "Asos hujjat — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati; boshqasi — 400 `details[documentId]`"
+          }
+        },
+        "required": [
+          "name",
+          "directorName"
+        ]
+      },
+      "WholesalerChangeCancelResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "13"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CANCELLED",
+              "REJECTED"
+            ],
+            "example": "CANCELLED",
+            "description": "`CANCELLED` — ochiq so‘rov qaytarib olindi; `REJECTED` — rad etilgani kabinetdan yopildi"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "WholesalerBankChangeDto": {
+        "type": "object",
+        "properties": {
+          "bankName": {
+            "type": "string",
+            "example": "Kapitalbank",
+            "maxLength": 255
+          },
+          "bankMfo": {
+            "type": "string",
+            "example": "00873",
+            "description": "Bank MFO, 5 raqam"
+          },
+          "bankAccount": {
+            "type": "string",
+            "example": "20208000405128739001",
+            "description": "Hisob raqami, 20 raqam; hozirgisi bilan bir xil — 400"
+          },
+          "documentId": {
+            "type": "string",
+            "example": "18",
+            "description": "Bank xati — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati (majburiy)"
+          }
+        },
+        "required": [
+          "bankName",
+          "bankMfo",
+          "bankAccount",
+          "documentId"
+        ]
+      },
+      "WholesalerChangeChallengeDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "example": "13"
+          },
+          "sentTo": {
+            "type": "string",
+            "example": "+998901234567",
+            "description": "Kod yuborilgan raqam (o‘z raqami — to‘liq)"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-07T09:20:00.000Z",
+            "description": "Kod amal qilish muddati (5 daqiqa)"
+          }
+        },
+        "required": [
+          "requestId",
+          "sentTo",
+          "expiresAt"
+        ]
+      },
+      "WholesalerChangeCodeDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "305918"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "WholesalerPhoneChangeDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          }
+        },
+        "required": [
+          "phone"
+        ]
+      },
+      "WholesalerPhoneChangeResultDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+998901234567",
+            "description": "Yangi kirish raqami"
+          }
+        },
+        "required": [
+          "phone"
+        ]
+      },
       "ReviewWholesalerDto": {
         "type": "object",
         "properties": {
@@ -32593,6 +34381,30 @@
             "example": "STIR soliq bazasida topilmadi",
             "maxLength": 1000,
             "description": "Rad etishda va hujjat so‘rashda majburiy (400 `details[note]`)"
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "ReviewWholesalerChangeDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVE",
+              "REJECT"
+            ],
+            "example": "APPROVE",
+            "description": "`APPROVE` — qiymat optovik yozuviga yoziladi (to‘lovlar shundan keyin yangi hisobga); `REJECT` — eskisi qoladi"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "example": "Bank xatida muhr yo‘q",
+            "maxLength": 1000,
+            "description": "Ixtiyoriy; radda optovikka ko‘rinadi. Bo‘shliqlar olib tashlanadi, bo‘sh — null"
           }
         },
         "required": [

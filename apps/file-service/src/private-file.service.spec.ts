@@ -1,8 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
+import { INBOUND_DISPUTE_FILE_KEY, signatureMatches } from '@app/common';
 import {
+  documentName,
   photoType,
   PrivateFileService,
-  signatureMatches,
 } from './private-file.service';
 
 const config = {
@@ -282,5 +283,198 @@ describe('BE-30 yopiq hujjatlar (file-service)', () => {
       await expect(svc.removeReturnPhoto({ objectKey })).rejects.toBeInstanceOf(
         BadRequestException,
       );
+  });
+
+  describe('BE-25 13-tur: qabul aktiga e’tiroz fayllari', () => {
+    const pdf = Buffer.from('%PDF-1.7\nnamuna');
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const png = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
+    ]);
+    const make = () => {
+      const svc = new PrivateFileService(config as never);
+      const client = {
+        putObject: jest.fn(async () => undefined),
+        removeObject: jest.fn(async () => undefined),
+        statObject: jest.fn(),
+        getObject: jest.fn(),
+      };
+      (svc as unknown as { client: unknown }).client = client;
+      return { svc, client };
+    };
+    const store = (
+      svc: PrivateFileService,
+      body: Buffer,
+      fileName: string,
+      over: Record<string, unknown> = {},
+    ) =>
+      svc.storeInboundDisputeFile({
+        shipmentId: '14',
+        fileName,
+        base64: body.toString('base64'),
+        deadline: Date.now() + 5_000,
+        ...over,
+      } as never);
+
+    it('tur bosh baytlardan (nom va kengaytma hisobga olinmaydi), kalit postavka papkasida, yopiq; nom tozalanadi', async () => {
+      const { svc, client } = make();
+      const scan = await store(svc, pdf, 'scan.png');
+      expect(scan).toMatchObject({
+        fileName: 'scan.pdf',
+        contentType: 'application/pdf',
+        size: pdf.length,
+      });
+      expect(INBOUND_DISPUTE_FILE_KEY.exec(scan.objectKey)?.[1]).toBe('14');
+      expect(scan.objectKey).toMatch(
+        /^private\/inbound-disputes\/14\/[0-9a-f-]{36}\.pdf$/,
+      );
+      expect(client.putObject).toHaveBeenCalledWith(
+        'marketplace-media',
+        scan.objectKey,
+        pdf,
+        pdf.length,
+        { 'Content-Type': 'application/pdf' },
+      );
+      expect(await store(svc, jpg, 'qopqoq.jpeg')).toMatchObject({
+        fileName: 'qopqoq.jpg',
+        contentType: 'image/jpeg',
+      });
+      expect(await store(svc, png, 'yuk-xati')).toMatchObject({
+        fileName: 'yuk-xati.png',
+        contentType: 'image/png',
+      });
+      // yo‘l, yo‘nalish (bidi) va boshqaruv belgilari
+      expect((await store(svc, pdf, '../../x.html')).fileName).toBe('x.pdf');
+      expect((await store(svc, pdf, 'akt\u202Egpj.exe')).fileName).toBe(
+        'aktgpj.pdf',
+      );
+      expect(
+        (await store(svc, pdf, '\u2066yuk\u2069 \u200exati\u200f.pdf'))
+          .fileName,
+      ).toBe('yuk xati.pdf');
+      expect((await store(svc, pdf, 'Акт қабул.pdf')).fileName).toBe(
+        'Акт қабул.pdf',
+      );
+      expect((await store(svc, pdf, '')).fileName).toBe('hujjat.pdf');
+      expect(documentName('a'.repeat(400), '.pdf')).toHaveLength(154);
+      expect(client.removeObject).not.toHaveBeenCalled();
+    });
+
+    it('xatolar — hammasi 400 (413 emas), MinIO ga yozilmaydi: bo‘sh, 10 MB dan katta, GIF/HTML, postavka ID si', async () => {
+      const { svc, client } = make();
+      await expect(store(svc, Buffer.alloc(0), 'a.pdf')).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          errorCode: 'FILE_REQUIRED',
+          message: 'Fayl tanlanmagan',
+        }),
+      });
+      const big = Buffer.concat([pdf, Buffer.alloc(10 * 1024 * 1024)]);
+      await expect(store(svc, big, 'a.pdf')).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          errorCode: 'FILE_TOO_LARGE',
+          message: 'Fayl 10 MB dan katta',
+        }),
+      });
+      // aynan 10 MB — o‘tadi
+      const exact = Buffer.concat([
+        pdf,
+        Buffer.alloc(10 * 1024 * 1024 - pdf.length),
+      ]);
+      await expect(store(svc, exact, 'a.pdf')).resolves.toMatchObject({
+        size: 10 * 1024 * 1024,
+      });
+      client.putObject.mockClear();
+      for (const body of [
+        Buffer.from('GIF89a......'),
+        Buffer.from('<html><body>'),
+      ])
+        await expect(store(svc, body, 'a.jpg')).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            errorCode: 'FILE_TYPE_INVALID',
+            message: 'Faqat PDF, JPG yoki PNG',
+          }),
+        });
+      for (const shipmentId of ['0', '../1', 'x', '', '12345678901234567890'])
+        await expect(
+          store(svc, pdf, 'a.pdf', { shipmentId }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      expect(client.putObject).not.toHaveBeenCalled();
+    });
+
+    it('muddat: navbatda kechikkani yozilmaydi (503), yozilayotganda kechikkani o‘chiriladi; MinIO xatosi — o‘chirib 503', async () => {
+      const { svc, client } = make();
+      await expect(
+        store(svc, pdf, 'a.pdf', { deadline: Date.now() - 1 }),
+      ).rejects.toMatchObject({ status: 503 });
+      await expect(
+        store(svc, pdf, 'a.pdf', { deadline: undefined }),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(client.putObject).not.toHaveBeenCalled();
+      client.putObject.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => setTimeout(() => resolve(undefined), 30)),
+      );
+      await expect(
+        store(svc, pdf, 'a.pdf', { deadline: Date.now() + 10 }),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(client.removeObject).toHaveBeenCalledTimes(1);
+      const [, lateKey] = client.removeObject.mock.calls[0] as unknown as [
+        string,
+        string,
+      ];
+      expect(INBOUND_DISPUTE_FILE_KEY.test(lateKey)).toBe(true);
+      client.putObject.mockRejectedValueOnce(new Error('MinIO o‘chiq'));
+      await expect(store(svc, pdf, 'a.pdf')).rejects.toMatchObject({
+        status: 503,
+      });
+      expect(client.removeObject).toHaveBeenCalledTimes(2);
+    });
+
+    it('o‘chirish va o‘qish: faqat e’tiroz kaliti (boshqa yopiq papka — o‘chirilmaydi); ixtiyoriy kalit o‘qilmaydi', async () => {
+      const { svc, client } = make();
+      const key =
+        'private/inbound-disputes/14/0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.jpg';
+      await expect(
+        svc.removeInboundDisputeFile({ objectKey: key }),
+      ).resolves.toEqual({ removed: true });
+      expect(client.removeObject).toHaveBeenCalledWith(
+        'marketplace-media',
+        key,
+      );
+      for (const objectKey of [
+        'private/wholesaler/15/0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.pdf',
+        'private/returns/3/0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.jpg',
+        'private/inbound-disputes/14/../15/x.pdf',
+        'products/1.jpg',
+      ])
+        await expect(
+          svc.removeInboundDisputeFile({ objectKey }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      expect(client.removeObject).toHaveBeenCalledTimes(1);
+
+      client.statObject.mockResolvedValue({
+        size: pdf.length,
+        etag: 'e',
+        metaData: { 'content-type': 'application/pdf' },
+      });
+      const { Readable } = await import('node:stream');
+      client.getObject.mockResolvedValue(Readable.from([pdf]));
+      await expect(svc.get({ objectKey: key })).resolves.toEqual({
+        contentType: 'application/pdf',
+        size: pdf.length,
+        base64: pdf.toString('base64'),
+      });
+      for (const objectKey of [
+        'private/inbound-disputes/14/0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.gif',
+        'private/inbound-disputes/../wholesaler/x.pdf',
+        'creatives/1/0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.png',
+      ])
+        await expect(svc.get({ objectKey })).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+    });
   });
 });

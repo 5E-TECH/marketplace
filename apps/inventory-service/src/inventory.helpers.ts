@@ -1,5 +1,9 @@
 import {
+  INBOUND_DISPUTE_ANSWERED_EVENT,
+  INBOUND_DISPUTE_OPENED_EVENT,
   INBOUND_RECEIVED_EVENT,
+  InboundDisputeAnsweredEvent,
+  InboundDisputeOpenedEvent,
   InboundReceivedEvent,
   LOT_RETURN_REQUESTED_EVENT,
   LotReturnRequestedEvent,
@@ -170,6 +174,9 @@ export const NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   INBOUND_RECEIVED_EVENT,
   // BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi — admin va superadminga
   LOT_RETURN_REQUESTED_EVENT,
+  // BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz — xodimlarga; javob — optovikka
+  INBOUND_DISPUTE_OPENED_EVENT,
+  INBOUND_DISPUTE_ANSWERED_EVENT,
 ]);
 
 /**
@@ -249,6 +256,40 @@ export async function recordLotReturnRequested(
       aggregateType: 'lot_return_request',
       aggregateId: event.requestId,
       eventType: LOT_RETURN_REQUESTED_EVENT,
+      payload: event as unknown as Record<string, unknown>,
+      status: OutboxStatus.PENDING,
+    }),
+  );
+}
+
+/** BE-25 13-tur (FE-23 §6.5): optovik qabul aktiga e’tiroz bildirdi — e’tiroz bilan bitta tranzaksiyada outbox’ga. */
+export async function recordInboundDisputeOpened(
+  manager: EntityManager,
+  event: InboundDisputeOpenedEvent,
+): Promise<void> {
+  const repo = manager.getRepository(OutboxEvent);
+  await repo.save(
+    repo.create({
+      aggregateType: 'inbound_dispute',
+      aggregateId: event.disputeId,
+      eventType: INBOUND_DISPUTE_OPENED_EVENT,
+      payload: event as unknown as Record<string, unknown>,
+      status: OutboxStatus.PENDING,
+    }),
+  );
+}
+
+/** BE-25 13-tur (FE-23 §6.5): e’tirozga javob berildi — javob bilan bitta tranzaksiyada outbox’ga. */
+export async function recordInboundDisputeAnswered(
+  manager: EntityManager,
+  event: InboundDisputeAnsweredEvent,
+): Promise<void> {
+  const repo = manager.getRepository(OutboxEvent);
+  await repo.save(
+    repo.create({
+      aggregateType: 'inbound_dispute',
+      aggregateId: event.disputeId,
+      eventType: INBOUND_DISPUTE_ANSWERED_EVENT,
       payload: event as unknown as Record<string, unknown>,
       status: OutboxStatus.PENDING,
     }),

@@ -4,6 +4,7 @@ import {
   AFFILIATE_DOCUMENT_RPC,
   CREATIVE_RPC,
   CreativeType,
+  INBOUND_DISPUTE_RPC,
   RETURN_PHOTO_RPC,
   RpcHttpExceptionFilter,
   UploadFileCommand,
@@ -111,6 +112,25 @@ export class FileServiceController {
   @MessagePattern({ cmd: RETURN_PHOTO_RPC.REMOVE })
   removeReturnPhoto(@Payload() data: { objectKey: string }) {
     return this.privateFiles.removeReturnPhoto(data);
+  }
+
+  /** BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz va javob fayllari (yopiq). */
+  @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.STORE_FILE })
+  storeInboundDisputeFile(
+    @Payload()
+    data: {
+      shipmentId: string;
+      fileName: string;
+      base64: string;
+      deadline: number;
+    },
+  ) {
+    return this.privateFiles.storeInboundDisputeFile(data);
+  }
+
+  @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.REMOVE_FILE })
+  removeInboundDisputeFile(@Payload() data: { objectKey: string }) {
+    return this.privateFiles.removeInboundDisputeFile(data);
   }
 
   @MessagePattern({ cmd: AFFILIATE_DOCUMENT_RPC.REMOVE })
