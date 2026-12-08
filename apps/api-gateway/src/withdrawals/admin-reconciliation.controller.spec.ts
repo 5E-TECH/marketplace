@@ -1,26 +1,44 @@
 import {
   BadRequestException,
   ForbiddenException,
+  Global,
   HttpException,
+  INestApplication,
   Logger,
+  Module,
   ServiceUnavailableException,
   StreamableFile,
+  ValidationPipe,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import type { NextFunction, Request, Response } from 'express';
+import { request } from 'http';
+import { AddressInfo } from 'net';
 import { NEVER, of, throwError } from 'rxjs';
 import {
   AllExceptionsFilter,
   AwaitingItemsQueryDto,
   ELCHI_CHECK_RPC,
   ElchiCheckReason,
+  ErrorCode,
   FINANCE_RECONCILIATION_RPC,
   IDENTITY_USER_NAMES,
   RemittanceExportFormat,
   RemittanceExportPart,
   RemittanceExportQueryDto,
+  RmqClient,
   Role,
 } from '@app/common';
+import {
+  gatewayThrottlerModule,
+  RATE_LIMIT_MESSAGE,
+} from '../rate-limit/gateway-throttler.module';
+import { RateLimitModule } from '../rate-limit/rate-limit.module';
 import {
   AdminReconciliationController,
   RECONCILIATION_TIMEOUT_MESSAGE,
@@ -297,6 +315,128 @@ describe('AdminReconciliationController — kun eksporti (FE-19 §6)', () => {
     const handler = AdminReconciliationController.prototype.exportDay;
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(10);
     expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+  });
+});
+
+/**
+ * G3 (FE-19 review 2): eksport cheklovi haqiqiy HTTP da — app.module dagi kabi gateway throttler moduli (xotira
+ * saqlagichi), global `ThrottlerGuard` va `AllExceptionsFilter`. 11-so‘rov daqiqa ichida — 429: matn o‘zbekcha
+ * (kutubxona sukuti «ThrottlerException: Too Many Requests» emas — frontend server matnini ko‘rsatadi), errorCode
+ * RATE_LIMITED, `Retry-After`; moliya va auditga bormaydi.
+ */
+describe('AdminReconciliationController — eksport cheklovi HTTP da (G3)', () => {
+  const financeSend = jest.fn();
+  const identitySend = jest.fn();
+  const file = {
+    fileName: 'sverka_2027-01-13.csv',
+    contentType: 'text/csv; charset=utf-8',
+    base64: Buffer.from('\uFEFFKunlik sverka;13.01.2027\r\n', 'utf8').toString(
+      'base64',
+    ),
+    rows: 0,
+  };
+  let app: INestApplication;
+  let port: number;
+
+  beforeAll(async () => {
+    @Global()
+    @Module({
+      providers: [
+        {
+          provide: ConfigService,
+          // RATE_LIMIT_* — sukut (300 / 60 s), REDIS_URL yo‘q — xotira saqlagichi
+          useValue: { get: (_key: string, fallback?: unknown) => fallback },
+        },
+      ],
+      exports: [ConfigService],
+    })
+    class TestConfigModule {}
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [TestConfigModule, RateLimitModule, gatewayThrottlerModule()],
+      controllers: [AdminReconciliationController],
+      providers: [
+        { provide: RmqClient.FINANCE, useValue: { send: financeSend } },
+        { provide: RmqClient.IDENTITY, useValue: { send: identitySend } },
+        { provide: APP_GUARD, useClass: ThrottlerGuard },
+      ],
+    }).compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    // JwtAuthGuard o‘rnida: kirgan foydalanuvchi (rol tekshiruvi bu testda emas)
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      (req as Request & { user: unknown }).user = {
+        sub: '6',
+        role: Role.FINANCE,
+      };
+      next();
+    });
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: true,
+      }),
+    );
+    app.useGlobalFilters(new AllExceptionsFilter());
+    await app.listen(0, '127.0.0.1');
+    port = (app.getHttpServer().address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  // `agent: false` — keep-alive ulanish qolmasin (ilova yopilgach jest jarayoni toza chiqadi).
+  const exportCall = (): Promise<{
+    status: number;
+    retryAfter: string | undefined;
+    body: string;
+  }> =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/api/v1/admin/finance/reconciliation/days/2027-01-13/export?format=csv&parts=items',
+          agent: false,
+          headers: { 'x-requested-with': 'XMLHttpRequest' },
+        },
+        (res) => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk: string) => (body += chunk));
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode!,
+              retryAfter: res.headers['retry-after'] as string | undefined,
+              body,
+            }),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
+
+  it('11-eksport daqiqa ichida — 429, o‘zbekcha matn, RATE_LIMITED, Retry-After; moliya va audit chaqirilmaydi', async () => {
+    financeSend.mockImplementation(() => of(file));
+    identitySend.mockImplementation(() => of(undefined));
+    for (let k = 0; k < 10; k++) expect((await exportCall()).status).toBe(200);
+    expect(financeSend).toHaveBeenCalledTimes(10);
+    expect(identitySend).toHaveBeenCalledTimes(10);
+
+    const blocked = await exportCall();
+    expect(blocked.status).toBe(429);
+    expect(JSON.parse(blocked.body)).toEqual({
+      statusCode: 429,
+      message: 'Juda ko‘p so‘rov — birozdan so‘ng qayta urinib ko‘ring',
+      errorCode: ErrorCode.RATE_LIMITED,
+    });
+    expect(RATE_LIMIT_MESSAGE).toBe(JSON.parse(blocked.body).message);
+    expect(Number(blocked.retryAfter)).toBeGreaterThan(0);
+    expect(Number(blocked.retryAfter)).toBeLessThanOrEqual(60);
+    expect(financeSend).toHaveBeenCalledTimes(10);
+    expect(identitySend).toHaveBeenCalledTimes(10);
   });
 });
 

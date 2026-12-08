@@ -40,7 +40,11 @@ import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
 import {
   EXPORT_BUSY_MESSAGE,
+  EXPORT_READ_BUDGET_MS,
+  EXPORT_RENDER_ABORT_MS,
   EXPORT_RENDER_DEADLINE_MS,
+  PDF_COMMENT_MAX,
+  pdfText,
   RemittanceExportService,
 } from './remittance-export.service';
 import {
@@ -1443,6 +1447,40 @@ describePostgres(
         ).rejects.toBeInstanceOf(BadRequestException);
       });
 
+      it('G6: 2000-yildan oldingi kun (0000-01-01 ham) — 400 «YYYY-MM-DD sana kerak», bazaga bormaydi; 2000-01-01 — o‘tadi', async () => {
+        // avval 0000-01-01 validDay dan o‘tib, PostgreSQL da 22008 bo‘lardi — gateway’da 500 «Ichki xato»
+        const bad = (field: string) => ({
+          status: 400,
+          message: `${field}: YYYY-MM-DD sana kerak`,
+        });
+        const tx = jest.spyOn(ds, 'transaction');
+        for (const day of ['0000-01-01', '1999-12-31']) {
+          await expect(
+            remittances.days({ from: day, to: day }),
+          ).rejects.toMatchObject(bad('from'));
+          await expect(
+            remittances.days({ from: '2027-01-13', to: day }),
+          ).rejects.toMatchObject(bad('to'));
+          await expect(
+            remittances.awaiting({ from: day, to: day }),
+          ).rejects.toMatchObject(bad('from'));
+          await expect(
+            remittances.items({ query: { day } }),
+          ).rejects.toMatchObject(bad('day'));
+          await expect(
+            remittances.awaitingItems({ query: { day } }),
+          ).rejects.toMatchObject(bad('day'));
+        }
+        expect(tx).not.toHaveBeenCalled();
+        // chegara: 2000-01-01 — to‘g‘ri kun (ma’lumot yo‘q)
+        await expect(
+          remittances.days({ from: '2000-01-01', to: '2000-01-01' }),
+        ).resolves.toEqual([]);
+        await expect(
+          remittances.awaitingItems({ query: { day: '2000-01-01' } }),
+        ).resolves.toMatchObject({ items: [], total: 0 });
+      });
+
       it('R8: o‘qish tranzaksiyada 8 s chegarasi bilan; vaqt tugasa — 503', async () => {
         // F3: chegara endi so‘rovga (statementga — qolgan vaqt); soat to‘xtatilsa birinchi statementga butun 8 s
         expect(
@@ -2097,6 +2135,20 @@ describePostgres(
             );
         });
 
+        it('G6: 0000-01-01 (va 2000-yildan oldingi kun) — 400 «YYYY-MM-DD sana kerak»; PDF semafori olinmaydi, bazaga bormaydi', async () => {
+          const tx = jest.spyOn(ds, 'transaction');
+          for (const day of ['0000-01-01', '1999-12-31'])
+            for (const format of ['pdf', 'csv'])
+              await expect(run(day, format)).rejects.toMatchObject({
+                status: 400,
+                message: 'day: YYYY-MM-DD sana kerak',
+              });
+          expect(tx).not.toHaveBeenCalled();
+          await expect(run('2027-01-14', 'pdf')).resolves.toMatchObject({
+            rows: 2,
+          });
+        });
+
         it('PDF: A4 albom, Unicode shrift, sarlavha, qatorlar, har betda pastki yozuv; izohdagi telefon yashirin', async () => {
           const file = await run('2027-01-14', 'pdf');
           expect(file).toMatchObject({
@@ -2390,7 +2442,9 @@ describePostgres(
           ]);
         });
 
-        it('F3: so‘rov boshidan 9 s dan oshgan bo‘lsa fayl yozilmaydi — 503 RECONCILIATION_TIMEOUT; PDF semafori bo‘shaydi', async () => {
+        // G5: chegara 9 000 → 8 000 ms (fayl yozishga 2 s zaxira) — kutilgan qiymatlar ataylab o‘zgardi; soat yozish
+        // paytida ham o‘qiladi (pastki yozuvda), shuning uchun chaqiruvlar soni 6 → 7.
+        it('F3, G5: so‘rov boshidan 8 s dan oshgan bo‘lsa fayl yozish boshlanmaydi — 503 RECONCILIATION_TIMEOUT; PDF semafori bo‘shaydi', async () => {
           const pdfRender = jest.spyOn(
             RemittanceExportService.prototype as never,
             'pdf' as never,
@@ -2403,10 +2457,10 @@ describePostgres(
             RemittanceExportService.prototype as never,
             'clockMs' as never,
           );
-          // boshlanish 1 000; o‘qish va ism so‘rovidan keyin 10 001 — 9 001 ms o‘tdi (gateway 10 s da voz kechadi)
+          // boshlanish 1 000; o‘qish va ism so‘rovidan keyin 9 001 — 8 001 ms o‘tdi (yozishga 2 s zaxira qolmadi)
           clockMs
             .mockReturnValueOnce(1_000 as never)
-            .mockReturnValueOnce(10_001 as never);
+            .mockReturnValueOnce(9_001 as never);
           const late = await failure(run('2027-01-13', 'pdf'));
           expect(late).toBeInstanceOf(ServiceUnavailableException);
           expect(late.getResponse()).toEqual({
@@ -2416,22 +2470,191 @@ describePostgres(
           expect(pdfRender).not.toHaveBeenCalled();
           clockMs
             .mockReturnValueOnce(1_000 as never)
-            .mockReturnValueOnce(10_001 as never);
+            .mockReturnValueOnce(9_001 as never);
           await expect(run('2027-01-13', 'csv')).rejects.toThrow(
             readTimeoutError(),
           );
           expect(csvRender).not.toHaveBeenCalled();
-          // aynan 9 000 ms — hali yoziladi; semafor bo‘shagan (oldingi PDF xato bilan tugagan)
+          // aynan 8 000 ms — hali yoziladi (yozish paytida ham 8 000); semafor bo‘shagan (oldingi PDF xato bilan tugagan)
           clockMs
             .mockReturnValueOnce(1_000 as never)
-            .mockReturnValueOnce(10_000 as never);
+            .mockReturnValue(9_000 as never);
           await expect(run('2027-01-13', 'pdf')).resolves.toMatchObject({
             contentType: 'application/pdf',
             rows: 2,
           });
           expect(pdfRender).toHaveBeenCalledTimes(1);
-          expect(clockMs).toHaveBeenCalledTimes(6);
-          expect(EXPORT_RENDER_DEADLINE_MS).toBe(9_000);
+          // 2 + 2 + 3 (boshlanish, yozishdan oldin, 1 betning pastki yozuvi)
+          expect(clockMs).toHaveBeenCalledTimes(7);
+          expect(EXPORT_RENDER_DEADLINE_MS).toBe(8_000);
+        });
+
+        it('G5: eksport o‘qishi kichikroq muddat bilan (7 s) — fayl yozishga vaqt qoladi; taxta o‘qishlari 8 s da qoladi', async () => {
+          expect(EXPORT_READ_BUDGET_MS).toBe(7_000);
+          const read = jest.spyOn(remittances, 'read');
+          await run('2027-01-13', 'csv');
+          expect(read).toHaveBeenCalledTimes(1);
+          expect((read.mock.calls[0] as unknown[])[1]).toEqual({
+            budgetMs: 7_000,
+          });
+          // o‘qish boshida 0, keyin 6 960: eksportga 40 ms qoldi (< 50) — statement yuborilmaydi, 503
+          let calls = 0;
+          const tick = jest
+            .spyOn(RemittanceService.prototype as never, 'clockMs' as never)
+            .mockImplementation((() => (++calls === 1 ? 0 : 6_960)) as never);
+          const rows = jest.spyOn(
+            RemittanceExportService.prototype as never,
+            'rowsOf' as never,
+          );
+          const failed = await failure(run('2027-01-13', 'pdf'));
+          expect(failed.getStatus()).toBe(503);
+          expect(failed.getResponse()).toEqual({
+            message: readTimeoutError().message,
+            errorCode: ErrorCode.RECONCILIATION_TIMEOUT,
+          });
+          expect(calls).toBe(2); // muddat hisobi va birinchi statement (yuborilmadi)
+          expect(rows).not.toHaveBeenCalled();
+          // o‘sha soat bilan taxta o‘qishi (8 s) o‘tadi — 1 040 ms qoladi
+          calls = 0;
+          expect(
+            (await remittances.days({ from: '2027-01-13', to: '2027-01-13' }))
+              .length,
+          ).toBe(1);
+          // semafor bo‘shagan
+          tick.mockRestore();
+          rows.mockRestore();
+          await expect(run('2027-01-13', 'pdf')).resolves.toMatchObject({
+            rows: 2,
+          });
+        });
+
+        it('G5: PDF izohi bir qatorga yig‘iladi va 300 belgigacha qisqartiriladi (telefon yashirilgandan keyin) — 1 000 farq × 999 belgili ko‘p qatorli izoh: betlar chegarali; CSV da izoh to‘liq', async () => {
+          const comment = `Tel +998 90 123 45 67\n${'a\n'.repeat(488)}b`;
+          expect(comment).toHaveLength(999);
+          const [b] = (
+            await remittances.items({ query: { day: '2027-01-14' } })
+          ).items;
+          const many = Array.from({ length: 1000 }, (_, k) => ({
+            ...b,
+            orderNumber: `L-${k}`,
+            state: RemittanceViewState.RESOLVED,
+            resolution: {
+              comment,
+              by: '17',
+              at: new Date('2027-01-15T10:38:00Z'),
+            },
+          }));
+          jest
+            .spyOn(
+              RemittanceExportService.prototype as never,
+              'rowsOf' as never,
+            )
+            .mockResolvedValue(many as never);
+          const file = await run('2027-01-14', 'pdf', 'diffs');
+          const pdf = Buffer.from(file.base64, 'base64');
+          const { text: body, pages } = inspectPdf(pdf);
+          // avval: har izoh 500 qator — 10 000+ bet (o‘lchov: 10 225 bet, ~1,3 GB); endi farq ≤ 3 qator (62 bet)
+          expect(pages.length).toBeLessThanOrEqual(70);
+          expect(body).toContain('L-999 |');
+          expect(body.match(/Izoh: Tel \*\*\* a a a/g)).toHaveLength(1000);
+          expect(body.match(/…/g)).toHaveLength(1000);
+          expect(body).not.toMatch(/\+998|123 45 67/);
+          // qisqartirish: bir qator, jami 300 belgi «…» bilan; surrogat juft buzilmaydi
+          const flat = pdfText(
+            `Tel ***\n${'a\n'.repeat(488)}b`,
+            PDF_COMMENT_MAX,
+          );
+          expect(flat).toHaveLength(300);
+          expect(flat).toMatch(/^Tel \*\*\* a a a .* a…$/);
+          expect(pdfText(`${'a'.repeat(298)}\u{1F600}b`, 300)).toBe(
+            `${'a'.repeat(298)}…`,
+          );
+          expect(pdfText('  qisqa\n\tizoh  ', 300)).toBe('qisqa izoh');
+          // CSV — izoh to‘liq (telefon yashirilgan), qo‘shtirnoqda
+          const csv = text(await run('2027-01-14', 'csv', 'diffs'));
+          expect(csv).toContain(
+            `;"Tel ***\n${'a\n'.repeat(488)}b";Gulnora S.;`,
+          );
+          expect(csv).not.toMatch(/\+998|123 45 67/);
+        });
+
+        it('G5: yozish paytida muddat o‘tsa (so‘rov boshidan 9 500 ms dan keyin) — 503 RECONCILIATION_TIMEOUT; semafor bo‘shaydi, keyingi PDF tayyorlanadi', async () => {
+          expect(EXPORT_RENDER_ABORT_MS).toBe(9_500);
+          const timeout = {
+            message: readTimeoutError().message,
+            errorCode: ErrorCode.RECONCILIATION_TIMEOUT,
+          };
+          const pdfRender = jest.spyOn(
+            RemittanceExportService.prototype as never,
+            'pdf' as never,
+          );
+          const clockMs = jest.spyOn(
+            RemittanceExportService.prototype as never,
+            'clockMs' as never,
+          );
+          // boshlanish 0, yozishdan oldin 1 000 (o‘tadi), yozish paytida 9 501 — pastki yozuvda to‘xtaydi
+          clockMs
+            .mockReturnValueOnce(0 as never)
+            .mockReturnValueOnce(1_000 as never)
+            .mockReturnValue(9_501 as never);
+          const footer = await failure(run('2027-01-14', 'pdf'));
+          expect(footer.getStatus()).toBe(503);
+          expect(footer.getResponse()).toEqual(timeout);
+          expect(pdfRender).toHaveBeenCalledTimes(1); // yozish boshlangan edi
+          expect(clockMs).toHaveBeenCalledTimes(3);
+          // semafor bo‘shagan — keyingi PDF (haqiqiy soat) tayyorlanadi
+          clockMs.mockRestore();
+          await expect(run('2027-01-14', 'pdf')).resolves.toMatchObject({
+            contentType: 'application/pdf',
+            rows: 2,
+          });
+
+          // 1 000 qator: har 200 qatorda (navbatdan keyin) tekshiriladi — 200-qatorda to‘xtaydi (PDF ham, CSV ham)
+          const [b] = (
+            await remittances.items({ query: { day: '2027-01-14' } })
+          ).items;
+          const many = Array.from({ length: 1000 }, (_, k) => ({
+            ...b,
+            orderNumber: `L-${k}`,
+          }));
+          jest
+            .spyOn(
+              RemittanceExportService.prototype as never,
+              'rowsOf' as never,
+            )
+            .mockResolvedValue(many as never);
+          const days = remittances.daysIn.bind(remittances);
+          jest
+            .spyOn(remittances, 'daysIn')
+            .mockImplementation(async (...args) =>
+              (await days(...args)).map((d) => ({ ...d, orders: 1000 })),
+            );
+          for (const format of ['pdf', 'csv']) {
+            const tick = jest
+              .spyOn(
+                RemittanceExportService.prototype as never,
+                'clockMs' as never,
+              )
+              .mockReturnValueOnce(0 as never)
+              .mockReturnValueOnce(1_000 as never)
+              .mockReturnValue(9_501 as never);
+            const rowsLate = await failure(run('2027-01-14', format, 'items'));
+            expect(rowsLate.getResponse()).toEqual(timeout);
+            expect(tick).toHaveBeenCalledTimes(3); // boshlanish, yozishdan oldin, 200-qator
+            tick.mockRestore();
+          }
+          // aynan 9 500 ms — to‘xtamaydi (chegara «dan keyin»)
+          jest
+            .spyOn(
+              RemittanceExportService.prototype as never,
+              'clockMs' as never,
+            )
+            .mockReturnValueOnce(0 as never)
+            .mockReturnValueOnce(1_000 as never)
+            .mockReturnValue(9_500 as never);
+          await expect(
+            run('2027-01-14', 'pdf', 'items'),
+          ).resolves.toMatchObject({ rows: 1000 });
         });
 
         it('F4: o‘qish muddati tugadi (57014 ham, muddat ham, eksportda ham) — 503 RECONCILIATION_TIMEOUT; kod RMQ orqali gateway’ga yetadi; PDF semafori bo‘shaydi', async () => {

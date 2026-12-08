@@ -40,13 +40,21 @@ export const READ_BUDGET_MS = 8_000;
 /** F3: muddatgacha shundan kam (ms) qolgan bo‘lsa keyingi statement boshlanmaydi — darhol 503. */
 export const READ_MIN_STATEMENT_MS = 50;
 
+/**
+ * G6 (FE-19 review 2): sverka kunlarining quyi chegarasi. Undan oldingi kun — 400: PostgreSQL da 0-yil yo‘q
+ * (`'0000-01-01'::date` — 22008, foydalanuvchiga 500 «Ichki xato» borardi), tizimda 2000-yildan oldingi ma’lumot
+ * ham yo‘q.
+ */
+export const MIN_DAY = '2000-01-01';
+
 export function validDay(value: unknown, field: string): string {
   const s = String(value ?? '');
   const d = new Date(`${s}T00:00:00Z`);
   if (
     !DAY.test(s) ||
     Number.isNaN(d.getTime()) ||
-    d.toISOString().slice(0, 10) !== s
+    d.toISOString().slice(0, 10) !== s ||
+    s < MIN_DAY
   )
     throw new BadRequestException(`${field}: YYYY-MM-DD sana kerak`);
   return s;
@@ -632,9 +640,15 @@ export class RemittanceService {
    * Bitta o‘qish so‘rovi — bitta snapshot va bitta muddat (`readWithTimeout`, F3): `work` dagi hamma statementlar
    * (`*In` variantlari) shu tranzaksiyada va umumiy muddatning qolganida. Eksport kun turi, kun jami va qatorlarni
    * shu bitta chaqiruvda o‘qiydi.
+   * G5: `budgetMs` — umumiy muddat (default `READ_BUDGET_MS`); eksport kichikroq beradi — gateway 10 s ichida fayl
+   * yozishga ham vaqt qolsin.
    */
-  read<T>(work: (q: ReadQuery) => Promise<T>): Promise<T> {
+  read<T>(
+    work: (q: ReadQuery) => Promise<T>,
+    options: Pick<ReadOptions, 'budgetMs'> = {},
+  ): Promise<T> {
     return readWithTimeout(this.dataSource, work, {
+      budgetMs: options.budgetMs,
       clock: () => this.clockMs(),
     });
   }

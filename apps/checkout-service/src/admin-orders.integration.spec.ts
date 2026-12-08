@@ -974,4 +974,22 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
       ).lines.map((l) => l.split(';')[0]),
     ).toEqual([`L-${a}`]);
   });
+
+  it("CSV (G4): ajratgichi vergul bo‘lgan Excel’da ham — ismdagi verguldan keyingi formula oldiga «'», oddiy vergul o‘zgarmaydi", async () => {
+    const a = await addOrder({ buyerName: 'Ali,=WEBSERVICE(A1), Vali' });
+    const b = await addOrder({ buyerName: 'Aziza, Toshkent' });
+    const chunk = await service().exportChunk({
+      filters: {} as never,
+      columns: [OrderExportColumn.ORDER, OrderExportColumn.CUSTOMER],
+      until: NOW.toISOString(),
+      afterId: null,
+    });
+    expect(chunk.lines.slice(1)).toEqual([
+      `L-${b};${8000 + seq};14.01.2027 14:14;Aziza, Toshkent;Toshkent shahri`,
+      `L-${a};${8000 + seq - 1};14.01.2027 14:14;Ali,'=WEBSERVICE(A1), Vali;Toshkent shahri`,
+    ]);
+    // vergul bilan bo‘linganda ham hech bir maydon formula bilan boshlanmaydi
+    for (const field of chunk.lines.join('\r\n').split(/[,;\r\n]/))
+      expect(field.replace(/^[ \t"]*/, '')).not.toMatch(/^[=+\-@]/);
+  });
 });

@@ -11,6 +11,7 @@ import {
   CallEndReason,
   CallStatus,
   CheckoutDeliveryDestination,
+  csvCell,
   FraudActionType,
   LeadErrorCode,
   LeadExportColumn,
@@ -45,7 +46,6 @@ import { LeadSupervisorService } from './lead-supervisor.service';
 import { CallService } from './telephony/call.service';
 import { TelephonyProvider } from './telephony/telephony.provider';
 import { UserNamesClient } from './user-names.client';
-import { csvCell } from './variant-report.service';
 
 const url = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = url ? describe : describe.skip;
@@ -1252,8 +1252,9 @@ describeWithPostgres('BE-25 (FE-26): admin lidlari PostgreSQL da', () => {
         })
       ).lines,
     ).toEqual(['Lid', `L-${b.id}`]);
-    // ajratgichi vergul bo‘lgan Excel’da ham formula ochilmaydi
-    expect(csvCell('Ali,=1+1')).toBe('"Ali,=1+1"');
+    // ajratgichi vergul bo‘lgan Excel’da ham formula ochilmaydi (G4: umumiy `csvCell` — verguldan keyingi bo‘lak
+    // boshida «'»; avvalgi qo‘shtirnoq faqat birinchi ustunda ishlardi)
+    expect(csvCell('Ali,=1+1')).toBe("Ali,'=1+1");
     expect(csvCell('Ali, Vali')).toBe('Ali, Vali');
     // keyingi bo‘lak sarlavhasiz
     expect(

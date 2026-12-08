@@ -40,11 +40,21 @@ export const EXPORT_MAX_ROWS: Readonly<Record<RemittanceExportFormat, number>> =
     [RemittanceExportFormat.PDF]: 1_000,
   };
 /**
- * F3: so‘rov boshidan shuncha ms o‘tgan bo‘lsa fayl yozilmaydi — 503 (o‘qish muddati xatosi). Gateway 10 s da
- * javob bermay qo‘yadi (`RPC_TIMEOUT_MS`): undan keyin tayyorlangan faylni hech kim olmaydi, PDF semafori esa band
- * turardi.
+ * G5 (FE-19 review 2): eksportning o‘qish muddati (kun turi, kun jami, qatorlar; `remittances.read`). Taxtadagi
+ * 8 s dan kichik — gateway 10 s ichida (`RPC_TIMEOUT_MS`) ism so‘rovi (≤ 1,5 s) va fayl yozishga vaqt qolsin.
  */
-export const EXPORT_RENDER_DEADLINE_MS = 9_000;
+export const EXPORT_READ_BUDGET_MS = 7_000;
+/**
+ * F3, G5: so‘rov boshidan shuncha ms o‘tgan bo‘lsa fayl yozish boshlanmaydi — 503 (o‘qish muddati xatosi). Gateway
+ * 10 s da javob bermay qo‘yadi: undan keyin tayyorlangan faylni hech kim olmaydi, PDF semafori esa band turardi;
+ * 2 s — fayl yozish uchun zaxira.
+ */
+export const EXPORT_RENDER_DEADLINE_MS = 8_000;
+/**
+ * G5: fayl yozilayotganda (har `YIELD_EVERY` qatorda va PDF ning har betiga pastki yozuvda) so‘rov boshidan shuncha
+ * ms o‘tgan bo‘lsa — to‘xtatiladi, 503; PDF semafori `finally` da bo‘shaydi.
+ */
+export const EXPORT_RENDER_ABORT_MS = 9_500;
 /** PDF semafori band (R7, F4): 409 — `sendRpc` 4xx xabarini o‘zgartirmay o‘tkazadi, frontend uni ko‘rsatadi. */
 export const EXPORT_BUSY_MESSAGE =
   'Eksport band — boshqa PDF tayyorlanmoqda, birozdan so‘ng urinib ko‘ring';
@@ -56,6 +66,14 @@ const PARTS_MESSAGE = 'parts: items, totals yoki diffs (kamida bittasi)';
 /** Izohdagi telefon raqamiga o‘xshash ketma-ketlik (R7): «+998 90 123 45 67» → «***». */
 const PHONE_LIKE = /\+?\d[\d\s()-]{7,}\d/g;
 const PDF_PRODUCT_MAX = 40;
+/**
+ * G5: PDF dagi izoh (belgi, «…» bilan). Izoh 1 000 belgigacha va qator ko‘chishlari bilan keladi — bir qatordan
+ * PDF da yuzlab qator (1 000 farqda 10 000+ bet, ~1,3 GB) chiqmasin. CSV da izoh to‘liq qoladi.
+ */
+export const PDF_COMMENT_MAX = 300;
+/** G5: PDF dagi trek (Elchi, VARCHAR(64)) va yopgan xodim nomi (identity) — ular ham tashqi matn. */
+const PDF_SHIPMENT_MAX = 64;
+const PDF_STAFF_MAX = 60;
 
 const ITEM_HEADER = [
   'Buyurtma',
@@ -212,6 +230,20 @@ function reason(i: RemittanceItemDto): string {
 /** Izoh — xodim matni: unda mijoz yoki kuryer telefoni bo‘lishi mumkin, fayl tizimdan tashqariga chiqadi (R7). */
 const maskPhones = (text: string) => text.replace(PHONE_LIKE, '***');
 
+/**
+ * PDF matn katagi (G5): bo‘sh joylar va qator ko‘chishlari bitta bo‘sh joyga, `max` belgidan uzuni — «…» bilan
+ * (jami `max`), surrogat juft buzilmaydi. Telefon yashirish (`maskPhones`) — bundan OLDIN: qisqartirish raqamni
+ * ochib qo‘ymaydi.
+ */
+export function pdfText(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  return `${flat
+    .slice(0, max - 1)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trimEnd()}…`;
+}
+
 /** Kun holati FE tartibida (`dayChip`): kechikkan > farq bor > qisman > kutilmoqda > hal qilindi > mos. */
 function dayState(info: ExportDay): string {
   if (info.kind === 'none') return 'Ma’lumot yo‘q';
@@ -306,25 +338,33 @@ function totals(info: ExportDay): Array<[string, Money[]]> {
   ];
 }
 
-/** Hodisalar sikliga navbat: har `YIELD_EVERY` qatorda bir marta. */
-function pacer(): () => Promise<void> {
+/**
+ * Hodisalar sikliga navbat: har `YIELD_EVERY` qatorda bir marta; navbatdan keyin muddat tekshiriladi (`overdue`,
+ * G5 — muddat o‘tgan bo‘lsa xato tashlaydi).
+ */
+function pacer(overdue: () => void): () => Promise<void> {
   let n = 0;
   return async () => {
-    if (++n % YIELD_EVERY === 0)
+    if (++n % YIELD_EVERY === 0) {
       await new Promise<void>((resolve) => setImmediate(resolve));
+      overdue();
+    }
   };
 }
 
 /**
  * Har betga pastki yozuv (hujjat yopilishidan oldin; `bufferPages: true`). Pastki hoshiyaga yoziladi — yangi bet
- * qo‘shilmaydi (inventory `pdf-text.ts` dagi `pageFooters` kabi).
+ * qo‘shilmaydi (inventory `pdf-text.ts` dagi `pageFooters` kabi). Sinxron sikl — har betda muddat tekshiriladi
+ * (`overdue`, G5).
  */
 function pageFooters(
   doc: PDFKit.PDFDocument,
   line: (page: number, count: number) => string,
+  overdue: () => void,
 ): void {
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
+    overdue();
     doc.switchToPage(i);
     const bottom = doc.page.margins.bottom;
     doc.page.margins.bottom = 0;
@@ -384,7 +424,10 @@ export class RemittanceExportService {
     return EXPORT_MAX_ROWS[format];
   }
 
-  /** So‘rov muddati soati (monoton ms; testlarda almashtiriladi) — `EXPORT_RENDER_DEADLINE_MS` shundan (F3). */
+  /**
+   * So‘rov muddati soati (monoton ms; testlarda almashtiriladi) — `EXPORT_RENDER_DEADLINE_MS` (F3) va
+   * `EXPORT_RENDER_ABORT_MS` (G5) shundan.
+   */
   protected clockMs(): number {
     return performance.now();
   }
@@ -412,12 +455,18 @@ export class RemittanceExportService {
     }
     try {
       const data = await this.collect(day, today, at, format, parts);
-      // Gateway allaqachon javob bermay qo‘ygan bo‘lsa (o‘qish + ism so‘rovi uzoq davom etdi) — fayl yozilmaydi.
+      // Fayl yozishga vaqt qolmagan (o‘qish + ism so‘rovi uzoq davom etdi) — yozilmaydi: gateway undan oldin
+      // javob bermay qo‘yardi (G5: 2 s zaxira).
       if (this.clockMs() - started > EXPORT_RENDER_DEADLINE_MS)
         throw readTimeoutError();
+      // G5: yozish paytida ham — muddat o‘tsa to‘xtatiladi (503), semafor `finally` da bo‘shaydi.
+      const overdue = () => {
+        if (this.clockMs() - started > EXPORT_RENDER_ABORT_MS)
+          throw readTimeoutError();
+      };
       const file = pdf
-        ? await this.pdf(data)
-        : Buffer.from(await this.csv(data), 'utf8');
+        ? await this.pdf(data, overdue)
+        : Buffer.from(await this.csv(data, overdue), 'utf8');
       return {
         fileName: `sverka_${day}.${format}`,
         contentType: pdf ? 'application/pdf' : 'text/csv; charset=utf-8',
@@ -446,22 +495,25 @@ export class RemittanceExportService {
         }`,
       );
     // F3: kun turi, kun jami va qatorlar — bitta o‘qishda (bitta snapshot, bitta muddat): oraliqda kelgan o‘tkazma
-    // kun turini o‘zgartirib, jami va qatorlarni bir-biriga zid qilolmaydi.
+    // kun turini o‘zgartirib, jami va qatorlarni bir-biriga zid qilolmaydi. G5: muddat — `EXPORT_READ_BUDGET_MS`.
     const { info, fetched } = await this.remittances.read<{
       info: ExportDay;
       fetched: RemittanceItemDto[];
-    }>(async (q) => {
-      const info = await this.dayOf(q, day, today);
-      if (info.kind === 'none' || !(wantItems || wantDiffs))
-        return { info, fetched: [] };
-      if (wantItems && info.day.orders > max) throw tooBig();
-      // COUNT + o‘qish o‘rniga `LIMIT max+1` (R7); faqat farqlar so‘ralsa — faqat farqli qatorlar o‘qiladi.
-      const fetched = await this.rowsOf(q, info.kind, day, today, {
-        diffsOnly: !wantItems,
-        limit: max + 1,
-      });
-      return { info, fetched };
-    });
+    }>(
+      async (q) => {
+        const info = await this.dayOf(q, day, today);
+        if (info.kind === 'none' || !(wantItems || wantDiffs))
+          return { info, fetched: [] };
+        if (wantItems && info.day.orders > max) throw tooBig();
+        // COUNT + o‘qish o‘rniga `LIMIT max+1` (R7); faqat farqlar so‘ralsa — faqat farqli qatorlar o‘qiladi.
+        const fetched = await this.rowsOf(q, info.kind, day, today, {
+          diffsOnly: !wantItems,
+          limit: max + 1,
+        });
+        return { info, fetched };
+      },
+      { budgetMs: EXPORT_READ_BUDGET_MS },
+    );
     const rows = info.kind === 'none' ? 0 : info.day.orders;
     let items: RemittanceItemDto[] = [];
     let diffs: RemittanceItemDto[] = [];
@@ -536,9 +588,9 @@ export class RemittanceExportService {
     return rows.map(toItem);
   }
 
-  private async csv(data: ExportData): Promise<string> {
+  private async csv(data: ExportData, overdue: () => void): Promise<string> {
     const lines: string[] = [];
-    const pause = pacer();
+    const pause = pacer(overdue);
     const section = (title: string, header: string[]) =>
       lines.push('', csvCell(title), header.map(csvCell).join(';'));
     for (const [key, value] of preamble(data))
@@ -601,7 +653,7 @@ export class RemittanceExportService {
     return `\uFEFF${lines.join('\r\n')}\r\n`;
   }
 
-  private async pdf(data: ExportData): Promise<Buffer> {
+  private async pdf(data: ExportData, overdue: () => void): Promise<Buffer> {
     const doc = registerPdfFonts(
       new PDFDocument({
         size: 'A4',
@@ -616,7 +668,7 @@ export class RemittanceExportService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
     });
-    const pause = pacer();
+    const pause = pacer(overdue);
     const line = (cells: string[]) => doc.text(cells.join(' | '));
     const section = (title: string, header: string[]) => {
       doc.moveDown().font(PDF_FONT.bold).fontSize(10).text(title);
@@ -638,13 +690,10 @@ export class RemittanceExportService {
       section('Posilkalar', PDF_ITEM_HEADER);
       if (!data.items.length) nothing();
       for (const i of data.items) {
-        const product = i.productName ?? '';
         line([
           i.orderNumber ?? i.orderId,
-          i.shipmentId ?? '—',
-          (product.length > PDF_PRODUCT_MAX
-            ? `${product.slice(0, PDF_PRODUCT_MAX - 1)}…`
-            : product) || '—',
+          pdfText(i.shipmentId ?? '', PDF_SHIPMENT_MAX) || '—',
+          pdfText(i.productName ?? '', PDF_PRODUCT_MAX) || '—',
           fmt(i.collectedFromCustomer),
           fmt(i.elchiFee),
           fmt(i.refusalFee),
@@ -667,17 +716,20 @@ export class RemittanceExportService {
       for (const i of data.diffs) {
         line([
           i.orderNumber ?? i.orderId,
-          i.shipmentId ?? '—',
+          pdfText(i.shipmentId ?? '', PDF_SHIPMENT_MAX) || '—',
           diffState(i),
           reason(i),
           fmt(transfer(i)),
           fmt(expected(i)),
           fmt(i.diff),
         ]);
+        // G5: izoh bir qatorga yig‘iladi va qisqartiriladi (telefon yashirilgandan keyin); CSV da — to‘liq.
         if (i.resolution)
           doc.text(
-            `Izoh: ${maskPhones(i.resolution.comment)} — ${
-              i.resolution.by ? data.staff(i.resolution.by) : '—'
+            `Izoh: ${pdfText(maskPhones(i.resolution.comment), PDF_COMMENT_MAX)} — ${
+              (i.resolution.by &&
+                pdfText(data.staff(i.resolution.by), PDF_STAFF_MAX)) ||
+              '—'
             }, ${stamp(i.resolution.at)}`,
             { indent: 12 },
           );
@@ -688,6 +740,7 @@ export class RemittanceExportService {
       doc,
       (page, count) =>
         `Kunlik sverka ${dmy(data.day)} · sahifa ${page}/${count}`,
+      overdue,
     );
     doc.end();
     return done;
