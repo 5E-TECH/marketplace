@@ -46,6 +46,7 @@ import {
 import {
   lateCandidatesSql,
   lateSql,
+  ReadQuery,
   readTimeoutError,
   readWithTimeout,
   RemittanceService,
@@ -1642,6 +1643,138 @@ describePostgres(
           expect(sum).toEqual({ count, amount });
           expect(await remittances.late(today)).toEqual(sum);
         }
+      });
+
+      /**
+       * G1 (FE-19 review 2): katta hajmda kvadratik rejalar yo‘q. Rejalovchi CTE ustidagi DISTINCT ON / GROUP BY ni
+       * 200 → 1 qator deb baholab, U qatorlari uchun `r` ni qayta-qayta o‘qirdi (/awaiting 31 kun ≈ 17 s, /days 366
+       * kun ≈ 34 s). Tuzilma tekshiriladi (vaqt emas): CTE skaneri yo‘q, /awaiting `r` ni umuman hisoblamaydi, U
+       * qatorlari o‘tkazma kunlarining kichik to‘plami bilan (bir marta hisoblangan InitPlan) solishtiriladi.
+       */
+      it('G1: /days va /awaiting rejasi — CTE skaneri yo‘q, /awaiting `r` siz, U qatorlari bir marta hisoblangan kun to‘plami bilan', async () => {
+        type PlanNode = Record<string, unknown> & { Plans?: PlanNode[] };
+        const statements: Array<{ sql: string; params?: unknown[] }> = [];
+        const record: ReadQuery = async (sql, params) => {
+          statements.push({ sql, params });
+          return [] as never;
+        };
+        const range = { from: '2027-01-13', to: '2027-01-16' };
+        await remittances.daysIn(record, range, '2027-01-16');
+        await remittances.awaitingIn(record, range, '2027-01-16');
+        expect(statements).toHaveLength(2);
+        const nodesOf = async (s: { sql: string; params?: unknown[] }) => {
+          const [{ 'QUERY PLAN': explained }] = (await ds.query(
+            `EXPLAIN (FORMAT JSON) ${s.sql}`,
+            s.params,
+          )) as Array<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>;
+          const nodes: PlanNode[] = [];
+          const walk = (n: PlanNode) => {
+            nodes.push(n);
+            (n.Plans ?? []).forEach(walk);
+          };
+          walk(explained[0].Plan);
+          return nodes;
+        };
+        const relations = (n: PlanNode): string[] => [
+          ...(typeof n['Relation Name'] === 'string'
+            ? [n['Relation Name']]
+            : []),
+          ...(n.Plans ?? []).flatMap(relations),
+        ];
+        const conditions = (nodes: PlanNode[]) =>
+          nodes
+            .flatMap((n) => [n.Filter, n['Join Filter']])
+            .filter((c): c is string => typeof c === 'string');
+        for (const [i, sign] of [
+          [0, '= ANY ('],
+          [1, '<> ALL ('],
+        ] as const) {
+          const nodes = await nodesOf(statements[i]);
+          // CTE skaneri yo‘q: `items`, `r` kabi CTE larning qator bahosi yo‘qolmaydi
+          expect(nodes.filter((n) => n['Node Type'] === 'CTE Scan')).toEqual(
+            [],
+          );
+          // o‘tkazma kunlari — bitta InitPlan, faqat remittance_item dan (jurnal, order_fact yo‘q)
+          const init = nodes.filter(
+            (n) => n['Parent Relationship'] === 'InitPlan',
+          );
+          expect(init).toHaveLength(1);
+          expect(new Set(relations(init[0]))).toEqual(
+            new Set(['remittance_item']),
+          );
+          // U qatorlari shu to‘plam bilan `= ANY` / `<> ALL` (semi-join yoki `r` ni qayta o‘qish emas)
+          expect(conditions(nodes).some((c) => c.includes(sign))).toBe(true);
+        }
+        // /awaiting `r` ni hisoblamaydi: o‘tkazma qatorlari jurnal LATERAL i (alias `journal`) va window yo‘q
+        const awaiting = await nodesOf(statements[1]);
+        expect(awaiting.filter((n) => n.Alias === 'journal')).toEqual([]);
+        expect(awaiting.filter((n) => n['Node Type'] === 'WindowAgg')).toEqual(
+          [],
+        );
+        // natija o‘zgarmagan: 15.01 — kutilayotgan (D2, D), 16.01 — bugun (E); 13.01, 14.01 — o‘tkazma kunlari
+        expect(
+          (await remittances.days(range)).map((d) => [d.day, d.orders]),
+        ).toEqual([
+          ['2027-01-14', 2],
+          ['2027-01-13', 2],
+        ]);
+        expect(
+          (await remittances.awaiting(range)).map((d) => [d.day, d.orders]),
+        ).toEqual([
+          ['2027-01-16', 1],
+          ['2027-01-15', 2],
+        ]);
+      });
+
+      it('G1: o‘tkazma kuni = buyurtmaning oxirgi qatori oraliqda bo‘lgan kun (r.day bilan bir xil); oldingi qator kunni o‘tkazma kuni qilmaydi', async () => {
+        // X — 12.01 yetkazildi, o‘tkazma yo‘q: kutilgan kuni 13.01 (A va F o‘tkazmasi kelgan kun)
+        const X = await done(
+          LeadOrderStatus.DELIVERED,
+          '2027-01-12T07:00:00.000Z',
+        );
+        const only13 = { from: '2027-01-13', to: '2027-01-13' };
+        expect(
+          (await remittances.days(only13)).map((d) => [d.day, d.orders]),
+        ).toEqual([['2027-01-13', 3]]); // A, F + X (o‘tkazmaga kirmagan)
+        expect(await remittances.awaiting(only13)).toEqual([]);
+        // A va F ning keyingi qatori 15.01 da: ularning oxirgi qatori endi oraliqdan tashqarida — 13.01 o‘tkazma
+        // kuni emas, X 13.01 da kutilayotgan (o‘tkazma kelmadi)
+        await remitAt(A, '2027-01-15T06:00:00.000Z');
+        await remitAt(F, '2027-01-15T06:05:00.000Z');
+        expect(await remittances.days(only13)).toEqual([]);
+        expect(
+          (await remittances.awaiting(only13)).map((d) => [
+            d.day,
+            d.orders,
+            d.missed,
+          ]),
+        ).toEqual([['2027-01-13', 1, true]]);
+        expect(
+          ids(
+            await remittances.awaitingItems({ query: { day: '2027-01-13' } }),
+          ),
+        ).toEqual([X]);
+        // keng oraliqda: 15.01 — o‘tkazma kuni (A, F + D2, D), 13.01 — kutilayotgan (X)
+        const wide = { from: '2027-01-13', to: '2027-01-15' };
+        expect(
+          (await remittances.days(wide)).map((d) => [d.day, d.orders]),
+        ).toEqual([
+          ['2027-01-15', 4],
+          ['2027-01-14', 2],
+        ]);
+        expect(
+          (await remittances.awaiting(wide)).map((d) => [d.day, d.orders]),
+        ).toEqual([['2027-01-13', 1]]);
+      });
+
+      it('G1: o‘qish tranzaksiyasida JIT o‘chiq (SET LOCAL — ulanishga qolmaydi)', async () => {
+        const [{ jit: before }] = (await ds.query('SHOW jit')) as Array<{
+          jit: string;
+        }>;
+        expect(await readWithTimeout(ds, (q) => q('SHOW jit'))).toEqual([
+          { jit: 'off' },
+        ]);
+        expect(await ds.query('SHOW jit')).toEqual([{ jit: before }]);
       });
 
       /**

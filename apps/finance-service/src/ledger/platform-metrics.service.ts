@@ -7,7 +7,11 @@ import {
   PlatformFinanceMetricsDto,
   PlatformFinanceMetricsRowDto,
 } from '@app/common';
-import { remittanceOrdersSql, validRange } from './remittance.service';
+import {
+  readWithTimeout,
+  remittanceOrdersSql,
+  validRange,
+} from './remittance.service';
 
 const TASHKENT_DAY = (col: string) =>
   `to_char((${col} AT TIME ZONE 'Asia/Tashkent')::date, 'YYYY-MM-DD')`;
@@ -35,6 +39,11 @@ type Part = {
 export class PlatformMetricsService {
   constructor(private readonly dataSource: DataSource) {}
 
+  /** Muddat soati (monoton ms; testlarda almashtiriladi) — `RemittanceService.clockMs` kabi (G2). */
+  protected clockMs(): number {
+    return performance.now();
+  }
+
   async platform(input: {
     from?: string;
     to?: string;
@@ -53,50 +62,59 @@ export class PlatformMetricsService {
     for (const key of ['TOTAL', ...dayKeys(from, to)]) part(key);
 
     // Kun bo‘yicha va jami — GROUPING SETS bilan bitta so‘rovda (median ham to‘g‘ri chiqadi).
-    const shares = (await this.dataSource.query(
-      `SELECT COALESCE(${TASHKENT_DAY('j.occurred_at')}, 'TOTAL') AS key,
-              COALESCE(SUM(e.amount), 0)::text AS share
-         FROM finance.journal j
-         JOIN finance.ledger_entry e ON e.journal_id = j.id
-         JOIN finance.account a ON a.id = e.account_id
-        WHERE a.type = 'PLATFORM_SERVICE'
-          AND j.kind IN ('ORDER_DELIVERED', 'ORDER_REFUSED', 'ORDER_REVERSAL')
-          AND ${RANGE('j.occurred_at')}
-        GROUP BY GROUPING SETS ((${TASHKENT_DAY('j.occurred_at')}), ())`,
-      [from, to],
-    )) as Array<{ key: string; share: string }>;
+    // G2 (FE-19 review 2): to‘rt o‘qish bitta snapshot va bitta muddatda (`readWithTimeout`, 8 s) — gateway 10 s da
+    // javob bergandan keyin bazada ishlab qolmaydi; muddat tugasa 503 RECONCILIATION_TIMEOUT (sverka o‘qishlari kabi).
+    const { shares, sales, diffs, withdrawals } = await readWithTimeout(
+      this.dataSource,
+      async (q) => ({
+        shares: await q<Array<{ key: string; share: string }>>(
+          `SELECT COALESCE(${TASHKENT_DAY('j.occurred_at')}, 'TOTAL') AS key,
+                  COALESCE(SUM(e.amount), 0)::text AS share
+             FROM finance.journal j
+             JOIN finance.ledger_entry e ON e.journal_id = j.id
+             JOIN finance.account a ON a.id = e.account_id
+            WHERE a.type = 'PLATFORM_SERVICE'
+              AND j.kind IN ('ORDER_DELIVERED', 'ORDER_REFUSED', 'ORDER_REVERSAL')
+              AND ${RANGE('j.occurred_at')}
+            GROUP BY GROUPING SETS ((${TASHKENT_DAY('j.occurred_at')}), ())`,
+          [from, to],
+        ),
+        sales: await q<Array<{ key: string; sales: number }>>(
+          `SELECT COALESCE(${TASHKENT_DAY('j.occurred_at')}, 'TOTAL') AS key,
+                  COUNT(DISTINCT j.order_id)::int AS sales
+             FROM finance.journal j
+            WHERE j.kind = 'ORDER_DELIVERED' AND ${RANGE('j.occurred_at')}
+            GROUP BY GROUPING SETS ((${TASHKENT_DAY('j.occurred_at')}), ())`,
+          [from, to],
+        ),
+        // Sverka farqi buyurtma bo‘yicha, buyurtmaning oxirgi o‘tkazma kunida — sverka ekrani bilan bir xil hisob
+        // (remittance.service `openDiff`: ochiq MISMATCH, qisman o‘tkazma kirmaydi); har buyurtma bir marta,
+        // jami = kunlar yig‘indisi. G2: MISMATCH sharti qator filtrida emas, agregatda (FILTER) — qator filtri
+        // ilgarigidek faqat `view_state`; faqat qisman farqli kun 0 bilan qaytadi (standart qiymat ham 0).
+        diffs: await q<Array<{ key: string; diff: string }>>(
+          `SELECT COALESCE(to_char(day, 'YYYY-MM-DD'), 'TOTAL') AS key,
+                  COALESCE(SUM(view_diff) FILTER (WHERE match_state = 'MISMATCH'), 0)::text AS diff
+             FROM (${remittanceOrdersSql()}) v WHERE view_state = 'DIFF'
+            GROUP BY GROUPING SETS ((day), ())`,
+          [from, to],
+        ),
+        withdrawals: await q<
+          Array<{ key: string; hours: string | number | null }>
+        >(
+          `SELECT COALESCE(${TASHKENT_DAY('w.paid_at')}, 'TOTAL') AS key,
+                  percentile_cont(0.5) WITHIN GROUP
+                    (ORDER BY EXTRACT(EPOCH FROM (w.paid_at - w.created_at)) / 3600) AS hours
+             FROM finance.withdrawal_request w
+            WHERE w.status = 'PAID' AND ${RANGE('w.paid_at')}
+            GROUP BY GROUPING SETS ((${TASHKENT_DAY('w.paid_at')}), ())`,
+          [from, to],
+        ),
+      }),
+      { clock: () => this.clockMs() },
+    );
     for (const r of shares) part(r.key).share = moneyFromDb(r.share);
-
-    const sales = (await this.dataSource.query(
-      `SELECT COALESCE(${TASHKENT_DAY('j.occurred_at')}, 'TOTAL') AS key,
-              COUNT(DISTINCT j.order_id)::int AS sales
-         FROM finance.journal j
-        WHERE j.kind = 'ORDER_DELIVERED' AND ${RANGE('j.occurred_at')}
-        GROUP BY GROUPING SETS ((${TASHKENT_DAY('j.occurred_at')}), ())`,
-      [from, to],
-    )) as Array<{ key: string; sales: number }>;
     for (const r of sales) part(r.key).sales = Number(r.sales);
-
-    // Sverka farqi buyurtma bo‘yicha, buyurtmaning oxirgi o‘tkazma kunida — sverka ekrani bilan bir xil hisob
-    // (remittance.service `openDiff`: ochiq MISMATCH, qisman o‘tkazma kirmaydi); har buyurtma bir marta,
-    // jami = kunlar yig‘indisi.
-    const diffs = (await this.dataSource.query(
-      `SELECT COALESCE(to_char(day, 'YYYY-MM-DD'), 'TOTAL') AS key, COALESCE(SUM(view_diff), 0)::text AS diff
-         FROM (${remittanceOrdersSql()}) v WHERE view_state = 'DIFF' AND match_state = 'MISMATCH'
-        GROUP BY GROUPING SETS ((day), ())`,
-      [from, to],
-    )) as Array<{ key: string; diff: string }>;
     for (const r of diffs) part(r.key).diff = moneyFromDb(r.diff);
-
-    const withdrawals = (await this.dataSource.query(
-      `SELECT COALESCE(${TASHKENT_DAY('w.paid_at')}, 'TOTAL') AS key,
-              percentile_cont(0.5) WITHIN GROUP
-                (ORDER BY EXTRACT(EPOCH FROM (w.paid_at - w.created_at)) / 3600) AS hours
-         FROM finance.withdrawal_request w
-        WHERE w.status = 'PAID' AND ${RANGE('w.paid_at')}
-        GROUP BY GROUPING SETS ((${TASHKENT_DAY('w.paid_at')}), ())`,
-      [from, to],
-    )) as Array<{ key: string; hours: string | number | null }>;
     for (const r of withdrawals)
       part(r.key).withdrawal =
         r.hours === null ? null : Math.round(Number(r.hours) * 10) / 10;

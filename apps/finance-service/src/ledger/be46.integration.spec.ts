@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Client } from 'pg';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import {
   LeadOrderStatus,
   RemittanceItemFilter,
@@ -29,7 +29,7 @@ import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
 import { PlatformMetricsService } from './platform-metrics.service';
-import { RemittanceService } from './remittance.service';
+import { readTimeoutError, RemittanceService } from './remittance.service';
 import { SettlementResponseService } from './settlement-response.service';
 
 const url = process.env.FINANCE_TEST_DATABASE_URL;
@@ -467,6 +467,75 @@ describePostgres(
         await expect(
           metrics.platform({ from: '2026-01-01', to: '2027-02-01' }),
         ).rejects.toBeInstanceOf(BadRequestException);
+      });
+
+      it('G2: sverka farqi — MISMATCH sharti agregatda (FILTER), qator filtri faqat view_state; to‘rt o‘qish bitta REPEATABLE READ da, har biri muddat bilan', async () => {
+        // 12.01: ochiq MISMATCH −4 000; 13.01: faqat ochiq qisman (PARTIAL) — ko‘rsatkichda 0
+        const short = await deliver('2027-01-11T10:00:00.000Z');
+        await remit(short, '2027-01-12T06:00:00.000Z', { paid: 247000 });
+        const partial = await deliver('2027-01-12T10:00:00.000Z');
+        await remit(partial, '2027-01-13T06:00:00.000Z', {
+          paid: 100000,
+          status: 'partly_paid',
+        });
+        const tx = jest.spyOn(ds, 'transaction');
+        const sent = jest.spyOn(EntityManager.prototype, 'query');
+        try {
+          const r = await metrics.platform({
+            from: '2027-01-12',
+            to: '2027-01-13',
+          });
+          expect(r.rows.map((x) => [x.key, x.reconciliationDiff])).toEqual([
+            ['2027-01-12', -4000],
+            ['2027-01-13', 0],
+          ]);
+          expect(r.totals.reconciliationDiff).toBe(-4000);
+          // bitta snapshot va bitta muddat: bitta tranzaksiya, har statementdan oldin statement_timeout
+          expect(tx).toHaveBeenCalledTimes(1);
+          expect(tx.mock.calls[0][0]).toBe('REPEATABLE READ');
+          const sqls = sent.mock.calls.map((c) => String(c[0]));
+          expect(
+            sqls.filter((s) => s.startsWith('SET LOCAL statement_timeout')),
+          ).toHaveLength(4);
+          const diff = sqls.filter((s) => s.includes('view_diff'));
+          expect(diff).toHaveLength(1);
+          expect(diff[0]).toMatch(
+            /SUM\(view_diff\) FILTER \(WHERE match_state = 'MISMATCH'\)/,
+          );
+          expect(diff[0]).toMatch(/\) v WHERE view_state = 'DIFF'\s+GROUP BY/);
+        } finally {
+          tx.mockRestore();
+          sent.mockRestore();
+        }
+      });
+
+      it('G2: muddat tugasa — 503 RECONCILIATION_TIMEOUT, qolgan statementlar yuborilmaydi (gateway’dan keyin ishlab qolmaydi)', async () => {
+        // muddat soati: boshlanish va dastlabki ikki statement — 0, sverka farqi oldidan 7 960 (40 ms qoldi)
+        let calls = 0;
+        const tick = jest
+          .spyOn(PlatformMetricsService.prototype as never, 'clockMs' as never)
+          .mockImplementation((() => (++calls <= 3 ? 0 : 7_960)) as never);
+        const sent = jest.spyOn(EntityManager.prototype, 'query');
+        try {
+          await expect(
+            metrics.platform({ from: '2027-01-12', to: '2027-01-13' }),
+          ).rejects.toThrow(readTimeoutError());
+          expect(tick).toHaveBeenCalledTimes(4);
+          const sqls = sent.mock.calls.map((c) => String(c[0]));
+          expect(sqls.some((s) => s.includes('view_diff'))).toBe(false);
+          expect(sqls.some((s) => s.includes('withdrawal_request'))).toBe(
+            false,
+          );
+          // muddat yetarli bo‘lsa — o‘sha so‘rov o‘tadi
+          tick.mockReturnValue(0 as never);
+          expect(
+            (await metrics.platform({ from: '2027-01-12', to: '2027-01-13' }))
+              .totals.reconciliationDiff,
+          ).toBe(0);
+        } finally {
+          tick.mockRestore();
+          sent.mockRestore();
+        }
       });
     });
 

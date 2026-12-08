@@ -101,6 +101,8 @@ export function readTimeoutError(): ServiceUnavailableException {
  * orqali yuboradi: har biridan oldin `SET LOCAL statement_timeout` = muddatgacha qolgan ms; `READ_MIN_STATEMENT_MS`
  * dan kam qolsa — statement yuborilmaydi, 503. Statement vaqti tugasa (57014) ham shu 503: davrni qisqartirib yoki
  * birozdan so‘ng qayta urinish mumkin.
+ * G1: tranzaksiyada JIT o‘chiq (`SET LOCAL jit = off`) — bu o‘qishlar ~100k qatorgacha; JIT kompilyatsiyasi (katta
+ * davrda 0,3–0,9 s) bajarilishdan ko‘p vaqt oladi, natijaga ta’siri yo‘q.
  */
 export async function readWithTimeout<T>(
   dataSource: DataSource,
@@ -110,14 +112,15 @@ export async function readWithTimeout<T>(
   const clock = options.clock ?? (() => performance.now());
   const deadline = clock() + (options.budgetMs ?? READ_BUDGET_MS);
   try {
-    return await dataSource.transaction('REPEATABLE READ', (m) =>
-      work(async (sql: string, params?: unknown[]) => {
+    return await dataSource.transaction('REPEATABLE READ', async (m) => {
+      await m.query('SET LOCAL jit = off');
+      return work(async (sql: string, params?: unknown[]) => {
         const left = Math.floor(deadline - clock());
         if (!(left >= READ_MIN_STATEMENT_MS)) throw readTimeoutError();
         await m.query(`SET LOCAL statement_timeout = ${left}`);
         return m.query(sql, params) as Promise<never>;
-      }),
-    );
+      });
+    });
   } catch (e) {
     const code =
       (e as { code?: string })?.code ??
@@ -127,11 +130,31 @@ export async function readWithTimeout<T>(
   }
 }
 
-const PROBLEM = (a: string) => `${a}.match_state IN ('PARTIAL','MISMATCH')`;
+const PROBLEM = (matchState: string) =>
+  `${matchState} IN ('PARTIAL','MISMATCH')`;
 const RANGE_FROM = (col: string) =>
   `($1::date IS NULL OR ${col} >= ($1::date)::timestamp AT TIME ZONE 'Asia/Tashkent')`;
 const RANGE_TO = (col: string) =>
   `($2::date IS NULL OR ${col} < ($2::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent')`;
+
+/**
+ * Sverka qatorlari qaysi buyurtmalardan (`ri` — `finance.remittance_item`): oraliqda biror o‘tkazma qatori bor
+ * buyurtmalar yoki `orders` (nomzodlar subquery si), `orderParam` — bitta buyurtma. `remittanceOrdersSql` va
+ * `boardDaysSql` bir xil to‘plamdan o‘qiydi.
+ */
+function scopeWhere(orderParam?: string, orders?: string): string {
+  const scope =
+    orders ??
+    `SELECT order_id FROM finance.remittance_item
+          WHERE ${RANGE_FROM('created_at')} AND ${RANGE_TO('created_at')}`;
+  return `ri.order_id IN (
+         ${scope})${
+           orderParam
+             ? `
+         AND ri.order_id = ${orderParam}`
+             : ''
+         }`;
+}
 
 /**
  * Sverka — buyurtma bo‘yicha bitta qator. Buyurtma o‘zining **oxirgi** o‘tkazma kunida chiqadi (bir buyurtma bir
@@ -152,51 +175,54 @@ const RANGE_TO = (col: string) =>
  * o‘qilmaydi), `$1`/`$2` esa `null`.
  * - state: hal qilinmagan farq — DIFF, hal qilingan — RESOLVED, oxirgi qator MATCHED — MATCHED, qolgani PENDING.
  * `$1`, `$2` — Toshkent kunlari (kiradi) yoki `null`: buyurtmaning oxirgi o‘tkazmasi shu oraliqda bo‘lsa kiradi.
+ * G1 (FE-19 review 2): oxirgi qator, e’tibordagi qator (`f_*`) va MAX(kutilgan) jadvalning bitta o‘qishida — window
+ * funksiyalari bilan, CTE va o‘zaro join siz. Avval ular CTE ustida DISTINCT ON / GROUP BY edi: rejalovchi ularni
+ * 200 → 1 qator deb baholab nested loop tanlardi (katta hajmda kvadratik). Natija o‘sha (md5 bilan tekshirilgan).
  */
 export function remittanceOrdersSql(
   orderParam?: string,
   orders?: string,
 ): string {
-  const scope =
-    orders ??
-    `SELECT order_id FROM finance.remittance_item
-          WHERE ${RANGE_FROM('created_at')} AND ${RANGE_TO('created_at')}`;
   return `
-    WITH items AS (
-      SELECT ri.* FROM finance.remittance_item ri
-       WHERE ri.order_id IN (
-         ${scope})${
-           orderParam
-             ? `
-         AND ri.order_id = ${orderParam}`
-             : ''
-         }
-    ),
-    latest AS (SELECT DISTINCT ON (order_id) * FROM items ORDER BY order_id, id DESC),
-    focus AS (
-      SELECT DISTINCT ON (i.order_id) i.*
-        FROM items i
-       ORDER BY i.order_id, (${PROBLEM('i')} AND i.resolved_at IS NULL) DESC, ${PROBLEM('i')} DESC, i.id DESC
-    ),
-    expected AS (SELECT order_id, MAX(expected_amount) AS amount FROM items GROUP BY order_id)
-    SELECT f.id, l.order_id, j.order_number, l.shipment_id, l.elchi_status,
+    WITH latest AS (
+      SELECT DISTINCT ON (w.order_id) w.*
+        FROM (
+          SELECT ri.id, ri.order_id, ri.shipment_id, ri.elchi_status, ri.collected_from_customer, ri.elchi_fee,
+                 ri.market_paid_amount, ri.refusal_fee, ri.match_state, ri.created_at,
+                 MAX(ri.expected_amount) OVER (PARTITION BY ri.order_id) AS max_expected,
+                 first_value(ri.id) OVER f AS f_id,
+                 first_value(ri.expected_amount) OVER f AS f_expected,
+                 first_value(ri.diff) OVER f AS f_diff,
+                 first_value(ri.refusal_fee) OVER f AS f_refusal_fee,
+                 first_value(ri.match_state) OVER f AS f_match_state,
+                 first_value(ri.resolution_comment) OVER f AS f_resolution_comment,
+                 first_value(ri.resolved_by) OVER f AS f_resolved_by,
+                 first_value(ri.resolved_at) OVER f AS f_resolved_at
+            FROM finance.remittance_item ri
+           WHERE ${scopeWhere(orderParam, orders)}
+          WINDOW f AS (PARTITION BY ri.order_id
+                       ORDER BY (${PROBLEM('ri.match_state')} AND ri.resolved_at IS NULL) DESC,
+                                ${PROBLEM('ri.match_state')} DESC, ri.id DESC)
+        ) w
+       ORDER BY w.order_id, w.id DESC
+    )
+    SELECT l.f_id AS id, l.order_id, j.order_number, l.shipment_id, l.elchi_status,
            CASE WHEN j.delivered THEN 'DELIVERED' WHEN j.refused THEN 'REFUSED' END AS kind,
            l.collected_from_customer, l.elchi_fee, l.market_paid_amount, l.refusal_fee,
-           COALESCE(f.expected_amount, e.amount) AS expected_amount,
-           CASE WHEN f.diff IS NULL THEN NULL
+           COALESCE(l.f_expected, l.max_expected) AS expected_amount,
+           CASE WHEN l.f_diff IS NULL THEN NULL
                 WHEN (NOT j.delivered AND j.refused)
-                  OR (j.delivered AND f.expected_amount IS NULL AND f.refusal_fee IS NOT NULL) THEN -f.diff
-                ELSE f.diff END AS view_diff,
-           f.match_state,
-           CASE WHEN ${PROBLEM('f')} AND f.resolved_at IS NULL THEN 'DIFF'
-                WHEN ${PROBLEM('f')} THEN 'RESOLVED'
+                  OR (j.delivered AND l.f_expected IS NULL AND l.f_refusal_fee IS NOT NULL) THEN -l.f_diff
+                ELSE l.f_diff END AS view_diff,
+           l.f_match_state AS match_state,
+           CASE WHEN ${PROBLEM('l.f_match_state')} AND l.f_resolved_at IS NULL THEN 'DIFF'
+                WHEN ${PROBLEM('l.f_match_state')} THEN 'RESOLVED'
                 WHEN l.match_state = 'MATCHED' THEN 'MATCHED' ELSE 'PENDING' END AS view_state,
            l.created_at, ${TASHKENT_DATE('l.created_at')} AS day,
-           f.resolution_comment, f.resolved_by, f.resolved_at,
+           l.f_resolution_comment AS resolution_comment, l.f_resolved_by AS resolved_by,
+           l.f_resolved_at AS resolved_at,
            COALESCE(j.delivered_at, j.refused_at) AS finished_at, j.delivered_journal_id, j.reversed
       FROM latest l
-      JOIN focus f ON f.order_id = l.order_id
-      JOIN expected e ON e.order_id = l.order_id
       LEFT JOIN LATERAL (
         SELECT MAX(order_number) AS order_number,
                COALESCE(bool_or(kind = 'ORDER_DELIVERED'), false) AS delivered,
@@ -207,6 +233,21 @@ export function remittanceOrdersSql(
                MIN(id) FILTER (WHERE kind = 'ORDER_DELIVERED') AS delivered_journal_id
           FROM finance.journal WHERE order_id = l.order_id
       ) j ON true
+     WHERE ${RANGE_FROM('l.created_at')} AND ${RANGE_TO('l.created_at')}`;
+}
+
+/**
+ * O‘tkazma kunlari to‘plami (kunlar ro‘yxatidagi kunlar): `remittanceOrdersSql` qatorlarining `day` lari — o‘sha
+ * buyurtmalar, o‘sha «oxirgi qator» va o‘sha oraliq — lekin faqat (buyurtma, oxirgi qator vaqti) dan, `r` siz
+ * (G1, FE-19 review 2). Kutilayotgan/qo‘shilgan posilkalar (U) shu kichik to‘plam bilan solishtiriladi: `r` ni
+ * har U qatori uchun qayta o‘qish (kvadratik) yoki faqat kun uchun butun `r` ni hisoblash yo‘q.
+ */
+export function boardDaysSql(orderParam?: string, orders?: string): string {
+  return `SELECT DISTINCT ${TASHKENT_DATE('l.created_at')} AS day
+      FROM (SELECT DISTINCT ON (ri.order_id) ri.order_id, ri.created_at
+              FROM finance.remittance_item ri
+             WHERE ${scopeWhere(orderParam, orders)}
+             ORDER BY ri.order_id, ri.id DESC) l
      WHERE ${RANGE_FROM('l.created_at')} AND ${RANGE_TO('l.created_at')}`;
 }
 
@@ -294,22 +335,27 @@ export interface BoardSqlOptions {
  */
 export function boardSql(o: BoardSqlOptions): string {
   const remitted = o.remitted ?? true;
-  const needR = remitted || o.unpaid === 'board' || o.unpaid === 'awaiting';
   if (!remitted && o.unpaid === 'none')
     throw new Error('boardSql: qatorlar tanlanmagan');
+  const byDay = o.unpaid === 'board' || o.unpaid === 'awaiting';
   // F5: nomzodlar matni R va U ga ikki marta qo‘yilmaydi — bir marta hisoblanib, ikkalasi `cand` dan o‘qiydi.
   const orders =
     o.orders === undefined ? undefined : 'SELECT order_id FROM cand';
   const ctes = [
     ...(o.orders === undefined ? [] : [`cand AS MATERIALIZED (${o.orders})`]),
-    ...(needR ? [`r AS (${remittanceOrdersSql(o.orderParam, orders)})`] : []),
+    ...(remitted
+      ? [`r AS (${remittanceOrdersSql(o.orderParam, orders)})`]
+      : []),
+    ...(byDay ? [`board_days AS (${boardDaysSql(o.orderParam, orders)})`] : []),
     ...(o.unpaid !== 'none' ? [`u AS (${unpaidOrdersSql(orders)})`] : []),
   ];
+  // G1: U qatorlari o‘tkazma kunlari bilan `= ANY` / `<> ALL (ARRAY(...))` orqali — to‘plam bir marta (InitPlan)
+  // hisoblanadi, rejalovchi uni qatorlar bilan join ga aylantira olmaydi (semantika `IN` / `NOT IN` bilan bir xil).
   const unpaidWhere =
     o.unpaid === 'board'
-      ? `u.kind = 'DELIVERED' AND u.day IN (SELECT r.day FROM r)`
+      ? `u.kind = 'DELIVERED' AND u.day = ANY (ARRAY(SELECT day FROM board_days))`
       : o.unpaid === 'awaiting'
-        ? `u.day <= ${o.today}::date AND u.day NOT IN (SELECT r.day FROM r)`
+        ? `u.day <= ${o.today}::date AND u.day <> ALL (ARRAY(SELECT day FROM board_days))`
         : 'true';
   const branches = [
     ...(remitted
