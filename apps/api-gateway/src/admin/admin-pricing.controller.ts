@@ -45,8 +45,9 @@ import {
 
 /**
  * BE-09: narx kalkulyatori (TZ 2-bo‘lim, 6.13). Mahsulot narxini tasdiqlash — admin (TZ 3: «Mahsulot, narx va
- * kreativni tasdiqlash»); kalkulyator sozlamalari va Elchi tarifi — faqat superadmin (TZ 3: «Narx kalkulyatori …
- * sozlamalari»). Har o‘zgarish audit jurnalida (TZ 2.6, ADM-6).
+ * kreativni tasdiqlash»); kalkulyator sozlamalari va Elchi tarifi — faqat superadmin yozadi (TZ 3: «Narx
+ * kalkulyatori … sozlamalari»). Elchi tariflari tarixini ADMIN va FINANCE ham o‘qiydi (FE-19 §7: sverkada «Nima farq
+ * qildi» — Elchi tarifi bilan solishtirish). Har o‘zgarish audit jurnalida (TZ 2.6, ADM-6).
  */
 @ApiTags('admin-pricing')
 @ApiBearerAuth()
@@ -221,8 +222,12 @@ export class AdminPricingController {
   }
 
   @Get('pricing/elchi-tariffs')
-  @Roles(Role.ADMIN, Role.SUPERADMIN)
-  @ApiOperation({ summary: 'Elchi tariflari tarixi (NRX-7)' })
+  @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Elchi tariflari tarixi (NRX-7)',
+    description:
+      'O‘qish — ADMIN, FINANCE (FE-19 §7: Elchi sverkasida tarif bilan solishtirish), SUPERADMIN; yangi tarif — faqat SUPERADMIN.',
+  })
   @ApiOkResponse({
     description: 'Yangisi birinchi (`effectiveFrom` kamayish tartibida)',
     schema: { example: [ELCHI_TARIFF_EXAMPLE] },

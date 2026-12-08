@@ -1,16 +1,19 @@
 import {
   BadRequestException,
   ForbiddenException,
+  Logger,
   ServiceUnavailableException,
   StreamableFile,
 } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import {
+  AwaitingItemsQueryDto,
   ELCHI_CHECK_RPC,
   ElchiCheckReason,
   FINANCE_RECONCILIATION_RPC,
+  IDENTITY_USER_NAMES,
   RemittanceExportFormat,
   RemittanceExportPart,
   RemittanceExportQueryDto,
@@ -289,5 +292,329 @@ describe('AdminReconciliationController — kun eksporti (FE-19 §6)', () => {
     const handler = AdminReconciliationController.prototype.exportDay;
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(10);
     expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+  });
+});
+
+/**
+ * FE-19 §3–4: kutilayotgan kunlar va kechikkanlar — moliyaga o‘zgarishsiz uzatiladi. §2 (R9): yopilgan farqda yopgan
+ * xodimning ismi (`resolution.byName`) — identity’dan, sahifaga bitta so‘rov; topilmasa yoki javob bo‘lmasa — null.
+ */
+describe('AdminReconciliationController — kutilayotgan kunlar, kechikkanlar, yopgan xodim ismi (FE-19 §2–4)', () => {
+  const financeSend = jest.fn();
+  const names = [
+    { id: '17', name: 'Gulnora Saidova', role: Role.FINANCE },
+    { id: '18', name: '', role: Role.FINANCE },
+    { id: '6', name: 'Dilnoza Karimova', role: Role.FINANCE },
+  ];
+  const identitySend = jest.fn((pattern: { cmd: string }) =>
+    pattern.cmd === IDENTITY_USER_NAMES ? of(names) : of(undefined),
+  );
+  const controller = new AdminReconciliationController(
+    { send: financeSend } as never,
+    { send: identitySend } as never,
+  );
+  const user = { sub: '6', role: Role.FINANCE } as never;
+  const at = '2027-01-14T06:20:00.000Z';
+  const resolved = (id: string, by: string) => ({
+    id,
+    orderId: `90${id}`,
+    state: 'RESOLVED',
+    diff: -4000,
+    resolution: { comment: 'Elchi bilan kelishildi', by, at },
+  });
+  const open = (id: string) => ({
+    id,
+    orderId: `90${id}`,
+    state: 'DIFF',
+    diff: -4000,
+    resolution: null,
+  });
+  const nameCalls = () =>
+    identitySend.mock.calls.filter(
+      ([pattern]) => pattern.cmd === IDENTITY_USER_NAMES,
+    );
+
+  beforeEach(() => {
+    financeSend.mockReset();
+    identitySend.mockClear();
+  });
+
+  it('awaiting, awaiting/items, late — moliyaga o‘zgarishsiz; javob o‘zgarmaydi, identity so‘ralmaydi', async () => {
+    const days = [
+      {
+        day: '2027-01-15',
+        finishedOn: '2027-01-14',
+        missed: true,
+        orders: 1,
+        delivered: 1,
+        refused: 0,
+        collected: null,
+        elchiFee: null,
+        refusalFee: 0,
+        expectedTotal: 251000,
+        lateCount: 0,
+        lateAmount: 0,
+      },
+    ];
+    financeSend.mockReturnValueOnce(of(days));
+    await expect(
+      controller.awaiting({ from: '2027-01-13', to: '2027-01-16' }),
+    ).resolves.toEqual(days);
+    expect(financeSend).toHaveBeenLastCalledWith(
+      { cmd: FINANCE_RECONCILIATION_RPC.AWAITING },
+      { from: '2027-01-13', to: '2027-01-16' },
+    );
+
+    const page = {
+      items: [{ id: 'awaiting-9004', state: 'PENDING', resolution: null }],
+      total: 1,
+      page: 1,
+      limit: 10,
+      totalPages: 1,
+    };
+    financeSend.mockReturnValueOnce(of(page));
+    const query = { day: '2027-01-15', search: 'L-9004', page: 1, limit: 10 };
+    await expect(controller.awaitingItems(query)).resolves.toEqual(page);
+    expect(financeSend).toHaveBeenLastCalledWith(
+      { cmd: FINANCE_RECONCILIATION_RPC.AWAITING_ITEMS },
+      { query },
+    );
+
+    financeSend.mockReturnValueOnce(of({ count: 2, amount: 379000 }));
+    await expect(controller.late()).resolves.toEqual({
+      count: 2,
+      amount: 379000,
+    });
+    expect(financeSend).toHaveBeenLastCalledWith(
+      { cmd: FINANCE_RECONCILIATION_RPC.LATE },
+      {},
+    );
+    expect(identitySend).not.toHaveBeenCalled();
+  });
+
+  it('moliya 400 (davr 366 kundan oshgan) — xabar o‘zgarishsiz o‘tadi', async () => {
+    financeSend.mockReturnValueOnce(
+      throwError(() => ({
+        statusCode: 400,
+        message: 'Davr 366 kundan oshmasin',
+      })),
+    );
+    const error = (await controller
+      .awaiting({ from: '2025-01-01', to: '2027-01-16' })
+      .catch((e: unknown) => e)) as BadRequestException;
+    expect(error.getStatus()).toBe(400);
+    expect(error.message).toBe('Davr 366 kundan oshmasin');
+  });
+
+  it('awaiting/items so‘rovi: day majburiy, state yo‘q (forbidNonWhitelisted), sahifa son', async () => {
+    const parse = async (raw: Record<string, unknown>) => {
+      const dto = plainToInstance(AwaitingItemsQueryDto, raw);
+      const errors = await validate(dto, {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+      return { dto, fields: errors.map((e) => e.property) };
+    };
+    const ok = await parse({ day: '2027-01-15', page: '2', limit: '20' });
+    expect(ok.fields).toEqual([]);
+    expect([ok.dto.page, ok.dto.limit]).toEqual([2, 20]);
+    expect((await parse({})).fields).toEqual(['day']);
+    expect((await parse({ day: '15.01.2027' })).fields).toEqual(['day']);
+    expect(
+      (await parse({ day: '2027-01-15', state: 'PENDING' })).fields,
+    ).toEqual(['state']);
+    expect((await parse({ day: '2027-01-15', limit: '101' })).fields).toEqual([
+      'limit',
+    ]);
+  });
+
+  it('posilkalar: yopilgan qatorda byName — bir so‘rov, takrorsiz ID; bo‘sh yoki topilmagan ism — null', async () => {
+    const page = {
+      items: [
+        resolved('311', '17'),
+        open('312'),
+        resolved('313', '18'),
+        resolved('314', '99'),
+        resolved('315', '17'),
+      ],
+      total: 5,
+      page: 1,
+      limit: 10,
+      totalPages: 1,
+    };
+    financeSend.mockReturnValueOnce(of(page));
+    const query = { day: '2027-01-14' };
+    const out = await controller.items(query);
+    expect(financeSend).toHaveBeenCalledWith(
+      { cmd: FINANCE_RECONCILIATION_RPC.ITEMS },
+      { query },
+    );
+    expect(out).toEqual({
+      ...page,
+      items: [
+        {
+          ...resolved('311', '17'),
+          resolution: {
+            ...resolved('311', '17').resolution,
+            byName: 'Gulnora Saidova',
+          },
+        },
+        open('312'),
+        {
+          ...resolved('313', '18'),
+          resolution: { ...resolved('313', '18').resolution, byName: null },
+        },
+        {
+          ...resolved('314', '99'),
+          resolution: { ...resolved('314', '99').resolution, byName: null },
+        },
+        {
+          ...resolved('315', '17'),
+          resolution: {
+            ...resolved('315', '17').resolution,
+            byName: 'Gulnora Saidova',
+          },
+        },
+      ],
+    });
+    expect(nameCalls()).toEqual([
+      [{ cmd: IDENTITY_USER_NAMES }, { ids: ['17', '18', '99'] }],
+    ]);
+  });
+
+  it('yopilgan qator yo‘q (yoki `by` bo‘sh) — identity so‘ralmaydi', async () => {
+    const page = {
+      items: [open('312')],
+      total: 1,
+      page: 1,
+      limit: 10,
+      totalPages: 1,
+    };
+    financeSend.mockReturnValueOnce(of(page));
+    await expect(controller.items({})).resolves.toEqual(page);
+    financeSend.mockReturnValueOnce(
+      of({ run: null, items: [], total: 0, page: 1, limit: 10 }),
+    );
+    await controller.elchiCheckItems({} as never);
+    financeSend.mockReturnValueOnce(
+      of({ ...page, items: [resolved('316', '')] }),
+    );
+    const legacy = await controller.items({});
+    expect(legacy.items[0].resolution).toEqual({
+      ...resolved('316', '').resolution,
+      byName: null,
+    });
+    expect(identitySend).not.toHaveBeenCalled();
+  });
+
+  it('identity javob bermasa (1,5 s) — byName null, ro‘yxat baribir qaytadi', async () => {
+    jest.useFakeTimers();
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    identitySend.mockImplementationOnce(() => NEVER);
+    try {
+      financeSend.mockReturnValueOnce(
+        of({
+          items: [resolved('311', '17')],
+          total: 1,
+          page: 1,
+          limit: 10,
+          totalPages: 1,
+        }),
+      );
+      let settled = false;
+      const pending = controller.items({}).then((page) => {
+        settled = true;
+        return page;
+      });
+      await jest.advanceTimersByTimeAsync(1_499);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      const page = await pending;
+      expect(page.items[0].resolution).toEqual({
+        ...resolved('311', '17').resolution,
+        byName: null,
+      });
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('farqni yopish javobida ham byName; audit o‘zgarmaydi', async () => {
+    financeSend.mockReturnValueOnce(of(resolved('311', '6')));
+    const item = await controller.resolve(
+      '311',
+      { comment: 'Elchi bilan kelishildi' },
+      user,
+      '203.0.113.7',
+    );
+    expect(item.resolution).toEqual({
+      comment: 'Elchi bilan kelishildi',
+      by: '6',
+      at,
+      byName: 'Dilnoza Karimova',
+    });
+    expect(identitySend).toHaveBeenCalledWith(
+      { cmd: 'identity.audit.log' },
+      expect.objectContaining({
+        action: 'finance.reconciliation.resolve',
+        entityId: '311',
+        meta: {
+          orderId: '90311',
+          diff: -4000,
+          comment: 'Elchi bilan kelishildi',
+          ip: '203.0.113.7',
+        },
+      }),
+    );
+    expect(nameCalls()).toEqual([
+      [{ cmd: IDENTITY_USER_NAMES }, { ids: ['6'] }],
+    ]);
+  });
+
+  it('Elchi tekshiruvi: farqlar ro‘yxati va yopish javobida byName (ko‘chgan izoh ham)', async () => {
+    const carried = {
+      id: '905',
+      orderId: '1042',
+      reasons: [ElchiCheckReason.STATUS],
+      resolution: { comment: 'Webhook qayta', by: '17', at, carried: true },
+    };
+    financeSend.mockReturnValueOnce(
+      of({
+        run: { id: '41' },
+        items: [carried, { id: '906', orderId: '1043', resolution: null }],
+        total: 2,
+        page: 1,
+        limit: 10,
+      }),
+    );
+    const page = await controller.elchiCheckItems({ runId: '41' } as never);
+    expect(page.items.map((item) => item.resolution)).toEqual([
+      { ...carried.resolution, byName: 'Gulnora Saidova' },
+      null,
+    ]);
+    expect(page).toMatchObject({ run: { id: '41' }, total: 2 });
+
+    financeSend.mockReturnValueOnce(
+      of({ ...carried, resolution: { ...carried.resolution, by: '99' } }),
+    );
+    const item = await controller.elchiCheckResolve(
+      '905',
+      { comment: 'Webhook qayta' },
+      user,
+      '203.0.113.7',
+    );
+    expect(item.resolution).toEqual({
+      ...carried.resolution,
+      by: '99',
+      byName: null,
+    });
+    expect(nameCalls()).toEqual([
+      [{ cmd: IDENTITY_USER_NAMES }, { ids: ['17'] }],
+      [{ cmd: IDENTITY_USER_NAMES }, { ids: ['99'] }],
+    ]);
   });
 });

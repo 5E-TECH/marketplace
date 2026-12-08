@@ -236,6 +236,15 @@ export class RemittanceResolutionDto {
   @ApiProperty({ example: '17', description: 'Kim yopdi (foydalanuvchi ID)' })
   by: string;
 
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Gulnora Saidova',
+    description:
+      'FE-19 §2: yopgan xodimning ismi (gateway identity’dan to‘ldiradi); topilmasa yoki identity javob bermasa — null',
+  })
+  byName?: string | null;
+
   @ApiProperty({ example: '2027-01-14T06:20:00.000Z' }) at: Date;
 }
 

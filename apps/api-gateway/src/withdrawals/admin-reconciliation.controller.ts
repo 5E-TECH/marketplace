@@ -33,6 +33,8 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import {
+  AwaitingDayDto,
+  AwaitingItemsQueryDto,
   CurrentUser,
   ELCHI_CHECK_RPC,
   ElchiCheckItemDto,
@@ -42,6 +44,7 @@ import {
   ElchiCheckRunDto,
   FINANCE_RECONCILIATION_RPC,
   JwtUser,
+  LateSummaryDto,
   RemittanceDayDto,
   RemittanceDaysQueryDto,
   RemittanceExportFile,
@@ -54,9 +57,11 @@ import {
   Role,
   Roles,
   sendRpc,
+  UserNamesClient,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { labelPdf } from '../orders/label-pdf';
+import { withResolverName, withResolverNames } from './resolver-names';
 
 /**
  * Cookie bilan kelgan GET ni boshqa sayt ham (`<img>`, havola) yubora oladi — global guard GET da CSRF sarlavhasini
@@ -78,6 +83,9 @@ function fromApiClient(req: Request): boolean {
  *
  * TC3 (ega qarori 2026-11-24, savollar-M1 39-savol: «Avtomatik so‘rov») — Elchi fayli o‘rniga kunlik avtomatik
  * tekshiruv: tizim Elchi partner API sidan posilka holati va pulini oladi, farqlilari `elchi-check` ro‘yxatida.
+ *
+ * FE-19 §3–4 (BE-25 14-tur): o‘tkazmasi hali kelmagan (kutilayotgan) kunlar va kechikkanlar jami; yopilgan farqda
+ * yopgan xodimning ismi (`resolution.byName`, identity).
  */
 @ApiTags('admin-finance')
 @ApiBearerAuth()
@@ -86,7 +94,12 @@ export class AdminReconciliationController {
   constructor(
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
-  ) {}
+  ) {
+    this.names = new UserNamesClient(this.identity);
+  }
+
+  /** FE-19 §2 (R9): farqni yopgan xodim ismi — identity (1,5 s, javob bo‘lmasa null). */
+  private readonly names: UserNamesClient;
 
   @Get('days')
   @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
@@ -107,16 +120,80 @@ export class AdminReconciliationController {
   @ApiOperation({
     summary:
       'Posilkalar: kun, holat (Farq bor, Hal qilindi, Mos, Kutilmoqda), buyurtma bo‘yicha qidiruv',
+    description:
+      'Tablar: DIFF (ochiq farq), PARTIAL (ochiq qisman o‘tkazma), LATE (kechikkan), RESOLVED, MATCHED, PENDING. Kun berilsa — o‘tkazmaga kirmagan yetkazilganlar ham (`awaiting-<orderId>`). ' +
+      'Yopilgan farqda `resolution.byName` — yopgan xodim ismi (identity; topilmasa yoki javob bo‘lmasa — null).',
   })
   @ApiOkResponse({ type: RemittanceItemPageDto })
-  items(
+  async items(
     @Query() query: RemittanceItemsQueryDto,
   ): Promise<RemittanceItemPageDto> {
-    return sendRpc(
+    const page = await sendRpc<RemittanceItemPageDto>(
       this.finance,
       { cmd: FINANCE_RECONCILIATION_RPC.ITEMS },
       { query },
     );
+    return { ...page, items: await withResolverNames(this.names, page.items) };
+  }
+
+  @Get('awaiting')
+  @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
+  @ApiOperation({
+    summary:
+      'Kutilayotgan kunlar: yakunlangan, lekin Elchi o‘tkazmasiga hali kirmagan posilkalar (yangisi birinchi)',
+    description:
+      'Kun — kutilgan o‘tkazma kuni (Toshkent) = yakunlangan kun + 1; faqat bugungacha va `days` ro‘yxatida yo‘q kunlar (o‘tkazma kunida bu posilkalar kun ichida «Kutilmoqda»). ' +
+      'Yetkazilgan va rad etilgan (rad to‘lovi yozilgan) buyurtmalar; qaytarilgan (ORDER_REVERSAL) kirmaydi. Summalar — tizim hisobi: `collected`/`elchiFee` biror yetkazilganda fakt bo‘lmasa null. ' +
+      '`missed` — kun o‘tdi, o‘tkazma kelmadi. Elchi rad to‘lovini ushlamagan rad etilgan posilka kun `days` ga chiqmaguncha shu yerda qoladi [taklif]. Bo‘sh bo‘lsa — `[]` (404 yo‘q).',
+  })
+  @ApiOkResponse({ type: [AwaitingDayDto] })
+  @ApiBadRequestResponse({
+    description:
+      '`from`/`to` YYYY-MM-DD emas, `from > to` yoki davr 366 kundan oshgan',
+  })
+  awaiting(@Query() query: RemittanceDaysQueryDto): Promise<AwaitingDayDto[]> {
+    return sendRpc(
+      this.finance,
+      { cmd: FINANCE_RECONCILIATION_RPC.AWAITING },
+      { from: query.from, to: query.to },
+    );
+  }
+
+  @Get('awaiting/items')
+  @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
+  @ApiOperation({
+    summary:
+      'Kutilayotgan kun posilkalari (yakunlangan vaqti bo‘yicha, eskisi birinchi)',
+    description:
+      '`awaiting` dagi qoida bilan: kun bugungacha va `days` ro‘yxatida yo‘q, aks holda bo‘sh sahifa (404 yo‘q). ' +
+      'Har qator `PENDING`, yopib bo‘lmaydi (`id` = `awaiting-<orderId>`); Elchi ustunlari o‘rnida tizim kutgani, `marketPaidAmount`, `diff`, `receivedAt`, `elchiStatus` — null. Qidiruv — buyurtma ID si, raqami yoki trek (aniq).',
+  })
+  @ApiOkResponse({ type: RemittanceItemPageDto })
+  @ApiBadRequestResponse({
+    description: '`day` YYYY-MM-DD emas yoki sahifa juda katta',
+  })
+  awaitingItems(
+    @Query() query: AwaitingItemsQueryDto,
+  ): Promise<RemittanceItemPageDto> {
+    return sendRpc(
+      this.finance,
+      { cmd: FINANCE_RECONCILIATION_RPC.AWAITING_ITEMS },
+      { query },
+    );
+  }
+
+  @Get('late')
+  @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
+  @ApiOperation({
+    summary:
+      'Kechikkanlar jami: yetkazilganiga 2 kundan oshgan, puli to‘liq kelmagan posilkalar (hamma kunlar)',
+    description:
+      'Yetkazilgan buyurtma; ochiq qisman o‘tkazma yoki o‘tkazma kutilmoqda (o‘tkazma kunida ham, kutilayotgan kunda ham); qoldiq (kutilgan − o‘tkazilgan) > 0; yakunlanganidan beri ≥ 3 Toshkent kalendar kuni. ' +
+      'Farq (MISMATCH), hal qilingan, mos va rad etilgan — kechikkan emas. Sana chegarasi yo‘q. Doim 200 (`count` 0 bo‘lsa ham).',
+  })
+  @ApiOkResponse({ type: LateSummaryDto })
+  late(): Promise<LateSummaryDto> {
+    return sendRpc(this.finance, { cmd: FINANCE_RECONCILIATION_RPC.LATE }, {});
   }
 
   @Get('days/:day/export')
@@ -242,7 +319,7 @@ export class AdminReconciliationController {
         },
       },
     ).catch(() => undefined);
-    return item;
+    return withResolverName(this.names, item);
   }
 
   // ------------------------------------------------------------------ BE-46 TC3: Elchi bilan avtomatik tekshiruv
@@ -276,10 +353,15 @@ export class AdminReconciliationController {
       'Sabablar: NOT_FOUND — Elchi posilkani topmadi; STATUS — holat zid (masalan, Elchi «to‘landi», bizda «yetkazildi» — xabar kelmagan); UNKNOWN_STATUS; ORDER_REF — Elchi posilkasi boshqa buyurtmaga bog‘langan; NO_REMITTANCE — Elchi pul o‘tkazganini aytadi, moliyada yozuv yo‘q; COLLECTED — mijozdan yig‘ilgan summa farq qiladi; FEE — Elchi haqi; MARKET_PAID — o‘tkazilgan summa.',
   })
   @ApiOkResponse({ type: ElchiCheckItemPageDto })
-  elchiCheckItems(
+  async elchiCheckItems(
     @Query() query: ElchiCheckItemsQueryDto,
   ): Promise<ElchiCheckItemPageDto> {
-    return sendRpc(this.finance, { cmd: ELCHI_CHECK_RPC.ITEMS }, { query });
+    const page = await sendRpc<ElchiCheckItemPageDto>(
+      this.finance,
+      { cmd: ELCHI_CHECK_RPC.ITEMS },
+      { query },
+    );
+    return { ...page, items: await withResolverNames(this.names, page.items) };
   }
 
   @Post('elchi-check/run')
@@ -356,6 +438,6 @@ export class AdminReconciliationController {
         },
       },
     ).catch(() => undefined);
-    return item;
+    return withResolverName(this.names, item);
   }
 }

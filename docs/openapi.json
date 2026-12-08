@@ -6194,6 +6194,7 @@
     },
     "/api/v1/admin/pricing/elchi-tariffs": {
       "get": {
+        "description": "O‘qish — ADMIN, FINANCE (FE-19 §7: Elchi sverkasida tarif bilan solishtirish), SUPERADMIN; yangi tarif — faqat SUPERADMIN.",
         "operationId": "AdminPricingController_tariffs",
         "parameters": [],
         "responses": {
@@ -12792,6 +12793,7 @@
     },
     "/api/v1/admin/finance/reconciliation/items": {
       "get": {
+        "description": "Tablar: DIFF (ochiq farq), PARTIAL (ochiq qisman o‘tkazma), LATE (kechikkan), RESOLVED, MATCHED, PENDING. Kun berilsa — o‘tkazmaga kirmagan yetkazilganlar ham (`awaiting-<orderId>`). Yopilgan farqda `resolution.byName` — yopgan xodim ismi (identity; topilmasa yoki javob bo‘lmasa — null).",
         "operationId": "AdminReconciliationController_items",
         "parameters": [
           {
@@ -12808,13 +12810,16 @@
             "name": "state",
             "required": false,
             "in": "query",
+            "description": "Tab: DIFF — ochiq farq (MISMATCH), PARTIAL — ochiq qisman o‘tkazma, LATE — kechikkan, qolgani — ko‘rinish holati",
             "schema": {
               "type": "string",
               "enum": [
                 "DIFF",
                 "RESOLVED",
                 "MATCHED",
-                "PENDING"
+                "PENDING",
+                "PARTIAL",
+                "LATE"
               ]
             }
           },
@@ -12822,7 +12827,7 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Buyurtma ID si yoki raqami (aniq)",
+            "description": "Buyurtma ID si, raqami yoki trek (aniq)",
             "schema": {
               "example": "1049",
               "type": "string"
@@ -12865,6 +12870,237 @@
           }
         ],
         "summary": "Posilkalar: kun, holat (Farq bor, Hal qilindi, Mos, Kutilmoqda), buyurtma bo‘yicha qidiruv",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/reconciliation/awaiting": {
+      "get": {
+        "description": "Kun — kutilgan o‘tkazma kuni (Toshkent) = yakunlangan kun + 1; faqat bugungacha va `days` ro‘yxatida yo‘q kunlar (o‘tkazma kunida bu posilkalar kun ichida «Kutilmoqda»). Yetkazilgan va rad etilgan (rad to‘lovi yozilgan) buyurtmalar; qaytarilgan (ORDER_REVERSAL) kirmaydi. Summalar — tizim hisobi: `collected`/`elchiFee` biror yetkazilganda fakt bo‘lmasa null. `missed` — kun o‘tdi, o‘tkazma kelmadi. Elchi rad to‘lovini ushlamagan rad etilgan posilka kun `days` ga chiqmaguncha shu yerda qoladi [taklif]. Bo‘sh bo‘lsa — `[]` (404 yo‘q).",
+        "operationId": "AdminReconciliationController_awaiting",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2027-01-11",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AwaitingDayDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` YYYY-MM-DD emas, `from > to` yoki davr 366 kundan oshgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kutilayotgan kunlar: yakunlangan, lekin Elchi o‘tkazmasiga hali kirmagan posilkalar (yangisi birinchi)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/reconciliation/awaiting/items": {
+      "get": {
+        "description": "`awaiting` dagi qoida bilan: kun bugungacha va `days` ro‘yxatida yo‘q, aks holda bo‘sh sahifa (404 yo‘q). Har qator `PENDING`, yopib bo‘lmaydi (`id` = `awaiting-<orderId>`); Elchi ustunlari o‘rnida tizim kutgani, `marketPaidAmount`, `diff`, `receivedAt`, `elchiStatus` — null. Qidiruv — buyurtma ID si, raqami yoki trek (aniq).",
+        "operationId": "AdminReconciliationController_awaitingItems",
+        "parameters": [
+          {
+            "name": "day",
+            "required": true,
+            "in": "query",
+            "description": "Kutilgan o‘tkazma kuni (Toshkent)",
+            "schema": {
+              "example": "2027-01-15",
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Buyurtma ID si, raqami yoki trek (aniq)",
+            "schema": {
+              "example": "L-1110",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 10,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemittanceItemPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`day` YYYY-MM-DD emas yoki sahifa juda katta"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kutilayotgan kun posilkalari (yakunlangan vaqti bo‘yicha, eskisi birinchi)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/reconciliation/late": {
+      "get": {
+        "description": "Yetkazilgan buyurtma; ochiq qisman o‘tkazma yoki o‘tkazma kutilmoqda (o‘tkazma kunida ham, kutilayotgan kunda ham); qoldiq (kutilgan − o‘tkazilgan) > 0; yakunlanganidan beri ≥ 3 Toshkent kalendar kuni. Farq (MISMATCH), hal qilingan, mos va rad etilgan — kechikkan emas. Sana chegarasi yo‘q. Doim 200 (`count` 0 bo‘lsa ham).",
+        "operationId": "AdminReconciliationController_late",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LateSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kechikkanlar jami: yetkazilganiga 2 kundan oshgan, puli to‘liq kelmagan posilkalar (hamma kunlar)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/reconciliation/days/{day}/export": {
+      "get": {
+        "description": "Qatorlar — sverka ekrani shu kun ko‘rsatgani: o‘tkazma kuni — kun posilkalari (o‘tkazmaga kirmagan yetkazilganlar ham), kutilayotgan kun — kutilayotgan posilkalar, ma’lumotsiz kun — bo‘sh bo‘limlar (404 yo‘q). CSV: UTF-8 BOM, «;», CRLF; matn kataklari formula sifatida ochilmaydi. PDF: A4 albom. Chegara (posilkalar + farqlar): CSV 10 000, PDF 1 000 qator — oshsa 400. Mijoz ismi va telefoni yo‘q; izohlardagi telefon raqamlari yashiriladi, farqni yopgan xodim — «Ism F.». Fayl tayyorlangani auditga yoziladi (`finance.reconciliation.export`); audit yozilmasa — 503, fayl berilmaydi. FINANCE ham yuklaydi [taklif: TZ «eksport faqat admin» — ega savoli].",
+        "operationId": "AdminReconciliationController_exportDay",
+        "parameters": [
+          {
+            "name": "day",
+            "required": true,
+            "in": "path",
+            "description": "Toshkent kuni (o‘tkazma kuni yoki kutilayotgan kun)",
+            "schema": {
+              "example": "2027-01-13",
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "csv",
+              "type": "string",
+              "enum": [
+                "csv",
+                "pdf"
+              ]
+            }
+          },
+          {
+            "name": "parts",
+            "required": true,
+            "in": "query",
+            "description": "Vergul bilan: items (posilkalar), totals (kun jami), diffs (farqlar va izohlar) — kamida bittasi; fayldagi tartib doim shu",
+            "schema": {
+              "example": "items,totals,diffs",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fayl: `sverka_<kun>.csv` yoki `sverka_<kun>.pdf`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Kun, format yoki qismlar noto‘g‘ri; kelajakdagi kun; qatorlar chegaradan ko‘p"
+          },
+          "403": {
+            "description": "Cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi yoki boshqa PDF tayyorlanmoqda — birozdan so‘ng qayta urinish"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kun eksporti: CSV yoki PDF — posilkalar, kun jami, farqlar va izohlar",
         "tags": [
           "admin-finance"
         ]
@@ -31731,7 +31967,8 @@
           },
           "diffCount": {
             "type": "number",
-            "example": 1
+            "example": 1,
+            "description": "Ochiq farq (MISMATCH) soni; qisman o‘tkazma kirmaydi — `partialCount`"
           },
           "resolvedCount": {
             "type": "number",
@@ -31773,7 +32010,56 @@
           "openDiff": {
             "type": "number",
             "example": -4000,
-            "description": "Ochiq (hal qilinmagan) farq, so‘m: Elchi − tizim"
+            "description": "Ochiq (hal qilinmagan) farq, so‘m: Elchi − tizim; faqat MISMATCH, qisman o‘tkazma kirmaydi — `partialRemaining`"
+          },
+          "transferAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2027-01-13T11:05:00.000Z",
+            "description": "Elchi o‘tkazmasi vaqti: kun qatorlaridagi paid/partly_paid o‘tkazmaning eng kechi; kunda faqat rad to‘lovi yoki «closed» qatorlar bo‘lsa null — o‘tkazma hali kelmagan"
+          },
+          "systemCollected": {
+            "type": "number",
+            "nullable": true,
+            "example": 3303000,
+            "description": "Tizim hisobi: yig‘ilishi kerak (buyurtma COD si) — kunning hamma qatorlari, o‘tkazmaga kirmagan yetkazilganlar ham; biror yetkazilgan buyurtmada fakt bo‘lmasa yoki jurnali hali kelmagan qator bo‘lsa null"
+          },
+          "systemElchiFee": {
+            "type": "number",
+            "nullable": true,
+            "example": 500000,
+            "description": "Tizim hisobi: Elchi haqi (buyurtmaga muhrlangan tarif) — `systemCollected` qatorlari; fakt yetishmasa null"
+          },
+          "systemRefusalFee": {
+            "type": "number",
+            "example": 80000,
+            "description": "Tizim hisobi: rad to‘lovi (sozlama bo‘yicha), so‘m"
+          },
+          "partialCount": {
+            "type": "number",
+            "example": 0,
+            "description": "Ochiq qisman o‘tkazma (PARTIAL) soni — `diffCount` ga kirmaydi; tab `items?state=PARTIAL`"
+          },
+          "partialRemaining": {
+            "type": "number",
+            "example": 0,
+            "description": "Ochiq qisman qoldig‘i + o‘tkazmaga kirmagan yetkazilgan posilkalar kutilgani, so‘m (≥ 0)"
+          },
+          "lateCount": {
+            "type": "number",
+            "example": 0,
+            "description": "Kechikkan posilkalar: yetkazilganiga 2 kundan oshgan (Toshkent kalendar kuni), puli to‘liq kelmagan — ochiq qisman yoki kutilmoqda; farq (MISMATCH), hal qilingan va rad etilgan kirmaydi [taklif]"
+          },
+          "lateAmount": {
+            "type": "number",
+            "example": 0,
+            "description": "Kechikkanlar qoldig‘i (kutilgan − o‘tkazilgan), so‘m"
+          },
+          "releasedCount": {
+            "type": "number",
+            "example": 14,
+            "description": "Puli ochilgan (HOLD → AVAILABLE) yetkazilgan buyurtmalar: o‘tkazma mos kelgan (MATCHED); ushlab turilgan haq qisman qolsa ham sanaladi"
           }
         },
         "required": [
@@ -31789,7 +32075,16 @@
           "refusalFee",
           "elchiTotal",
           "systemTotal",
-          "openDiff"
+          "openDiff",
+          "transferAt",
+          "systemCollected",
+          "systemElchiFee",
+          "systemRefusalFee",
+          "partialCount",
+          "partialRemaining",
+          "lateCount",
+          "lateAmount",
+          "releasedCount"
         ]
       },
       "RemittanceResolutionDto": {
@@ -31803,6 +32098,12 @@
             "type": "string",
             "example": "17",
             "description": "Kim yopdi (foydalanuvchi ID)"
+          },
+          "byName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Gulnora Saidova",
+            "description": "FE-19 §2: yopgan xodimning ismi (gateway identity’dan to‘ldiradi); topilmasa yoki identity javob bermasa — null"
           },
           "at": {
             "format": "date-time",
@@ -31822,7 +32123,7 @@
           "id": {
             "type": "string",
             "example": "311",
-            "description": "O‘tkazma qatori ID si"
+            "description": "O‘tkazma qatori ID si; o‘tkazmaga kirmagan posilkada `awaiting-<orderId>` (yopib bo‘lmaydi)"
           },
           "orderId": {
             "type": "string",
@@ -31841,7 +32142,8 @@
           "elchiStatus": {
             "type": "string",
             "example": "paid",
-            "description": "Elchi holati"
+            "nullable": true,
+            "description": "Elchi holati; o‘tkazmaga kirmagan posilkada null"
           },
           "kind": {
             "type": "string",
@@ -31897,9 +32199,11 @@
             ]
           },
           "receivedAt": {
-            "format": "date-time",
             "type": "string",
-            "example": "2027-01-13T11:05:00.000Z"
+            "format": "date-time",
+            "nullable": true,
+            "example": "2027-01-13T11:05:00.000Z",
+            "description": "O‘tkazma qatori kelgan vaqt; o‘tkazmaga kirmagan posilkada null"
           },
           "resolution": {
             "nullable": true,
@@ -31909,6 +32213,58 @@
                 "$ref": "#/components/schemas/RemittanceResolutionDto"
               }
             ]
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Simsiz quloqchin +1",
+            "description": "Posilka tavsifi: buyurtmaning birinchi tovari, ko‘p qatorlida « +N»; fakt yo‘q bo‘lsa null"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "enum": [
+              "CENTER",
+              "DOOR"
+            ],
+            "nullable": true,
+            "example": "CENTER",
+            "description": "Yetkazish: markazgacha yoki eshikkacha; noma’lum — null"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2027-01-12T14:30:00.000Z",
+            "description": "Yetkazildi yoki rad etildi (tizimga yozilgan vaqt); jurnal hali kelmagan bo‘lsa null"
+          },
+          "systemCollected": {
+            "type": "number",
+            "nullable": true,
+            "example": 292000,
+            "description": "Tizim: yig‘ilishi kerak (COD); rad etilganda 0; fakt yoki jurnal yo‘q — null"
+          },
+          "systemElchiFee": {
+            "type": "number",
+            "nullable": true,
+            "example": 40000,
+            "description": "Tizim: Elchi haqi (buyurtmaga muhrlangan tarif), faqat yetkazilganda"
+          },
+          "systemRefusalFee": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "description": "Tizim: rad to‘lovi, faqat rad etilganda"
+          },
+          "weightGrams": {
+            "type": "number",
+            "nullable": true,
+            "example": 350
+          },
+          "lateDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "description": "Kechikkan bo‘lsa — yakunlanganidan beri Toshkent kalendar kuni (≥ 3); kechikmagan qatorda null"
           }
         },
         "required": [
@@ -31927,7 +32283,15 @@
           "matchState",
           "state",
           "receivedAt",
-          "resolution"
+          "resolution",
+          "productName",
+          "deliveryMode",
+          "finishedAt",
+          "systemCollected",
+          "systemElchiFee",
+          "systemRefusalFee",
+          "weightGrams",
+          "lateDays"
         ]
       },
       "RemittanceItemPageDto": {
@@ -31962,6 +32326,102 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "AwaitingDayDto": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "example": "2027-01-15",
+            "description": "Kutilgan o‘tkazma kuni (Toshkent) = yakunlangan kun + 1"
+          },
+          "finishedOn": {
+            "type": "string",
+            "example": "2027-01-14",
+            "description": "Yakunlangan kun"
+          },
+          "missed": {
+            "type": "boolean",
+            "example": true,
+            "description": "Kun o‘tdi (bugundan oldin), o‘tkazma kelmadi"
+          },
+          "orders": {
+            "type": "number",
+            "example": 11
+          },
+          "delivered": {
+            "type": "number",
+            "example": 8
+          },
+          "refused": {
+            "type": "number",
+            "example": 3
+          },
+          "collected": {
+            "type": "number",
+            "nullable": true,
+            "example": 2279000,
+            "description": "Σ COD (yetkazilganlar); biror buyurtmada fakt bo‘lmasa null"
+          },
+          "elchiFee": {
+            "type": "number",
+            "nullable": true,
+            "example": 320000,
+            "description": "Σ Elchi tarifi (yetkazilganlar); fakt yetishmasa null"
+          },
+          "refusalFee": {
+            "type": "number",
+            "example": 60000,
+            "description": "Σ rad to‘lovi, so‘m"
+          },
+          "expectedTotal": {
+            "type": "number",
+            "example": 1899000,
+            "description": "Kutilgan o‘tkazma: Σ kutilgan (yetkazilgan) − Σ rad to‘lovi"
+          },
+          "lateCount": {
+            "type": "number",
+            "example": 0,
+            "description": "Kechikkan posilkalar (kunlar ro‘yxatidagi qoida bilan)"
+          },
+          "lateAmount": {
+            "type": "number",
+            "example": 0,
+            "description": "Kechikkanlar kutilgani, so‘m"
+          }
+        },
+        "required": [
+          "day",
+          "finishedOn",
+          "missed",
+          "orders",
+          "delivered",
+          "refused",
+          "collected",
+          "elchiFee",
+          "refusalFee",
+          "expectedTotal",
+          "lateCount",
+          "lateAmount"
+        ]
+      },
+      "LateSummaryDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "example": 2
+          },
+          "amount": {
+            "type": "number",
+            "example": 299000,
+            "description": "Qoldiq (kutilgan − o‘tkazilgan), so‘m"
+          }
+        },
+        "required": [
+          "count",
+          "amount"
         ]
       },
       "ResolveRemittanceDto": {
@@ -32079,6 +32539,12 @@
             "type": "string",
             "example": "6"
           },
+          "byName": {
+            "type": "string",
+            "example": "Gulnora Saidova",
+            "nullable": true,
+            "description": "FE-19: yopgan xodimning ismi (gateway identity’dan to‘ldiradi); topilmasa — null"
+          },
           "at": {
             "format": "date-time",
             "type": "string",
@@ -32119,6 +32585,12 @@
           "shipmentId": {
             "type": "string",
             "example": "880113"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Simsiz quloqchin +1",
+            "nullable": true,
+            "description": "FE-19: buyurtmaning birinchi tovari (tekshiruv paytidagi nomi), ko‘p qatorli buyurtmada « +N»; nomi yo‘q yoki FE-19 dan oldingi tekshiruv — null"
           },
           "state": {
             "type": "string",
@@ -32254,6 +32726,7 @@
           "orderId",
           "orderNumber",
           "shipmentId",
+          "productName",
           "state",
           "reasons",
           "orderStatus",
