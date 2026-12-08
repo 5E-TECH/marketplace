@@ -12,6 +12,7 @@ import {
 } from '@app/common';
 import { ElchiCheckService } from './elchi-check.service';
 import { PlatformMetricsService } from './platform-metrics.service';
+import { RemittanceExportService } from './remittance-export.service';
 import { RemittanceService } from './remittance.service';
 
 /** BE-46: TZ 9-bo‘lim moliya ko‘rsatkichlari va Elchi sverkasi (FE-19, FE-22). */
@@ -22,6 +23,7 @@ export class ReconciliationController {
     private readonly metrics: PlatformMetricsService,
     private readonly remittances: RemittanceService,
     private readonly elchiCheck: ElchiCheckService,
+    private readonly exports: RemittanceExportService,
   ) {}
 
   @MessagePattern({ cmd: PLATFORM_METRICS_RPC.FINANCE })
@@ -66,6 +68,18 @@ export class ReconciliationController {
   @MessagePattern({ cmd: FINANCE_RECONCILIATION_RPC.LATE })
   late() {
     return this.remittances.late();
+  }
+
+  /** FE-19 §6: kun eksporti (CSV/PDF) — fayl base64 da; audit gateway’da (fayl tayyor bo‘lgach). */
+  @MessagePattern({ cmd: FINANCE_RECONCILIATION_RPC.EXPORT })
+  exportDay(
+    @Payload() input: { day?: string; format?: string; parts?: unknown },
+  ) {
+    return this.exports.export({
+      day: input?.day,
+      format: input?.format,
+      parts: input?.parts,
+    });
   }
 
   /** BE-46 TC3: Elchi bilan kunlik avtomatik tekshiruv (ega 2026-11-24 «Avtomatik so‘rov»). */

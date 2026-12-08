@@ -1,7 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -507,4 +511,61 @@ export class ResolveRemittanceDto {
   @MinLength(3)
   @MaxLength(1000)
   comment: string;
+}
+
+/** FE-19 §6: kun eksporti formati. */
+export enum RemittanceExportFormat {
+  CSV = 'csv',
+  PDF = 'pdf',
+}
+
+/** FE-19 §6: faylga kiradigan qismlar; fayldagi tartib doim shu (posilkalar, kun jami, farqlar). */
+export enum RemittanceExportPart {
+  ITEMS = 'items',
+  TOTALS = 'totals',
+  DIFFS = 'diffs',
+}
+
+/** `parts=items,totals,diffs` yoki takroriy parametr → ro‘yxat (takrori olib tashlanadi); bo‘sh — xato. */
+const toPartList = ({ value }: { value: unknown }): unknown => {
+  if (value === undefined || value === null) return undefined;
+  const list = (Array.isArray(value) ? value : [value])
+    .flatMap((item) => String(item).split(','))
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return [...new Set(list)];
+};
+
+export class RemittanceExportQueryDto {
+  @ApiProperty({ enum: RemittanceExportFormat, example: 'csv' })
+  @IsEnum(RemittanceExportFormat, { message: 'format: csv yoki pdf' })
+  format: RemittanceExportFormat;
+
+  @ApiProperty({
+    type: String,
+    example: 'items,totals,diffs',
+    description:
+      'Vergul bilan: items (posilkalar), totals (kun jami), diffs (farqlar va izohlar) — kamida bittasi; fayldagi tartib doim shu',
+  })
+  @Transform(toPartList)
+  @IsArray({ message: 'parts: items, totals yoki diffs (kamida bittasi)' })
+  @ArrayMinSize(1, {
+    message: 'parts: items, totals yoki diffs (kamida bittasi)',
+  })
+  @ArrayMaxSize(3, {
+    message: 'parts: items, totals yoki diffs (kamida bittasi)',
+  })
+  @IsIn(Object.values(RemittanceExportPart), {
+    each: true,
+    message: 'parts: items, totals yoki diffs (kamida bittasi)',
+  })
+  parts: RemittanceExportPart[];
+}
+
+/** FE-19 §6: eksport RPC javobi (gateway faylni `labelPdf` bilan beradi); `rows` — kun posilkalari soni (audit). */
+export interface RemittanceExportFile {
+  fileName: string;
+  contentType: string;
+  base64: string;
+  rows: number;
 }

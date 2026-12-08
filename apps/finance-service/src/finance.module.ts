@@ -13,6 +13,7 @@ import {
   ServiceHealthModule,
   shouldRunMigrations,
   typeOrmOptions,
+  UserNamesClient,
 } from '@app/common';
 import { FinanceController } from './finance.controller';
 import { FinanceService } from './finance.service';
@@ -29,6 +30,7 @@ import { WholesalerBalanceService } from './ledger/wholesaler-balance.service';
 import { PlatformMetricsService } from './ledger/platform-metrics.service';
 import { ReconciliationController } from './ledger/reconciliation.controller';
 import { RemittanceService } from './ledger/remittance.service';
+import { RemittanceExportService } from './ledger/remittance-export.service';
 import { SettlementResponseController } from './ledger/settlement-response.controller';
 import { SettlementResponseService } from './ledger/settlement-response.service';
 import { LedgerController } from './ledger/ledger.controller';
@@ -94,6 +96,13 @@ import { PayoutService } from './payout/payout.service';
             RmqQueue.INTEGRATION,
           ),
       },
+      // FE-19 §6: sverka eksportida farqni yopgan xodim ismi (`#ID` o‘rniga) — `UserNamesClient`
+      {
+        name: RmqClient.IDENTITY,
+        inject: [ConfigService],
+        useFactory: (config: ConfigService) =>
+          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.IDENTITY),
+      },
     ]),
   ],
   controllers: [
@@ -120,6 +129,8 @@ import { PayoutService } from './payout/payout.service';
     WholesalerBalanceService,
     PlatformMetricsService,
     RemittanceService,
+    RemittanceExportService,
+    UserNamesClient,
     ElchiCheckService,
     SettlementResponseService,
     FinanceSettingsService,

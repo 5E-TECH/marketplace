@@ -4,14 +4,19 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Client } from 'pg';
+import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   CheckoutDeliveryDestination,
   LeadOrderStatus,
   OrderStatusChangedEvent,
+  RemittanceExportFile,
   RemittanceItemFilter,
   RemittanceViewState,
+  Role,
+  UserNamesClient,
 } from '@app/common';
+import { inspectPdf } from '@app/common/pdf/pdf-inspect';
 import { CreateFinanceTables1724673600000 } from '../migrations/1724673600000-create-finance-tables';
 import { CreateCodReconciliation1724932800000 } from '../migrations/1724932800000-create-cod-reconciliation';
 import { CreatePayoutSchedule1727568000000 } from '../migrations/1727568000000-create-payout-schedule';
@@ -28,6 +33,7 @@ import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create
 import { AddElchiCheckProductName1799366400000 } from '../migrations/1799366400000-add-elchi-check-product-name';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
+import { RemittanceExportService } from './remittance-export.service';
 import { readWithTimeout, RemittanceService } from './remittance.service';
 
 const url = process.env.FINANCE_TEST_DATABASE_URL;
@@ -1058,6 +1064,419 @@ describePostgres(
         expect(tx).toHaveBeenCalledTimes(5);
         for (const call of tx.mock.calls)
           expect(call[0]).toBe('REPEATABLE READ');
+      });
+
+      /**
+       * FE-19 §6 (R7): kun eksporti. Fayl qatorlari — taxta shu kun ko‘rsatgani; kun jami — `days()`/`awaiting()`
+       * dan bitta «bugun» bilan. Identity soxta: 17 — «Gulnora Saidova», qolgani topilmaydi (`#ID`).
+       */
+      describe('kun eksporti (FE-19 §6)', () => {
+        const identity = { send: jest.fn() };
+        let exporter: RemittanceExportService;
+        const run = (
+          day: string,
+          format: unknown = 'csv',
+          parts: unknown = 'items,totals,diffs',
+        ) => exporter.export({ day, format, parts });
+        const text = (file: RemittanceExportFile) =>
+          Buffer.from(file.base64, 'base64').toString('utf8');
+        const lines = (file: RemittanceExportFile) =>
+          text(file)
+            .replace(/^\uFEFF/, '')
+            .split('\r\n');
+        /** Bo‘lim qatorlari: sarlavha va ustunlar qatoridan keyin, bo‘sh qatorgacha; bo‘lim yo‘q — undefined. */
+        const block = (ls: string[], title: string) => {
+          const start = ls.indexOf(title);
+          return start < 0
+            ? undefined
+            : ls.slice(start + 2, ls.indexOf('', start));
+        };
+        const itemId = async (orderId: string) =>
+          String(
+            (
+              (await ds.query(
+                `SELECT max(id)::text AS id FROM finance.remittance_item WHERE order_id = $1`,
+                [orderId],
+              )) as Array<{ id: string }>
+            )[0].id,
+          );
+        /** Rad etilgan R (12.01): Elchi 13.01 da 24 000 rad to‘lovi ushlagan (kutilgan 20 000), trek — formula. */
+        const refusedOn13 = async () => {
+          const R = await done(
+            LeadOrderStatus.REFUSED,
+            '2027-01-12T07:00:00.000Z',
+          );
+          await ledger.onRemittance({
+            schemaVersion: 2,
+            eventId: `rem-${R}-${++seq}`,
+            orderId: R,
+            shipmentId: '=1+1',
+            elchiStatus: 'closed' as 'paid',
+            collectedFromCustomer: 0,
+            elchiFee: 0,
+            marketPaidAmount: 0,
+            refusalFee: 24000,
+            occurredAt: '2027-01-13T06:30:00.000Z',
+          });
+          await ds.query(
+            `UPDATE finance.remittance_item SET created_at = '2027-01-13T06:30:00Z' WHERE order_id = $1`,
+            [R],
+          );
+          return R;
+        };
+        const ITEM_HEADER =
+          'Buyurtma;Trek;Mahsulot;Yetkazish;Yakunlangan;Yig‘ilgan;Tizim: Yig‘ilgan;Elchi haqi;Tizim: Elchi haqi;Rad to‘lovi;O‘tkazma (Elchi);Tizim hisobi;Farq;Sverka;Kechikkan, kun;O‘tkazma vaqti';
+
+        beforeEach(() => {
+          identity.send.mockReset();
+          identity.send.mockImplementation(() =>
+            of([{ id: '17', name: 'Gulnora Saidova', role: Role.FINANCE }]),
+          );
+          exporter = new RemittanceExportService(
+            ds,
+            remittances,
+            new UserNamesClient(identity as never),
+          );
+        });
+
+        it('CSV o‘tkazma kuni: BOM, «;», CRLF; boshi, posilkalar (o‘tkazmaga kirmagan ham), kun jami, farqlar', async () => {
+          const file = await run('2027-01-14');
+          expect(file).toMatchObject({
+            fileName: 'sverka_2027-01-14.csv',
+            contentType: 'text/csv; charset=utf-8',
+            rows: 2,
+          });
+          const raw = text(file);
+          expect(raw.startsWith('\uFEFFKunlik sverka;14.01.2027\r\n')).toBe(
+            true,
+          );
+          expect(raw.endsWith('\r\n')).toBe(true);
+          expect(raw.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+          const ls = lines(file);
+          expect(ls.slice(0, 9)).toEqual([
+            'Kunlik sverka;14.01.2027',
+            'Holat;Kechikkan',
+            'Holatlar;mos 0, farq bor 0, qisman 1, kutilmoqda 1, hal qilindi 0, kechikkan 2',
+            'Elchi o‘tkazmasi;14.01.2027 11:20',
+            'Posilkalar;2',
+            'Tayyorlandi;16.01.2027 09:00',
+            'O‘tkazma — buyurtmaning oxirgi (jami) holati, kunlik kassa emas',
+            '"Faylda mijoz ismi va telefoni ustuni yo‘q; izohlardagi telefon raqamlari yashirilgan"',
+            '',
+          ]);
+          expect(ls[ls.indexOf('Posilkalar') + 1]).toBe(ITEM_HEADER);
+          // B — qisman (kechikkan), C — o‘tkazmaga kirmagan: Elchi ustunlari bo‘sh, tizim — faktdan
+          expect(block(ls, 'Posilkalar')).toEqual([
+            `L-${B};s-${B};Simsiz quloqchin;markazgacha;13.01.2027 14:05;291000;291000;40000;40000;;123000;251000;-128000;Kechikkan;3;14.01.2027 11:20`,
+            `L-${C};E-${C};Simsiz quloqchin;markazgacha;13.01.2027 16:30;;291000;;40000;;;251000;;Kechikkan;3;`,
+          ]);
+          expect(ls[ls.indexOf('Kun jami, so‘m') + 1]).toBe(
+            'Hisob;Yig‘ilgan;Elchi haqi;Rad to‘lovi;O‘tkazma',
+          );
+          expect(block(ls, 'Kun jami, so‘m')).toEqual([
+            'Tizim hisobi;582000;80000;0;502000',
+            'Elchi hisobi;291000;40000;0;123000',
+            'Farq (Elchi − tizim);-291000;-40000;0;-379000',
+          ]);
+          expect(ls[ls.indexOf('Farqlar va izohlar') + 1]).toBe(
+            'Buyurtma;Trek;Holat;Sabab;Elchi;Tizim;Farq;Izoh;Kim yopdi;Qachon',
+          );
+          expect(block(ls, 'Farqlar va izohlar')).toEqual([
+            `L-${B};s-${B};Qisman o‘tkazildi;Qisman o‘tkazma;123000;251000;-128000;;;`,
+          ]);
+          // yopilgan farq yo‘q — identity’ga so‘rov yo‘q
+          expect(identity.send).not.toHaveBeenCalled();
+        });
+
+        it('formula (mahsulot, trek, izoh) ochilmaydi; izohdagi telefon yashiriladi; yopgan — «Ism F.» yoki #ID; rad to‘lovi — xom manfiy son', async () => {
+          const R = await refusedOn13();
+          await ds.query(
+            `UPDATE finance.order_fact SET product_name = $2 WHERE order_id = $1`,
+            [F, '=HYPERLINK("http://x","y")'],
+          );
+          await remittances.resolve({
+            id: await itemId(F),
+            comment: `-2+3+cmd|' /C calc'!A0 mijoz +998 90 123 45 67`,
+            userId: '17',
+          });
+          await remittances.resolve({
+            id: await itemId(R),
+            comment: 'Elchi bilan kelishildi; tel (90) 123-45-67',
+            userId: '99',
+          });
+          await ds.query(
+            `UPDATE finance.remittance_item SET resolved_at = '2027-01-15T10:38:00Z' WHERE resolved_at IS NOT NULL`,
+          );
+          const file = await run('2027-01-13');
+          expect(file.rows).toBe(3);
+          const raw = text(file);
+          for (const phone of ['998', '123 45 67', '123-45-67'])
+            expect(raw).not.toContain(phone);
+          const ls = lines(file);
+          expect(block(ls, 'Posilkalar')).toEqual([
+            `L-${R};'=1+1;Simsiz quloqchin;rad etildi;12.01.2027 12:00;0;0;0;;24000;-24000;-20000;-4000;Hal qilindi;;13.01.2027 11:30`,
+            `L-${F};s-${F};"'=HYPERLINK(""http://x"",""y"")";markazgacha;12.01.2027 11:00;291000;291000;40000;40000;;247000;251000;-4000;Hal qilindi;;13.01.2027 11:10`,
+            `L-${A};s-${A};Simsiz quloqchin;markazgacha;12.01.2027 10:00;291000;291000;40000;40000;;251000;251000;0;Mos;;13.01.2027 11:05`,
+          ]);
+          expect(block(ls, 'Farqlar va izohlar')).toEqual([
+            `L-${R};'=1+1;Hal qilindi;Rad to‘lovi;-24000;-20000;-4000;"Elchi bilan kelishildi; tel (***";#99;15.01.2027 15:38`,
+            `L-${F};s-${F};Hal qilindi;O‘tkazma summasi;247000;251000;-4000;'-2+3+cmd|' /C calc'!A0 mijoz ***;Gulnora S.;15.01.2027 15:38`,
+          ]);
+          expect(identity.send).toHaveBeenCalledTimes(1);
+          expect(identity.send.mock.calls[0][1]).toEqual({ ids: ['99', '17'] });
+          // identity javob bermasa — eksport yiqilmaydi, ism o‘rnida #ID
+          identity.send.mockImplementation(() =>
+            throwError(() => new Error('identity down')),
+          );
+          expect(
+            block(
+              lines(await run('2027-01-13', 'csv', 'diffs')),
+              'Farqlar va izohlar',
+            )!.map((l) => l.split(';').slice(-2, -1)[0]),
+          ).toEqual(['#99', '#17']);
+        });
+
+        it('qismlar: faqat kun jami — posilka va farq qatorlarisiz (rows baribir kun posilkalari); tartib doim items, totals, diffs', async () => {
+          const totalsOnly = await run('2027-01-14', 'csv', 'totals');
+          expect(totalsOnly.rows).toBe(2);
+          const ls = lines(totalsOnly);
+          expect(block(ls, 'Posilkalar')).toBeUndefined();
+          expect(block(ls, 'Farqlar va izohlar')).toBeUndefined();
+          expect(block(ls, 'Kun jami, so‘m')).toHaveLength(3);
+          const diffsOnly = lines(await run('2027-01-14', 'csv', ['diffs']));
+          expect(block(diffsOnly, 'Posilkalar')).toBeUndefined();
+          expect(block(diffsOnly, 'Farqlar va izohlar')).toHaveLength(1);
+          const reordered = lines(
+            await run('2027-01-14', 'csv', ['diffs', 'items', 'diffs']),
+          );
+          expect(reordered.indexOf('Posilkalar')).toBeGreaterThan(0);
+          expect(reordered.indexOf('Posilkalar')).toBeLessThan(
+            reordered.indexOf('Farqlar va izohlar'),
+          );
+        });
+
+        it('chegara hamma chiqadigan qatorga (posilkalar + farqlar): oshsa — 400; faqat farqlar ham sanaladi', async () => {
+          // 14.01: 2 posilka + 1 farq (B)
+          const cap = jest
+            .spyOn(
+              RemittanceExportService.prototype as never,
+              'maxRows' as never,
+            )
+            .mockReturnValue(2 as never);
+          await expect(run('2027-01-14', 'csv', 'items,diffs')).rejects.toThrow(
+            'Eksport juda katta: CSV faylga ko‘pi bilan 2 qator (posilkalar va farqlar)',
+          );
+          expect((await run('2027-01-14', 'csv', 'items')).rows).toBe(2);
+          cap.mockReturnValue(1 as never);
+          await expect(
+            run('2027-01-14', 'csv', 'items'),
+          ).rejects.toBeInstanceOf(BadRequestException);
+          expect(
+            block(
+              lines(await run('2027-01-14', 'csv', 'diffs')),
+              'Farqlar va izohlar',
+            ),
+          ).toHaveLength(1);
+          cap.mockReturnValue(0 as never);
+          await expect(run('2027-01-14', 'pdf', 'diffs')).rejects.toThrow(
+            'PDF faylga ko‘pi bilan 0 qator (posilkalar va farqlar) — CSV ni tanlang',
+          );
+          // hech qanday qator chiqmaydi — chegara tegmaydi
+          expect((await run('2027-01-14', 'csv', 'totals')).rows).toBe(2);
+          expect(cap).toHaveBeenCalledWith('pdf');
+        });
+
+        it('kutilayotgan kun: kutilayotgan posilkalar, Elchi ustunlari bo‘sh; rad etilgan — xom manfiy, o‘tkazma katagi bo‘sh', async () => {
+          const missed = await run('2027-01-15');
+          expect(missed.rows).toBe(2);
+          const ls = lines(missed);
+          expect(ls).toContain('Holat;O‘tkazma kelmadi');
+          expect(ls).toContain('Elchi o‘tkazmasi;');
+          expect(ls).toContain(
+            'Kutilayotgan kun: Elchi o‘tkazmasi hali kelmagan, summalar — tizim hisobi',
+          );
+          expect(ls.some((l) => l.startsWith('Holatlar;'))).toBe(false);
+          expect(block(ls, 'Posilkalar')).toEqual([
+            `L-${D2};E-${D2};Simsiz quloqchin;markazgacha;14.01.2027 09:00;;291000;;40000;;;251000;;Kutilmoqda;;`,
+            `L-${D};E-${D};Simsiz quloqchin;markazgacha;14.01.2027 10:00;;291000;;40000;;;251000;;Kutilmoqda;;`,
+          ]);
+          expect(block(ls, 'Kun jami, so‘m')).toEqual([
+            'Tizim hisobi;582000;80000;0;502000',
+            'Elchi hisobi;;;;',
+            'Farq (Elchi − tizim);;;;',
+          ]);
+          expect(block(ls, 'Farqlar va izohlar')).toEqual([]);
+          const refused = lines(await run('2027-01-16'));
+          expect(refused).toContain('Holat;Kutilmoqda');
+          expect(block(refused, 'Posilkalar')).toEqual([
+            `L-${E};E-${E};Simsiz quloqchin;rad etildi;15.01.2027 12:00;;0;;;;;-20000;;Kutilmoqda;;`,
+          ]);
+          expect(block(refused, 'Kun jami, so‘m')![0]).toBe(
+            'Tizim hisobi;0;0;20000;-20000',
+          );
+        });
+
+        it('ma’lumotsiz kun — 200 (404 yo‘q), bo‘sh bo‘limlar; kelajak kun, format, qismlar — 400', async () => {
+          for (const day of ['2027-01-10', '2026-01-01']) {
+            const file = await run(day);
+            expect(file.rows).toBe(0);
+            const ls = lines(file);
+            expect(ls).toContain('Holat;Ma’lumot yo‘q');
+            expect(ls).toContain('Posilkalar;0');
+            expect(block(ls, 'Posilkalar')).toEqual([]);
+            expect(block(ls, 'Kun jami, so‘m')).toEqual([
+              'Tizim hisobi;0;0;0;0',
+              'Elchi hisobi;0;0;0;0',
+              'Farq (Elchi − tizim);0;0;0;0',
+            ]);
+          }
+          const pdf = await run('2027-01-10', 'pdf');
+          expect(inspectPdf(Buffer.from(pdf.base64, 'base64')).text).toContain(
+            'Ma’lumot yo‘q',
+          );
+          await expect(run('2027-01-17')).rejects.toThrow(
+            'day: kelajakdagi kun bo‘lmaydi',
+          );
+          await expect(run('2027-1-14')).rejects.toThrow(
+            'day: YYYY-MM-DD sana kerak',
+          );
+          for (const format of ['xlsx', 'CSV', undefined])
+            await expect(
+              exporter.export({ day: '2027-01-14', format, parts: 'items' }),
+            ).rejects.toThrow('format: csv yoki pdf');
+          for (const parts of ['', ',', 'items,rows', [], undefined, ['x']])
+            await expect(
+              exporter.export({ day: '2027-01-14', format: 'csv', parts }),
+            ).rejects.toThrow(
+              'parts: items, totals yoki diffs (kamida bittasi)',
+            );
+        });
+
+        it('PDF: A4 albom, Unicode shrift, sarlavha, qatorlar, har betda pastki yozuv; izohdagi telefon yashirin', async () => {
+          const file = await run('2027-01-14', 'pdf');
+          expect(file).toMatchObject({
+            fileName: 'sverka_2027-01-14.pdf',
+            contentType: 'application/pdf',
+            rows: 2,
+          });
+          const pdf = Buffer.from(file.base64, 'base64');
+          expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+          expect(pdf.toString('latin1')).toMatch(
+            /\/MediaBox \[0 0 841\.89 595\.28\]/,
+          );
+          const { text: body, fonts } = inspectPdf(pdf);
+          expect(fonts.some((f) => f.endsWith('+DejaVuSansCondensed'))).toBe(
+            true,
+          );
+          for (const expected of [
+            'Kunlik sverka — 14.01.2027',
+            'Holat: Kechikkan',
+            'Tayyorlandi: 16.01.2027 09:00',
+            `L-${B} | s-${B} | Simsiz quloqchin | 291 000 | 40 000 | — | 123 000 | 251 000 | -128 000 | Kechikkan, 3 kun`,
+            'Tizim hisobi | 582 000 | 80 000 | 0 | 502 000',
+            'Kunlik sverka 14.01.2027 · sahifa 1/1',
+          ])
+            expect(body).toContain(expected);
+
+          await remittances.resolve({
+            id: await itemId(F),
+            comment: 'Mijoz +998 90 123 45 67 bilan gaplashildi',
+            userId: '17',
+          });
+          const resolved = inspectPdf(
+            Buffer.from((await run('2027-01-13', 'pdf')).base64, 'base64'),
+          ).text;
+          expect(resolved).toContain(
+            'Izoh: Mijoz *** bilan gaplashildi — Gulnora S.,',
+          );
+          expect(resolved).not.toContain('998');
+        });
+
+        it('PDF semafori: bir vaqtda bitta PDF — ikkinchisi 503, CSV band emas; tugagach (xato bilan ham) bo‘shaydi', async () => {
+          const first = run('2027-01-14', 'pdf');
+          await expect(run('2027-01-14', 'pdf')).rejects.toThrow(
+            new ServiceUnavailableException(
+              'Eksport band — birozdan so‘ng urinib ko‘ring',
+            ),
+          );
+          await expect(run('2027-01-14', 'csv')).resolves.toMatchObject({
+            rows: 2,
+          });
+          await expect(first).resolves.toMatchObject({
+            contentType: 'application/pdf',
+          });
+          jest
+            .spyOn(remittances, 'days')
+            .mockRejectedValueOnce(new Error('baza uzildi'));
+          await expect(run('2027-01-14', 'pdf')).rejects.toThrow('baza uzildi');
+          await expect(run('2027-01-14', 'pdf')).resolves.toMatchObject({
+            rows: 2,
+          });
+        });
+
+        it('PDF 1 000 qator (chegara) — 3 s dan tez, har 200 qatorda hodisalar sikliga navbat', async () => {
+          const [b] = (
+            await remittances.items({ query: { day: '2027-01-14' } })
+          ).items;
+          const many = Array.from({ length: 1000 }, (_, k) => ({
+            ...b,
+            orderNumber: `L-${k}`,
+          }));
+          jest
+            .spyOn(
+              RemittanceExportService.prototype as never,
+              'rowsOf' as never,
+            )
+            .mockResolvedValue(many as never);
+          const days = remittances.days.bind(remittances);
+          jest
+            .spyOn(remittances, 'days')
+            .mockImplementation(async (...args) =>
+              (await days(...args)).map((d) => ({ ...d, orders: 1000 })),
+            );
+          const immediate = jest.spyOn(global, 'setImmediate');
+          const started = Date.now();
+          const file = await run('2027-01-14', 'pdf', 'items');
+          const took = Date.now() - started;
+          expect(took).toBeLessThan(3000);
+          expect(file.rows).toBe(1000);
+          expect(immediate.mock.calls.length).toBeGreaterThanOrEqual(5);
+          const { text: body } = inspectPdf(Buffer.from(file.base64, 'base64'));
+          expect(body).toContain('L-999 |');
+          expect(body).toMatch(/sahifa (\d+)\/\1/);
+        });
+
+        it('bitta soat (R5): «bugun», kun jami, qatorlar va «Tayyorlandi» — bitta o‘qishdan', async () => {
+          // birinchi o‘qish 16.01 23:59 (Toshkent), keyingilari — 17.01 00:01
+          const now = jest.spyOn(
+            RemittanceService.prototype as never,
+            'nowMs' as never,
+          );
+          now.mockClear();
+          now
+            .mockReturnValueOnce(Date.parse('2027-01-16T18:59:00Z') as never)
+            .mockReturnValue(Date.parse('2027-01-16T19:01:00Z') as never);
+          const days = jest.spyOn(remittances, 'days');
+          const awaiting = jest.spyOn(remittances, 'awaiting');
+          const ls = lines(await run('2027-01-15'));
+          expect(now).toHaveBeenCalledTimes(1);
+          const range = { from: '2027-01-15', to: '2027-01-15' };
+          expect(days).toHaveBeenCalledWith(range, '2027-01-16');
+          expect(awaiting).toHaveBeenCalledWith(range, '2027-01-16');
+          expect(ls).toContain('Tayyorlandi;16.01.2027 23:59');
+          // 16.01 bilan D2, D 2 kun — kechikkan emas (17.01 bo‘lganda 3 kun bo‘lardi)
+          expect(
+            block(ls, 'Posilkalar')!.map((l) => l.split(';').slice(13, 15)),
+          ).toEqual([
+            ['Kutilmoqda', ''],
+            ['Kutilmoqda', ''],
+          ]);
+          // birinchi o‘qish 16.01 — 17.01 kelajak (keyingi o‘qish 17.01 bo‘lsa ham)
+          now.mockReturnValueOnce(Date.parse('2027-01-16T18:59:00Z') as never);
+          await expect(run('2027-01-17')).rejects.toThrow(
+            'day: kelajakdagi kun bo‘lmaydi',
+          );
+        });
       });
     });
 

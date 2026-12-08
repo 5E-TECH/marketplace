@@ -236,6 +236,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/finance/settlements/settings',
     'GET /admin/finance/ledger',
     'GET /admin/finance/reconciliation/days',
+    // FE-19 §6: kun eksporti (CSV/PDF) [taklif: TZ «eksport faqat admin»]
+    'GET /admin/finance/reconciliation/days/:day/export',
     'GET /admin/finance/reconciliation/items',
     // BE-46 TC3: Elchi bilan avtomatik tekshiruv (ega 2026-11-24 «Avtomatik so‘rov»)
     'GET /admin/finance/reconciliation/elchi-check',

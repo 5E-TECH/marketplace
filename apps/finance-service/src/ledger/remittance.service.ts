@@ -312,7 +312,8 @@ export function boardSql(o: BoardSqlOptions): string {
       ) w`;
 }
 
-type ItemRow = {
+/** `boardSql` qatori (eksport ham o‘qiydi). */
+export type ItemRow = {
   src: 'R' | 'U';
   id: string;
   order_id: string;
@@ -344,7 +345,7 @@ type ItemRow = {
 
 const DELIVERY_MODES = ['CENTER', 'DOOR'] as const;
 
-function toItem(r: ItemRow): RemittanceItemDto {
+export function toItem(r: ItemRow): RemittanceItemDto {
   const mode = DELIVERY_MODES.find((m) => m === r.delivery_point) ?? null;
   return {
     id: String(r.id),
@@ -433,9 +434,14 @@ export class RemittanceService {
     return Date.now();
   }
 
+  /** Hozirgi vaqt shu soatdan: eksport «Tayyorlandi» va «bugun» ni bitta o‘qishdan oladi (R5). */
+  now(): Date {
+    return new Date(this.nowMs());
+  }
+
   /** Toshkent bo‘yicha bugungi kun (YYYY-MM-DD). */
   today(): string {
-    return tashkentDate(new Date(this.nowMs()));
+    return tashkentDate(this.now());
   }
 
   /**

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -9,17 +10,28 @@ import {
   Param,
   Post,
   Query,
+  Req,
+  Res,
+  ServiceUnavailableException,
+  StreamableFile,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
   ApiAcceptedResponse,
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
+  ApiProduces,
+  ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
 import {
   CurrentUser,
   ELCHI_CHECK_RPC,
@@ -32,6 +44,8 @@ import {
   JwtUser,
   RemittanceDayDto,
   RemittanceDaysQueryDto,
+  RemittanceExportFile,
+  RemittanceExportQueryDto,
   RemittanceItemDto,
   RemittanceItemPageDto,
   RemittanceItemsQueryDto,
@@ -42,6 +56,20 @@ import {
   sendRpc,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
+import { labelPdf } from '../orders/label-pdf';
+
+/**
+ * Cookie bilan kelgan GET ni boshqa sayt ham (`<img>`, havola) yubora oladi — global guard GET da CSRF sarlavhasini
+ * so‘ramaydi. Eksport PDF quradi va auditga yoziladi, shuning uchun faqat API mijozidan: `Authorization` yoki
+ * frontend httpClient yuboradigan `X-Requested-With: XMLHttpRequest` (boshqa sayt uni preflight siz qo‘ya olmaydi).
+ */
+function fromApiClient(req: Request): boolean {
+  const requestedWith = req.headers?.['x-requested-with'];
+  return (
+    !!req.headers?.authorization ||
+    String(requestedWith ?? '').toLowerCase() === 'xmlhttprequest'
+  );
+}
 
 /**
  * BE-46 (FE-19, ELC-4, DZ-07 «Elchi sverkasi»): kunlar, posilkalar va farqni izoh bilan yopish.
@@ -89,6 +117,89 @@ export class AdminReconciliationController {
       { cmd: FINANCE_RECONCILIATION_RPC.ITEMS },
       { query },
     );
+  }
+
+  @Get('days/:day/export')
+  @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'Kun eksporti: CSV yoki PDF — posilkalar, kun jami, farqlar va izohlar',
+    description:
+      'Qatorlar — sverka ekrani shu kun ko‘rsatgani: o‘tkazma kuni — kun posilkalari (o‘tkazmaga kirmagan yetkazilganlar ham), kutilayotgan kun — kutilayotgan posilkalar, ma’lumotsiz kun — bo‘sh bo‘limlar (404 yo‘q). ' +
+      'CSV: UTF-8 BOM, «;», CRLF; matn kataklari formula sifatida ochilmaydi. PDF: A4 albom. Chegara (posilkalar + farqlar): CSV 10 000, PDF 1 000 qator — oshsa 400. ' +
+      'Mijoz ismi va telefoni yo‘q; izohlardagi telefon raqamlari yashiriladi, farqni yopgan xodim — «Ism F.». ' +
+      'Fayl tayyorlangani auditga yoziladi (`finance.reconciliation.export`); audit yozilmasa — 503, fayl berilmaydi. ' +
+      'FINANCE ham yuklaydi [taklif: TZ «eksport faqat admin» — ega savoli].',
+  })
+  @ApiParam({
+    name: 'day',
+    example: '2027-01-13',
+    description: 'Toshkent kuni (o‘tkazma kuni yoki kutilayotgan kun)',
+  })
+  @ApiProduces('text/csv', 'application/pdf')
+  @ApiOkResponse({
+    description: 'Fayl: `sverka_<kun>.csv` yoki `sverka_<kun>.pdf`',
+    content: {
+      'text/csv': { schema: { type: 'string', format: 'binary' } },
+      'application/pdf': { schema: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Kun, format yoki qismlar noto‘g‘ri; kelajakdagi kun; qatorlar chegaradan ko‘p',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q',
+  })
+  @ApiServiceUnavailableResponse({
+    description:
+      'Audit yozilmadi yoki boshqa PDF tayyorlanmoqda — birozdan so‘ng qayta urinish',
+  })
+  async exportDay(
+    @Param('day') day: string,
+    @Query() query: RemittanceExportQueryDto,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    if (!fromApiClient(req))
+      throw new ForbiddenException(
+        'Eksport faqat panel orqali: X-Requested-With sarlavhasi kerak',
+      );
+    // Moliya 4xx qaytarsa (kun, format, chegara) — fayl ham, audit ham yo‘q.
+    const file = await sendRpc<RemittanceExportFile>(
+      this.finance,
+      { cmd: FINANCE_RECONCILIATION_RPC.EXPORT },
+      { day, format: query.format, parts: query.parts },
+    );
+    try {
+      await sendRpc(
+        this.identity,
+        { cmd: 'identity.audit.log' },
+        {
+          actorId: user.sub,
+          action: 'finance.reconciliation.export',
+          entityType: 'RemittanceDay',
+          entityId: day,
+          meta: {
+            day,
+            format: query.format,
+            parts: query.parts,
+            rows: file.rows,
+            ip: ip || null,
+          },
+        },
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        'Audit yozilmadi — eksport hozir ochilmaydi, qayta urinib ko‘ring',
+      );
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    return labelPdf(res, file);
   }
 
   @Post('items/:id/resolve')
