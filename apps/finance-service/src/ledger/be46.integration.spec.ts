@@ -22,6 +22,7 @@ import { CreateFeeHold1795824000000 } from '../migrations/1795824000000-create-f
 import { AddRemittanceResolution1796860800000 } from '../migrations/1796860800000-add-remittance-resolution';
 import { CreateSettlementResponse1796947200000 } from '../migrations/1796947200000-create-settlement-response';
 import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
+import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
@@ -150,6 +151,7 @@ describePostgres(
           AddRemittanceResolution1796860800000,
           CreateSettlementResponse1796947200000,
           CreateReturnPending1799193600000,
+          CreateOrderFact1799280000000,
         ],
         migrationsRun: true,
         synchronize: false,
@@ -177,7 +179,7 @@ describePostgres(
       finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request,
       finance.affiliate_payout_profile, finance.ledger_entry, finance.journal, finance.remittance_item,
       finance.elchi_remittance, finance.balance_check, finance.processed_event, finance.event_failure,
-      finance.fee_hold`);
+      finance.fee_hold, finance.order_fact`);
       await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);
       await ds.query(
         `UPDATE finance.account SET hold_balance = 0, available_balance = 0`,

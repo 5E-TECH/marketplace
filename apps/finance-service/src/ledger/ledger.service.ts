@@ -7,6 +7,7 @@ import {
   OrderStatusChangedEvent,
   moneyFromDb,
   processOnce,
+  productLabel,
   returningRows,
   FraudFeeEvent,
 } from '@app/common';
@@ -295,6 +296,7 @@ export class LedgerService {
     event: OrderStatusChangedEvent,
   ): Promise<void> {
     const lines = splitDelivered(event); // SplitError → event_failure
+    await this.recordFact(manager, event);
     const { gross } = orderTotals(event);
     const journalId = await this.writeJournal(
       manager,
@@ -323,6 +325,7 @@ export class LedgerService {
   ): Promise<void> {
     const fee = await this.refusalFee(manager, event.occurredAt);
     if (fee === 0) return; // sozlama 0 — rad uchun yozuv yo'q
+    await this.recordFact(manager, event);
     const journalId = await this.writeJournal(
       manager,
       {
@@ -356,6 +359,63 @@ export class LedgerService {
       'HOLD',
     );
     if (journalId) await this.applyRemittance(manager, String(event.orderId));
+  }
+
+  // ------------------------------------------------- buyurtma faktlari (FE-19)
+
+  /**
+   * FE-19: buyurtmaga muhrlangan faktlar — sverkaning «Tizim hisobi» (COD, Elchi tarifi), posilka tavsifi, markaz/eshik,
+   * og‘irlik, trek. PII (ism, telefon, manzil) yozilmaydi. Birinchi yakun hodisasi yutadi (`ON CONFLICT DO NOTHING`):
+   * DELIVERED qayta yuborilsa fakt o‘zgarmaydi.
+   *
+   * Pul yozuvlarini hech qachon yiqitmaydi (R6): yozuv SAVEPOINT ichida, har qanday xatoda (jadval yo‘q, huquq yo‘q,
+   * qulf kutish va h.k.) savepointgacha qaytariladi va faqat ogohlantirish logi — jurnal, ledger va o‘tkazma
+   * (applyRemittance) odatdagidek yoziladi. Qiymatlar oldindan tozalanadi: noto‘g‘ri son — null.
+   */
+  private async recordFact(
+    manager: EntityManager,
+    event: OrderStatusChangedEvent,
+  ): Promise<void> {
+    const int = (v: unknown, min: number): number | null =>
+      Number.isSafeInteger(v) && (v as number) >= min ? (v as number) : null;
+    const items = Array.isArray(event.items) ? event.items : [];
+    // Og‘irlik — Σ bir dona og‘irligi × soni (checkout `sales_order.weight_grams` ham shunday); bitta qator noma’lum — null
+    const parts = items.map((item) => {
+      const grams = int(item?.weightGrams, 1);
+      const quantity = int(item?.quantity, 1);
+      return grams === null || quantity === null ? null : grams * quantity;
+    });
+    const weight =
+      parts.length && parts.every((p) => p !== null)
+        ? parts.reduce<number>((sum, p) => sum + p!, 0)
+        : null;
+    const where = event.recipient?.whereDeliver as string | undefined;
+    const shipmentId = event.parcel?.shipmentId;
+    await manager.query('SAVEPOINT order_fact');
+    try {
+      await manager.query(
+        `INSERT INTO finance.order_fact
+           (order_id, product_name, delivery_point, weight_grams, cod_amount, elchi_tariff, shipment_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (order_id) DO NOTHING`,
+        [
+          String(event.orderId),
+          // buyurtmaning birinchi tovari (checkout tovar qatorlari tartibida) « +N»
+          productLabel(items[0]?.name, items.length),
+          where === 'CENTER' ? 'CENTER' : where === 'ADDRESS' ? 'DOOR' : null,
+          weight !== null && weight <= 2_147_483_647 ? weight : null,
+          int(event.codAmount, 0),
+          int(event.delivery?.elchiTariff, 0),
+          shipmentId ? String(shipmentId).slice(0, 64) : null,
+        ],
+      );
+      await manager.query('RELEASE SAVEPOINT order_fact');
+    } catch (error) {
+      await manager.query('ROLLBACK TO SAVEPOINT order_fact');
+      this.logger.warn(
+        `order_fact ${String(event.orderId)} yozilmadi (pul yozuvlari davom etadi): ${(error as Error).message}`,
+      );
+    }
   }
 
   /** Rad to'lovi — hodisa vaqtida amaldagi sozlama (seed 20 000: 6-qaror, MOL-3). */
