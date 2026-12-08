@@ -34,7 +34,12 @@ import { AddElchiCheckProductName1799366400000 } from '../migrations/17993664000
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
 import { RemittanceExportService } from './remittance-export.service';
-import { readWithTimeout, RemittanceService } from './remittance.service';
+import {
+  lateSql,
+  readTimeoutError,
+  readWithTimeout,
+  RemittanceService,
+} from './remittance.service';
 
 const url = process.env.FINANCE_TEST_DATABASE_URL;
 const describePostgres = url ? describe : describe.skip;
@@ -1049,11 +1054,16 @@ describePostgres(
       });
 
       it('R8: o‘qish tranzaksiyada 8 s chegarasi bilan; vaqt tugasa — 503', async () => {
+        // F3: chegara endi so‘rovga (statementga — qolgan vaqt); soat to‘xtatilsa birinchi statementga butun 8 s
         expect(
-          await readWithTimeout(ds, (m) => m.query('SHOW statement_timeout')),
+          await readWithTimeout(ds, (q) => q('SHOW statement_timeout'), {
+            clock: () => 0,
+          }),
         ).toEqual([{ statement_timeout: '8s' }]);
         await expect(
-          readWithTimeout(ds, (m) => m.query('SELECT pg_sleep(2)'), '50ms'),
+          readWithTimeout(ds, (q) => q('SELECT pg_sleep(2)'), {
+            budgetMs: 100,
+          }),
         ).rejects.toBeInstanceOf(ServiceUnavailableException);
         const tx = jest.spyOn(ds, 'transaction');
         await remittances.days({ from: '2027-01-13', to: '2027-01-16' });
@@ -1064,6 +1074,185 @@ describePostgres(
         expect(tx).toHaveBeenCalledTimes(5);
         for (const call of tx.mock.calls)
           expect(call[0]).toBe('REPEATABLE READ');
+      });
+
+      it('F3: bitta so‘rov — bitta muddat: har statementga muddatgacha qolgan vaqt; 50 ms dan kam qolsa statement yuborilmaydi', async () => {
+        let t = 1_000;
+        const clock = () => t;
+        // boshlanish 1 000 → muddat 9 000; statement oldidan 2 234 → qolgani 6 766 ms
+        expect(
+          await readWithTimeout(
+            ds,
+            (q) => {
+              t = 2_234;
+              return q('SHOW statement_timeout');
+            },
+            { clock },
+          ),
+        ).toEqual([{ statement_timeout: '6766ms' }]);
+        // chegara: aynan 50 ms qolsa — yuboriladi; 49 ms — yuborilmaydi, 503 (57014 dagi xabar bilan)
+        t = 0;
+        expect(
+          await readWithTimeout(
+            ds,
+            (q) => {
+              t = 7_950;
+              return q('SHOW statement_timeout');
+            },
+            { clock },
+          ),
+        ).toEqual([{ statement_timeout: '50ms' }]);
+        t = 0;
+        await expect(
+          readWithTimeout(
+            ds,
+            (q) => {
+              t = 7_951;
+              return q('SHOW statement_timeout');
+            },
+            { clock },
+          ),
+        ).rejects.toThrow(readTimeoutError());
+        // haqiqiy vaqt: 1,5 s muddat — birinchi 0,8 s statement o‘tadi, ikkinchisiga ~0,7 s qoladi — 503
+        // (har statementga yangi chegara berilsa ikkalasi ham o‘tardi)
+        let passed = 0;
+        await expect(
+          readWithTimeout(
+            ds,
+            async (q) => {
+              await q('SELECT pg_sleep(0.8)');
+              passed++;
+              await q('SELECT pg_sleep(0.8)');
+              passed++;
+            },
+            { budgetMs: 1_500 },
+          ),
+        ).rejects.toThrow(readTimeoutError());
+        expect(passed).toBe(1);
+      });
+
+      it('F3: ommaviy o‘qishlar va eksport shakli (days + awaiting bitta read da) muddatni bo‘lishadi; sahifa oxiridan keyin jami o‘zgarmaydi', async () => {
+        // sahifa oxiridan keyin: sahifa+jami statementi bo‘sh — jami alohida COUNT bilan (ilgarigidek)
+        const past = { day: '2027-01-14', page: 5, limit: 1 };
+        expect(await remittances.items({ query: past })).toEqual({
+          items: [],
+          total: 2,
+          page: 5,
+          limit: 1,
+          totalPages: 2,
+        });
+        expect(
+          await remittances.awaitingItems({
+            query: { day: '2027-01-15', page: 3, limit: 1 },
+          }),
+        ).toEqual({ items: [], total: 2, page: 3, limit: 1, totalPages: 2 });
+        // muddat soati: boshlanish va 1-statement — 0, keyingisi — 7 960 (40 ms qoldi)
+        let calls = 0;
+        const tick = jest
+          .spyOn(RemittanceService.prototype as never, 'clockMs' as never)
+          .mockImplementation((() => (++calls <= 2 ? 0 : 7_960)) as never);
+        await expect(remittances.items({ query: past })).rejects.toThrow(
+          readTimeoutError(),
+        );
+        expect(tick).toHaveBeenCalledTimes(3); // boshlanish, sahifa+jami, alohida COUNT (yuborilmadi)
+        calls = 0;
+        const range = { from: '2027-01-15', to: '2027-01-15' };
+        let days: unknown;
+        await expect(
+          remittances.read(async (q) => {
+            days = await remittances.daysIn(q, range, '2027-01-16');
+            return remittances.awaitingIn(q, range, '2027-01-16');
+          }),
+        ).rejects.toBeInstanceOf(ServiceUnavailableException);
+        expect(days).toEqual([]); // birinchi statement o‘tdi, ikkinchisiga muddat qolmadi
+        // muddat yetarli bo‘lsa — o‘sha chaqiruvlar o‘tadi; ichki variantlar ham kirishni tekshiradi
+        tick.mockReturnValue(0 as never);
+        expect(
+          await remittances.read((q) =>
+            remittances.awaitingIn(q, range, '2027-01-16'),
+          ),
+        ).toEqual([expect.objectContaining({ day: '2027-01-15', orders: 2 })]);
+        await expect(
+          remittances.read((q) => remittances.lateIn(q, 'bugun')),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      });
+
+      it('F3: bitta read — bitta snapshot: statementlar orasida kelgan o‘tkazma ko‘rinmaydi (kun turi, kun jami va qatorlar mos)', async () => {
+        const range = { from: '2027-01-15', to: '2027-01-15' };
+        const seen = await remittances.read(async (q) => {
+          const before = await remittances.daysIn(q, range, '2027-01-16');
+          // boshqa ulanishda: Elchi D ni 15.01 da o‘tkazdi — 15.01 endi o‘tkazma kuni (D2 unga qo‘shiladi)
+          await remitAt(D, '2027-01-15T06:00:00.000Z');
+          return {
+            before,
+            days: await remittances.daysIn(q, range, '2027-01-16'),
+            awaiting: await remittances.awaitingIn(q, range, '2027-01-16'),
+            rows: await remittances.awaitingItemsIn(
+              q,
+              { day: '2027-01-15' },
+              '2027-01-16',
+            ),
+          };
+        });
+        expect(seen.before).toEqual([]);
+        expect(seen.days).toEqual([]);
+        expect(seen.awaiting).toEqual([
+          expect.objectContaining({ day: '2027-01-15', orders: 2 }),
+        ]);
+        expect(seen.rows.total).toBe(2);
+        expect(ids(seen.rows)).toEqual([D2, D]);
+        // keyingi (yangi) so‘rovlar o‘tkazmani ko‘radi: 15.01 — o‘tkazma kuni, kutilayotgan emas
+        expect(await remittances.days(range)).toEqual([
+          expect.objectContaining({ day: '2027-01-15', orders: 2 }),
+        ]);
+        expect(await remittances.awaiting(range)).toEqual([]);
+        expect(
+          (await remittances.awaitingItems({ query: { day: '2027-01-15' } }))
+            .total,
+        ).toBe(0);
+      });
+
+      it('F5: /late nomzodlari statementda bir marta (cand) — R va U undan o‘qiydi; jami = kunlar + kutilayotgan kunlar', async () => {
+        type PlanNode = Record<string, unknown> & { Plans?: PlanNode[] };
+        const [{ 'QUERY PLAN': explained }] = (await ds.query(
+          `EXPLAIN (FORMAT JSON) ${lateSql()}`,
+          [null, null, '2027-01-17'],
+        )) as Array<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>;
+        const nodes: PlanNode[] = [];
+        const walk = (n: PlanNode) => {
+          nodes.push(n);
+          (n.Plans ?? []).forEach(walk);
+        };
+        walk(explained[0].Plan);
+        // nomzodlar jurnali (cj) bir marta o‘qiladi; `cand` bir marta hisoblanib, ikki joyda o‘qiladi
+        expect(nodes.filter((n) => n.Alias === 'cj')).toHaveLength(1);
+        expect(
+          nodes.filter((n) => n['Subplan Name'] === 'CTE cand'),
+        ).toHaveLength(1);
+        expect(
+          nodes.filter(
+            (n) => n['Node Type'] === 'CTE Scan' && n['CTE Name'] === 'cand',
+          ),
+        ).toHaveLength(2);
+        // natija o‘zgarmagan: har «bugun» da /late = kunlar ro‘yxati + kutilayotgan kunlar kechikkanlari
+        for (const [today, count, amount] of [
+          ['2027-01-16', 2, 379000],
+          ['2027-01-17', 4, 881000],
+          ['2027-01-20', 4, 881000],
+        ] as const) {
+          const range = { from: '2027-01-01', to: today };
+          const days = await remittances.days(range, today);
+          const awaiting = await remittances.awaiting(range, today);
+          const sum = [...days, ...awaiting].reduce(
+            (s, d) => ({
+              count: s.count + d.lateCount,
+              amount: s.amount + d.lateAmount,
+            }),
+            { count: 0, amount: 0 },
+          );
+          expect(sum).toEqual({ count, amount });
+          expect(await remittances.late(today)).toEqual(sum);
+        }
       });
 
       /**

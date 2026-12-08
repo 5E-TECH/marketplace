@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource } from 'typeorm';
 import {
   AwaitingDayDto,
   AwaitingItemsQueryDto,
@@ -31,8 +31,13 @@ const TASHKENT_DATE = (col: string) =>
 
 /** FE-19 §4: «yetkazilganiga 2 kundan oshgan» — yakunlangan kundan beri ≥ 3 Toshkent kalendar kuni [taklif]. */
 export const LATE_AFTER_DAYS = 2;
-/** R8: sverka o‘qish so‘rovlari chegarasi — gateway 10 s da 504 beradi, so‘rov bazada undan keyin ishlab qolmasin. */
-export const READ_STATEMENT_TIMEOUT = '8s';
+/**
+ * R8, F3: bitta sverka o‘qish so‘rovining UMUMIY muddati (ms) — gateway 10 s da 504 beradi, so‘rov bazada undan
+ * keyin ishlab qolmasin. Har statementga emas, butun so‘rovga (hamma statementlar bitta muddatni bo‘lishadi).
+ */
+export const READ_BUDGET_MS = 8_000;
+/** F3: muddatgacha shundan kam (ms) qolgan bo‘lsa keyingi statement boshlanmaydi — darhol 503. */
+export const READ_MIN_STATEMENT_MS = 50;
 
 export function validDay(value: unknown, field: string): string {
   const s = String(value ?? '');
@@ -60,27 +65,56 @@ export function validRange(from: unknown, to: unknown): [string, string] {
 }
 
 /**
- * R8: sverka o‘qishi bitta tranzaksiyada (COUNT va sahifa bitta snapshotdan) `statement_timeout` bilan. Vaqt
- * tugasa (57014) — 503: davrni qisqartirib yoki birozdan so‘ng qayta urinish mumkin.
+ * Sverka o‘qishidagi bitta statement (F3): `readWithTimeout` ichida, so‘rovning umumiy muddatigacha qolgan vaqt
+ * bilan (`statement_timeout`) va o‘sha snapshotdan.
+ */
+export type ReadQuery = <R = unknown>(
+  sql: string,
+  params?: unknown[],
+) => Promise<R>;
+
+export interface ReadOptions {
+  /** Umumiy muddat, ms (default `READ_BUDGET_MS`). */
+  budgetMs?: number;
+  /** Muddat soati (ms, monoton) — default `performance.now()`; testlarda almashtiriladi. */
+  clock?: () => number;
+}
+
+/** Sverka o‘qishi muddatdan oshdi — 503 (bitta joyda: statement vaqti tugashi 57014 va muddat tugab qolishi). */
+export function readTimeoutError(): ServiceUnavailableException {
+  return new ServiceUnavailableException(
+    'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib, qayta urinib ko‘ring',
+  );
+}
+
+/**
+ * R8, F3: bitta sverka o‘qish so‘rovi = bitta REPEATABLE READ tranzaksiya (bitta snapshot) va bitta muddat
+ * (`budgetMs`, hisob chaqirilgan paytdan — pooldan ulanish kutish ham kiradi). `work` statementlarni faqat `q`
+ * orqali yuboradi: har biridan oldin `SET LOCAL statement_timeout` = muddatgacha qolgan ms; `READ_MIN_STATEMENT_MS`
+ * dan kam qolsa — statement yuborilmaydi, 503. Statement vaqti tugasa (57014) ham shu 503: davrni qisqartirib yoki
+ * birozdan so‘ng qayta urinish mumkin.
  */
 export async function readWithTimeout<T>(
   dataSource: DataSource,
-  work: (m: EntityManager) => Promise<T>,
-  timeout = READ_STATEMENT_TIMEOUT,
+  work: (q: ReadQuery) => Promise<T>,
+  options: ReadOptions = {},
 ): Promise<T> {
+  const clock = options.clock ?? (() => performance.now());
+  const deadline = clock() + (options.budgetMs ?? READ_BUDGET_MS);
   try {
-    return await dataSource.transaction('REPEATABLE READ', async (m) => {
-      await m.query(`SET LOCAL statement_timeout = '${timeout}'`);
-      return work(m);
-    });
+    return await dataSource.transaction('REPEATABLE READ', (m) =>
+      work(async (sql: string, params?: unknown[]) => {
+        const left = Math.floor(deadline - clock());
+        if (!(left >= READ_MIN_STATEMENT_MS)) throw readTimeoutError();
+        await m.query(`SET LOCAL statement_timeout = ${left}`);
+        return m.query(sql, params) as Promise<never>;
+      }),
+    );
   } catch (e) {
     const code =
       (e as { code?: string })?.code ??
       (e as { driverError?: { code?: string } })?.driverError?.code;
-    if (code === '57014')
-      throw new ServiceUnavailableException(
-        'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib, qayta urinib ko‘ring',
-      );
+    if (code === '57014') throw readTimeoutError();
     throw e;
   }
 }
@@ -228,7 +262,10 @@ export interface BoardSqlOptions {
   unpaid: BoardUnpaid;
   /** Faqat o‘tkazma qatorlari, bitta buyurtma (resolve); `unpaid: 'none'` bilan. */
   orderParam?: string;
-  /** Nomzod buyurtmalar subquery si (kechikkanlar): oraliq subquery si o‘rniga. */
+  /**
+   * Nomzod buyurtmalar subquery si (`order_id` ustuni; kechikkanlar): oraliq subquery si o‘rniga. Statementda bir
+   * marta hisoblanadi (`cand` MATERIALIZED CTE, F5) — R va U qismlari shu natijani o‘qiydi.
+   */
   orders?: string;
 }
 
@@ -246,9 +283,13 @@ export function boardSql(o: BoardSqlOptions): string {
   const needR = remitted || o.unpaid === 'board' || o.unpaid === 'awaiting';
   if (!remitted && o.unpaid === 'none')
     throw new Error('boardSql: qatorlar tanlanmagan');
+  // F5: nomzodlar matni R va U ga ikki marta qo‘yilmaydi — bir marta hisoblanib, ikkalasi `cand` dan o‘qiydi.
+  const orders =
+    o.orders === undefined ? undefined : 'SELECT order_id FROM cand';
   const ctes = [
-    ...(needR ? [`r AS (${remittanceOrdersSql(o.orderParam, o.orders)})`] : []),
-    ...(o.unpaid !== 'none' ? [`u AS (${unpaidOrdersSql(o.orders)})`] : []),
+    ...(o.orders === undefined ? [] : [`cand AS MATERIALIZED (${o.orders})`]),
+    ...(needR ? [`r AS (${remittanceOrdersSql(o.orderParam, orders)})`] : []),
+    ...(o.unpaid !== 'none' ? [`u AS (${unpaidOrdersSql(orders)})`] : []),
   ];
   const unpaidWhere =
     o.unpaid === 'board'
@@ -420,6 +461,81 @@ function paging(q: { search?: unknown; page?: unknown; limit?: unknown }) {
 
 const ITEM_FILTERS = Object.values(RemittanceItemFilter) as string[];
 
+/** `items` so‘rovi tekshiruvi: kun, tab, qidiruv va sahifa (tranzaksiya ochilishidan oldin ham chaqiriladi). */
+function itemsQuery(q: RemittanceItemsQueryDto) {
+  const day = q.day === undefined ? null : validDay(q.day, 'day');
+  if (q.state !== undefined && !ITEM_FILTERS.includes(q.state))
+    throw new BadRequestException('state noto‘g‘ri');
+  return { day, state: q.state ?? null, ...paging(q) };
+}
+
+/** `awaiting/items` so‘rovi tekshiruvi: kun majburiy, qidiruv va sahifa. */
+function awaitingItemsQuery(q: Partial<AwaitingItemsQueryDto>) {
+  return { day: validDay(q.day, 'day'), ...paging(q) };
+}
+
+/**
+ * Sahifa va jami bitta statementda (`COUNT(*) OVER ()`, F3): taxta SQL i bir marta hisoblanadi. Sahifa oxiridan
+ * keyin bo‘lsa (qator qaytmaydi) — jami alohida COUNT bilan, o‘sha snapshot va muddatda (natija ilgarigidek).
+ * `from` — `(<taxta>) v WHERE …` qismi.
+ */
+async function pageOf(
+  q: ReadQuery,
+  from: string,
+  order: string,
+  params: unknown[],
+  p: { page: number; limit: number; offset: number },
+  map: (r: ItemRow) => RemittanceItemDto,
+): Promise<RemittanceItemPageDto> {
+  const rows = await q<Array<ItemRow & { total: number }>>(
+    `SELECT v.*, COUNT(*) OVER ()::int AS total FROM ${from}
+      ORDER BY ${order} LIMIT ${p.limit} OFFSET ${p.offset}`,
+    params,
+  );
+  const total = rows.length
+    ? Number(rows[0].total)
+    : p.offset === 0
+      ? 0
+      : Number(
+          (
+            await q<Array<{ total: number }>>(
+              `SELECT COUNT(*)::int AS total FROM ${from}`,
+              params,
+            )
+          )[0].total,
+        );
+  return {
+    items: rows.map((r) => map(r)),
+    total,
+    page: p.page,
+    limit: p.limit,
+    totalPages: Math.ceil(total / p.limit),
+  };
+}
+
+/**
+ * Kechikkanlar nomzodlari (R4): yakunlanganiga `LATE_AFTER_DAYS` kundan oshgan va puli hali ochilmagan (ledger
+ * qatorida `available_at` yo‘q) yetkazilgan buyurtmalar; orqaga qarash chegarasi yo‘q — eski qarz ogohlantirishdan
+ * tushib qolmaydi. `today` — Toshkent bugungi kuni parametri (masalan `$3`).
+ */
+export function lateCandidatesSql(today: string): string {
+  return `SELECT cj.order_id FROM finance.journal cj
+        WHERE cj.kind = 'ORDER_DELIVERED'
+          AND cj.occurred_at < (${today}::date - ${LATE_AFTER_DAYS})::timestamp AT TIME ZONE 'Asia/Tashkent'
+          AND NOT EXISTS (SELECT 1 FROM finance.ledger_entry ce
+                           WHERE ce.journal_id = cj.id AND ce.available_at IS NOT NULL)`;
+}
+
+/**
+ * `/late` statementi (FE-19 §4): `$1`, `$2` — null, `$3` — Toshkent bugungi kuni. Nomzodlar statementda bir marta
+ * hisoblanadi (`cand`, F5) va R (o‘tkazma qatori bor) hamda U (o‘tkazmaga kirmagan) qismlari shundan o‘qiydi.
+ */
+export function lateSql(): string {
+  return `SELECT COUNT(*)::int AS count, COALESCE(SUM(late_amount), 0)::text AS amount
+             FROM (${boardSql({ today: '$3', unpaid: 'all', orders: lateCandidatesSql('$3') })}) v
+            WHERE late_days IS NOT NULL`;
+}
+
 /**
  * BE-46 (FE-19): Elchi sverkasi — kunlar, posilkalar, farqni izoh bilan yopish; FE-19 (BE-25 14-tur): kutilayotgan
  * kunlar, kechikkanlar. Hamma ommaviy metodlar ichki `today` (Toshkent 'YYYY-MM-DD') qabul qiladi: eksport bitta
@@ -444,6 +560,22 @@ export class RemittanceService {
     return tashkentDate(this.now());
   }
 
+  /** Muddat soati (monoton ms; testlarda almashtiriladi): o‘qish so‘rovining umumiy muddati shundan (F3). */
+  protected clockMs(): number {
+    return performance.now();
+  }
+
+  /**
+   * Bitta o‘qish so‘rovi — bitta snapshot va bitta muddat (`readWithTimeout`, F3): `work` dagi hamma statementlar
+   * (`*In` variantlari) shu tranzaksiyada va umumiy muddatning qolganida. Eksport kun turi, kun jami va qatorlarni
+   * shu bitta chaqiruvda o‘qiydi.
+   */
+  read<T>(work: (q: ReadQuery) => Promise<T>): Promise<T> {
+    return readWithTimeout(this.dataSource, work, {
+      clock: () => this.clockMs(),
+    });
+  }
+
   /**
    * Kunlar ro‘yxati (DZ-07 chap ustun): holat va kun jami; faqat o‘tkazma qatori bor kunlar, yangisi birinchi.
    * Kun qatorlari: o‘tkazma qatorlari + shu kunga kutilgan, lekin o‘tkazmaga kirmagan yetkazilgan posilkalar (R1).
@@ -460,48 +592,55 @@ export class RemittanceService {
   ): Promise<RemittanceDayDto[]> {
     const [from, to] = validRange(input?.from, input?.to);
     const now = validDay(today, 'today');
-    const rows = await readWithTimeout(
-      this.dataSource,
-      (m) =>
-        m.query(
-          `SELECT to_char(day, 'YYYY-MM-DD') AS day, COUNT(*)::int AS orders,
-                  COUNT(*) FILTER (WHERE view_state = 'DIFF')::int AS "problemCount",
-                  COUNT(*) FILTER (WHERE view_state = 'DIFF' AND match_state = 'MISMATCH')::int AS "diffCount",
-                  COUNT(*) FILTER (WHERE view_state = 'DIFF' AND match_state = 'PARTIAL')::int AS "partialCount",
-                  COUNT(*) FILTER (WHERE view_state = 'RESOLVED')::int AS "resolvedCount",
-                  COUNT(*) FILTER (WHERE view_state = 'MATCHED')::int AS "matchedCount",
-                  COUNT(*) FILTER (WHERE view_state = 'PENDING')::int AS "pendingCount",
-                  COALESCE(SUM(collected_from_customer), 0)::text AS collected,
-                  COALESCE(SUM(elchi_fee), 0)::text AS "elchiFee",
-                  COALESCE(SUM(refusal_fee), 0)::text AS "refusalFee",
-                  COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(refusal_fee, 0)
-                                    ELSE COALESCE(market_paid_amount, 0) END), 0)::text AS "elchiTotal",
-                  COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(expected_amount, 0)
-                                    ELSE COALESCE(expected_amount, 0) END), 0)::text AS "systemTotal",
-                  COALESCE(SUM(view_diff) FILTER (WHERE view_state = 'DIFF' AND match_state = 'MISMATCH'), 0)::text
-                    AS "openDiff",
-                  MAX(created_at) FILTER (WHERE src = 'R' AND elchi_status IN ('paid','partly_paid'))
-                    AS "transferAt",
-                  (CASE WHEN COUNT(*) FILTER (WHERE kind IS NULL
-                                                 OR (kind = 'DELIVERED' AND system_collected IS NULL)) = 0
-                        THEN COALESCE(SUM(system_collected), 0) END)::text AS "systemCollected",
-                  (CASE WHEN COUNT(*) FILTER (WHERE kind IS NULL
-                                                 OR (kind = 'DELIVERED' AND system_elchi_fee IS NULL)) = 0
-                        THEN COALESCE(SUM(system_elchi_fee), 0) END)::text AS "systemElchiFee",
-                  COALESCE(SUM(system_refusal_fee), 0)::text AS "systemRefusalFee",
-                  COALESCE(SUM(remaining), 0)::text AS "partialRemaining",
-                  COUNT(*) FILTER (WHERE late_days IS NOT NULL)::int AS "lateCount",
-                  COALESCE(SUM(late_amount), 0)::text AS "lateAmount",
-                  COUNT(*) FILTER (WHERE released)::int AS "releasedCount"
-             FROM (
-               SELECT b.*, (b.src = 'R' AND b.kind = 'DELIVERED' AND EXISTS (
-                        SELECT 1 FROM finance.ledger_entry e
-                         WHERE e.journal_id = b.delivered_journal_id AND e.available_at IS NOT NULL)) AS released
-                 FROM (${boardSql({ today: '$3', unpaid: 'board' })}) b
-             ) v
-            GROUP BY day ORDER BY day DESC`,
-          [from, to, now],
-        ) as Promise<Array<Record<string, string | number | Date | null>>>,
+    return this.read((q) => this.daysIn(q, { from, to }, now));
+  }
+
+  /** `days` berilgan o‘qishda (`read` ichida; eksport bitta snapshotda chaqiradi). */
+  async daysIn(
+    q: ReadQuery,
+    input: { from?: string; to?: string },
+    today: string,
+  ): Promise<RemittanceDayDto[]> {
+    const [from, to] = validRange(input?.from, input?.to);
+    const now = validDay(today, 'today');
+    const rows = await q<Array<Record<string, string | number | Date | null>>>(
+      `SELECT to_char(day, 'YYYY-MM-DD') AS day, COUNT(*)::int AS orders,
+              COUNT(*) FILTER (WHERE view_state = 'DIFF')::int AS "problemCount",
+              COUNT(*) FILTER (WHERE view_state = 'DIFF' AND match_state = 'MISMATCH')::int AS "diffCount",
+              COUNT(*) FILTER (WHERE view_state = 'DIFF' AND match_state = 'PARTIAL')::int AS "partialCount",
+              COUNT(*) FILTER (WHERE view_state = 'RESOLVED')::int AS "resolvedCount",
+              COUNT(*) FILTER (WHERE view_state = 'MATCHED')::int AS "matchedCount",
+              COUNT(*) FILTER (WHERE view_state = 'PENDING')::int AS "pendingCount",
+              COALESCE(SUM(collected_from_customer), 0)::text AS collected,
+              COALESCE(SUM(elchi_fee), 0)::text AS "elchiFee",
+              COALESCE(SUM(refusal_fee), 0)::text AS "refusalFee",
+              COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(refusal_fee, 0)
+                                ELSE COALESCE(market_paid_amount, 0) END), 0)::text AS "elchiTotal",
+              COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(expected_amount, 0)
+                                ELSE COALESCE(expected_amount, 0) END), 0)::text AS "systemTotal",
+              COALESCE(SUM(view_diff) FILTER (WHERE view_state = 'DIFF' AND match_state = 'MISMATCH'), 0)::text
+                AS "openDiff",
+              MAX(created_at) FILTER (WHERE src = 'R' AND elchi_status IN ('paid','partly_paid'))
+                AS "transferAt",
+              (CASE WHEN COUNT(*) FILTER (WHERE kind IS NULL
+                                             OR (kind = 'DELIVERED' AND system_collected IS NULL)) = 0
+                    THEN COALESCE(SUM(system_collected), 0) END)::text AS "systemCollected",
+              (CASE WHEN COUNT(*) FILTER (WHERE kind IS NULL
+                                             OR (kind = 'DELIVERED' AND system_elchi_fee IS NULL)) = 0
+                    THEN COALESCE(SUM(system_elchi_fee), 0) END)::text AS "systemElchiFee",
+              COALESCE(SUM(system_refusal_fee), 0)::text AS "systemRefusalFee",
+              COALESCE(SUM(remaining), 0)::text AS "partialRemaining",
+              COUNT(*) FILTER (WHERE late_days IS NOT NULL)::int AS "lateCount",
+              COALESCE(SUM(late_amount), 0)::text AS "lateAmount",
+              COUNT(*) FILTER (WHERE released)::int AS "releasedCount"
+         FROM (
+           SELECT b.*, (b.src = 'R' AND b.kind = 'DELIVERED' AND EXISTS (
+                    SELECT 1 FROM finance.ledger_entry e
+                     WHERE e.journal_id = b.delivered_journal_id AND e.available_at IS NOT NULL)) AS released
+             FROM (${boardSql({ today: '$3', unpaid: 'board' })}) b
+         ) v
+        GROUP BY day ORDER BY day DESC`,
+      [from, to, now],
     );
     return rows.map((r) => {
       const n = (k: string) => Number(r[k]);
@@ -549,15 +688,23 @@ export class RemittanceService {
     input: { query?: RemittanceItemsQueryDto },
     today = this.today(),
   ): Promise<RemittanceItemPageDto> {
-    const q = input?.query ?? {};
-    const day = q.day === undefined ? null : validDay(q.day, 'day');
-    if (q.state !== undefined && !ITEM_FILTERS.includes(q.state))
-      throw new BadRequestException('state noto‘g‘ri');
+    const query = input?.query ?? {};
+    itemsQuery(query);
     const now = validDay(today, 'today');
-    const { search, page, limit, offset } = paging(q);
+    return this.read((q) => this.itemsIn(q, query, now));
+  }
+
+  /** `items` berilgan o‘qishda (`read` ichida): sahifa va jami bitta statementda (`pageOf`). */
+  async itemsIn(
+    q: ReadQuery,
+    query: RemittanceItemsQueryDto,
+    today: string,
+  ): Promise<RemittanceItemPageDto> {
+    const p = itemsQuery(query ?? {});
+    const now = validDay(today, 'today');
     const board = boardSql({
       today: '$5',
-      unpaid: day === null ? 'none' : 'board',
+      unpaid: p.day === null ? 'none' : 'board',
     });
     const where = `($3::text IS NULL
          OR ($3 = 'DIFF' AND view_state = 'DIFF' AND match_state = 'MISMATCH')
@@ -565,27 +712,15 @@ export class RemittanceService {
          OR ($3 = 'LATE' AND late_days IS NOT NULL)
          OR ($3 IN ('RESOLVED','MATCHED','PENDING') AND view_state = $3))
        AND ($4::text IS NULL OR order_id = $4 OR order_number = $4 OR shipment_id = $4)`;
-    const params = [day, day, q.state ?? null, search, now];
-    return readWithTimeout(this.dataSource, async (m) => {
-      const [{ total }] = (await m.query(
-        `SELECT COUNT(*)::int AS total FROM (${board}) v WHERE ${where}`,
-        params,
-      )) as Array<{ total: number }>;
-      // Farq bor qatorlar birinchi (DZ-07: qizil qator yuqorida), keyin o‘tkazmaga kirmaganlar, keyin yangisi.
-      const rows = (await m.query(
-        `SELECT * FROM (${board}) v WHERE ${where}
-          ORDER BY (view_state = 'DIFF') DESC, (src = 'U') DESC, sort_id DESC
-          LIMIT ${limit} OFFSET ${offset}`,
-        params,
-      )) as ItemRow[];
-      return {
-        items: rows.map(toItem),
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      };
-    });
+    // Farq bor qatorlar birinchi (DZ-07: qizil qator yuqorida), keyin o‘tkazmaga kirmaganlar, keyin yangisi.
+    return pageOf(
+      q,
+      `(${board}) v WHERE ${where}`,
+      `(view_state = 'DIFF') DESC, (src = 'U') DESC, sort_id DESC`,
+      [p.day, p.day, p.state, p.search, now],
+      p,
+      toItem,
+    );
   }
 
   /**
@@ -601,29 +736,38 @@ export class RemittanceService {
   ): Promise<AwaitingDayDto[]> {
     const [from, to] = validRange(input?.from, input?.to);
     const now = validDay(today, 'today');
-    const rows = await readWithTimeout(
-      this.dataSource,
-      (m) =>
-        m.query(
-          `SELECT to_char(day, 'YYYY-MM-DD') AS day, to_char(day - 1, 'YYYY-MM-DD') AS "finishedOn",
-                  (day < $3::date) AS missed, COUNT(*)::int AS orders,
-                  COUNT(*) FILTER (WHERE kind = 'DELIVERED')::int AS delivered,
-                  COUNT(*) FILTER (WHERE kind = 'REFUSED')::int AS refused,
-                  (CASE WHEN COUNT(*) FILTER (WHERE kind = 'DELIVERED' AND system_collected IS NULL) = 0
-                        THEN COALESCE(SUM(system_collected) FILTER (WHERE kind = 'DELIVERED'), 0) END)::text
-                    AS collected,
-                  (CASE WHEN COUNT(*) FILTER (WHERE kind = 'DELIVERED' AND system_elchi_fee IS NULL) = 0
-                        THEN COALESCE(SUM(system_elchi_fee) FILTER (WHERE kind = 'DELIVERED'), 0) END)::text
-                    AS "elchiFee",
-                  COALESCE(SUM(system_refusal_fee), 0)::text AS "refusalFee",
-                  COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -expected_amount ELSE expected_amount END), 0)::text
-                    AS "expectedTotal",
-                  COUNT(*) FILTER (WHERE late_days IS NOT NULL)::int AS "lateCount",
-                  COALESCE(SUM(late_amount), 0)::text AS "lateAmount"
-             FROM (${boardSql({ today: '$3', remitted: false, unpaid: 'awaiting' })}) v
-            GROUP BY day ORDER BY day DESC`,
-          [from, to, now],
-        ) as Promise<Array<Record<string, string | number | boolean | null>>>,
+    return this.read((q) => this.awaitingIn(q, { from, to }, now));
+  }
+
+  /** `awaiting` berilgan o‘qishda (`read` ichida; eksport bitta snapshotda chaqiradi). */
+  async awaitingIn(
+    q: ReadQuery,
+    input: { from?: string; to?: string },
+    today: string,
+  ): Promise<AwaitingDayDto[]> {
+    const [from, to] = validRange(input?.from, input?.to);
+    const now = validDay(today, 'today');
+    const rows = await q<
+      Array<Record<string, string | number | boolean | null>>
+    >(
+      `SELECT to_char(day, 'YYYY-MM-DD') AS day, to_char(day - 1, 'YYYY-MM-DD') AS "finishedOn",
+              (day < $3::date) AS missed, COUNT(*)::int AS orders,
+              COUNT(*) FILTER (WHERE kind = 'DELIVERED')::int AS delivered,
+              COUNT(*) FILTER (WHERE kind = 'REFUSED')::int AS refused,
+              (CASE WHEN COUNT(*) FILTER (WHERE kind = 'DELIVERED' AND system_collected IS NULL) = 0
+                    THEN COALESCE(SUM(system_collected) FILTER (WHERE kind = 'DELIVERED'), 0) END)::text
+                AS collected,
+              (CASE WHEN COUNT(*) FILTER (WHERE kind = 'DELIVERED' AND system_elchi_fee IS NULL) = 0
+                    THEN COALESCE(SUM(system_elchi_fee) FILTER (WHERE kind = 'DELIVERED'), 0) END)::text
+                AS "elchiFee",
+              COALESCE(SUM(system_refusal_fee), 0)::text AS "refusalFee",
+              COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -expected_amount ELSE expected_amount END), 0)::text
+                AS "expectedTotal",
+              COUNT(*) FILTER (WHERE late_days IS NOT NULL)::int AS "lateCount",
+              COALESCE(SUM(late_amount), 0)::text AS "lateAmount"
+         FROM (${boardSql({ today: '$3', remitted: false, unpaid: 'awaiting' })}) v
+        GROUP BY day ORDER BY day DESC`,
+      [from, to, now],
     );
     return rows.map((r) => ({
       day: String(r.day),
@@ -649,60 +793,53 @@ export class RemittanceService {
     input: { query?: AwaitingItemsQueryDto },
     today = this.today(),
   ): Promise<RemittanceItemPageDto> {
-    const q: Partial<AwaitingItemsQueryDto> = input?.query ?? {};
-    const day = validDay(q.day, 'day');
+    const query: Partial<AwaitingItemsQueryDto> = input?.query ?? {};
+    awaitingItemsQuery(query);
     const now = validDay(today, 'today');
-    const { search, page, limit, offset } = paging(q);
+    return this.read((q) => this.awaitingItemsIn(q, query, now));
+  }
+
+  /** `awaitingItems` berilgan o‘qishda (`read` ichida): sahifa va jami bitta statementda (`pageOf`). */
+  async awaitingItemsIn(
+    q: ReadQuery,
+    query: Partial<AwaitingItemsQueryDto>,
+    today: string,
+  ): Promise<RemittanceItemPageDto> {
+    const p = awaitingItemsQuery(query ?? {});
+    const now = validDay(today, 'today');
     const board = boardSql({
       today: '$4',
       remitted: false,
       unpaid: 'awaiting',
     });
-    const where = `($3::text IS NULL OR order_id = $3 OR order_number = $3 OR shipment_id = $3)`;
-    const params = [day, day, search, now];
-    return readWithTimeout(this.dataSource, async (m) => {
-      const [{ total }] = (await m.query(
-        `SELECT COUNT(*)::int AS total FROM (${board}) v WHERE ${where}`,
-        params,
-      )) as Array<{ total: number }>;
-      const rows = (await m.query(
-        `SELECT * FROM (${board}) v WHERE ${where}
-          ORDER BY finished_at ASC, sort_id ASC
-          LIMIT ${limit} OFFSET ${offset}`,
-        params,
-      )) as ItemRow[];
-      return {
-        items: rows.map(toAwaitingItem),
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      };
-    });
+    return pageOf(
+      q,
+      `(${board}) v
+        WHERE ($3::text IS NULL OR order_id = $3 OR order_number = $3 OR shipment_id = $3)`,
+      `finished_at ASC, sort_id ASC`,
+      [p.day, p.day, p.search, now],
+      p,
+      toAwaitingItem,
+    );
   }
 
   /**
    * Kechikkanlar jami (FE-19 §4): hamma kunlar (kunlar ro‘yxati va kutilayotgan kunlar) bo‘yicha `late_days` qoidasi.
-   * Nomzodlar — yakunlanganiga `LATE_AFTER_DAYS` kundan oshgan va puli hali ochilmagan (MATCHED bo‘lmagan)
-   * yetkazilgan buyurtmalar; orqaga qarash chegarasi yo‘q — eski qarz ogohlantirishdan tushib qolmaydi (R4).
+   * Nomzodlar — `lateCandidatesSql` (R4), statementda bir marta hisoblanadi (F5).
    */
   async late(today = this.today()): Promise<LateSummaryDto> {
     const now = validDay(today, 'today');
-    const orders = `SELECT cj.order_id FROM finance.journal cj
-        WHERE cj.kind = 'ORDER_DELIVERED'
-          AND cj.occurred_at < ($3::date - ${LATE_AFTER_DAYS})::timestamp AT TIME ZONE 'Asia/Tashkent'
-          AND NOT EXISTS (SELECT 1 FROM finance.ledger_entry ce
-                           WHERE ce.journal_id = cj.id AND ce.available_at IS NOT NULL)`;
-    const [row] = await readWithTimeout(
-      this.dataSource,
-      (m) =>
-        m.query(
-          `SELECT COUNT(*)::int AS count, COALESCE(SUM(late_amount), 0)::text AS amount
-             FROM (${boardSql({ today: '$3', unpaid: 'all', orders })}) v
-            WHERE late_days IS NOT NULL`,
-          [null, null, now],
-        ) as Promise<Array<{ count: number; amount: string }>>,
-    );
+    return this.read((q) => this.lateIn(q, now));
+  }
+
+  /** `late` berilgan o‘qishda (`read` ichida). */
+  async lateIn(q: ReadQuery, today: string): Promise<LateSummaryDto> {
+    const now = validDay(today, 'today');
+    const [row] = await q<Array<{ count: number; amount: string }>>(lateSql(), [
+      null,
+      null,
+      now,
+    ]);
     return { count: Number(row.count), amount: moneyFromDb(row.amount) };
   }
 

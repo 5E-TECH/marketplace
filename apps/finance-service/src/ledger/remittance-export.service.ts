@@ -488,15 +488,13 @@ export class RemittanceExportService {
       kind === 'board'
         ? `(view_state = 'DIFF') DESC, (src = 'U') DESC, sort_id DESC`
         : `finished_at ASC, sort_id ASC`;
-    const rows = await readWithTimeout(
-      this.dataSource,
-      (m) =>
-        m.query(
-          `SELECT * FROM (${board}) v
-            WHERE ${o.diffsOnly ? `view_state IN ('DIFF','RESOLVED')` : 'true'}
-            ORDER BY ${order} LIMIT ${o.limit}`,
-          [day, day, today],
-        ) as Promise<ItemRow[]>,
+    const rows = await readWithTimeout(this.dataSource, (q) =>
+      q<ItemRow[]>(
+        `SELECT * FROM (${board}) v
+          WHERE ${o.diffsOnly ? `view_state IN ('DIFF','RESOLVED')` : 'true'}
+          ORDER BY ${order} LIMIT ${o.limit}`,
+        [day, day, today],
+      ),
     );
     return rows.map(toItem);
   }
