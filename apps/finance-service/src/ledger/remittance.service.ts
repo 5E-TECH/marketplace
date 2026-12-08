@@ -137,6 +137,8 @@ const RANGE_TO = (col: string) =>
  *   ushlangan (BE-22 rad buyurtmasida va hisob-kitobdan keyingi rad to‘lovi qatorida — `expected_amount` siz —
  *   ushlangan − kutilgan yozadi; ishora almashtiriladi);
  * - finished_at (FE-19): yetkazildi (bo‘lmasa rad) jurnali vaqti; delivered_journal_id — puli ochilganini ko‘rish uchun.
+ * - reversed (F2): buyurtma qaytarilgan (ORDER_REVERSAL jurnali bor) — ledger endi uning COD sini kutmaydi; qator
+ *   taxtada qoladi (Elchi ma’lumoti), lekin qoldig‘i yo‘q — kechikkan emas, `partialRemaining` ga kirmaydi.
  * `orderParam` — bitta buyurtma uchun (masalan `$3`): butun jadval o‘qilmaydi.
  * `orders` — nomzod buyurtmalar subquery si (FE-19 kechikkanlar): oraliq subquery si o‘rniga (jadval to‘liq
  * o‘qilmaydi), `$1`/`$2` esa `null`.
@@ -183,7 +185,7 @@ export function remittanceOrdersSql(
                 WHEN l.match_state = 'MATCHED' THEN 'MATCHED' ELSE 'PENDING' END AS view_state,
            l.created_at, ${TASHKENT_DATE('l.created_at')} AS day,
            f.resolution_comment, f.resolved_by, f.resolved_at,
-           COALESCE(j.delivered_at, j.refused_at) AS finished_at, j.delivered_journal_id
+           COALESCE(j.delivered_at, j.refused_at) AS finished_at, j.delivered_journal_id, j.reversed
       FROM latest l
       JOIN focus f ON f.order_id = l.order_id
       JOIN expected e ON e.order_id = l.order_id
@@ -191,6 +193,7 @@ export function remittanceOrdersSql(
         SELECT MAX(order_number) AS order_number,
                COALESCE(bool_or(kind = 'ORDER_DELIVERED'), false) AS delivered,
                COALESCE(bool_or(kind = 'ORDER_REFUSED'), false) AS refused,
+               COALESCE(bool_or(kind = 'ORDER_REVERSAL'), false) AS reversed,
                MIN(occurred_at) FILTER (WHERE kind = 'ORDER_DELIVERED') AS delivered_at,
                MIN(occurred_at) FILTER (WHERE kind = 'ORDER_REFUSED') AS refused_at,
                MIN(id) FILTER (WHERE kind = 'ORDER_DELIVERED') AS delivered_journal_id
@@ -275,8 +278,11 @@ export interface BoardSqlOptions {
  * buyurtma faktidan (`finance.order_fact`): yetkazilganda COD va Elchi tarifi, radda yig‘ilgan 0 va rad to‘lovi;
  * jurnal yo‘q qatorda (kind null) — null.
  * - remaining — ochiq qisman yoki kutilayotgan YETKAZILGAN qatorda kutilgan − o‘tkazilgan (≥ 0), qolganida null;
+ *   qaytarilgan (ORDER_REVERSAL) buyurtmada ham null (F2): ledger COD ni kutmaydi — qator ko‘rinadi, qarz emas
+ *   (U qatorlarda qaytarilgan buyurtma umuman yo‘q — `unpaidOrdersSql`);
  * - late_days — remaining > 0 va yakunlanganidan beri `LATE_AFTER_DAYS` dan ko‘p Toshkent kalendar kuni o‘tgan
- *   bo‘lsa — shu kunlar soni, aks holda null (MISMATCH, hal qilingan, mos, rad — hech qachon kechikkan emas) [taklif].
+ *   bo‘lsa — shu kunlar soni, aks holda null (MISMATCH, hal qilingan, mos, rad, qaytarilgan — hech qachon kechikkan
+ *   emas) [taklif].
  */
 export function boardSql(o: BoardSqlOptions): string {
   const remitted = o.remitted ?? true;
@@ -304,7 +310,7 @@ export function boardSql(o: BoardSqlOptions): string {
                   r.shipment_id, r.elchi_status, r.kind, r.collected_from_customer, r.elchi_fee,
                   r.market_paid_amount, r.refusal_fee, r.expected_amount, r.view_diff, r.match_state,
                   r.view_state, r.created_at, r.day, r.finished_at, r.delivered_journal_id,
-                  r.resolution_comment, r.resolved_by, r.resolved_at
+                  r.resolution_comment, r.resolved_by, r.resolved_at, r.reversed
              FROM r`,
         ]
       : []),
@@ -317,7 +323,7 @@ export function boardSql(o: BoardSqlOptions): string {
                   NULL::bigint AS view_diff, 'PENDING'::varchar AS match_state, 'PENDING'::text AS view_state,
                   NULL::timestamptz AS created_at, u.day, u.finished_at, NULL::bigint AS delivered_journal_id,
                   NULL::varchar AS resolution_comment, NULL::varchar AS resolved_by,
-                  NULL::timestamptz AS resolved_at
+                  NULL::timestamptz AS resolved_at, false AS reversed
              FROM u WHERE ${unpaidWhere}`,
         ]
       : []),
@@ -345,7 +351,7 @@ export function boardSql(o: BoardSqlOptions): string {
                CASE WHEN q.remaining > 0 AND x.finished_at IS NOT NULL
                      AND ${o.today}::date - ${finishedOn} > ${LATE_AFTER_DAYS}
                     THEN ${o.today}::date - ${finishedOn} END AS late_days
-          FROM (SELECT CASE WHEN x.kind = 'DELIVERED'
+          FROM (SELECT CASE WHEN x.kind = 'DELIVERED' AND NOT x.reversed
                              AND ((x.view_state = 'DIFF' AND x.match_state = 'PARTIAL')
                                   OR x.view_state = 'PENDING')
                             THEN GREATEST(COALESCE(x.expected_amount, 0) - COALESCE(x.market_paid_amount, 0), 0)
@@ -516,14 +522,17 @@ async function pageOf(
 /**
  * Kechikkanlar nomzodlari (R4): yakunlanganiga `LATE_AFTER_DAYS` kundan oshgan va puli hali ochilmagan (ledger
  * qatorida `available_at` yo‘q) yetkazilgan buyurtmalar; orqaga qarash chegarasi yo‘q — eski qarz ogohlantirishdan
- * tushib qolmaydi. `today` — Toshkent bugungi kuni parametri (masalan `$3`).
+ * tushib qolmaydi. Qaytarilgan (ORDER_REVERSAL) buyurtma nomzod emas (F2): yozuvlari REVERSED bo‘lib, `available_at`
+ * siz qoladi — aks holda abadiy «ochilmagan» bo‘lardi. `today` — Toshkent bugungi kuni parametri (masalan `$3`).
  */
 export function lateCandidatesSql(today: string): string {
   return `SELECT cj.order_id FROM finance.journal cj
         WHERE cj.kind = 'ORDER_DELIVERED'
           AND cj.occurred_at < (${today}::date - ${LATE_AFTER_DAYS})::timestamp AT TIME ZONE 'Asia/Tashkent'
           AND NOT EXISTS (SELECT 1 FROM finance.ledger_entry ce
-                           WHERE ce.journal_id = cj.id AND ce.available_at IS NOT NULL)`;
+                           WHERE ce.journal_id = cj.id AND ce.available_at IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM finance.journal cr
+                           WHERE cr.order_id = cj.order_id AND cr.kind = 'ORDER_REVERSAL')`;
 }
 
 /**
@@ -581,8 +590,12 @@ export class RemittanceService {
    * Kun qatorlari: o‘tkazma qatorlari + shu kunga kutilgan, lekin o‘tkazmaga kirmagan yetkazilgan posilkalar (R1).
    * - diffCount/openDiff — faqat ochiq MISMATCH; ochiq qisman — partialCount (R3); kun holati esa hamma ochiq
    *   farqdan (DIFF > PENDING > RESOLVED > MATCHED);
-   * - system* — kunning hamma qatorlari bo‘yicha; biror yetkazilgan qatorda fakt bo‘lmasa yoki jurnali kelmagan
-   *   qator bo‘lsa Yig‘ilgan va Elchi haqi null (R2);
+   * - systemCollected/systemElchiFee/systemRefusalFee — faqat Elchi o‘tkazmasidagi (R) qatorlar bo‘yicha (F1): Elchi
+   *   ustunlari bilan bir xil qatorlar, Farq «olma bilan olma»; biror yetkazilgan R qatorda fakt bo‘lmasa yoki
+   *   jurnali kelmagan R qator bo‘lsa Yig‘ilgan va Elchi haqi null;
+   * - notIncluded* — shu kunga qo‘shilgan, o‘tkazmaga kirmagan yetkazilgan (U) posilkalar: soni, Σ COD, Σ Elchi
+   *   tarifi (biror U qatorda fakt bo‘lmasa null), Σ kutilgan;
+   * - systemTotal — kunning hamma qatorlari (R + U): systemTotal = R qatorlar tizim hisobi + notIncludedExpected;
    * - transferAt — paid/partly_paid qatorlarning eng kechi (rad to‘lovi o‘tkazma emas);
    * - releasedCount — puli ochilgan (MATCHED) yetkazilgan buyurtmalar.
    */
@@ -622,13 +635,25 @@ export class RemittanceService {
                 AS "openDiff",
               MAX(created_at) FILTER (WHERE src = 'R' AND elchi_status IN ('paid','partly_paid'))
                 AS "transferAt",
-              (CASE WHEN COUNT(*) FILTER (WHERE kind IS NULL
-                                             OR (kind = 'DELIVERED' AND system_collected IS NULL)) = 0
-                    THEN COALESCE(SUM(system_collected), 0) END)::text AS "systemCollected",
-              (CASE WHEN COUNT(*) FILTER (WHERE kind IS NULL
-                                             OR (kind = 'DELIVERED' AND system_elchi_fee IS NULL)) = 0
-                    THEN COALESCE(SUM(system_elchi_fee), 0) END)::text AS "systemElchiFee",
-              COALESCE(SUM(system_refusal_fee), 0)::text AS "systemRefusalFee",
+              (CASE WHEN COUNT(*) FILTER (WHERE src = 'R' AND (kind IS NULL
+                                             OR (kind = 'DELIVERED' AND system_collected IS NULL))) = 0
+                    THEN COALESCE(SUM(system_collected) FILTER (WHERE src = 'R'), 0) END)::text
+                AS "systemCollected",
+              (CASE WHEN COUNT(*) FILTER (WHERE src = 'R' AND (kind IS NULL
+                                             OR (kind = 'DELIVERED' AND system_elchi_fee IS NULL))) = 0
+                    THEN COALESCE(SUM(system_elchi_fee) FILTER (WHERE src = 'R'), 0) END)::text
+                AS "systemElchiFee",
+              COALESCE(SUM(system_refusal_fee) FILTER (WHERE src = 'R'), 0)::text AS "systemRefusalFee",
+              COUNT(*) FILTER (WHERE src = 'U')::int AS "notIncludedCount",
+              (CASE WHEN COUNT(*) FILTER (WHERE src = 'U' AND system_collected IS NULL) = 0
+                    THEN COALESCE(SUM(system_collected) FILTER (WHERE src = 'U'), 0) END)::text
+                AS "notIncludedCollected",
+              (CASE WHEN COUNT(*) FILTER (WHERE src = 'U' AND system_elchi_fee IS NULL) = 0
+                    THEN COALESCE(SUM(system_elchi_fee) FILTER (WHERE src = 'U'), 0) END)::text
+                AS "notIncludedElchiFee",
+              COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(expected_amount, 0)
+                                ELSE COALESCE(expected_amount, 0) END) FILTER (WHERE src = 'U'), 0)::text
+                AS "notIncludedExpected",
               COALESCE(SUM(remaining), 0)::text AS "partialRemaining",
               COUNT(*) FILTER (WHERE late_days IS NOT NULL)::int AS "lateCount",
               COALESCE(SUM(late_amount), 0)::text AS "lateAmount",
@@ -670,6 +695,14 @@ export class RemittanceService {
         systemCollected: moneyOrNull(r.systemCollected as string | null),
         systemElchiFee: moneyOrNull(r.systemElchiFee as string | null),
         systemRefusalFee: money('systemRefusalFee'),
+        notIncludedCount: n('notIncludedCount'),
+        notIncludedCollected: moneyOrNull(
+          r.notIncludedCollected as string | null,
+        ),
+        notIncludedElchiFee: moneyOrNull(
+          r.notIncludedElchiFee as string | null,
+        ),
+        notIncludedExpected: money('notIncludedExpected'),
         partialCount: n('partialCount'),
         partialRemaining: money('partialRemaining'),
         lateCount: n('lateCount'),

@@ -255,7 +255,12 @@ function preamble(data: ExportData): Array<[string, string?]> {
   return lines;
 }
 
-/** Kun jami: tizim, Elchi va farq (Elchi − tizim) qatorlari — Yig‘ilgan, Elchi haqi, Rad to‘lovi, O‘tkazma. */
+/**
+ * Kun jami — Yig‘ilgan, Elchi haqi, Rad to‘lovi, O‘tkazma ustunlari. O‘tkazma (va ma’lumotsiz) kuni (F1): tizim —
+ * Elchi o‘tkazmasidagi posilkalar bo‘yicha, o‘tkazmaga kirmaganlar alohida qatorda (ikkalasi qo‘shilsa — kunning
+ * butun tizim hisobi), Elchi va farq (Elchi − o‘tkazmadagi tizim) — bir xil qatorlar bo‘yicha. Kutilayotgan kun —
+ * faqat tizim hisobi.
+ */
 function totals(info: ExportDay): Array<[string, Money[]]> {
   if (info.kind === 'awaiting') {
     const d = info.day;
@@ -268,26 +273,25 @@ function totals(info: ExportDay): Array<[string, Money[]]> {
       ['Farq (Elchi − tizim)', [null, null, null, null]],
     ];
   }
-  const system: Money[] =
-    info.kind === 'board'
-      ? [
-          info.day.systemCollected,
-          info.day.systemElchiFee,
-          info.day.systemRefusalFee,
-          info.day.systemTotal,
-        ]
-      : [0, 0, 0, 0];
-  const elchi: Money[] =
-    info.kind === 'board'
-      ? [
-          info.day.collected,
-          info.day.elchiFee,
-          info.day.refusalFee,
-          info.day.elchiTotal,
-        ]
-      : [0, 0, 0, 0];
+  const d = info.kind === 'board' ? info.day : null;
+  const system: Money[] = d
+    ? [
+        d.systemCollected,
+        d.systemElchiFee,
+        d.systemRefusalFee,
+        d.systemTotal - d.notIncludedExpected,
+      ]
+    : [0, 0, 0, 0];
+  // Kunga faqat yetkazilgan U qatorlar qo‘shiladi (R1) — rad to‘lovi 0.
+  const notIncluded: Money[] = d
+    ? [d.notIncludedCollected, d.notIncludedElchiFee, 0, d.notIncludedExpected]
+    : [0, 0, 0, 0];
+  const elchi: Money[] = d
+    ? [d.collected, d.elchiFee, d.refusalFee, d.elchiTotal]
+    : [0, 0, 0, 0];
   return [
-    ['Tizim hisobi', system],
+    ['Tizim hisobi (o‘tkazmadagi)', system],
+    [`O‘tkazmaga kirmagan (${d?.notIncludedCount ?? 0} ta)`, notIncluded],
     ['Elchi hisobi', elchi],
     ['Farq (Elchi − tizim)', elchi.map((e, k) => minus(e, system[k]))],
   ];

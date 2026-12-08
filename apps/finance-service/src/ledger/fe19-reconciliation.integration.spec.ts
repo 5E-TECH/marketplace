@@ -35,6 +35,7 @@ import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
 import { RemittanceExportService } from './remittance-export.service';
 import {
+  lateCandidatesSql,
   lateSql,
   readTimeoutError,
   readWithTimeout,
@@ -484,7 +485,7 @@ describePostgres(
         });
       });
 
-      it('days: o‘tkazmaga kirmagan yetkazilgan shu kunda; qisman — farq emas; tizim ustunlari hamma qator bo‘yicha (R1–R3)', async () => {
+      it('days: o‘tkazmaga kirmagan yetkazilgan shu kunda; qisman — farq emas; tizim ustunlari faqat o‘tkazmadagi, kirmaganlar alohida (R1, R3, F1)', async () => {
         expect(remittances.today()).toBe('2027-01-16');
         const days = await remittances.days({
           from: '2027-01-13',
@@ -506,9 +507,15 @@ describePostgres(
           systemTotal: 502000,
           openDiff: 0,
           transferAt: new Date('2027-01-14T06:20:00.000Z'),
-          systemCollected: 582000,
-          systemElchiFee: 80000,
+          // F1: tizim ustunlari Elchi ustunlari bilan bir xil qatorlar — faqat o‘tkazmadagi B
+          systemCollected: 291000,
+          systemElchiFee: 40000,
           systemRefusalFee: 0,
+          // o‘tkazmaga kirmagan C alohida; systemTotal = 251 000 (B) + 251 000 (C)
+          notIncludedCount: 1,
+          notIncludedCollected: 291000,
+          notIncludedElchiFee: 40000,
+          notIncludedExpected: 251000,
           partialCount: 1,
           partialRemaining: 379000, // 128 000 + 251 000
           lateCount: 2, // 13.01 da yakunlangan, bugun 16.01 — 3 kun
@@ -533,6 +540,10 @@ describePostgres(
           systemCollected: 582000,
           systemElchiFee: 80000,
           systemRefusalFee: 0,
+          notIncludedCount: 0,
+          notIncludedCollected: 0,
+          notIncludedElchiFee: 0,
+          notIncludedExpected: 0,
           partialCount: 0,
           partialRemaining: 0,
           lateCount: 0, // MISMATCH (F) kechikkan emas
@@ -548,6 +559,42 @@ describePostgres(
               d.resolvedCount +
               d.matchedCount,
           ).toBe(d.orders);
+        // F1 identity: kun ustunlari posilkalar ro‘yxatidan — tizim* = o‘tkazmadagi (R) posilkalar, notIncluded* =
+        // o‘tkazmaga kirmagan (awaiting-<id>) posilkalar; systemTotal = o‘tkazmadagi tizim hisobi + notIncludedExpected
+        for (const d of days) {
+          const rows = (
+            await remittances.items({ query: { day: d.day, limit: 100 } })
+          ).items;
+          const sum = (
+            list: typeof rows,
+            pick: (i: (typeof rows)[number]) => number | null,
+          ) => list.reduce((s, i) => s + (pick(i) ?? 0), 0);
+          const signed = (i: (typeof rows)[number]) =>
+            i.kind === 'REFUSED'
+              ? -(i.expectedAmount ?? 0)
+              : (i.expectedAmount ?? 0);
+          const reported = rows.filter((i) => !i.id.startsWith('awaiting-'));
+          const notIncluded = rows.filter((i) => i.id.startsWith('awaiting-'));
+          expect(d.notIncludedCount).toBe(notIncluded.length);
+          expect(d.systemCollected).toBe(
+            sum(reported, (i) => i.systemCollected),
+          );
+          expect(d.systemElchiFee).toBe(sum(reported, (i) => i.systemElchiFee));
+          expect(d.notIncludedCollected).toBe(
+            sum(notIncluded, (i) => i.systemCollected),
+          );
+          expect(d.notIncludedElchiFee).toBe(
+            sum(notIncluded, (i) => i.systemElchiFee),
+          );
+          expect(d.notIncludedExpected).toBe(sum(notIncluded, signed));
+          expect(d.systemTotal - d.notIncludedExpected).toBe(
+            sum(reported, signed),
+          );
+          // Elchi va tizim ustunlari bir xil qatorlardan — Farq «Elchi haqi» faqat haqiqiy farq
+          expect(d.elchiFee - d.systemElchiFee!).toBe(
+            sum(reported, (i) => (i.elchiFee ?? 0) - (i.systemElchiFee ?? 0)),
+          );
+        }
       });
 
       it('items: kun ichida o‘tkazmaga kirmagan posilka (awaiting-<id>), tablar PARTIAL/LATE/DIFF/PENDING, trek bo‘yicha qidiruv', async () => {
@@ -918,7 +965,7 @@ describePostgres(
         expect(all.items.map((i) => i.lateDays)).toEqual([null, null, 3, 3]);
       });
 
-      it('eski buyurtma (fakt yo‘q) va jurnalsiz qator: tavsif null, kun tizim summasi null; rad to‘lovi null bo‘lmaydi', async () => {
+      it('eski buyurtma (fakt yo‘q) va jurnalsiz qator: tavsif null, kun summasi null — o‘tkazmaga kirmaganda faqat notIncluded*, o‘tkazmadagida faqat system* (F1); rad to‘lovi null bo‘lmaydi', async () => {
         await ds.query(`DELETE FROM finance.order_fact WHERE order_id = $1`, [
           C,
         ]);
@@ -938,11 +985,17 @@ describePostgres(
           expectedAmount: 251000,
           lateDays: 3,
         });
+        // F1: C o‘tkazmaga kirmagan (U) — fakti yo‘qligi faqat notIncluded* ni null qiladi; o‘tkazmadagi B tizim
+        // ustunlari o‘zgarmaydi (ilgari R2 da butun kun null bo‘lardi)
         expect(await day14()).toMatchObject({
-          systemCollected: null,
-          systemElchiFee: null,
+          systemCollected: 291000,
+          systemElchiFee: 40000,
           systemRefusalFee: 0,
           systemTotal: 502000,
+          notIncludedCount: 1,
+          notIncludedCollected: null,
+          notIncludedElchiFee: null,
+          notIncludedExpected: 251000,
         });
         // o‘tkazma jurnaldan oldin keldi (kind null) — 13.01 tizim summasi noma’lum, kechikkan emas
         const early = String(1900 + ++seq);
@@ -958,6 +1011,10 @@ describePostgres(
           systemElchiFee: null,
           systemRefusalFee: 0,
           lateCount: 0,
+          // jurnalsiz R qator o‘tkazmaga kirmaganlarga ta’sir qilmaydi
+          notIncludedCount: 0,
+          notIncludedCollected: 0,
+          notIncludedElchiFee: 0,
         });
         // kutilayotgan kun: D ning fakti yo‘q — Yig‘ilgan va Elchi haqi null, kutilgan o‘tkazma baribir bor
         await ds.query(`DELETE FROM finance.order_fact WHERE order_id = $1`, [
@@ -1009,6 +1066,329 @@ describePostgres(
           resolvedCount: 1,
           partialRemaining: 251000,
           lateCount: 1,
+        });
+      });
+
+      /** Elchi rad to‘lovi qatori («closed»): `refusalFee` null bo‘lsa — rad to‘lovi ushlanmagan (BE-22 PENDING). */
+      const closedAt = async (
+        orderId: string,
+        receivedAt: string,
+        refusalFee: number | null,
+      ) => {
+        await ledger.onRemittance({
+          schemaVersion: 2,
+          eventId: `rem-${orderId}-${++seq}`,
+          orderId,
+          shipmentId: `s-${orderId}`,
+          elchiStatus: 'closed' as 'paid',
+          collectedFromCustomer: 0,
+          elchiFee: 0,
+          marketPaidAmount: 0,
+          refusalFee,
+          occurredAt: receivedAt,
+        });
+        await ds.query(
+          `UPDATE finance.remittance_item SET created_at = $2
+            WHERE id = (SELECT max(id) FROM finance.remittance_item WHERE order_id = $1)`,
+          [orderId, receivedAt],
+        );
+      };
+      const returned = (orderId: string) =>
+        ledger.onOrderReturned({
+          eventId: `ret-${orderId}`,
+          orderId,
+          returnRequestId: `RR-${orderId}`,
+          items: [{ productId: '88', quantity: 1 }],
+          occurredAt: '2027-01-15T06:00:00.000Z',
+        });
+
+      it('C9, F1: faqat rad to‘lovi qatori bor kun — transferAt null, o‘tkazmaga kirmagan yetkazilganlar qo‘shiladi va alohida; kechroq rad to‘lovi qatori o‘tkazma vaqti emas', async () => {
+        // 13.01: rad to‘lovi qatori 11:30 da (paid qatorlardan keyin) — o‘tkazma vaqti baribir F ning 11:10
+        const late13 = await done(
+          LeadOrderStatus.REFUSED,
+          '2027-01-12T07:00:00.000Z',
+        );
+        await closedAt(late13, '2027-01-13T06:30:00.000Z', 24000);
+        // 15.01: Elchi faqat rad to‘lovini ushlagan (RR, 14.01 da rad etilgan) — o‘tkazma hali kelmagan
+        const RR = await done(
+          LeadOrderStatus.REFUSED,
+          '2027-01-14T03:00:00.000Z',
+        );
+        await closedAt(RR, '2027-01-15T06:30:00.000Z', 20000);
+        const days = await remittances.days({
+          from: '2027-01-13',
+          to: '2027-01-15',
+        });
+        expect(days.map((d) => [d.day, d.transferAt])).toEqual([
+          ['2027-01-15', null],
+          ['2027-01-14', new Date('2027-01-14T06:20:00.000Z')],
+          ['2027-01-13', new Date('2027-01-13T06:10:00.000Z')],
+        ]);
+        expect(days[0]).toEqual({
+          day: '2027-01-15',
+          state: RemittanceViewState.PENDING,
+          orders: 3, // RR + o‘tkazmaga kirmagan D2, D (14.01 da yetkazilgan)
+          diffCount: 0,
+          resolvedCount: 0,
+          matchedCount: 1,
+          pendingCount: 2,
+          collected: 0,
+          elchiFee: 0,
+          refusalFee: 20000,
+          elchiTotal: -20000,
+          systemTotal: 482000, // −20 000 + 2 × 251 000
+          openDiff: 0,
+          transferAt: null,
+          // o‘tkazmadagi qator — faqat rad etilgan RR
+          systemCollected: 0,
+          systemElchiFee: 0,
+          systemRefusalFee: 20000,
+          notIncludedCount: 2,
+          notIncludedCollected: 582000,
+          notIncludedElchiFee: 80000,
+          notIncludedExpected: 502000,
+          partialCount: 0,
+          partialRemaining: 502000,
+          lateCount: 0, // 14.01 da yakunlangan, bugun 16.01 — 2 kun
+          lateAmount: 0,
+          releasedCount: 0,
+        });
+        expect(days[0].systemTotal - days[0].notIncludedExpected).toBe(-20000);
+        expect(
+          ids(await remittances.items({ query: { day: '2027-01-15' } })),
+        ).toEqual([D, D2, RR]);
+        // 15.01 endi o‘tkazma kuni — kutilayotganlarda yo‘q
+        expect(
+          await remittances.awaiting({ from: '2027-01-15', to: '2027-01-15' }),
+        ).toEqual([]);
+        // F1 null qoidasi: o‘tkazmadagi B ning fakti yo‘q — faqat system* null, o‘tkazmaga kirmagan C o‘zgarmaydi
+        await ds.query(`DELETE FROM finance.order_fact WHERE order_id = $1`, [
+          B,
+        ]);
+        expect(await day14()).toMatchObject({
+          systemCollected: null,
+          systemElchiFee: null,
+          systemRefusalFee: 0,
+          systemTotal: 502000,
+          notIncludedCount: 1,
+          notIncludedCollected: 291000,
+          notIncludedElchiFee: 40000,
+          notIncludedExpected: 251000,
+        });
+      });
+
+      it('F2: qaytarilgan buyurtma — o‘tkazma qatori (ochiq qisman yoki kutilmoqda) ro‘yxatda qoladi, lekin kechikkan emas, partialRemaining va /late ga kirmaydi', async () => {
+        // X — 12.01 da yetkazilgan, 13.01 da qisman (100 000); Y — 12.01 da yetkazilgan, qaytgach Elchi faqat
+        // «closed» qator yubordi (to‘lovsiz — BE-22 PENDING, kutilgan butun 251 000)
+        const X = await done(
+          LeadOrderStatus.DELIVERED,
+          '2027-01-12T07:00:00.000Z',
+        );
+        const Y = await done(
+          LeadOrderStatus.DELIVERED,
+          '2027-01-12T08:00:00.000Z',
+        );
+        await remitAt(X, '2027-01-13T07:00:00.000Z', {
+          paid: 100000,
+          status: 'partly_paid',
+        });
+        await closedAt(Y, '2027-01-13T07:30:00.000Z', 20000);
+        const day13 = async () =>
+          (await remittances.days({ from: '2027-01-13', to: '2027-01-13' }))[0];
+        // qaytarilishidan oldin — ikkalasi kechikkan qarz (16.01 − 12.01 = 4 kun)
+        expect(await day13()).toMatchObject({
+          partialCount: 1,
+          pendingCount: 1,
+          partialRemaining: 151000 + 251000,
+          lateCount: 2,
+          lateAmount: 151000 + 251000,
+        });
+        expect(await remittances.late()).toEqual({
+          count: 4,
+          amount: 379000 + 402000,
+        });
+        await returned(X);
+        await returned(Y);
+        // qaytarildi: qatorlar Elchi ma’lumoti sifatida ko‘rinadi (X — PARTIAL tabida, yopsa bo‘ladi), qarz emas
+        expect(await day13()).toMatchObject({
+          orders: 4,
+          partialCount: 1,
+          pendingCount: 1,
+          partialRemaining: 0,
+          lateCount: 0,
+          lateAmount: 0,
+        });
+        const page = await remittances.items({ query: { day: '2027-01-13' } });
+        expect(page.items.filter((i) => [X, Y].includes(i.orderId))).toEqual([
+          expect.objectContaining({
+            orderId: X,
+            state: RemittanceViewState.DIFF,
+            matchState: 'PARTIAL',
+            diff: -151000,
+            lateDays: null,
+          }),
+          expect.objectContaining({
+            orderId: Y,
+            state: RemittanceViewState.PENDING,
+            lateDays: null,
+          }),
+        ]);
+        const tab = async (state: RemittanceItemFilter) =>
+          ids(await remittances.items({ query: { day: '2027-01-13', state } }));
+        expect(await tab(RemittanceItemFilter.LATE)).toEqual([]);
+        expect(await tab(RemittanceItemFilter.PARTIAL)).toEqual([X]);
+        // /late: qaytarilganlar nomzod ham emas, jami — boshlang‘ich B, C
+        const candidates = (
+          (await ds.query(
+            `SELECT order_id FROM (${lateCandidatesSql('$1')}) c ORDER BY order_id`,
+            ['2027-01-16'],
+          )) as Array<{ order_id: string }>
+        ).map((r) => r.order_id);
+        expect(candidates).toEqual(expect.arrayContaining([B, C]));
+        expect(candidates).not.toContain(X);
+        expect(candidates).not.toContain(Y);
+        expect(await remittances.late()).toEqual({ count: 2, amount: 379000 });
+        expect(await remittances.late('2027-01-20')).toEqual({
+          count: 4,
+          amount: 881000,
+        });
+        // U qatorda qaytarilgan (H) avvalgidek yo‘q
+        expect(
+          ids(
+            await remittances.awaitingItems({ query: { day: '2027-01-15' } }),
+          ),
+        ).toEqual([D2, D]);
+      });
+
+      it('C8: rad etilgan hech qachon kechikkan emas — taxta yo‘lida (kutilayotgan kun, o‘tkazma kuni), 3 kundan keyin ham', async () => {
+        // E — 15.01 da rad etilgan, rad to‘lovi kelmagan (kutilayotgan 16.01); bugun 20.01 — 5 kun
+        expect(
+          await remittances.awaiting(
+            { from: '2027-01-16', to: '2027-01-16' },
+            '2027-01-20',
+          ),
+        ).toEqual([
+          expect.objectContaining({
+            day: '2027-01-16',
+            refused: 1,
+            lateCount: 0,
+            lateAmount: 0,
+          }),
+        ]);
+        expect(
+          (
+            await remittances.awaitingItems(
+              { query: { day: '2027-01-16' } },
+              '2027-01-20',
+            )
+          ).items,
+        ).toEqual([
+          expect.objectContaining({
+            orderId: E,
+            kind: 'REFUSED',
+            lateDays: null,
+          }),
+        ]);
+        // RP — 12.01 da rad etilgan; Elchi 13.01 da «closed» qatorni rad to‘lovisiz yubordi (BE-22 PENDING, kutilgan
+        // 20 000) — o‘tkazma kunida kutilmoqda, lekin kechikkan ham, qoldiq ham emas
+        const RP = await done(
+          LeadOrderStatus.REFUSED,
+          '2027-01-12T07:00:00.000Z',
+        );
+        await closedAt(RP, '2027-01-13T07:00:00.000Z', null);
+        const [day13] = await remittances.days({
+          from: '2027-01-13',
+          to: '2027-01-13',
+        });
+        expect(day13).toMatchObject({
+          orders: 3,
+          pendingCount: 1,
+          partialRemaining: 0,
+          lateCount: 0,
+          lateAmount: 0,
+        });
+        const rp = (
+          await remittances.items({ query: { day: '2027-01-13' } })
+        ).items.find((i) => i.orderId === RP);
+        expect(rp).toMatchObject({
+          kind: 'REFUSED',
+          state: RemittanceViewState.PENDING,
+          expectedAmount: 20000,
+          lateDays: null,
+        });
+        expect(
+          (
+            await remittances.items({
+              query: { day: '2027-01-13', state: RemittanceItemFilter.LATE },
+            })
+          ).total,
+        ).toBe(0);
+      });
+
+      it('C10: awaiting/items kelajak kuni — bugun yakunlangan posilka ertaga kutiladi: bugun bo‘sh, ertaga bor', async () => {
+        // bugun (16.01) 08:00 da yetkazilgan — kutilgan kuni 17.01
+        const Z = await done(
+          LeadOrderStatus.DELIVERED,
+          '2027-01-16T03:00:00.000Z',
+        );
+        const future = { query: { day: '2027-01-17' } };
+        expect(await remittances.awaitingItems(future)).toEqual({
+          items: [],
+          total: 0,
+          page: 1,
+          limit: 10,
+          totalPages: 0,
+        });
+        expect(
+          await remittances.awaiting({ from: '2027-01-17', to: '2027-01-17' }),
+        ).toEqual([]);
+        const tomorrow = await remittances.awaitingItems(future, '2027-01-17');
+        expect(tomorrow.total).toBe(1);
+        expect(ids(tomorrow)).toEqual([Z]);
+        expect(
+          await remittances.awaiting(
+            { from: '2027-01-17', to: '2027-01-17' },
+            '2027-01-17',
+          ),
+        ).toEqual([
+          expect.objectContaining({ day: '2027-01-17', missed: false }),
+        ]);
+      });
+
+      it('P6: Toshkent yarim tuni — 13.01 19:30Z (14.01 00:30 Toshkent) yetkazilgan posilka 15.01 da kutiladi, 17.01 da 3 kun kechikkan', async () => {
+        const M = await done(
+          LeadOrderStatus.DELIVERED,
+          '2027-01-13T19:30:00.000Z',
+        );
+        // 14.01 (o‘tkazma kuni) ga qo‘shilmaydi — UTC sanasi 13.01 bo‘lsa ham yakunlangan kun 14.01
+        expect(
+          ids(await remittances.items({ query: { day: '2027-01-14' } })),
+        ).toEqual([B, C]);
+        expect(
+          await remittances.awaiting({ from: '2027-01-15', to: '2027-01-15' }),
+        ).toEqual([
+          expect.objectContaining({
+            day: '2027-01-15',
+            finishedOn: '2027-01-14',
+            orders: 3, // D2, D, M
+            delivered: 3,
+            lateCount: 0,
+          }),
+        ]);
+        const page = await remittances.awaitingItems(
+          { query: { day: '2027-01-15' } },
+          '2027-01-17',
+        );
+        expect(ids(page)).toEqual([M, D2, D]);
+        expect(page.items[0]).toMatchObject({
+          finishedAt: new Date('2027-01-13T19:30:00.000Z'),
+          lateDays: 3, // 17.01 − 14.01 (UTC bo‘yicha 4 bo‘lardi)
+        });
+        // 16.01 da hali 2 kun — kechikkan emas; 17.01 da M ham kechikkanlarda
+        expect(await remittances.late()).toEqual({ count: 2, amount: 379000 });
+        expect(await remittances.late('2027-01-17')).toEqual({
+          count: 5,
+          amount: 881000 + 251000,
         });
       });
 
@@ -1362,10 +1742,13 @@ describePostgres(
           expect(ls[ls.indexOf('Kun jami, so‘m') + 1]).toBe(
             'Hisob;Yig‘ilgan;Elchi haqi;Rad to‘lovi;O‘tkazma',
           );
+          // F1: tizim — o‘tkazmadagi B; o‘tkazmaga kirmagan C alohida (ikkalasi = kun tizim hisobi 502 000);
+          // farq — Elchi − o‘tkazmadagi tizim (faqat B ning qisman qoldig‘i)
           expect(block(ls, 'Kun jami, so‘m')).toEqual([
-            'Tizim hisobi;582000;80000;0;502000',
+            'Tizim hisobi (o‘tkazmadagi);291000;40000;0;251000',
+            'O‘tkazmaga kirmagan (1 ta);291000;40000;0;251000',
             'Elchi hisobi;291000;40000;0;123000',
-            'Farq (Elchi − tizim);-291000;-40000;0;-379000',
+            'Farq (Elchi − tizim);0;0;0;-128000',
           ]);
           expect(ls[ls.indexOf('Farqlar va izohlar') + 1]).toBe(
             'Buyurtma;Trek;Holat;Sabab;Elchi;Tizim;Farq;Izoh;Kim yopdi;Qachon',
@@ -1399,6 +1782,8 @@ describePostgres(
           const file = await run('2027-01-13');
           expect(file.rows).toBe(3);
           const raw = text(file);
+          // C9: rad to‘lovi qatori (11:30) o‘tkazma vaqti emas — paid qatorlarning eng kechi (F, 11:10)
+          expect(lines(file)).toContain('Elchi o‘tkazmasi;13.01.2027 11:10');
           for (const phone of ['998', '123 45 67', '123-45-67'])
             expect(raw).not.toContain(phone);
           const ls = lines(file);
@@ -1431,7 +1816,7 @@ describePostgres(
           const ls = lines(totalsOnly);
           expect(block(ls, 'Posilkalar')).toBeUndefined();
           expect(block(ls, 'Farqlar va izohlar')).toBeUndefined();
-          expect(block(ls, 'Kun jami, so‘m')).toHaveLength(3);
+          expect(block(ls, 'Kun jami, so‘m')).toHaveLength(4);
           const diffsOnly = lines(await run('2027-01-14', 'csv', ['diffs']));
           expect(block(diffsOnly, 'Posilkalar')).toBeUndefined();
           expect(block(diffsOnly, 'Farqlar va izohlar')).toHaveLength(1);
@@ -1514,7 +1899,8 @@ describePostgres(
             expect(ls).toContain('Posilkalar;0');
             expect(block(ls, 'Posilkalar')).toEqual([]);
             expect(block(ls, 'Kun jami, so‘m')).toEqual([
-              'Tizim hisobi;0;0;0;0',
+              'Tizim hisobi (o‘tkazmadagi);0;0;0;0',
+              'O‘tkazmaga kirmagan (0 ta);0;0;0;0',
               'Elchi hisobi;0;0;0;0',
               'Farq (Elchi − tizim);0;0;0;0',
             ]);
@@ -1562,7 +1948,9 @@ describePostgres(
             'Holat: Kechikkan',
             'Tayyorlandi: 16.01.2027 09:00',
             `L-${B} | s-${B} | Simsiz quloqchin | 291 000 | 40 000 | — | 123 000 | 251 000 | -128 000 | Kechikkan, 3 kun`,
-            'Tizim hisobi | 582 000 | 80 000 | 0 | 502 000',
+            'Tizim hisobi (o‘tkazmadagi) | 291 000 | 40 000 | 0 | 251 000',
+            'O‘tkazmaga kirmagan (1 ta) | 291 000 | 40 000 | 0 | 251 000',
+            'Farq (Elchi − tizim) | 0 | 0 | 0 | -128 000',
             'Kunlik sverka 14.01.2027 · sahifa 1/1',
           ])
             expect(body).toContain(expected);

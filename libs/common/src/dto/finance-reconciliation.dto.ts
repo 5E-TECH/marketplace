@@ -107,7 +107,7 @@ export class RemittanceDayDto {
   @ApiProperty({
     example: 2723000,
     description:
-      'Tizim hisobi: kutilgan o‘tkazma (yetkazilgan) − rad to‘lovi, so‘m',
+      'Tizim hisobi: kutilgan o‘tkazma (yetkazilgan) − rad to‘lovi, so‘m — kunning hamma qatorlari (Elchi o‘tkazmasidagi posilkalar va shu kunga qo‘shilgan, o‘tkazmaga kirmagan yetkazilganlar): systemTotal = o‘tkazmadagi posilkalar tizim hisobi + `notIncludedExpected`',
   })
   systemTotal: number;
 
@@ -133,7 +133,7 @@ export class RemittanceDayDto {
     nullable: true,
     example: 3303000,
     description:
-      'Tizim hisobi: yig‘ilishi kerak (buyurtma COD si) — kunning hamma qatorlari, o‘tkazmaga kirmagan yetkazilganlar ham; biror yetkazilgan buyurtmada fakt bo‘lmasa yoki jurnali hali kelmagan qator bo‘lsa null',
+      'Tizim hisobi: yig‘ilishi kerak (buyurtma COD si) — Elchi o‘tkazmasidagi posilkalar bo‘yicha (`collected` bilan bir xil qatorlar; o‘tkazmaga kirmaganlar — `notIncludedCollected`); biror yetkazilgan posilkada fakt bo‘lmasa yoki jurnali hali kelmagan qator bo‘lsa null',
   })
   systemCollected: number | null;
 
@@ -142,15 +142,48 @@ export class RemittanceDayDto {
     nullable: true,
     example: 500000,
     description:
-      'Tizim hisobi: Elchi haqi (buyurtmaga muhrlangan tarif) — `systemCollected` qatorlari; fakt yetishmasa null',
+      'Tizim hisobi: Elchi haqi (buyurtmaga muhrlangan tarif) — Elchi o‘tkazmasidagi posilkalar bo‘yicha (`elchiFee` bilan bir xil qatorlar; o‘tkazmaga kirmaganlar — `notIncludedElchiFee`); fakt yetishmasa null',
   })
   systemElchiFee: number | null;
 
   @ApiProperty({
     example: 80000,
-    description: 'Tizim hisobi: rad to‘lovi (sozlama bo‘yicha), so‘m',
+    description:
+      'Tizim hisobi: rad to‘lovi (sozlama bo‘yicha), so‘m — Elchi o‘tkazmasidagi posilkalar bo‘yicha',
   })
   systemRefusalFee: number;
+
+  @ApiProperty({
+    example: 2,
+    description:
+      'O‘tkazmaga kirmagan (Elchi hali xabar bermagan) yetkazilgan posilkalar soni — kutilgan o‘tkazma kuni shu kun (yakunlangan kun + 1); `orders` ga kiradi',
+  })
+  notIncludedCount: number;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 582000,
+    description:
+      'O‘tkazmaga kirmagan (Elchi hali xabar bermagan) yetkazilgan posilkalar: Σ yig‘ilishi kerak (COD), so‘m; biror posilkada fakt bo‘lmasa null',
+  })
+  notIncludedCollected: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 80000,
+    description:
+      'O‘tkazmaga kirmagan (Elchi hali xabar bermagan) yetkazilgan posilkalar: Σ Elchi haqi (muhrlangan tarif), so‘m; fakt yetishmasa null',
+  })
+  notIncludedElchiFee: number | null;
+
+  @ApiProperty({
+    example: 502000,
+    description:
+      'O‘tkazmaga kirmagan (Elchi hali xabar bermagan) yetkazilgan posilkalar: Σ kutilgan o‘tkazma, so‘m; `systemTotal` ga kiradi (systemTotal − notIncludedExpected = o‘tkazmadagi posilkalar tizim hisobi)',
+  })
+  notIncludedExpected: number;
 
   @ApiProperty({
     example: 0,
@@ -162,14 +195,14 @@ export class RemittanceDayDto {
   @ApiProperty({
     example: 0,
     description:
-      'Ochiq qisman qoldig‘i + o‘tkazmaga kirmagan yetkazilgan posilkalar kutilgani, so‘m (≥ 0)',
+      'Ochiq qisman qoldig‘i + o‘tkazmaga kirmagan yetkazilgan posilkalar kutilgani, so‘m (≥ 0); qaytarilgan buyurtma kirmaydi',
   })
   partialRemaining: number;
 
   @ApiProperty({
     example: 0,
     description:
-      'Kechikkan posilkalar: yetkazilganiga 2 kundan oshgan (Toshkent kalendar kuni), puli to‘liq kelmagan — ochiq qisman yoki kutilmoqda; farq (MISMATCH), hal qilingan va rad etilgan kirmaydi [taklif]',
+      'Kechikkan posilkalar: yetkazilganiga 2 kundan oshgan (Toshkent kalendar kuni), puli to‘liq kelmagan — ochiq qisman yoki kutilmoqda; farq (MISMATCH), hal qilingan, rad etilgan va qaytarilgan kirmaydi [taklif]',
   })
   lateCount: number;
 

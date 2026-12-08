@@ -209,7 +209,8 @@ describePostgres(
         refused = await refuse('2027-01-12T10:10:00.000Z');
         await remit(matched, RECEIVED);
         await remit(short, RECEIVED, { paid: 247000 }); // Elchi 4 000 ortiqcha ushlagan
-        await remit(refused, RECEIVED, { refusalFee: 24000 }); // rad to‘lovi 4 000 ortiq
+        // rad to‘lovi 4 000 ortiq; qator paid qatorlardan keyin keldi (11:30) — o‘tkazma vaqti emas (C9)
+        await remit(refused, '2027-01-13T06:30:00.000Z', { refusalFee: 24000 });
       });
 
       it('kun: holat «Farq bor», jami Elchi va tizim hisobi, ochiq farq Elchi − tizim (TC1, TC3)', async () => {
@@ -235,6 +236,11 @@ describePostgres(
             systemCollected: 582000,
             systemElchiFee: null,
             systemRefusalFee: 20000,
+            // F1: o‘tkazmaga kirmagan posilka yo‘q
+            notIncludedCount: 0,
+            notIncludedCollected: 0,
+            notIncludedElchiFee: 0,
+            notIncludedExpected: 0,
             partialCount: 0,
             partialRemaining: 0,
             // MISMATCH, mos va rad etilgan hech qachon kechikkan emas (soatga bog‘liq emas)
