@@ -584,6 +584,7 @@ describeWithPostgres(
           shipmentId: shipment(order.id),
           status: LeadOrderStatus.HANDED_TO_ELCHI,
           codAmount: expect.any(Number),
+          productName: 'Simsiz quloqchin',
         })),
         truncated: false,
       });
@@ -607,6 +608,54 @@ describeWithPostgres(
         parcels: [],
         truncated: false,
       });
+      // FE-19 §5: posilka tavsifi — buyurtmaning birinchi tovari va qolgan qatorlar soni « +N»; qatorlar buyurtma
+      // bo‘yicha sanaladi (boshqa posilkadagisi ham — moliyadagi `order_fact` bilan bir qoida)
+      const productOf = async (orderId: string) =>
+        (await check.parcels({ orderIds: [orderId] })).parcels[0]?.productName;
+      const [extra] = (await checkoutDs.query(
+        `INSERT INTO checkout.sales_order_item
+           (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
+            sku, barcode, wholesaler_id)
+         SELECT p.id, 43, 'Termos 1 l', 902, 1, 120000, 120000, 'T-1', '4780012345999', 16
+           FROM checkout.parcel p WHERE p.sales_order_id = $1
+         RETURNING id::text AS id`,
+        [second.id],
+      )) as Array<{ id: string }>;
+      let other: { id: string } | undefined;
+      try {
+        await expect(productOf(second.id)).resolves.toBe('Simsiz quloqchin +1');
+        await expect(productOf(first.id)).resolves.toBe('Simsiz quloqchin');
+        const [added] = (await checkoutDs.query(
+          `INSERT INTO checkout.parcel (sales_order_id, shop_id, subtotal) VALUES ($1, 16, 0)
+           RETURNING id::text AS id`,
+          [second.id],
+        )) as Array<{ id: string }>;
+        other = added;
+        await checkoutDs.query(
+          `INSERT INTO checkout.sales_order_item
+             (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total)
+           VALUES ($1, 44, 'Choynak', 903, 1, 90000, 90000)`,
+          [added.id],
+        );
+        // Elchi raqamisiz posilka tekshiruvga kirmaydi, lekin uning tovari buyurtma qatori sifatida sanaladi
+        const listed = (await check.parcels()).parcels;
+        expect(listed.map((parcel) => parcel.orderId)).toEqual([
+          first.id,
+          second.id,
+        ]);
+        expect(listed[1].productName).toBe('Simsiz quloqchin +2');
+      } finally {
+        await checkoutDs.query(
+          `DELETE FROM checkout.sales_order_item
+            WHERE id = $1 OR sales_order_seller_id = $2::bigint`,
+          [extra.id, other?.id ?? null],
+        );
+        if (other)
+          await checkoutDs.query(`DELETE FROM checkout.parcel WHERE id = $1`, [
+            other.id,
+          ]);
+      }
+      await expect(productOf(second.id)).resolves.toBe('Simsiz quloqchin');
       // yopilgan (pul o‘tkazilgan) buyurtma: 14 kundan eski — chiqadi, yangi — qoladi
       try {
         await checkoutDs.query(

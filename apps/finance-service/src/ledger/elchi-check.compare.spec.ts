@@ -16,6 +16,7 @@ const parcel = (status: S, codAmount = 292_000): ElchiCheckParcel => ({
   shipmentId: '880113',
   status,
   codAmount,
+  productName: 'Simsiz quloqchin',
 });
 
 const elchi = (

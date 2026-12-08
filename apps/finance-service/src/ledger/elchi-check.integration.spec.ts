@@ -46,13 +46,20 @@ const PAID = {
   marketPaidAmount: 251_000,
 };
 
-const parcel = (orderId: string, status: S): ElchiCheckParcel => ({
+const parcel = (
+  orderId: string,
+  status: S,
+  productName: string | null = 'Simsiz quloqchin',
+): ElchiCheckParcel => ({
   orderId,
   orderNumber: `L-${orderId}`,
   shipmentId: `7${orderId}`,
   status,
   codAmount: COD,
+  productName,
 });
+/** FE-19 §5: checkout xatosi bilan juda uzun nom — ustun (VARCHAR(300)) sig‘adigan qilib yoziladi. */
+const LONG_NAME = 'Termos 1 l, '.repeat(40);
 const shipment = (
   orderId: string,
   status: string,
@@ -207,14 +214,15 @@ describePostgres(
     it('kunlik tekshiruv: mos posilkalar sanaladi, farqlilari ro‘yxatda; izoh ko‘chadi; xabar faqat yangi farqda', async () => {
       // 901 — to‘landi va yozilgan; 902 — Elchi «to‘landi», webhook kelmagan; 903 — yo‘lda; 904 — Elchi topmadi;
       // 905 — Elchi haqi yozilgandan boshqa; 906 — Elchi o‘qiy olmadi; yana 150 ta yo‘ldagi (100 talik bo‘laklar).
+      // FE-19 §5: 904 — tovar nomi yo‘q (null), 905 — juda uzun nom
       await remit('901');
       await remit('905');
       parcels = [
         parcel('901', S.REMITTED),
-        parcel('902', S.DELIVERED),
+        parcel('902', S.DELIVERED, 'Simsiz quloqchin +1'),
         parcel('903', S.IN_TRANSIT),
-        parcel('904', S.IN_TRANSIT),
-        parcel('905', S.REMITTED),
+        parcel('904', S.IN_TRANSIT, null),
+        parcel('905', S.REMITTED, LONG_NAME),
         parcel('906', S.IN_TRANSIT),
         ...Array.from({ length: 150 }, (_, i) =>
           parcel(String(1000 + i), S.IN_TRANSIT),
@@ -287,6 +295,7 @@ describePostgres(
       expect(await itemOf(first.id, '902')).toMatchObject({
         orderNumber: 'L-902',
         shipmentId: '7902',
+        productName: 'Simsiz quloqchin +1',
         reasons: [R.NO_REMITTANCE, R.STATUS],
         orderStatus: S.DELIVERED,
         elchiStatus: 'paid',
@@ -299,11 +308,14 @@ describePostgres(
         resolution: null,
       });
       expect(await itemOf(first.id, '905')).toMatchObject({
+        productName: LONG_NAME.slice(0, 300),
         reasons: [R.FEE],
         elchiFee: 45_000,
         recordedFee: 40_000,
         recordedMarketPaid: 251_000,
       });
+      expect(LONG_NAME.length).toBeGreaterThan(300);
+      expect((await itemOf(first.id, '904')).productName).toBeNull();
       expect(await itemOf(first.id, '906')).toMatchObject({
         state: ElchiCheckItemState.FAILED,
         error: 'Elchi: vaqtincha xato',
@@ -360,7 +372,11 @@ describePostgres(
         resolvedCount: 1,
       });
 
-      // 2-tekshiruv, Elchi o‘zgarmagan: 902 yopiq qoladi (izoh ko‘chadi), 904 va 905 ochiq, lekin yangi emas — xabar yo‘q
+      // 2-tekshiruv, Elchi o‘zgarmagan: 902 yopiq qoladi (izoh ko‘chadi), 904 va 905 ochiq, lekin yangi emas — xabar yo‘q.
+      // FE-19 §5: 902 tovari qayta nomlangan — nom imzoga kirmaydi, farq qayta ochilmaydi (yangi nom ko‘rinadi)
+      parcels = parcels.map((p) =>
+        p.orderId === '902' ? { ...p, productName: 'Quloqchin Pro +1' } : p,
+      );
       const second = await service.run('MANUAL', '6');
       expect(second).toMatchObject({
         trigger: 'MANUAL',
@@ -372,11 +388,16 @@ describePostgres(
       expect(emit).toHaveBeenCalledTimes(1);
       expect(await itemOf(second.id, '902')).toMatchObject({
         state: ElchiCheckItemState.RESOLVED,
+        productName: 'Quloqchin Pro +1',
         resolution: {
           comment: 'Elchi webhookni qayta yuboradi',
           by: '6',
           carried: true,
         },
+      });
+      expect(await itemOf(second.id, '904')).toMatchObject({
+        state: ElchiCheckItemState.DIFF,
+        productName: null,
       });
       // eski tekshiruvdagi farq — keyin qayta tekshirilgan, yopilmaydi
       const oldD = await itemOf(first.id, '904');
@@ -418,6 +439,15 @@ describePostgres(
         resolution: null,
       });
       expect(await itemOf(third.id, '905')).toBeUndefined();
+      // «farq yo‘qoldi» belgisi ham posilka tavsifini saqlaydi
+      await expect(
+        ds.query(
+          `SELECT state, product_name FROM finance.elchi_check_item WHERE run_id = $1 AND order_id = '905'`,
+          [third.id],
+        ),
+      ).resolves.toEqual([
+        { state: 'MATCHED', product_name: LONG_NAME.slice(0, 300) },
+      ]);
 
       // kun bo‘yicha: oxirgi tekshiruv; boshqa kunda — yo‘q
       await expect(service.get({ date: third.date })).resolves.toMatchObject({

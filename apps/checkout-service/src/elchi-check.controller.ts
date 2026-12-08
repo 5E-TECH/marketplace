@@ -6,6 +6,7 @@ import {
   ElchiCheckParcelsResult,
   LeadOrderStatus,
   moneyFromDb,
+  productLabel,
   RpcHttpExceptionFilter,
 } from '@app/common';
 import { leadOrderNumber } from './lead-order-status.service';
@@ -35,6 +36,8 @@ const MAX_BIGINT = BigInt('9223372036854775807');
  * Eng eski topshirilgani birinchi (chegara oshsa yangilari keyingi kunga qoladi, eskisi doim tekshiriladi).
  * `orderIds` — faqat shu buyurtmalar (moliya farq chiqqanlarini Elchi javobidan keyin qayta o‘qiydi: tekshiruv
  * davomida kelgan xabar soxta farq bermasin); oyna sharti bu holda qo‘llanmaydi.
+ * FE-19 §5: `productName` — buyurtmaning birinchi tovari (`sales_order_item.id` tartibida, buyurtmaning hamma
+ * posilkalari bo‘yicha) va qolgan qatorlar soni « +N» (`productLabel`, moliyadagi `order_fact` bilan bir qoida).
  */
 @Injectable()
 export class ElchiCheckParcelsService {
@@ -62,9 +65,14 @@ export class ElchiCheckParcelsService {
     if (orderIds && !orderIds.length) return { parcels: [], truncated: false };
     const rows = (await this.dataSource.query(
       `SELECT o.id::text AS "orderId", p.elchi_shipment_id::text AS "shipmentId", o.status,
-              COALESCE(p.cod_amount, o.cod_amount, 0)::text AS "codAmount"
+              COALESCE(p.cod_amount, o.cod_amount, 0)::text AS "codAmount",
+              li.product_name AS "productName", li.lines
          FROM checkout.sales_order o
          JOIN checkout.parcel p ON p.sales_order_id = o.id
+         LEFT JOIN LATERAL (
+           SELECT i.product_name, COUNT(*) OVER ()::int AS lines
+             FROM checkout.sales_order_item i JOIN checkout.parcel x ON x.id = i.sales_order_seller_id
+            WHERE x.sales_order_id = o.id ORDER BY i.id LIMIT 1) li ON true
         WHERE o.source IS NOT NULL
           AND p.elchi_shipment_id IS NOT NULL
           AND p.handed_over_at IS NOT NULL
@@ -79,6 +87,8 @@ export class ElchiCheckParcelsService {
       shipmentId: string;
       status: LeadOrderStatus;
       codAmount: string;
+      productName: string | null;
+      lines: number | null;
     }>;
     return {
       parcels: rows.slice(0, limit).map((row) => ({
@@ -87,6 +97,7 @@ export class ElchiCheckParcelsService {
         shipmentId: row.shipmentId,
         status: row.status,
         codAmount: moneyFromDb(row.codAmount),
+        productName: productLabel(row.productName, row.lines ?? 0),
       })),
       truncated: rows.length > limit,
     };
