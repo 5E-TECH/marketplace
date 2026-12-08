@@ -21,6 +21,13 @@ export const FINANCE_RECONCILIATION_RPC = {
   DAYS: 'finance.reconciliation.days',
   ITEMS: 'finance.reconciliation.items',
   RESOLVE: 'finance.reconciliation.resolve',
+  /** FE-19 §3: o‘tkazmasi hali kelmagan (kutilayotgan) kunlar. */
+  AWAITING: 'finance.reconciliation.awaiting',
+  AWAITING_ITEMS: 'finance.reconciliation.awaiting-items',
+  /** FE-19 §4: kechikkan posilkalar jami. */
+  LATE: 'finance.reconciliation.late',
+  /** FE-19 §6: kun eksporti (CSV/PDF). */
+  EXPORT: 'finance.reconciliation.export',
 } as const;
 
 /** Ko‘rinish holati (DZ-07 tablari): Farq bor, Hal qilindi, Mos, Kutilmoqda. */
@@ -29,6 +36,19 @@ export enum RemittanceViewState {
   RESOLVED = 'RESOLVED',
   MATCHED = 'MATCHED',
   PENDING = 'PENDING',
+}
+
+/**
+ * Posilkalar tabi filtri (FE-19 §2): ko‘rinish holatlari + PARTIAL (ochiq qisman o‘tkazma) va LATE (kechikkan).
+ * DIFF — faqat ochiq MISMATCH (qisman o‘tkazma — PARTIAL tabida); qator `state` i esa ochiq qismanda ham DIFF.
+ */
+export enum RemittanceItemFilter {
+  DIFF = 'DIFF',
+  RESOLVED = 'RESOLVED',
+  MATCHED = 'MATCHED',
+  PENDING = 'PENDING',
+  PARTIAL = 'PARTIAL',
+  LATE = 'LATE',
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,7 +75,13 @@ export class RemittanceDayDto {
   @ApiProperty({ example: 16, description: 'Buyurtmalar (posilkalar) soni' })
   orders: number;
 
-  @ApiProperty({ example: 1 }) diffCount: number;
+  @ApiProperty({
+    example: 1,
+    description:
+      'Ochiq farq (MISMATCH) soni; qisman o‘tkazma kirmaydi — `partialCount`',
+  })
+  diffCount: number;
+
   @ApiProperty({ example: 1 }) resolvedCount: number;
   @ApiProperty({ example: 14 }) matchedCount: number;
   @ApiProperty({ example: 0 }) pendingCount: number;
@@ -83,9 +109,78 @@ export class RemittanceDayDto {
 
   @ApiProperty({
     example: -4000,
-    description: 'Ochiq (hal qilinmagan) farq, so‘m: Elchi − tizim',
+    description:
+      'Ochiq (hal qilinmagan) farq, so‘m: Elchi − tizim; faqat MISMATCH, qisman o‘tkazma kirmaydi — `partialRemaining`',
   })
   openDiff: number;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2027-01-13T11:05:00.000Z',
+    description:
+      'Elchi o‘tkazmasi vaqti: kun qatorlaridagi paid/partly_paid o‘tkazmaning eng kechi; kunda faqat rad to‘lovi yoki «closed» qatorlar bo‘lsa null — o‘tkazma hali kelmagan',
+  })
+  transferAt: Date | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 3303000,
+    description:
+      'Tizim hisobi: yig‘ilishi kerak (buyurtma COD si) — kunning hamma qatorlari, o‘tkazmaga kirmagan yetkazilganlar ham; biror yetkazilgan buyurtmada fakt bo‘lmasa yoki jurnali hali kelmagan qator bo‘lsa null',
+  })
+  systemCollected: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 500000,
+    description:
+      'Tizim hisobi: Elchi haqi (buyurtmaga muhrlangan tarif) — `systemCollected` qatorlari; fakt yetishmasa null',
+  })
+  systemElchiFee: number | null;
+
+  @ApiProperty({
+    example: 80000,
+    description: 'Tizim hisobi: rad to‘lovi (sozlama bo‘yicha), so‘m',
+  })
+  systemRefusalFee: number;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'Ochiq qisman o‘tkazma (PARTIAL) soni — `diffCount` ga kirmaydi; tab `items?state=PARTIAL`',
+  })
+  partialCount: number;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'Ochiq qisman qoldig‘i + o‘tkazmaga kirmagan yetkazilgan posilkalar kutilgani, so‘m (≥ 0)',
+  })
+  partialRemaining: number;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'Kechikkan posilkalar: yetkazilganiga 2 kundan oshgan (Toshkent kalendar kuni), puli to‘liq kelmagan — ochiq qisman yoki kutilmoqda; farq (MISMATCH), hal qilingan va rad etilgan kirmaydi [taklif]',
+  })
+  lateCount: number;
+
+  @ApiProperty({
+    example: 0,
+    description: 'Kechikkanlar qoldig‘i (kutilgan − o‘tkazilgan), so‘m',
+  })
+  lateAmount: number;
+
+  @ApiProperty({
+    example: 14,
+    description:
+      'Puli ochilgan (HOLD → AVAILABLE) yetkazilgan buyurtmalar: o‘tkazma mos kelgan (MATCHED); ushlab turilgan haq qisman qolsa ham sanaladi',
+  })
+  releasedCount: number;
 }
 
 export class RemittanceItemsQueryDto {
@@ -94,14 +189,18 @@ export class RemittanceItemsQueryDto {
   @Matches(DAY)
   day?: string;
 
-  @ApiPropertyOptional({ enum: RemittanceViewState })
+  @ApiPropertyOptional({
+    enum: RemittanceItemFilter,
+    description:
+      'Tab: DIFF — ochiq farq (MISMATCH), PARTIAL — ochiq qisman o‘tkazma, LATE — kechikkan, qolgani — ko‘rinish holati',
+  })
   @IsOptional()
-  @IsEnum(RemittanceViewState)
-  state?: RemittanceViewState;
+  @IsEnum(RemittanceItemFilter)
+  state?: RemittanceItemFilter;
 
   @ApiPropertyOptional({
     example: '1049',
-    description: 'Buyurtma ID si yoki raqami (aniq)',
+    description: 'Buyurtma ID si, raqami yoki trek (aniq)',
   })
   @IsOptional()
   @IsString()
@@ -137,7 +236,11 @@ export class RemittanceResolutionDto {
 }
 
 export class RemittanceItemDto {
-  @ApiProperty({ example: '311', description: 'O‘tkazma qatori ID si' })
+  @ApiProperty({
+    example: '311',
+    description:
+      'O‘tkazma qatori ID si; o‘tkazmaga kirmagan posilkada `awaiting-<orderId>` (yopib bo‘lmaydi)',
+  })
   id: string;
 
   @ApiProperty({ example: '9001' }) orderId: string;
@@ -147,8 +250,13 @@ export class RemittanceItemDto {
   @ApiProperty({ example: '55102', nullable: true, type: String })
   shipmentId: string | null;
 
-  @ApiProperty({ example: 'paid', description: 'Elchi holati' })
-  elchiStatus: string;
+  @ApiProperty({
+    example: 'paid',
+    nullable: true,
+    type: String,
+    description: 'Elchi holati; o‘tkazmaga kirmagan posilkada null',
+  })
+  elchiStatus: string | null;
 
   @ApiProperty({
     example: 'DELIVERED',
@@ -200,9 +308,84 @@ export class RemittanceItemDto {
   matchState: string;
 
   @ApiProperty({ enum: RemittanceViewState }) state: RemittanceViewState;
-  @ApiProperty({ example: '2027-01-13T11:05:00.000Z' }) receivedAt: Date;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2027-01-13T11:05:00.000Z',
+    description:
+      'O‘tkazma qatori kelgan vaqt; o‘tkazmaga kirmagan posilkada null',
+  })
+  receivedAt: Date | null;
+
   @ApiProperty({ type: RemittanceResolutionDto, nullable: true })
   resolution: RemittanceResolutionDto | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'Simsiz quloqchin +1',
+    description:
+      'Posilka tavsifi: buyurtmaning birinchi tovari, ko‘p qatorlida « +N»; fakt yo‘q bo‘lsa null',
+  })
+  productName: string | null;
+
+  @ApiProperty({
+    enum: ['CENTER', 'DOOR'],
+    type: String,
+    nullable: true,
+    example: 'CENTER',
+    description: 'Yetkazish: markazgacha yoki eshikkacha; noma’lum — null',
+  })
+  deliveryMode: 'CENTER' | 'DOOR' | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: '2027-01-12T14:30:00.000Z',
+    description:
+      'Yetkazildi yoki rad etildi (tizimga yozilgan vaqt); jurnal hali kelmagan bo‘lsa null',
+  })
+  finishedAt: Date | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 292000,
+    description:
+      'Tizim: yig‘ilishi kerak (COD); rad etilganda 0; fakt yoki jurnal yo‘q — null',
+  })
+  systemCollected: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 40000,
+    description:
+      'Tizim: Elchi haqi (buyurtmaga muhrlangan tarif), faqat yetkazilganda',
+  })
+  systemElchiFee: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: null,
+    description: 'Tizim: rad to‘lovi, faqat rad etilganda',
+  })
+  systemRefusalFee: number | null;
+
+  @ApiProperty({ type: Number, nullable: true, example: 350 })
+  weightGrams: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: null,
+    description:
+      'Kechikkan bo‘lsa — yakunlanganidan beri Toshkent kalendar kuni (≥ 3); kechikmagan qatorda null',
+  })
+  lateDays: number | null;
 }
 
 export class RemittanceItemPageDto {
@@ -211,6 +394,105 @@ export class RemittanceItemPageDto {
   @ApiProperty({ example: 1 }) page: number;
   @ApiProperty({ example: 10 }) limit: number;
   @ApiProperty({ example: 2 }) totalPages: number;
+}
+
+/** FE-19 §3: o‘tkazmasi kelishi kerak bo‘lgan, lekin kunlar ro‘yxatida yo‘q kun (hamma summalar — tizim hisobi). */
+export class AwaitingDayDto {
+  @ApiProperty({
+    example: '2027-01-15',
+    description: 'Kutilgan o‘tkazma kuni (Toshkent) = yakunlangan kun + 1',
+  })
+  day: string;
+
+  @ApiProperty({ example: '2027-01-14', description: 'Yakunlangan kun' })
+  finishedOn: string;
+
+  @ApiProperty({
+    example: true,
+    description: 'Kun o‘tdi (bugundan oldin), o‘tkazma kelmadi',
+  })
+  missed: boolean;
+
+  @ApiProperty({ example: 11 }) orders: number;
+  @ApiProperty({ example: 8 }) delivered: number;
+  @ApiProperty({ example: 3 }) refused: number;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 2279000,
+    description: 'Σ COD (yetkazilganlar); biror buyurtmada fakt bo‘lmasa null',
+  })
+  collected: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 320000,
+    description: 'Σ Elchi tarifi (yetkazilganlar); fakt yetishmasa null',
+  })
+  elchiFee: number | null;
+
+  @ApiProperty({ example: 60000, description: 'Σ rad to‘lovi, so‘m' })
+  refusalFee: number;
+
+  @ApiProperty({
+    example: 1899000,
+    description: 'Kutilgan o‘tkazma: Σ kutilgan (yetkazilgan) − Σ rad to‘lovi',
+  })
+  expectedTotal: number;
+
+  @ApiProperty({
+    example: 0,
+    description: 'Kechikkan posilkalar (kunlar ro‘yxatidagi qoida bilan)',
+  })
+  lateCount: number;
+
+  @ApiProperty({ example: 0, description: 'Kechikkanlar kutilgani, so‘m' })
+  lateAmount: number;
+}
+
+export class AwaitingItemsQueryDto {
+  @ApiProperty({
+    example: '2027-01-15',
+    description: 'Kutilgan o‘tkazma kuni (Toshkent)',
+  })
+  @Matches(DAY)
+  day: string;
+
+  @ApiPropertyOptional({
+    example: 'L-1110',
+    description: 'Buyurtma ID si, raqami yoki trek (aniq)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  search?: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ example: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
+
+/** FE-19 §4: kechikkan posilkalar jami (hamma kunlar). */
+export class LateSummaryDto {
+  @ApiProperty({ example: 2 }) count: number;
+  @ApiProperty({
+    example: 299000,
+    description: 'Qoldiq (kutilgan − o‘tkazilgan), so‘m',
+  })
+  amount: number;
 }
 
 export class ResolveRemittanceDto {

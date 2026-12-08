@@ -8,6 +8,7 @@ import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import {
   LeadOrderStatus,
+  RemittanceItemFilter,
   RemittanceViewState,
   SettlementDisputeStatus,
 } from '@app/common';
@@ -228,6 +229,19 @@ describePostgres(
             elchiTotal: 474000,
             systemTotal: 482000,
             openDiff: -8000,
+            // FE-19: rad to‘lovi qatori («closed») o‘tkazma vaqti emas
+            transferAt: new Date(RECEIVED),
+            // tizim: 2 × COD 291 000 (rad etilganda yig‘ilgan 0); namuna hodisada Elchi tarifi yo‘q — null
+            systemCollected: 582000,
+            systemElchiFee: null,
+            systemRefusalFee: 20000,
+            partialCount: 0,
+            partialRemaining: 0,
+            // MISMATCH, mos va rad etilgan hech qachon kechikkan emas (soatga bog‘liq emas)
+            lateCount: 0,
+            lateAmount: 0,
+            // faqat mos (MATCHED) yetkazilganning puli ochilgan; farqlisi HOLD da
+            releasedCount: 1,
           },
         ]);
       });
@@ -249,7 +263,7 @@ describePostgres(
         expect(
           (
             await remittances.items({
-              query: { day: DAY, state: RemittanceViewState.MATCHED },
+              query: { day: DAY, state: RemittanceItemFilter.MATCHED },
             })
           ).items.map((i) => i.orderId),
         ).toEqual([matched]);
@@ -680,7 +694,7 @@ describePostgres(
         ).toBe(0);
       });
 
-      it('bir buyurtma ikki kunda o‘tkazma olsa — faqat oxirgi kunida, Elchi summasi oxirgi snapshot; kunlar yig‘indisi = jami', async () => {
+      it('bir buyurtma ikki kunda o‘tkazma olsa — faqat oxirgi kunida, Elchi summasi oxirgi snapshot; qisman o‘tkazma farq emas (FE-19), ko‘rsatkich ham', async () => {
         const order = await deliver('2027-01-11T10:00:00.000Z');
         await remit(order, '2027-01-12T06:00:00.000Z', {
           paid: 100000,
@@ -700,15 +714,44 @@ describePostgres(
             orders: 1,
             elchiTotal: 200000,
             systemTotal: 251000,
-            openDiff: -51000,
+            // FE-19 (R3): ochiq qisman — farq emas, qoldig‘i partialRemaining da; kun holati baribir DIFF
+            state: RemittanceViewState.DIFF,
+            diffCount: 0,
+            openDiff: 0,
+            partialCount: 1,
+            partialRemaining: 51000,
+            releasedCount: 0,
           }),
         ]);
+        // FE-22 ko‘rsatkichi sverka taxtasi bilan bir xil: qisman o‘tkazma farqqa kirmaydi
         const r = await metrics.platform({
           from: '2027-01-12',
           to: '2027-01-13',
         });
-        expect(r.rows.map((x) => x.reconciliationDiff)).toEqual([0, -51000]);
-        expect(r.totals.reconciliationDiff).toBe(-51000);
+        expect(r.rows.map((x) => x.reconciliationDiff)).toEqual([0, 0]);
+        expect(r.totals.reconciliationDiff).toBe(0);
+        // qisman qator yopiladi (D1) — qatorning o‘z holati DIFF
+        const [item] = (await remittances.items({ query: { search: order } }))
+          .items;
+        expect(item).toMatchObject({
+          state: RemittanceViewState.DIFF,
+          matchState: 'PARTIAL',
+          diff: -51000,
+        });
+        expect(
+          (
+            await remittances.items({
+              query: { day: '2027-01-13', state: RemittanceItemFilter.DIFF },
+            })
+          ).total,
+        ).toBe(0);
+        expect(
+          (
+            await remittances.items({
+              query: { day: '2027-01-13', state: RemittanceItemFilter.PARTIAL },
+            })
+          ).items.map((i) => i.orderId),
+        ).toEqual([order]);
       });
 
       it('hisob-kitobdan keyin ortiqcha to‘lov, keyin takror — farq ekranda ko‘rinadi va yopiladi; kechki tekshiruv ham yopilganini ko‘rmaydi', async () => {

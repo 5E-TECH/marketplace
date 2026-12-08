@@ -1,6 +1,7 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  AwaitingItemsQueryDto,
   ELCHI_CHECK_RPC,
   ElchiCheckItemsQueryDto,
   FINANCE_RECONCILIATION_RPC,
@@ -48,6 +49,23 @@ export class ReconciliationController {
     @Payload() input: { id?: string; comment?: string; userId?: string },
   ) {
     return this.remittances.resolve(input);
+  }
+
+  /** FE-19 §3: o‘tkazmasi hali kelmagan kunlar. */
+  @MessagePattern({ cmd: FINANCE_RECONCILIATION_RPC.AWAITING })
+  awaiting(@Payload() input: { from?: string; to?: string }) {
+    return this.remittances.awaiting({ from: input?.from, to: input?.to });
+  }
+
+  @MessagePattern({ cmd: FINANCE_RECONCILIATION_RPC.AWAITING_ITEMS })
+  awaitingItems(@Payload() input: { query?: AwaitingItemsQueryDto }) {
+    return this.remittances.awaitingItems({ query: input?.query });
+  }
+
+  /** FE-19 §4: kechikkanlar jami — payload yo‘q. */
+  @MessagePattern({ cmd: FINANCE_RECONCILIATION_RPC.LATE })
+  late() {
+    return this.remittances.late();
   }
 
   /** BE-46 TC3: Elchi bilan kunlik avtomatik tekshiruv (ega 2026-11-24 «Avtomatik so‘rov»). */

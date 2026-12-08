@@ -3,15 +3,22 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import {
+  AwaitingDayDto,
+  AwaitingItemsQueryDto,
+  LateSummaryDto,
   moneyFromDb,
+  moneyOrNull,
   RemittanceDayDto,
   RemittanceItemDto,
+  RemittanceItemFilter,
   RemittanceItemPageDto,
   RemittanceItemsQueryDto,
   RemittanceViewState,
+  tashkentDate,
 } from '@app/common';
 
 const ID = /^\d{1,19}$/;
@@ -21,6 +28,11 @@ const MAX_LIMIT = 100;
 const MAX_DAYS = 366;
 const TASHKENT_DATE = (col: string) =>
   `(${col} AT TIME ZONE 'Asia/Tashkent')::date`;
+
+/** FE-19 §4: «yetkazilganiga 2 kundan oshgan» — yakunlangan kundan beri ≥ 3 Toshkent kalendar kuni [taklif]. */
+export const LATE_AFTER_DAYS = 2;
+/** R8: sverka o‘qish so‘rovlari chegarasi — gateway 10 s da 504 beradi, so‘rov bazada undan keyin ishlab qolmasin. */
+export const READ_STATEMENT_TIMEOUT = '8s';
 
 export function validDay(value: unknown, field: string): string {
   const s = String(value ?? '');
@@ -47,6 +59,32 @@ export function validRange(from: unknown, to: unknown): [string, string] {
   return [f, t];
 }
 
+/**
+ * R8: sverka o‘qishi bitta tranzaksiyada (COUNT va sahifa bitta snapshotdan) `statement_timeout` bilan. Vaqt
+ * tugasa (57014) — 503: davrni qisqartirib yoki birozdan so‘ng qayta urinish mumkin.
+ */
+export async function readWithTimeout<T>(
+  dataSource: DataSource,
+  work: (m: EntityManager) => Promise<T>,
+  timeout = READ_STATEMENT_TIMEOUT,
+): Promise<T> {
+  try {
+    return await dataSource.transaction('REPEATABLE READ', async (m) => {
+      await m.query(`SET LOCAL statement_timeout = '${timeout}'`);
+      return work(m);
+    });
+  } catch (e) {
+    const code =
+      (e as { code?: string })?.code ??
+      (e as { driverError?: { code?: string } })?.driverError?.code;
+    if (code === '57014')
+      throw new ServiceUnavailableException(
+        'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib, qayta urinib ko‘ring',
+      );
+    throw e;
+  }
+}
+
 const PROBLEM = (a: string) => `${a}.match_state IN ('PARTIAL','MISMATCH')`;
 const RANGE_FROM = (col: string) =>
   `($1::date IS NULL OR ${col} >= ($1::date)::timestamp AT TIME ZONE 'Asia/Tashkent')`;
@@ -64,22 +102,31 @@ const RANGE_TO = (col: string) =>
  * - view_diff: Elchi − tizim o‘tkazma ma’nosida (DZ-07): o‘tkazmada kelgan − kutilgan; rad to‘lovida kutilgan −
  *   ushlangan (BE-22 rad buyurtmasida va hisob-kitobdan keyingi rad to‘lovi qatorida — `expected_amount` siz —
  *   ushlangan − kutilgan yozadi; ishora almashtiriladi);
+ * - finished_at (FE-19): yetkazildi (bo‘lmasa rad) jurnali vaqti; delivered_journal_id — puli ochilganini ko‘rish uchun.
  * `orderParam` — bitta buyurtma uchun (masalan `$3`): butun jadval o‘qilmaydi.
+ * `orders` — nomzod buyurtmalar subquery si (FE-19 kechikkanlar): oraliq subquery si o‘rniga (jadval to‘liq
+ * o‘qilmaydi), `$1`/`$2` esa `null`.
  * - state: hal qilinmagan farq — DIFF, hal qilingan — RESOLVED, oxirgi qator MATCHED — MATCHED, qolgani PENDING.
  * `$1`, `$2` — Toshkent kunlari (kiradi) yoki `null`: buyurtmaning oxirgi o‘tkazmasi shu oraliqda bo‘lsa kiradi.
  */
-export function remittanceOrdersSql(orderParam?: string): string {
+export function remittanceOrdersSql(
+  orderParam?: string,
+  orders?: string,
+): string {
+  const scope =
+    orders ??
+    `SELECT order_id FROM finance.remittance_item
+          WHERE ${RANGE_FROM('created_at')} AND ${RANGE_TO('created_at')}`;
   return `
     WITH items AS (
       SELECT ri.* FROM finance.remittance_item ri
        WHERE ri.order_id IN (
-         SELECT order_id FROM finance.remittance_item
-          WHERE ${RANGE_FROM('created_at')} AND ${RANGE_TO('created_at')})${
-            orderParam
-              ? `
+         ${scope})${
+           orderParam
+             ? `
          AND ri.order_id = ${orderParam}`
-              : ''
-          }
+             : ''
+         }
     ),
     latest AS (SELECT DISTINCT ON (order_id) * FROM items ORDER BY order_id, id DESC),
     focus AS (
@@ -101,25 +148,177 @@ export function remittanceOrdersSql(orderParam?: string): string {
                 WHEN ${PROBLEM('f')} THEN 'RESOLVED'
                 WHEN l.match_state = 'MATCHED' THEN 'MATCHED' ELSE 'PENDING' END AS view_state,
            l.created_at, ${TASHKENT_DATE('l.created_at')} AS day,
-           f.resolution_comment, f.resolved_by, f.resolved_at
+           f.resolution_comment, f.resolved_by, f.resolved_at,
+           COALESCE(j.delivered_at, j.refused_at) AS finished_at, j.delivered_journal_id
       FROM latest l
       JOIN focus f ON f.order_id = l.order_id
       JOIN expected e ON e.order_id = l.order_id
       LEFT JOIN LATERAL (
         SELECT MAX(order_number) AS order_number,
                COALESCE(bool_or(kind = 'ORDER_DELIVERED'), false) AS delivered,
-               COALESCE(bool_or(kind = 'ORDER_REFUSED'), false) AS refused
+               COALESCE(bool_or(kind = 'ORDER_REFUSED'), false) AS refused,
+               MIN(occurred_at) FILTER (WHERE kind = 'ORDER_DELIVERED') AS delivered_at,
+               MIN(occurred_at) FILTER (WHERE kind = 'ORDER_REFUSED') AS refused_at,
+               MIN(id) FILTER (WHERE kind = 'ORDER_DELIVERED') AS delivered_journal_id
           FROM finance.journal WHERE order_id = l.order_id
       ) j ON true
      WHERE ${RANGE_FROM('l.created_at')} AND ${RANGE_TO('l.created_at')}`;
 }
 
+/**
+ * FE-19: yakunlangan (yetkazilgan yoki rad etilgan), lekin Elchidan hali bitta ham o‘tkazma qatori kelmagan
+ * buyurtmalar. `day` — kutilgan o‘tkazma kuni = yakunlangan Toshkent kuni + 1 [taklif]; `$1`, `$2` — shu kun
+ * oralig‘i (kiradi) yoki `null`. Kutilgan summa BE-22 qoidasi bilan: yetkazilgan — jurnal gross − Σ HIDDEN_DELIVERY,
+ * rad — rad to‘lovi. Ikkala jurnal bo‘lsa yetkazilgani hisoblanadi (`remittanceOrdersSql` kabi).
+ * Qaytarilgan (ORDER_REVERSAL) buyurtma kirmaydi — ledger endi uning COD sini kutmaydi [taklif].
+ * `orders` — nomzod buyurtmalar subquery si (kechikkanlar).
+ */
+export function unpaidOrdersSql(orders?: string): string {
+  return `
+    SELECT 'awaiting-' || u.order_id AS id, u.journal_id AS sort_id, u.order_id, u.order_number, u.kind,
+           u.finished_at, ${TASHKENT_DATE('u.finished_at')} + 1 AS day,
+           (CASE WHEN u.kind = 'DELIVERED' THEN u.gross - COALESCE(h.hidden, 0) ELSE u.gross END)::bigint
+             AS expected_amount
+      FROM (
+        SELECT j.order_id, MAX(j.order_number) AS order_number,
+               CASE WHEN bool_or(j.kind = 'ORDER_DELIVERED') THEN 'DELIVERED' ELSE 'REFUSED' END AS kind,
+               COALESCE(MIN(j.occurred_at) FILTER (WHERE j.kind = 'ORDER_DELIVERED'), MIN(j.occurred_at))
+                 AS finished_at,
+               COALESCE(MIN(j.id) FILTER (WHERE j.kind = 'ORDER_DELIVERED'), MIN(j.id)) AS journal_id,
+               COALESCE(MIN(j.gross_amount) FILTER (WHERE j.kind = 'ORDER_DELIVERED'), MIN(j.gross_amount))
+                 AS gross
+          FROM finance.journal j
+         WHERE j.kind IN ('ORDER_DELIVERED','ORDER_REFUSED')
+           AND ($1::date IS NULL OR j.occurred_at >= ($1::date - 1)::timestamp AT TIME ZONE 'Asia/Tashkent')
+           AND ($2::date IS NULL OR j.occurred_at < ($2::date)::timestamp AT TIME ZONE 'Asia/Tashkent')
+           AND NOT EXISTS (SELECT 1 FROM finance.remittance_item ri WHERE ri.order_id = j.order_id)
+           AND NOT EXISTS (SELECT 1 FROM finance.journal rv
+                            WHERE rv.order_id = j.order_id AND rv.kind = 'ORDER_REVERSAL')${
+                              orders
+                                ? `
+           AND j.order_id IN (${orders})`
+                                : ''
+                            }
+         GROUP BY j.order_id
+      ) u
+      LEFT JOIN LATERAL (
+        SELECT SUM(e.amount) AS hidden FROM finance.ledger_entry e
+         WHERE e.journal_id = u.journal_id AND e.line_kind = 'HIDDEN_DELIVERY'
+      ) h ON u.kind = 'DELIVERED'
+     WHERE ($1::date IS NULL OR ${TASHKENT_DATE('u.finished_at')} + 1 >= $1::date)
+       AND ($2::date IS NULL OR ${TASHKENT_DATE('u.finished_at')} + 1 <= $2::date)`;
+}
+
+/**
+ * O‘tkazma qatori kelmagan posilkalar (U) qaysi qatorlarga qo‘shiladi:
+ * - `none` — qo‘shilmaydi;
+ * - `board` — faqat YETKAZILGANLAR, kutilgan kuni kunlar ro‘yxatidagi kun bo‘lsa, o‘sha kun ichida (R1). Rad
+ *   etilgani kunlar ro‘yxatiga qo‘shilmaydi: Elchi rad to‘lovini ushlamagan bo‘lsa, u faqat kutilayotgan kunda
+ *   ko‘rinadi [taklif];
+ * - `awaiting` — kutilgan kuni ≤ bugun va kunlar ro‘yxatida yo‘q (yetkazilgan va rad etilgan) — §3;
+ * - `all` — hammasi (kechikkanlar).
+ */
+export type BoardUnpaid = 'none' | 'board' | 'awaiting' | 'all';
+
+export interface BoardSqlOptions {
+  /** Toshkent bugungi kuni parametri, masalan `$3` ('YYYY-MM-DD'). */
+  today: string;
+  /** O‘tkazma qatorlari (R) — default true. */
+  remitted?: boolean;
+  unpaid: BoardUnpaid;
+  /** Faqat o‘tkazma qatorlari, bitta buyurtma (resolve); `unpaid: 'none'` bilan. */
+  orderParam?: string;
+  /** Nomzod buyurtmalar subquery si (kechikkanlar): oraliq subquery si o‘rniga. */
+  orders?: string;
+}
+
+/**
+ * FE-19 sverka taxtasi: bitta qator shakli (kunlar, posilkalar, kutilayotganlar, kechikkanlar, eksport, resolve).
+ * `src` — R (o‘tkazma qatori bor) yoki U (o‘tkazmaga kirmagan, `id` = `awaiting-<orderId>`). Tizim ustunlari
+ * buyurtma faktidan (`finance.order_fact`): yetkazilganda COD va Elchi tarifi, radda yig‘ilgan 0 va rad to‘lovi;
+ * jurnal yo‘q qatorda (kind null) — null.
+ * - remaining — ochiq qisman yoki kutilayotgan YETKAZILGAN qatorda kutilgan − o‘tkazilgan (≥ 0), qolganida null;
+ * - late_days — remaining > 0 va yakunlanganidan beri `LATE_AFTER_DAYS` dan ko‘p Toshkent kalendar kuni o‘tgan
+ *   bo‘lsa — shu kunlar soni, aks holda null (MISMATCH, hal qilingan, mos, rad — hech qachon kechikkan emas) [taklif].
+ */
+export function boardSql(o: BoardSqlOptions): string {
+  const remitted = o.remitted ?? true;
+  const needR = remitted || o.unpaid === 'board' || o.unpaid === 'awaiting';
+  if (!remitted && o.unpaid === 'none')
+    throw new Error('boardSql: qatorlar tanlanmagan');
+  const ctes = [
+    ...(needR ? [`r AS (${remittanceOrdersSql(o.orderParam, o.orders)})`] : []),
+    ...(o.unpaid !== 'none' ? [`u AS (${unpaidOrdersSql(o.orders)})`] : []),
+  ];
+  const unpaidWhere =
+    o.unpaid === 'board'
+      ? `u.kind = 'DELIVERED' AND u.day IN (SELECT r.day FROM r)`
+      : o.unpaid === 'awaiting'
+        ? `u.day <= ${o.today}::date AND u.day NOT IN (SELECT r.day FROM r)`
+        : 'true';
+  const branches = [
+    ...(remitted
+      ? [
+          `SELECT 'R'::text AS src, r.id::text AS id, r.id AS sort_id, r.order_id, r.order_number,
+                  r.shipment_id, r.elchi_status, r.kind, r.collected_from_customer, r.elchi_fee,
+                  r.market_paid_amount, r.refusal_fee, r.expected_amount, r.view_diff, r.match_state,
+                  r.view_state, r.created_at, r.day, r.finished_at, r.delivered_journal_id,
+                  r.resolution_comment, r.resolved_by, r.resolved_at
+             FROM r`,
+        ]
+      : []),
+    ...(o.unpaid !== 'none'
+      ? [
+          `SELECT 'U'::text AS src, u.id, u.sort_id, u.order_id, u.order_number,
+                  NULL::varchar AS shipment_id, NULL::varchar AS elchi_status, u.kind,
+                  NULL::bigint AS collected_from_customer, NULL::bigint AS elchi_fee,
+                  NULL::bigint AS market_paid_amount, NULL::bigint AS refusal_fee, u.expected_amount,
+                  NULL::bigint AS view_diff, 'PENDING'::varchar AS match_state, 'PENDING'::text AS view_state,
+                  NULL::timestamptz AS created_at, u.day, u.finished_at, NULL::bigint AS delivered_journal_id,
+                  NULL::varchar AS resolution_comment, NULL::varchar AS resolved_by,
+                  NULL::timestamptz AS resolved_at
+             FROM u WHERE ${unpaidWhere}`,
+        ]
+      : []),
+  ];
+  const finishedOn = TASHKENT_DATE('x.finished_at');
+  return `
+    WITH ${ctes.join(',\n    ')}
+    SELECT x.src, x.id, x.sort_id, x.order_id, x.order_number,
+           COALESCE(x.shipment_id, fact.shipment_id) AS shipment_id,
+           x.elchi_status, x.kind, x.collected_from_customer, x.elchi_fee, x.market_paid_amount, x.refusal_fee,
+           x.expected_amount, x.view_diff, x.match_state, x.view_state, x.created_at, x.day, x.finished_at,
+           x.delivered_journal_id, x.resolution_comment, x.resolved_by, x.resolved_at,
+           fact.product_name, fact.delivery_point, fact.weight_grams,
+           CASE x.kind WHEN 'DELIVERED' THEN fact.cod_amount WHEN 'REFUSED' THEN 0 END AS system_collected,
+           CASE WHEN x.kind = 'DELIVERED' THEN fact.elchi_tariff END AS system_elchi_fee,
+           CASE WHEN x.kind = 'REFUSED' THEN x.expected_amount END AS system_refusal_fee,
+           w.remaining, w.late_days,
+           CASE WHEN w.late_days IS NOT NULL THEN w.remaining END AS late_amount
+      FROM (
+        ${branches.join('\n        UNION ALL\n        ')}
+      ) x
+      LEFT JOIN finance.order_fact fact ON fact.order_id = x.order_id
+      CROSS JOIN LATERAL (
+        SELECT q.remaining,
+               CASE WHEN q.remaining > 0 AND x.finished_at IS NOT NULL
+                     AND ${o.today}::date - ${finishedOn} > ${LATE_AFTER_DAYS}
+                    THEN ${o.today}::date - ${finishedOn} END AS late_days
+          FROM (SELECT CASE WHEN x.kind = 'DELIVERED'
+                             AND ((x.view_state = 'DIFF' AND x.match_state = 'PARTIAL')
+                                  OR x.view_state = 'PENDING')
+                            THEN GREATEST(COALESCE(x.expected_amount, 0) - COALESCE(x.market_paid_amount, 0), 0)
+                       END AS remaining) q
+      ) w`;
+}
+
 type ItemRow = {
+  src: 'R' | 'U';
   id: string;
   order_id: string;
   order_number: string | null;
   shipment_id: string | null;
-  elchi_status: string;
+  elchi_status: string | null;
   kind: 'DELIVERED' | 'REFUSED' | null;
   collected_from_customer: string | null;
   elchi_fee: string | null;
@@ -129,15 +328,24 @@ type ItemRow = {
   view_diff: string | null;
   match_state: string;
   view_state: RemittanceViewState;
-  created_at: Date;
+  created_at: Date | null;
+  finished_at: Date | null;
   resolution_comment: string | null;
   resolved_by: string | null;
   resolved_at: Date | null;
+  product_name: string | null;
+  delivery_point: string | null;
+  weight_grams: number | null;
+  system_collected: string | null;
+  system_elchi_fee: string | null;
+  system_refusal_fee: string | null;
+  late_days: number | null;
 };
 
-const money = (v: string | null) => (v === null ? null : moneyFromDb(v));
+const DELIVERY_MODES = ['CENTER', 'DOOR'] as const;
 
 function toItem(r: ItemRow): RemittanceItemDto {
+  const mode = DELIVERY_MODES.find((m) => m === r.delivery_point) ?? null;
   return {
     id: String(r.id),
     orderId: r.order_id,
@@ -145,12 +353,12 @@ function toItem(r: ItemRow): RemittanceItemDto {
     shipmentId: r.shipment_id,
     elchiStatus: r.elchi_status,
     kind: r.kind,
-    collectedFromCustomer: money(r.collected_from_customer),
-    elchiFee: money(r.elchi_fee),
-    marketPaidAmount: money(r.market_paid_amount),
-    refusalFee: money(r.refusal_fee),
-    expectedAmount: money(r.expected_amount),
-    diff: money(r.view_diff),
+    collectedFromCustomer: moneyOrNull(r.collected_from_customer),
+    elchiFee: moneyOrNull(r.elchi_fee),
+    marketPaidAmount: moneyOrNull(r.market_paid_amount),
+    refusalFee: moneyOrNull(r.refusal_fee),
+    expectedAmount: moneyOrNull(r.expected_amount),
+    diff: moneyOrNull(r.view_diff),
     matchState: r.match_state,
     state: r.view_state,
     receivedAt: r.created_at,
@@ -161,41 +369,138 @@ function toItem(r: ItemRow): RemittanceItemDto {
           at: r.resolved_at,
         }
       : null,
+    productName: r.product_name,
+    deliveryMode: mode,
+    finishedAt: r.finished_at,
+    systemCollected: moneyOrNull(r.system_collected),
+    systemElchiFee: moneyOrNull(r.system_elchi_fee),
+    systemRefusalFee: moneyOrNull(r.system_refusal_fee),
+    weightGrams: r.weight_grams === null ? null : Number(r.weight_grams),
+    lateDays: r.late_days === null ? null : Number(r.late_days),
   };
 }
 
-/** BE-46 (FE-19): Elchi sverkasi — kunlar, posilkalar, farqni izoh bilan yopish. */
+/** Kutilayotgan posilka (§3): summalar — tizim kutgani; Elchi hali hech narsa yubormagan. */
+function toAwaitingItem(r: ItemRow): RemittanceItemDto {
+  const item = toItem(r);
+  return {
+    ...item,
+    collectedFromCustomer: item.systemCollected,
+    elchiFee: item.systemElchiFee,
+    refusalFee: item.systemRefusalFee,
+    marketPaidAmount: null,
+    diff: null,
+    receivedAt: null,
+    elchiStatus: null,
+    matchState: RemittanceViewState.PENDING,
+    state: RemittanceViewState.PENDING,
+    resolution: null,
+  };
+}
+
+/** Sahifa va qidiruv (posilkalar, kutilayotganlar): qidiruv 64 belgigacha, limit 1–100 (default 10). */
+function paging(q: { search?: unknown; page?: unknown; limit?: unknown }) {
+  const search =
+    q.search === undefined || q.search === null
+      ? null
+      : String(q.search as string)
+          .trim()
+          .slice(0, 64) || null;
+  const page = Math.max(1, Math.trunc(Number(q.page)) || 1);
+  const limit = Math.min(
+    MAX_LIMIT,
+    Math.max(1, Math.trunc(Number(q.limit)) || DEFAULT_LIMIT),
+  );
+  const offset = (page - 1) * limit;
+  if (!Number.isSafeInteger(offset))
+    throw new BadRequestException('page juda katta');
+  return { search, page, limit, offset };
+}
+
+const ITEM_FILTERS = Object.values(RemittanceItemFilter) as string[];
+
+/**
+ * BE-46 (FE-19): Elchi sverkasi — kunlar, posilkalar, farqni izoh bilan yopish; FE-19 (BE-25 14-tur): kutilayotgan
+ * kunlar, kechikkanlar. Hamma ommaviy metodlar ichki `today` (Toshkent 'YYYY-MM-DD') qabul qiladi: eksport bitta
+ * so‘rovda bitta «bugun» ishlatadi (R5); RPC payloadi uni bera olmaydi.
+ */
 @Injectable()
 export class RemittanceService {
   constructor(private readonly dataSource: DataSource) {}
 
-  /** Kunlar ro‘yxati (DZ-07 chap ustun): holat va kun jami; faqat o‘tkazma kelgan kunlar, yangisi birinchi. */
-  async days(input: {
-    from?: string;
-    to?: string;
-  }): Promise<RemittanceDayDto[]> {
+  /** Soat (testlarda almashtiriladi — `SettlementService.nowMs` kabi). */
+  protected nowMs(): number {
+    return Date.now();
+  }
+
+  /** Toshkent bo‘yicha bugungi kun (YYYY-MM-DD). */
+  today(): string {
+    return tashkentDate(new Date(this.nowMs()));
+  }
+
+  /**
+   * Kunlar ro‘yxati (DZ-07 chap ustun): holat va kun jami; faqat o‘tkazma qatori bor kunlar, yangisi birinchi.
+   * Kun qatorlari: o‘tkazma qatorlari + shu kunga kutilgan, lekin o‘tkazmaga kirmagan yetkazilgan posilkalar (R1).
+   * - diffCount/openDiff — faqat ochiq MISMATCH; ochiq qisman — partialCount (R3); kun holati esa hamma ochiq
+   *   farqdan (DIFF > PENDING > RESOLVED > MATCHED);
+   * - system* — kunning hamma qatorlari bo‘yicha; biror yetkazilgan qatorda fakt bo‘lmasa yoki jurnali kelmagan
+   *   qator bo‘lsa Yig‘ilgan va Elchi haqi null (R2);
+   * - transferAt — paid/partly_paid qatorlarning eng kechi (rad to‘lovi o‘tkazma emas);
+   * - releasedCount — puli ochilgan (MATCHED) yetkazilgan buyurtmalar.
+   */
+  async days(
+    input: { from?: string; to?: string },
+    today = this.today(),
+  ): Promise<RemittanceDayDto[]> {
     const [from, to] = validRange(input?.from, input?.to);
-    const rows = (await this.dataSource.query(
-      `SELECT to_char(day, 'YYYY-MM-DD') AS day, COUNT(*)::int AS orders,
-              COUNT(*) FILTER (WHERE view_state = 'DIFF')::int AS "diffCount",
-              COUNT(*) FILTER (WHERE view_state = 'RESOLVED')::int AS "resolvedCount",
-              COUNT(*) FILTER (WHERE view_state = 'MATCHED')::int AS "matchedCount",
-              COUNT(*) FILTER (WHERE view_state = 'PENDING')::int AS "pendingCount",
-              COALESCE(SUM(collected_from_customer), 0)::text AS collected,
-              COALESCE(SUM(elchi_fee), 0)::text AS "elchiFee",
-              COALESCE(SUM(refusal_fee), 0)::text AS "refusalFee",
-              COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(refusal_fee, 0)
-                                ELSE COALESCE(market_paid_amount, 0) END), 0)::text AS "elchiTotal",
-              COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(expected_amount, 0)
-                                ELSE COALESCE(expected_amount, 0) END), 0)::text AS "systemTotal",
-              COALESCE(SUM(view_diff) FILTER (WHERE view_state = 'DIFF'), 0)::text AS "openDiff"
-         FROM (${remittanceOrdersSql()}) v
-        GROUP BY day ORDER BY day DESC`,
-      [from, to],
-    )) as Array<Record<string, string | number>>;
+    const now = validDay(today, 'today');
+    const rows = await readWithTimeout(
+      this.dataSource,
+      (m) =>
+        m.query(
+          `SELECT to_char(day, 'YYYY-MM-DD') AS day, COUNT(*)::int AS orders,
+                  COUNT(*) FILTER (WHERE view_state = 'DIFF')::int AS "problemCount",
+                  COUNT(*) FILTER (WHERE view_state = 'DIFF' AND match_state = 'MISMATCH')::int AS "diffCount",
+                  COUNT(*) FILTER (WHERE view_state = 'DIFF' AND match_state = 'PARTIAL')::int AS "partialCount",
+                  COUNT(*) FILTER (WHERE view_state = 'RESOLVED')::int AS "resolvedCount",
+                  COUNT(*) FILTER (WHERE view_state = 'MATCHED')::int AS "matchedCount",
+                  COUNT(*) FILTER (WHERE view_state = 'PENDING')::int AS "pendingCount",
+                  COALESCE(SUM(collected_from_customer), 0)::text AS collected,
+                  COALESCE(SUM(elchi_fee), 0)::text AS "elchiFee",
+                  COALESCE(SUM(refusal_fee), 0)::text AS "refusalFee",
+                  COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(refusal_fee, 0)
+                                    ELSE COALESCE(market_paid_amount, 0) END), 0)::text AS "elchiTotal",
+                  COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -COALESCE(expected_amount, 0)
+                                    ELSE COALESCE(expected_amount, 0) END), 0)::text AS "systemTotal",
+                  COALESCE(SUM(view_diff) FILTER (WHERE view_state = 'DIFF' AND match_state = 'MISMATCH'), 0)::text
+                    AS "openDiff",
+                  MAX(created_at) FILTER (WHERE src = 'R' AND elchi_status IN ('paid','partly_paid'))
+                    AS "transferAt",
+                  (CASE WHEN COUNT(*) FILTER (WHERE kind IS NULL
+                                                 OR (kind = 'DELIVERED' AND system_collected IS NULL)) = 0
+                        THEN COALESCE(SUM(system_collected), 0) END)::text AS "systemCollected",
+                  (CASE WHEN COUNT(*) FILTER (WHERE kind IS NULL
+                                                 OR (kind = 'DELIVERED' AND system_elchi_fee IS NULL)) = 0
+                        THEN COALESCE(SUM(system_elchi_fee), 0) END)::text AS "systemElchiFee",
+                  COALESCE(SUM(system_refusal_fee), 0)::text AS "systemRefusalFee",
+                  COALESCE(SUM(remaining), 0)::text AS "partialRemaining",
+                  COUNT(*) FILTER (WHERE late_days IS NOT NULL)::int AS "lateCount",
+                  COALESCE(SUM(late_amount), 0)::text AS "lateAmount",
+                  COUNT(*) FILTER (WHERE released)::int AS "releasedCount"
+             FROM (
+               SELECT b.*, (b.src = 'R' AND b.kind = 'DELIVERED' AND EXISTS (
+                        SELECT 1 FROM finance.ledger_entry e
+                         WHERE e.journal_id = b.delivered_journal_id AND e.available_at IS NOT NULL)) AS released
+                 FROM (${boardSql({ today: '$3', unpaid: 'board' })}) b
+             ) v
+            GROUP BY day ORDER BY day DESC`,
+          [from, to, now],
+        ) as Promise<Array<Record<string, string | number | Date | null>>>,
+    );
     return rows.map((r) => {
       const n = (k: string) => Number(r[k]);
-      const state = n('diffCount')
+      const money = (k: string) => moneyFromDb(r[k] as string);
+      const state = n('problemCount')
         ? RemittanceViewState.DIFF
         : n('pendingCount')
           ? RemittanceViewState.PENDING
@@ -210,73 +515,205 @@ export class RemittanceService {
         resolvedCount: n('resolvedCount'),
         matchedCount: n('matchedCount'),
         pendingCount: n('pendingCount'),
-        collected: moneyFromDb(String(r.collected)),
-        elchiFee: moneyFromDb(String(r.elchiFee)),
-        refusalFee: moneyFromDb(String(r.refusalFee)),
-        elchiTotal: moneyFromDb(String(r.elchiTotal)),
-        systemTotal: moneyFromDb(String(r.systemTotal)),
-        openDiff: moneyFromDb(String(r.openDiff)),
+        collected: money('collected'),
+        elchiFee: money('elchiFee'),
+        refusalFee: money('refusalFee'),
+        elchiTotal: money('elchiTotal'),
+        systemTotal: money('systemTotal'),
+        openDiff: money('openDiff'),
+        transferAt: (r.transferAt as Date | null) ?? null,
+        systemCollected: moneyOrNull(r.systemCollected as string | null),
+        systemElchiFee: moneyOrNull(r.systemElchiFee as string | null),
+        systemRefusalFee: money('systemRefusalFee'),
+        partialCount: n('partialCount'),
+        partialRemaining: money('partialRemaining'),
+        lateCount: n('lateCount'),
+        lateAmount: money('lateAmount'),
+        releasedCount: n('releasedCount'),
       };
     });
   }
 
-  /** Posilkalar (DZ-07 jadvali): kun (bo‘lmasa — hammasi), holat tabi, buyurtma ID si yoki raqami bo‘yicha. */
-  async items(input: {
-    query?: RemittanceItemsQueryDto;
-  }): Promise<RemittanceItemPageDto> {
+  /**
+   * Posilkalar (DZ-07 jadvali): kun, tab, buyurtma ID si, raqami yoki trek bo‘yicha. Kun berilsa — shu kunga
+   * kutilgan, lekin o‘tkazmaga kirmagan yetkazilganlar ham (`awaiting-<orderId>`); kunsiz — faqat o‘tkazma qatorlari.
+   * Tartib: ochiq farq (MISMATCH va qisman), keyin o‘tkazmaga kirmaganlar, keyin yangisi.
+   */
+  async items(
+    input: { query?: RemittanceItemsQueryDto },
+    today = this.today(),
+  ): Promise<RemittanceItemPageDto> {
     const q = input?.query ?? {};
     const day = q.day === undefined ? null : validDay(q.day, 'day');
-    if (
-      q.state !== undefined &&
-      !Object.values(RemittanceViewState).includes(q.state)
-    )
+    if (q.state !== undefined && !ITEM_FILTERS.includes(q.state))
       throw new BadRequestException('state noto‘g‘ri');
-    const search =
-      q.search === undefined || q.search === null
-        ? null
-        : String(q.search).trim().slice(0, 64) || null;
-    const page = Math.max(1, Math.trunc(Number(q.page)) || 1);
-    const limit = Math.min(
-      MAX_LIMIT,
-      Math.max(1, Math.trunc(Number(q.limit)) || DEFAULT_LIMIT),
+    const now = validDay(today, 'today');
+    const { search, page, limit, offset } = paging(q);
+    const board = boardSql({
+      today: '$5',
+      unpaid: day === null ? 'none' : 'board',
+    });
+    const where = `($3::text IS NULL
+         OR ($3 = 'DIFF' AND view_state = 'DIFF' AND match_state = 'MISMATCH')
+         OR ($3 = 'PARTIAL' AND view_state = 'DIFF' AND match_state = 'PARTIAL')
+         OR ($3 = 'LATE' AND late_days IS NOT NULL)
+         OR ($3 IN ('RESOLVED','MATCHED','PENDING') AND view_state = $3))
+       AND ($4::text IS NULL OR order_id = $4 OR order_number = $4 OR shipment_id = $4)`;
+    const params = [day, day, q.state ?? null, search, now];
+    return readWithTimeout(this.dataSource, async (m) => {
+      const [{ total }] = (await m.query(
+        `SELECT COUNT(*)::int AS total FROM (${board}) v WHERE ${where}`,
+        params,
+      )) as Array<{ total: number }>;
+      // Farq bor qatorlar birinchi (DZ-07: qizil qator yuqorida), keyin o‘tkazmaga kirmaganlar, keyin yangisi.
+      const rows = (await m.query(
+        `SELECT * FROM (${board}) v WHERE ${where}
+          ORDER BY (view_state = 'DIFF') DESC, (src = 'U') DESC, sort_id DESC
+          LIMIT ${limit} OFFSET ${offset}`,
+        params,
+      )) as ItemRow[];
+      return {
+        items: rows.map(toItem),
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      };
+    });
+  }
+
+  /**
+   * Kutilayotgan kunlar (FE-19 §3): yakunlangan, lekin o‘tkazma qatori kelmagan posilkalar kutilgan o‘tkazma kuni
+   * (yakunlangan kun + 1) bo‘yicha — faqat bugungacha va kunlar ro‘yxatida yo‘q kunlar (R1). Summalar — tizim
+   * hisobi; Yig‘ilgan va Elchi haqi biror yetkazilganda fakt bo‘lmasa null. 404 yo‘q — bo‘sh ro‘yxat.
+   * Eslatma: Elchi rad to‘lovini ushlamagan (extra_cost 0) rad etilgan posilka shu yerda qoladi; qaytarilgan
+   * (ORDER_REVERSAL) buyurtma kirmaydi.
+   */
+  async awaiting(
+    input: { from?: string; to?: string },
+    today = this.today(),
+  ): Promise<AwaitingDayDto[]> {
+    const [from, to] = validRange(input?.from, input?.to);
+    const now = validDay(today, 'today');
+    const rows = await readWithTimeout(
+      this.dataSource,
+      (m) =>
+        m.query(
+          `SELECT to_char(day, 'YYYY-MM-DD') AS day, to_char(day - 1, 'YYYY-MM-DD') AS "finishedOn",
+                  (day < $3::date) AS missed, COUNT(*)::int AS orders,
+                  COUNT(*) FILTER (WHERE kind = 'DELIVERED')::int AS delivered,
+                  COUNT(*) FILTER (WHERE kind = 'REFUSED')::int AS refused,
+                  (CASE WHEN COUNT(*) FILTER (WHERE kind = 'DELIVERED' AND system_collected IS NULL) = 0
+                        THEN COALESCE(SUM(system_collected) FILTER (WHERE kind = 'DELIVERED'), 0) END)::text
+                    AS collected,
+                  (CASE WHEN COUNT(*) FILTER (WHERE kind = 'DELIVERED' AND system_elchi_fee IS NULL) = 0
+                        THEN COALESCE(SUM(system_elchi_fee) FILTER (WHERE kind = 'DELIVERED'), 0) END)::text
+                    AS "elchiFee",
+                  COALESCE(SUM(system_refusal_fee), 0)::text AS "refusalFee",
+                  COALESCE(SUM(CASE WHEN kind = 'REFUSED' THEN -expected_amount ELSE expected_amount END), 0)::text
+                    AS "expectedTotal",
+                  COUNT(*) FILTER (WHERE late_days IS NOT NULL)::int AS "lateCount",
+                  COALESCE(SUM(late_amount), 0)::text AS "lateAmount"
+             FROM (${boardSql({ today: '$3', remitted: false, unpaid: 'awaiting' })}) v
+            GROUP BY day ORDER BY day DESC`,
+          [from, to, now],
+        ) as Promise<Array<Record<string, string | number | boolean | null>>>,
     );
-    const offset = (page - 1) * limit;
-    if (!Number.isSafeInteger(offset))
-      throw new BadRequestException('page juda katta');
-    const where = `($3::text IS NULL OR view_state = $3)
-       AND ($4::text IS NULL OR order_id = $4 OR order_number = $4)`;
-    const params = [day, day, q.state ?? null, search];
-    const [{ total }] = (await this.dataSource.query(
-      `SELECT COUNT(*)::int AS total FROM (${remittanceOrdersSql()}) v WHERE ${where}`,
-      params,
-    )) as Array<{ total: number }>;
-    // Farq bor qatorlar birinchi (DZ-07: qizil qator yuqorida), keyin yangisi.
-    const rows = (await this.dataSource.query(
-      `SELECT * FROM (${remittanceOrdersSql()}) v WHERE ${where}
-        ORDER BY (view_state = 'DIFF') DESC, id DESC
-        LIMIT ${limit} OFFSET ${offset}`,
-      params,
-    )) as ItemRow[];
-    return {
-      items: rows.map(toItem),
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
+    return rows.map((r) => ({
+      day: String(r.day),
+      finishedOn: String(r.finishedOn),
+      missed: r.missed === true,
+      orders: Number(r.orders),
+      delivered: Number(r.delivered),
+      refused: Number(r.refused),
+      collected: moneyOrNull(r.collected as string | null),
+      elchiFee: moneyOrNull(r.elchiFee as string | null),
+      refusalFee: moneyFromDb(r.refusalFee as string),
+      expectedTotal: moneyFromDb(r.expectedTotal as string),
+      lateCount: Number(r.lateCount),
+      lateAmount: moneyFromDb(r.lateAmount as string),
+    }));
+  }
+
+  /**
+   * Kutilayotgan kun posilkalari (FE-19 §3): `awaiting` dagi qoida bilan (kun bugungacha va kunlar ro‘yxatida yo‘q,
+   * aks holda bo‘sh sahifa). Elchi ustunlari o‘rnida tizim kutgani; yakunlangan vaqti bo‘yicha (eskisi birinchi).
+   */
+  async awaitingItems(
+    input: { query?: AwaitingItemsQueryDto },
+    today = this.today(),
+  ): Promise<RemittanceItemPageDto> {
+    const q: Partial<AwaitingItemsQueryDto> = input?.query ?? {};
+    const day = validDay(q.day, 'day');
+    const now = validDay(today, 'today');
+    const { search, page, limit, offset } = paging(q);
+    const board = boardSql({
+      today: '$4',
+      remitted: false,
+      unpaid: 'awaiting',
+    });
+    const where = `($3::text IS NULL OR order_id = $3 OR order_number = $3 OR shipment_id = $3)`;
+    const params = [day, day, search, now];
+    return readWithTimeout(this.dataSource, async (m) => {
+      const [{ total }] = (await m.query(
+        `SELECT COUNT(*)::int AS total FROM (${board}) v WHERE ${where}`,
+        params,
+      )) as Array<{ total: number }>;
+      const rows = (await m.query(
+        `SELECT * FROM (${board}) v WHERE ${where}
+          ORDER BY finished_at ASC, sort_id ASC
+          LIMIT ${limit} OFFSET ${offset}`,
+        params,
+      )) as ItemRow[];
+      return {
+        items: rows.map(toAwaitingItem),
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      };
+    });
+  }
+
+  /**
+   * Kechikkanlar jami (FE-19 §4): hamma kunlar (kunlar ro‘yxati va kutilayotgan kunlar) bo‘yicha `late_days` qoidasi.
+   * Nomzodlar — yakunlanganiga `LATE_AFTER_DAYS` kundan oshgan va puli hali ochilmagan (MATCHED bo‘lmagan)
+   * yetkazilgan buyurtmalar; orqaga qarash chegarasi yo‘q — eski qarz ogohlantirishdan tushib qolmaydi (R4).
+   */
+  async late(today = this.today()): Promise<LateSummaryDto> {
+    const now = validDay(today, 'today');
+    const orders = `SELECT cj.order_id FROM finance.journal cj
+        WHERE cj.kind = 'ORDER_DELIVERED'
+          AND cj.occurred_at < ($3::date - ${LATE_AFTER_DAYS})::timestamp AT TIME ZONE 'Asia/Tashkent'
+          AND NOT EXISTS (SELECT 1 FROM finance.ledger_entry ce
+                           WHERE ce.journal_id = cj.id AND ce.available_at IS NOT NULL)`;
+    const [row] = await readWithTimeout(
+      this.dataSource,
+      (m) =>
+        m.query(
+          `SELECT COUNT(*)::int AS count, COALESCE(SUM(late_amount), 0)::text AS amount
+             FROM (${boardSql({ today: '$3', unpaid: 'all', orders })}) v
+            WHERE late_days IS NOT NULL`,
+          [null, null, now],
+        ) as Promise<Array<{ count: number; amount: string }>>,
+    );
+    return { count: Number(row.count), amount: moneyFromDb(row.amount) };
   }
 
   /**
    * Farqni izoh bilan yopish (FE-19 TC2). Pul harakati yo‘q — yozuvlar HOLD da qoladi [taklif, BE-46 savol 2].
    * Shu qator va buyurtmaning undan oldingi ochiq farqli qatorlari yopiladi (BE-22 farqni buyurtma bo‘yicha yozadi).
    * Moliya ko‘rgandan keyin yangi farqli o‘tkazma kelgan bo‘lsa — 409 (ko‘rilmagan farq yopilmaydi); yopilgandan
-   * keyin kelgan o‘tkazma qatori yana ochiq farq bo‘lib chiqadi.
+   * keyin kelgan o‘tkazma qatori yana ochiq farq bo‘lib chiqadi. Ochiq qisman o‘tkazma ham yopiladi.
    */
-  async resolve(input: {
-    id?: string;
-    comment?: string;
-    userId?: string;
-  }): Promise<RemittanceItemDto> {
+  async resolve(
+    input: {
+      id?: string;
+      comment?: string;
+      userId?: string;
+    },
+    today = this.today(),
+  ): Promise<RemittanceItemDto> {
     const id = String(input?.id ?? '');
     if (!ID.test(id)) throw new BadRequestException('id noto‘g‘ri');
     const comment = String(input?.comment ?? '').trim();
@@ -284,6 +721,7 @@ export class RemittanceService {
       throw new BadRequestException('Izoh majburiy (3–1000 belgi)');
     const userId = String(input?.userId ?? '');
     if (!ID.test(userId)) throw new BadRequestException('userId noto‘g‘ri');
+    const now = validDay(today, 'today');
 
     const orderId = await this.dataSource.transaction(async (m) => {
       const [item] = (await m.query(
@@ -324,8 +762,8 @@ export class RemittanceService {
       return item.orderId;
     });
     const [row] = (await this.dataSource.query(
-      `SELECT * FROM (${remittanceOrdersSql('$3')}) v`,
-      [null, null, orderId],
+      `SELECT * FROM (${boardSql({ today: '$4', unpaid: 'none', orderParam: '$3' })}) v`,
+      [null, null, orderId, now],
     )) as ItemRow[];
     return toItem(row);
   }

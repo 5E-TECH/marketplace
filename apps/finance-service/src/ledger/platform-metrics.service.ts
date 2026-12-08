@@ -27,7 +27,8 @@ type Part = {
  * - platformShare — PLATFORM_SERVICE hisobi yozuvlari yig‘indisi (yetkazilgan, rad to‘lovi, qaytarish ko‘zgusi),
  *   jurnal kuni bo‘yicha; contributionPerSale = platformShare / shu kuni yetkazilgan buyurtmalar [taklif, savol 1];
  * - reconciliationDiff — Elchi sverkasining hal qilinmagan farqi (buyurtma bo‘yicha, Elchi − tizim), buyurtmaning
- *   oxirgi o‘tkazmasi kelgan kuni;
+ *   oxirgi o‘tkazmasi kelgan kuni; faqat MISMATCH — qisman o‘tkazma (PARTIAL) farq emas, sverka kunining `openDiff`
+ *   i bilan bir xil (FE-19, BE-25 14-tur) [taklif];
  * - withdrawalMedianHours — so‘rovdan to‘lovgacha, shu kuni to‘langan so‘rovlar mediani, soat (1 kasr).
  */
 @Injectable()
@@ -77,10 +78,11 @@ export class PlatformMetricsService {
     for (const r of sales) part(r.key).sales = Number(r.sales);
 
     // Sverka farqi buyurtma bo‘yicha, buyurtmaning oxirgi o‘tkazma kunida — sverka ekrani bilan bir xil hisob
-    // (remittance.service); har buyurtma bir marta, jami = kunlar yig‘indisi.
+    // (remittance.service `openDiff`: ochiq MISMATCH, qisman o‘tkazma kirmaydi); har buyurtma bir marta,
+    // jami = kunlar yig‘indisi.
     const diffs = (await this.dataSource.query(
       `SELECT COALESCE(to_char(day, 'YYYY-MM-DD'), 'TOTAL') AS key, COALESCE(SUM(view_diff), 0)::text AS diff
-         FROM (${remittanceOrdersSql()}) v WHERE view_state = 'DIFF'
+         FROM (${remittanceOrdersSql()}) v WHERE view_state = 'DIFF' AND match_state = 'MISMATCH'
         GROUP BY GROUPING SETS ((day), ())`,
       [from, to],
     )) as Array<{ key: string; diff: string }>;
