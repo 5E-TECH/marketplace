@@ -1,10 +1,9 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
-import { DataSource } from 'typeorm';
 import {
   AwaitingDayDto,
   csvCell,
@@ -24,7 +23,8 @@ import {
 import {
   boardSql,
   ItemRow,
-  readWithTimeout,
+  ReadQuery,
+  readTimeoutError,
   RemittanceService,
   toItem,
   validDay,
@@ -39,6 +39,15 @@ export const EXPORT_MAX_ROWS: Readonly<Record<RemittanceExportFormat, number>> =
     [RemittanceExportFormat.CSV]: 10_000,
     [RemittanceExportFormat.PDF]: 1_000,
   };
+/**
+ * F3: so‘rov boshidan shuncha ms o‘tgan bo‘lsa fayl yozilmaydi — 503 (o‘qish muddati xatosi). Gateway 10 s da
+ * javob bermay qo‘yadi (`RPC_TIMEOUT_MS`): undan keyin tayyorlangan faylni hech kim olmaydi, PDF semafori esa band
+ * turardi.
+ */
+export const EXPORT_RENDER_DEADLINE_MS = 9_000;
+/** PDF semafori band (R7, F4): 409 — `sendRpc` 4xx xabarini o‘zgartirmay o‘tkazadi, frontend uni ko‘rsatadi. */
+export const EXPORT_BUSY_MESSAGE =
+  'Eksport band — boshqa PDF tayyorlanmoqda, birozdan so‘ng urinib ko‘ring';
 /** Fayl yozishda hodisalar sikliga navbat berish oralig‘i (qator): uzun PDF boshqa RPC larni to‘xtatib qo‘ymasin. */
 const YIELD_EVERY = 200;
 const FORMATS = Object.values(RemittanceExportFormat) as string[];
@@ -355,17 +364,17 @@ function parseParts(value: unknown): Set<RemittanceExportPart> {
 /**
  * FE-19 §6 (BE-25 14-tur): kun eksporti — CSV (UTF-8 BOM, «;», CRLF) yoki PDF (A4 albom). Qatorlar — taxta shu kun
  * ko‘rsatgani: o‘tkazma kuni — `items(day)` qatorlari (o‘tkazmaga kirmagan yetkazilganlar ham), kutilayotgan kun —
- * kutilayotgan posilkalar, boshqa kun — qatorsiz («Ma’lumot yo‘q»). Kun jami — `days()`/`awaiting()` dan, bitta
- * «bugun» bilan (R5). 404 hech qachon yo‘q (frontend 404 ni «endpoint yo‘q» deb tushunadi); kelajak kun — 400.
+ * kutilayotgan posilkalar, boshqa kun — qatorsiz («Ma’lumot yo‘q»). Kun turi, kun jami (`daysIn`/`awaitingIn`) va
+ * qatorlar — bitta o‘qishda (`remittances.read`: bitta snapshot, bitta muddat, F3) va bitta «bugun» bilan (R5).
+ * 404 hech qachon yo‘q (frontend 404 ni «endpoint yo‘q» deb tushunadi); kelajak kun — 400.
  * Mijoz ismi va telefoni yo‘q; izohdagi telefon raqamlari yashiriladi, farqni yopgan xodim — «Ism F.» (R7).
  */
 @Injectable()
 export class RemittanceExportService {
-  /** Bir jarayonda bir vaqtda bitta PDF (provider — yagona nusxa): qolgani 503 (R7). */
+  /** Bir jarayonda bir vaqtda bitta PDF (provider — yagona nusxa): qolgani 409 (R7, F4). */
   private pdfBusy = false;
 
   constructor(
-    private readonly dataSource: DataSource,
     private readonly remittances: RemittanceService,
     private readonly names: UserNamesClient,
   ) {}
@@ -375,11 +384,17 @@ export class RemittanceExportService {
     return EXPORT_MAX_ROWS[format];
   }
 
+  /** So‘rov muddati soati (monoton ms; testlarda almashtiriladi) — `EXPORT_RENDER_DEADLINE_MS` shundan (F3). */
+  protected clockMs(): number {
+    return performance.now();
+  }
+
   async export(input: {
     day?: unknown;
     format?: unknown;
     parts?: unknown;
   }): Promise<RemittanceExportFile> {
+    const started = this.clockMs();
     const day = validDay(input?.day, 'day');
     // Bitta soat o‘qishi (R5): «bugun», kun jami, qatorlarning kechikishi va «Tayyorlandi» — hammasi shundan.
     const at = this.remittances.now();
@@ -389,16 +404,17 @@ export class RemittanceExportService {
     const format = parseFormat(input?.format);
     const parts = parseParts(input?.parts);
     const pdf = format === RemittanceExportFormat.PDF;
-    // Semafor birinchi `await` dan oldin olinadi — parallel so‘rov uni albatta ko‘radi.
+    // Semafor birinchi `await` dan oldin olinadi — parallel so‘rov uni albatta ko‘radi; bo‘shatish — faqat `finally`
+    // da (xato, muddat tugashi — hamma yo‘lda).
     if (pdf) {
-      if (this.pdfBusy)
-        throw new ServiceUnavailableException(
-          'Eksport band — birozdan so‘ng urinib ko‘ring',
-        );
+      if (this.pdfBusy) throw new ConflictException(EXPORT_BUSY_MESSAGE);
       this.pdfBusy = true;
     }
     try {
       const data = await this.collect(day, today, at, format, parts);
+      // Gateway allaqachon javob bermay qo‘ygan bo‘lsa (o‘qish + ism so‘rovi uzoq davom etdi) — fayl yozilmaydi.
+      if (this.clockMs() - started > EXPORT_RENDER_DEADLINE_MS)
+        throw readTimeoutError();
       const file = pdf
         ? await this.pdf(data)
         : Buffer.from(await this.csv(data), 'utf8');
@@ -420,8 +436,6 @@ export class RemittanceExportService {
     format: RemittanceExportFormat,
     parts: Set<RemittanceExportPart>,
   ): Promise<ExportData> {
-    const info = await this.dayOf(day, today);
-    const rows = info.kind === 'none' ? 0 : info.day.orders;
     const wantItems = parts.has(RemittanceExportPart.ITEMS);
     const wantDiffs = parts.has(RemittanceExportPart.DIFFS);
     const max = this.maxRows(format);
@@ -431,15 +445,27 @@ export class RemittanceExportService {
           format === RemittanceExportFormat.PDF ? ' — CSV ni tanlang' : ''
         }`,
       );
-    let items: RemittanceItemDto[] = [];
-    let diffs: RemittanceItemDto[] = [];
-    if (info.kind !== 'none' && (wantItems || wantDiffs)) {
-      if (wantItems && rows > max) throw tooBig();
+    // F3: kun turi, kun jami va qatorlar — bitta o‘qishda (bitta snapshot, bitta muddat): oraliqda kelgan o‘tkazma
+    // kun turini o‘zgartirib, jami va qatorlarni bir-biriga zid qilolmaydi.
+    const { info, fetched } = await this.remittances.read<{
+      info: ExportDay;
+      fetched: RemittanceItemDto[];
+    }>(async (q) => {
+      const info = await this.dayOf(q, day, today);
+      if (info.kind === 'none' || !(wantItems || wantDiffs))
+        return { info, fetched: [] };
+      if (wantItems && info.day.orders > max) throw tooBig();
       // COUNT + o‘qish o‘rniga `LIMIT max+1` (R7); faqat farqlar so‘ralsa — faqat farqli qatorlar o‘qiladi.
-      const fetched = await this.rowsOf(info.kind, day, today, {
+      const fetched = await this.rowsOf(q, info.kind, day, today, {
         diffsOnly: !wantItems,
         limit: max + 1,
       });
+      return { info, fetched };
+    });
+    const rows = info.kind === 'none' ? 0 : info.day.orders;
+    let items: RemittanceItemDto[] = [];
+    let diffs: RemittanceItemDto[] = [];
+    if (info.kind !== 'none' && (wantItems || wantDiffs)) {
       if (fetched.length > max) throw tooBig();
       const diffRows = wantItems ? fetched.filter(isDiff) : fetched;
       if (
@@ -464,21 +490,30 @@ export class RemittanceExportService {
     return { day, at, info, parts, rows, items, diffs, staff };
   }
 
-  /** Kun turi va kun jami — taxtadagi bilan bir xil manbadan (`days`, `awaiting`), bitta «bugun» bilan. */
-  private async dayOf(day: string, today: string): Promise<ExportDay> {
+  /**
+   * Kun turi va kun jami — taxtadagi bilan bir xil manbadan (`daysIn`, `awaitingIn`), bitta «bugun» bilan va
+   * berilgan o‘qishda (`q` — eksportning yagona snapshoti).
+   */
+  private async dayOf(
+    q: ReadQuery,
+    day: string,
+    today: string,
+  ): Promise<ExportDay> {
     const range = { from: day, to: day };
-    const [board] = await this.remittances.days(range, today);
+    const [board] = await this.remittances.daysIn(q, range, today);
     if (board) return { kind: 'board', day: board };
-    const [awaiting] = await this.remittances.awaiting(range, today);
+    const [awaiting] = await this.remittances.awaitingIn(q, range, today);
     if (awaiting) return { kind: 'awaiting', day: awaiting };
     return { kind: 'none' };
   }
 
   /**
    * Kun qatorlari taxta tartibida: o‘tkazma kuni — `items` kabi (ochiq farq, o‘tkazmaga kirmaganlar, yangisi);
-   * kutilayotgan kun — `awaiting/items` kabi (yakunlangan vaqti bo‘yicha). O‘qish — `statement_timeout` bilan (R8).
+   * kutilayotgan kun — `awaiting/items` kabi (yakunlangan vaqti bo‘yicha). O‘qish — kun turi aniqlangan o‘sha
+   * snapshotda va so‘rovning umumiy muddati ichida (`q`, F3).
    */
   private async rowsOf(
+    q: ReadQuery,
     kind: 'board' | 'awaiting',
     day: string,
     today: string,
@@ -492,13 +527,11 @@ export class RemittanceExportService {
       kind === 'board'
         ? `(view_state = 'DIFF') DESC, (src = 'U') DESC, sort_id DESC`
         : `finished_at ASC, sort_id ASC`;
-    const rows = await readWithTimeout(this.dataSource, (q) =>
-      q<ItemRow[]>(
-        `SELECT * FROM (${board}) v
-          WHERE ${o.diffsOnly ? `view_state IN ('DIFF','RESOLVED')` : 'true'}
-          ORDER BY ${order} LIMIT ${o.limit}`,
-        [day, day, today],
-      ),
+    const rows = await q<ItemRow[]>(
+      `SELECT * FROM (${board}) v
+        WHERE ${o.diffsOnly ? `view_state IN ('DIFF','RESOLVED')` : 'true'}
+        ORDER BY ${order} LIMIT ${o.limit}`,
+      [day, day, today],
     );
     return rows.map(toItem);
   }

@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ConflictException,
+  HttpException,
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -8,12 +10,15 @@ import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   CheckoutDeliveryDestination,
+  ErrorCode,
   LeadOrderStatus,
   OrderStatusChangedEvent,
   RemittanceExportFile,
   RemittanceItemFilter,
   RemittanceViewState,
   Role,
+  RpcHttpExceptionFilter,
+  sendRpc,
   UserNamesClient,
 } from '@app/common';
 import { inspectPdf } from '@app/common/pdf/pdf-inspect';
@@ -33,7 +38,11 @@ import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create
 import { AddElchiCheckProductName1799366400000 } from '../migrations/1799366400000-add-elchi-check-product-name';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
-import { RemittanceExportService } from './remittance-export.service';
+import {
+  EXPORT_BUSY_MESSAGE,
+  EXPORT_RENDER_DEADLINE_MS,
+  RemittanceExportService,
+} from './remittance-export.service';
 import {
   lateCandidatesSql,
   lateSql,
@@ -1660,6 +1669,35 @@ describePostgres(
             ? undefined
             : ls.slice(start + 2, ls.indexOf('', start));
         };
+        /**
+         * Xato RMQ orqali gateway’gacha — haqiqiy yo‘l (moliya `RpcHttpExceptionFilter` → gateway `sendRpc`), faqat
+         * transport soxta: gateway controlleri oladigan HttpException.
+         */
+        const overRmq = async (err: HttpException): Promise<HttpException> => {
+          let payload: unknown;
+          new RpcHttpExceptionFilter()
+            .catch(err, {} as never)
+            .subscribe({ error: (e: unknown) => (payload = e) });
+          return sendRpc(
+            { send: () => throwError(() => payload) } as never,
+            { cmd: 'finance.reconciliation.export' },
+            {},
+          ).then(
+            () => {
+              throw new Error('RPC xatosiz o‘tdi');
+            },
+            (e: HttpException) => e,
+          );
+        };
+        const failure = (p: Promise<unknown>) =>
+          p.then(
+            () => {
+              throw new Error('xato kutilgan edi');
+            },
+            (e: unknown) => e as HttpException,
+          );
+        const sverkaCells = (ls: string[]) =>
+          block(ls, 'Posilkalar')!.map((l) => l.split(';').slice(13, 15));
         const itemId = async (orderId: string) =>
           String(
             (
@@ -1702,7 +1740,6 @@ describePostgres(
             of([{ id: '17', name: 'Gulnora Saidova', role: Role.FINANCE }]),
           );
           exporter = new RemittanceExportService(
-            ds,
             remittances,
             new UserNamesClient(identity as never),
           );
@@ -1969,13 +2006,30 @@ describePostgres(
           expect(resolved).not.toContain('998');
         });
 
-        it('PDF semafori: bir vaqtda bitta PDF — ikkinchisi 503, CSV band emas; tugagach (xato bilan ham) bo‘shaydi', async () => {
+        it('PDF semafori: bir vaqtda bitta PDF — ikkinchisi 409 «Eksport band» (gateway’dan matni o‘zgarmay o‘tadi), CSV band emas; tugagach (xato bilan ham) bo‘shaydi', async () => {
           const first = run('2027-01-14', 'pdf');
-          await expect(run('2027-01-14', 'pdf')).rejects.toThrow(
-            new ServiceUnavailableException(
-              'Eksport band — birozdan so‘ng urinib ko‘ring',
-            ),
+          const busy = await run('2027-01-14', 'pdf').then(
+            () => undefined,
+            (e: unknown) => e,
           );
+          // F4: 503 emas — `sendRpc` 5xx matnini «Ichki xato» ga almashtirardi; 409 matni frontendga yetadi
+          expect(busy).toBeInstanceOf(ConflictException);
+          expect((busy as ConflictException).getStatus()).toBe(409);
+          expect((busy as ConflictException).message).toBe(
+            'Eksport band — boshqa PDF tayyorlanmoqda, birozdan so‘ng urinib ko‘ring',
+          );
+          expect(EXPORT_BUSY_MESSAGE).toBe((busy as ConflictException).message);
+          const error = jest
+            .spyOn(Logger.prototype, 'error')
+            .mockImplementation(() => undefined);
+          const atGateway = await overRmq(busy as HttpException);
+          expect(atGateway.getStatus()).toBe(409);
+          expect(atGateway.getResponse()).toEqual({
+            message:
+              'Eksport band — boshqa PDF tayyorlanmoqda, birozdan so‘ng urinib ko‘ring',
+            errorCode: ErrorCode.CONFLICT,
+          });
+          expect(error).not.toHaveBeenCalled(); // kutilgan holat — gateway’da xato logi yo‘q
           await expect(run('2027-01-14', 'csv')).resolves.toMatchObject({
             rows: 2,
           });
@@ -1983,7 +2037,7 @@ describePostgres(
             contentType: 'application/pdf',
           });
           jest
-            .spyOn(remittances, 'days')
+            .spyOn(remittances, 'daysIn')
             .mockRejectedValueOnce(new Error('baza uzildi'));
           await expect(run('2027-01-14', 'pdf')).rejects.toThrow('baza uzildi');
           await expect(run('2027-01-14', 'pdf')).resolves.toMatchObject({
@@ -2005,9 +2059,9 @@ describePostgres(
               'rowsOf' as never,
             )
             .mockResolvedValue(many as never);
-          const days = remittances.days.bind(remittances);
+          const days = remittances.daysIn.bind(remittances);
           jest
-            .spyOn(remittances, 'days')
+            .spyOn(remittances, 'daysIn')
             .mockImplementation(async (...args) =>
               (await days(...args)).map((d) => ({ ...d, orders: 1000 })),
             );
@@ -2018,9 +2072,26 @@ describePostgres(
           expect(took).toBeLessThan(3000);
           expect(file.rows).toBe(1000);
           expect(immediate.mock.calls.length).toBeGreaterThanOrEqual(5);
-          const { text: body } = inspectPdf(Buffer.from(file.base64, 'base64'));
+          const pdf = Buffer.from(file.base64, 'base64');
+          const { text: body, pages } = inspectPdf(pdf);
           expect(body).toContain('L-999 |');
-          expect(body).toMatch(/sahifa (\d+)\/\1/);
+          // P7: har betda o‘z pastki yozuvi — «sahifa k/N» lar aynan 1..N, N — PDF dagi sahifalar soni
+          const count = pages.length;
+          expect(count).toBeGreaterThan(1);
+          expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(
+            count,
+          );
+          expect(
+            [...body.matchAll(/sahifa (\d+)\/(\d+)/g)].map((m) => [
+              Number(m[1]),
+              Number(m[2]),
+            ]),
+          ).toEqual(Array.from({ length: count }, (_, k) => [k + 1, count]));
+          pages.forEach((page, k) =>
+            expect(page.match(/Kunlik sverka .*sahifa \d+\/\d+/g)).toEqual([
+              `Kunlik sverka 14.01.2027 · sahifa ${k + 1}/${count}`,
+            ]),
+          );
         });
 
         it('bitta soat (R5): «bugun», kun jami, qatorlar va «Tayyorlandi» — bitta o‘qishdan', async () => {
@@ -2033,13 +2104,21 @@ describePostgres(
           now
             .mockReturnValueOnce(Date.parse('2027-01-16T18:59:00Z') as never)
             .mockReturnValue(Date.parse('2027-01-16T19:01:00Z') as never);
-          const days = jest.spyOn(remittances, 'days');
-          const awaiting = jest.spyOn(remittances, 'awaiting');
+          const days = jest.spyOn(remittances, 'daysIn');
+          const awaiting = jest.spyOn(remittances, 'awaitingIn');
           const ls = lines(await run('2027-01-15'));
           expect(now).toHaveBeenCalledTimes(1);
           const range = { from: '2027-01-15', to: '2027-01-15' };
-          expect(days).toHaveBeenCalledWith(range, '2027-01-16');
-          expect(awaiting).toHaveBeenCalledWith(range, '2027-01-16');
+          expect(days).toHaveBeenCalledWith(
+            expect.any(Function),
+            range,
+            '2027-01-16',
+          );
+          expect(awaiting).toHaveBeenCalledWith(
+            expect.any(Function),
+            range,
+            '2027-01-16',
+          );
           expect(ls).toContain('Tayyorlandi;16.01.2027 23:59');
           // 16.01 bilan D2, D 2 kun — kechikkan emas (17.01 bo‘lganda 3 kun bo‘lardi)
           expect(
@@ -2053,6 +2132,222 @@ describePostgres(
           await expect(run('2027-01-17')).rejects.toThrow(
             'day: kelajakdagi kun bo‘lmaydi',
           );
+        });
+
+        it('P6: eksport «bugun»i Toshkent bo‘yicha — 13.01 19:01Z = 14.01 00:01 (14.01 kelajak emas), 16.01 19:01Z = 17.01 (D2, D 3 kun kechikkan)', async () => {
+          clock('2027-01-13T19:01:00Z');
+          const first = lines(await run('2027-01-14'));
+          expect(first).toContain('Tayyorlandi;14.01.2027 00:01');
+          // 14.01 bilan B va C yakunlanganiga 1 kun — kechikkan emas
+          expect(sverkaCells(first)).toEqual([
+            ['Qisman o‘tkazildi', ''],
+            ['Kutilmoqda', ''],
+          ]);
+          await expect(run('2027-01-15')).rejects.toThrow(
+            'day: kelajakdagi kun bo‘lmaydi',
+          );
+          clock('2027-01-16T19:01:00Z');
+          const missed = lines(await run('2027-01-15'));
+          expect(missed).toContain('Tayyorlandi;17.01.2027 00:01');
+          expect(sverkaCells(missed)).toEqual([
+            ['Kechikkan', '3'],
+            ['Kechikkan', '3'],
+          ]);
+        });
+
+        it('F1: kun jami — o‘tkazmadagi (faqat rad to‘lovi) va o‘tkazmaga kirmagan alohida, ikkalasi = kun tizim hisobi; farq — Elchi − o‘tkazmadagi (CSV va PDF)', async () => {
+          // 15.01: Elchi faqat RR ning rad to‘lovini ushlagan (kutilgandek 20 000); D2, D — o‘tkazmaga kirmagan
+          const RR = await done(
+            LeadOrderStatus.REFUSED,
+            '2027-01-14T03:00:00.000Z',
+          );
+          await closedAt(RR, '2027-01-15T06:30:00.000Z', 20000);
+          const file = await run('2027-01-15');
+          expect(file.rows).toBe(3);
+          const ls = lines(file);
+          expect(block(ls, 'Posilkalar')!.map((l) => l.split(';')[0])).toEqual([
+            `L-${D}`,
+            `L-${D2}`,
+            `L-${RR}`,
+          ]);
+          const sums = block(ls, 'Kun jami, so‘m')!;
+          expect(sums).toEqual([
+            'Tizim hisobi (o‘tkazmadagi);0;0;20000;-20000',
+            'O‘tkazmaga kirmagan (2 ta);582000;80000;0;502000',
+            'Elchi hisobi;0;0;20000;-20000',
+            'Farq (Elchi − tizim);0;0;0;0',
+          ]);
+          // o‘tkazmadagi + o‘tkazmaga kirmagan = kunning butun tizim hisobi (taxtadagi systemTotal)
+          const [day] = await remittances.days({
+            from: '2027-01-15',
+            to: '2027-01-15',
+          });
+          expect(
+            Number(sums[0].split(';')[4]) + Number(sums[1].split(';')[4]),
+          ).toBe(day.systemTotal);
+          const body = inspectPdf(
+            Buffer.from(
+              (await run('2027-01-15', 'pdf', 'totals')).base64,
+              'base64',
+            ),
+          ).text;
+          for (const expected of [
+            'Tizim hisobi (o‘tkazmadagi) | 0 | 0 | 20 000 | -20 000',
+            'O‘tkazmaga kirmagan (2 ta) | 582 000 | 80 000 | 0 | 502 000',
+            'Elchi hisobi | 0 | 0 | 20 000 | -20 000',
+            'Farq (Elchi − tizim) | 0 | 0 | 0 | 0',
+          ])
+            expect(body).toContain(expected);
+        });
+
+        it('F3: eksport — kun turi, kun jami va qatorlar bitta o‘qishda: oraliqda kelgan o‘tkazma faylni bir-biriga zid qilmaydi; bitta tranzaksiya', async () => {
+          // kutilayotgan kun (15.01): kun turi va jami o‘qilgandan keyin, qatorlardan oldin Elchi D ni 15.01 da
+          // o‘tkazdi (boshqa ulanishda) — 15.01 endi o‘tkazma kuni bo‘ladi
+          const rowsOf = (
+            RemittanceExportService.prototype as unknown as {
+              rowsOf: (...args: unknown[]) => Promise<unknown>;
+            }
+          ).rowsOf;
+          const between = jest
+            .spyOn(
+              RemittanceExportService.prototype as never,
+              'rowsOf' as never,
+            )
+            .mockImplementation(async function (
+              this: unknown,
+              ...args: unknown[]
+            ) {
+              await remitAt(D, '2027-01-15T06:00:00.000Z');
+              return rowsOf.apply(this, args);
+            } as never);
+          const file = await run('2027-01-15');
+          expect(between).toHaveBeenCalledTimes(1);
+          // fayl — bitta snapshotdan: kutilayotgan kun, 2 posilka; jami va qatorlar mos
+          expect(file.rows).toBe(2);
+          const ls = lines(file);
+          expect(ls).toContain('Holat;O‘tkazma kelmadi');
+          expect(ls).toContain('Posilkalar;2');
+          expect(block(ls, 'Posilkalar')!.map((l) => l.split(';')[0])).toEqual([
+            `L-${D2}`,
+            `L-${D}`,
+          ]);
+          expect(block(ls, 'Kun jami, so‘m')![0]).toBe(
+            'Tizim hisobi;582000;80000;0;502000',
+          );
+          between.mockRestore();
+          // keyingi eksport o‘tkazmani ko‘radi: 15.01 — o‘tkazma kuni, D — o‘tkazmada, D2 — o‘tkazmaga kirmagan
+          const after = lines(await run('2027-01-15'));
+          expect(after).toContain('Posilkalar;2');
+          expect(
+            block(after, 'Posilkalar')!.map((l) => l.split(';')[0]),
+          ).toEqual([`L-${D2}`, `L-${D}`]);
+          expect(block(after, 'Kun jami, so‘m')).toEqual([
+            'Tizim hisobi (o‘tkazmadagi);291000;40000;0;251000',
+            'O‘tkazmaga kirmagan (1 ta);291000;40000;0;251000',
+            'Elchi hisobi;291000;40000;0;251000',
+            'Farq (Elchi − tizim);0;0;0;0',
+          ]);
+          // kun turi (o‘tkazma kuni — days; kutilayotgan kun — days, awaiting) va qatorlar — bitta REPEATABLE READ
+          const tx = jest.spyOn(ds, 'transaction');
+          expect((await run('2027-01-15')).rows).toBe(2);
+          expect((await run('2027-01-16')).rows).toBe(1);
+          expect(tx.mock.calls.map((c) => c[0])).toEqual([
+            'REPEATABLE READ',
+            'REPEATABLE READ',
+          ]);
+        });
+
+        it('F3: so‘rov boshidan 9 s dan oshgan bo‘lsa fayl yozilmaydi — 503 RECONCILIATION_TIMEOUT; PDF semafori bo‘shaydi', async () => {
+          const pdfRender = jest.spyOn(
+            RemittanceExportService.prototype as never,
+            'pdf' as never,
+          );
+          const csvRender = jest.spyOn(
+            RemittanceExportService.prototype as never,
+            'csv' as never,
+          );
+          const clockMs = jest.spyOn(
+            RemittanceExportService.prototype as never,
+            'clockMs' as never,
+          );
+          // boshlanish 1 000; o‘qish va ism so‘rovidan keyin 10 001 — 9 001 ms o‘tdi (gateway 10 s da voz kechadi)
+          clockMs
+            .mockReturnValueOnce(1_000 as never)
+            .mockReturnValueOnce(10_001 as never);
+          const late = await failure(run('2027-01-13', 'pdf'));
+          expect(late).toBeInstanceOf(ServiceUnavailableException);
+          expect(late.getResponse()).toEqual({
+            message: readTimeoutError().message,
+            errorCode: ErrorCode.RECONCILIATION_TIMEOUT,
+          });
+          expect(pdfRender).not.toHaveBeenCalled();
+          clockMs
+            .mockReturnValueOnce(1_000 as never)
+            .mockReturnValueOnce(10_001 as never);
+          await expect(run('2027-01-13', 'csv')).rejects.toThrow(
+            readTimeoutError(),
+          );
+          expect(csvRender).not.toHaveBeenCalled();
+          // aynan 9 000 ms — hali yoziladi; semafor bo‘shagan (oldingi PDF xato bilan tugagan)
+          clockMs
+            .mockReturnValueOnce(1_000 as never)
+            .mockReturnValueOnce(10_000 as never);
+          await expect(run('2027-01-13', 'pdf')).resolves.toMatchObject({
+            contentType: 'application/pdf',
+            rows: 2,
+          });
+          expect(pdfRender).toHaveBeenCalledTimes(1);
+          expect(clockMs).toHaveBeenCalledTimes(6);
+          expect(EXPORT_RENDER_DEADLINE_MS).toBe(9_000);
+        });
+
+        it('F4: o‘qish muddati tugadi (57014 ham, muddat ham, eksportda ham) — 503 RECONCILIATION_TIMEOUT; kod RMQ orqali gateway’ga yetadi; PDF semafori bo‘shaydi', async () => {
+          const timeout = {
+            message:
+              'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib, qayta urinib ko‘ring',
+            errorCode: 'RECONCILIATION_TIMEOUT',
+          };
+          expect(ErrorCode.RECONCILIATION_TIMEOUT).toBe(timeout.errorCode);
+          // statement vaqti tugashi (57014): soat to‘xtatilgan — chegara 100 ms, pg_sleep(2) bekor qilinadi
+          const cancelled = await failure(
+            readWithTimeout(ds, (q) => q('SELECT pg_sleep(2)'), {
+              budgetMs: 100,
+              clock: () => 0,
+            }),
+          );
+          expect(cancelled).toBeInstanceOf(ServiceUnavailableException);
+          expect(cancelled.getStatus()).toBe(503);
+          expect(cancelled.getResponse()).toEqual(timeout);
+          // eksport (kutilayotgan kun): days o‘tdi, awaiting ga muddat qolmadi — qatorlar o‘qilmaydi
+          let calls = 0;
+          const tick = jest
+            .spyOn(RemittanceService.prototype as never, 'clockMs' as never)
+            .mockImplementation((() => (++calls <= 2 ? 0 : 7_960)) as never);
+          const rows = jest.spyOn(
+            RemittanceExportService.prototype as never,
+            'rowsOf' as never,
+          );
+          const failed = await failure(run('2027-01-15', 'pdf'));
+          expect(failed.getStatus()).toBe(503);
+          expect(failed.getResponse()).toEqual(timeout);
+          expect(tick).toHaveBeenCalledTimes(3); // boshlanish, days, awaiting (yuborilmadi)
+          expect(rows).not.toHaveBeenCalled();
+          // RMQ: moliya filtri kodni uzatadi; gateway `sendRpc` 5xx matnini almashtiradi, kod qoladi
+          const error = jest
+            .spyOn(Logger.prototype, 'error')
+            .mockImplementation(() => undefined);
+          const atGateway = await overRmq(failed);
+          expect(atGateway.getStatus()).toBe(503);
+          expect(atGateway.getResponse()).toMatchObject({
+            errorCode: ErrorCode.RECONCILIATION_TIMEOUT,
+          });
+          expect(error).toHaveBeenCalledTimes(1);
+          // muddat yetarli — o‘sha PDF tayyorlanadi (semafor xato bilan tugaganda bo‘shagan)
+          tick.mockRestore();
+          await expect(run('2027-01-15', 'pdf')).resolves.toMatchObject({
+            contentType: 'application/pdf',
+            rows: 2,
+          });
         });
       });
     });

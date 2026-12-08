@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 import {
   AwaitingDayDto,
   AwaitingItemsQueryDto,
+  ErrorCode,
   LateSummaryDto,
   moneyFromDb,
   moneyOrNull,
@@ -80,11 +81,18 @@ export interface ReadOptions {
   clock?: () => number;
 }
 
-/** Sverka o‘qishi muddatdan oshdi — 503 (bitta joyda: statement vaqti tugashi 57014 va muddat tugab qolishi). */
+/**
+ * Sverka o‘qishi muddatdan oshdi — 503 (bitta joyda: statement vaqti tugashi 57014, muddat tugab qolishi va eksportda
+ * fayl yozishdan oldingi muddat). F4: `errorCode` RECONCILIATION_TIMEOUT — `RpcHttpExceptionFilter` uni RMQ orqali
+ * gateway’ga o‘tkazadi (`sendRpc` 5xx matnini umumiy xabarga almashtiradi, kod esa qoladi); gateway shu kod bo‘yicha
+ * foydalanuvchiga «davrni qisqartiring» xabarini beradi.
+ */
 export function readTimeoutError(): ServiceUnavailableException {
-  return new ServiceUnavailableException(
-    'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib, qayta urinib ko‘ring',
-  );
+  return new ServiceUnavailableException({
+    message:
+      'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib, qayta urinib ko‘ring',
+    errorCode: ErrorCode.RECONCILIATION_TIMEOUT,
+  });
 }
 
 /**

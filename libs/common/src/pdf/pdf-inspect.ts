@@ -9,6 +9,8 @@ import { inflateSync } from 'zlib';
 export interface PdfInspection {
   /** Sahifalar matni: har `BT … ET` bloki — alohida qator. */
   text: string;
+  /** Har sahifa matni alohida (`/Pages` → `/Kids` tartibida); uzunligi — sahifalar soni. */
+  pages: string[];
   /** Joylangan shriftlar (`/BaseFont`), masalan `ABCDEF+DejaVuSansCondensed`. */
   fonts: string[];
 }
@@ -45,7 +47,9 @@ export function inspectPdf(pdf: Buffer): PdfInspection {
   };
 
   const lines: string[] = [];
+  const pages: string[] = [];
   for (const page of pageOrder(objects)) {
+    const pageStart = lines.length;
     const dict = objects.get(page)?.dict ?? '';
     const resources = resolveDict(objects, dict, 'Resources');
     const fontDict = resolveDict(objects, resources, 'Font');
@@ -80,8 +84,9 @@ export function inspectPdf(pdf: Buffer): PdfInspection {
         }
       }
     }
+    pages.push(lines.slice(pageStart).join('\n'));
   }
-  return { text: lines.join('\n'), fonts };
+  return { text: lines.join('\n'), pages, fonts };
 }
 
 function decodeGlyphs(hex: string, cmap: Map<number, string> | undefined) {
