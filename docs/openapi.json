@@ -12778,6 +12778,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -12862,6 +12865,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -12917,6 +12923,9 @@
           },
           "400": {
             "description": "`from`/`to` YYYY-MM-DD emas, `from > to` yoki davr 366 kundan oshgan"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -12987,6 +12996,9 @@
           },
           "400": {
             "description": "`day` YYYY-MM-DD emas yoki sahifa juda katta"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -13015,6 +13027,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -13091,8 +13106,11 @@
           "403": {
             "description": "Cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
           },
+          "409": {
+            "description": "Eksport band — boshqa PDF tayyorlanmoqda (bir vaqtda bitta), birozdan so‘ng qayta urinish"
+          },
           "503": {
-            "description": "Audit yozilmadi yoki boshqa PDF tayyorlanmoqda — birozdan so‘ng qayta urinish"
+            "description": "Audit yozilmadi (fayl berilmaydi) yoki errorCode RECONCILIATION_TIMEOUT — kun o‘qilishi va fayl tayyorlanishi muddatdan oshdi; birozdan so‘ng qayta urinish"
           }
         },
         "security": [
@@ -32005,7 +32023,7 @@
           "systemTotal": {
             "type": "number",
             "example": 2723000,
-            "description": "Tizim hisobi: kutilgan o‘tkazma (yetkazilgan) − rad to‘lovi, so‘m"
+            "description": "Tizim hisobi: kutilgan o‘tkazma (yetkazilgan) − rad to‘lovi, so‘m — kunning hamma qatorlari (Elchi o‘tkazmasidagi posilkalar va shu kunga qo‘shilgan, o‘tkazmaga kirmagan yetkazilganlar): systemTotal = o‘tkazmadagi posilkalar tizim hisobi + `notIncludedExpected`"
           },
           "openDiff": {
             "type": "number",
@@ -32023,18 +32041,40 @@
             "type": "number",
             "nullable": true,
             "example": 3303000,
-            "description": "Tizim hisobi: yig‘ilishi kerak (buyurtma COD si) — kunning hamma qatorlari, o‘tkazmaga kirmagan yetkazilganlar ham; biror yetkazilgan buyurtmada fakt bo‘lmasa yoki jurnali hali kelmagan qator bo‘lsa null"
+            "description": "Tizim hisobi: yig‘ilishi kerak (buyurtma COD si) — Elchi o‘tkazmasidagi posilkalar bo‘yicha (`collected` bilan bir xil qatorlar; o‘tkazmaga kirmaganlar — `notIncludedCollected`); biror yetkazilgan posilkada fakt bo‘lmasa yoki jurnali hali kelmagan qator bo‘lsa null"
           },
           "systemElchiFee": {
             "type": "number",
             "nullable": true,
             "example": 500000,
-            "description": "Tizim hisobi: Elchi haqi (buyurtmaga muhrlangan tarif) — `systemCollected` qatorlari; fakt yetishmasa null"
+            "description": "Tizim hisobi: Elchi haqi (buyurtmaga muhrlangan tarif) — Elchi o‘tkazmasidagi posilkalar bo‘yicha (`elchiFee` bilan bir xil qatorlar; o‘tkazmaga kirmaganlar — `notIncludedElchiFee`); fakt yetishmasa null"
           },
           "systemRefusalFee": {
             "type": "number",
             "example": 80000,
-            "description": "Tizim hisobi: rad to‘lovi (sozlama bo‘yicha), so‘m"
+            "description": "Tizim hisobi: rad to‘lovi (sozlama bo‘yicha), so‘m — Elchi o‘tkazmasidagi posilkalar bo‘yicha"
+          },
+          "notIncludedCount": {
+            "type": "number",
+            "example": 2,
+            "description": "O‘tkazmaga kirmagan (Elchi hali xabar bermagan) yetkazilgan posilkalar soni — kutilgan o‘tkazma kuni shu kun (yakunlangan kun + 1); `orders` ga kiradi"
+          },
+          "notIncludedCollected": {
+            "type": "number",
+            "nullable": true,
+            "example": 582000,
+            "description": "O‘tkazmaga kirmagan (Elchi hali xabar bermagan) yetkazilgan posilkalar: Σ yig‘ilishi kerak (COD), so‘m; biror posilkada fakt bo‘lmasa null"
+          },
+          "notIncludedElchiFee": {
+            "type": "number",
+            "nullable": true,
+            "example": 80000,
+            "description": "O‘tkazmaga kirmagan (Elchi hali xabar bermagan) yetkazilgan posilkalar: Σ Elchi haqi (muhrlangan tarif), so‘m; fakt yetishmasa null"
+          },
+          "notIncludedExpected": {
+            "type": "number",
+            "example": 502000,
+            "description": "O‘tkazmaga kirmagan (Elchi hali xabar bermagan) yetkazilgan posilkalar: Σ kutilgan o‘tkazma, so‘m; `systemTotal` ga kiradi (systemTotal − notIncludedExpected = o‘tkazmadagi posilkalar tizim hisobi)"
           },
           "partialCount": {
             "type": "number",
@@ -32044,12 +32084,12 @@
           "partialRemaining": {
             "type": "number",
             "example": 0,
-            "description": "Ochiq qisman qoldig‘i + o‘tkazmaga kirmagan yetkazilgan posilkalar kutilgani, so‘m (≥ 0)"
+            "description": "Ochiq qisman qoldig‘i + o‘tkazmaga kirmagan yetkazilgan posilkalar kutilgani, so‘m (≥ 0); qaytarilgan buyurtma kirmaydi"
           },
           "lateCount": {
             "type": "number",
             "example": 0,
-            "description": "Kechikkan posilkalar: yetkazilganiga 2 kundan oshgan (Toshkent kalendar kuni), puli to‘liq kelmagan — ochiq qisman yoki kutilmoqda; farq (MISMATCH), hal qilingan va rad etilgan kirmaydi [taklif]"
+            "description": "Kechikkan posilkalar: yetkazilganiga 2 kundan oshgan (Toshkent kalendar kuni), puli to‘liq kelmagan — ochiq qisman yoki kutilmoqda; farq (MISMATCH), hal qilingan, rad etilgan va qaytarilgan kirmaydi [taklif]"
           },
           "lateAmount": {
             "type": "number",
@@ -32080,6 +32120,10 @@
           "systemCollected",
           "systemElchiFee",
           "systemRefusalFee",
+          "notIncludedCount",
+          "notIncludedCollected",
+          "notIncludedElchiFee",
+          "notIncludedExpected",
           "partialCount",
           "partialRemaining",
           "lateCount",

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Logger,
   ServiceUnavailableException,
   StreamableFile,
@@ -9,6 +10,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { NEVER, of, throwError } from 'rxjs';
 import {
+  AllExceptionsFilter,
   AwaitingItemsQueryDto,
   ELCHI_CHECK_RPC,
   ElchiCheckReason,
@@ -19,7 +21,10 @@ import {
   RemittanceExportQueryDto,
   Role,
 } from '@app/common';
-import { AdminReconciliationController } from './admin-reconciliation.controller';
+import {
+  AdminReconciliationController,
+  RECONCILIATION_TIMEOUT_MESSAGE,
+} from './admin-reconciliation.controller';
 
 /** BE-46 TC3: Elchi bilan avtomatik tekshiruv — gateway yo‘llari moliyaga uzatadi va amallarni auditga yozadi. */
 describe('AdminReconciliationController — Elchi tekshiruvi (BE-46)', () => {
@@ -616,5 +621,166 @@ describe('AdminReconciliationController — kutilayotgan kunlar, kechikkanlar, y
       [{ cmd: IDENTITY_USER_NAMES }, { ids: ['17'] }],
       [{ cmd: IDENTITY_USER_NAMES }, { ids: ['99'] }],
     ]);
+  });
+});
+
+/**
+ * FE-19 review (F4): moliya sverka o‘qishi muddatdan oshsa (503, errorCode RECONCILIATION_TIMEOUT) — `sendRpc` 5xx
+ * matnini «Ichki xato» ga almashtiradi; gateway foydalanuvchiga «davrni qisqartiring» deydi. PDF bandligi — 409, matni
+ * o‘zgarishsiz o‘tadi. Yakuniy HTTP javob gateway’ning global filtri (AllExceptionsFilter) orqali tekshiriladi.
+ */
+describe('AdminReconciliationController — moliya muddati tugashi (503) va eksport bandligi (409) (FE-19 review, F4)', () => {
+  const financeSend = jest.fn();
+  const identitySend = jest.fn(() => of(undefined));
+  const controller = new AdminReconciliationController(
+    { send: financeSend } as never,
+    { send: identitySend } as never,
+  );
+  const user = { sub: '6', role: Role.FINANCE } as never;
+  const panel = { headers: { 'x-requested-with': 'XMLHttpRequest' } } as never;
+  const pdf = {
+    format: RemittanceExportFormat.PDF,
+    parts: [RemittanceExportPart.ITEMS, RemittanceExportPart.TOTALS],
+  };
+  const response = () => ({ setHeader: jest.fn() });
+  /** Moliyadagi RpcHttpExceptionFilter `readTimeoutError()` ni shunday yuboradi. */
+  const financeTimeout = () =>
+    throwError(() => ({
+      statusCode: 503,
+      message:
+        'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib, qayta urinib ko‘ring',
+      errorCode: 'RECONCILIATION_TIMEOUT',
+    }));
+  const BUSY =
+    'Eksport band — boshqa PDF tayyorlanmoqda, birozdan so‘ng urinib ko‘ring';
+  let logged: jest.SpyInstance;
+
+  /** Gateway’ning global filtri bergan HTTP status va tana. */
+  const http = (error: unknown) => {
+    const json = jest.fn((body: unknown) => body);
+    const status = jest.fn((code: number) => ({ json, code }));
+    new AllExceptionsFilter().catch(error, {
+      switchToHttp: () => ({
+        getResponse: () => ({ status, setHeader: jest.fn() }),
+        getRequest: () => ({ method: 'GET', url: '/api/v1/admin/finance' }),
+      }),
+    } as never);
+    return { status: status.mock.calls[0][0], body: json.mock.calls[0][0] };
+  };
+
+  beforeEach(() => {
+    financeSend.mockReset();
+    identitySend.mockClear();
+    logged = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+  });
+  afterEach(() => logged.mockRestore());
+
+  it('days, items, awaiting, awaiting/items, late, eksport: muddat tugadi → 503 «davrni qisqartiring», errorCode RECONCILIATION_TIMEOUT; eksportda audit yo‘q', async () => {
+    const res = response();
+    const routes: Array<[string, () => Promise<unknown>]> = [
+      ['days', () => controller.days({ from: '2026-01-17', to: '2027-01-16' })],
+      ['items', () => controller.items({ day: '2027-01-14' })],
+      [
+        'awaiting',
+        () => controller.awaiting({ from: '2026-01-17', to: '2027-01-16' }),
+      ],
+      ['awaiting/items', () => controller.awaitingItems({ day: '2027-01-15' })],
+      ['late', () => controller.late()],
+      [
+        'export',
+        () =>
+          controller.exportDay(
+            '2027-01-13',
+            pdf,
+            user,
+            '203.0.113.7',
+            panel,
+            res as never,
+          ),
+      ],
+    ];
+    for (const [route, call] of routes) {
+      financeSend.mockReturnValueOnce(financeTimeout());
+      const error = await call().catch((e: unknown) => e);
+      expect({ route, error }).toEqual({
+        route,
+        error: expect.any(ServiceUnavailableException),
+      });
+      expect({ route, ...http(error) }).toEqual({
+        route,
+        status: 503,
+        body: {
+          statusCode: 503,
+          message: RECONCILIATION_TIMEOUT_MESSAGE,
+          errorCode: 'RECONCILIATION_TIMEOUT',
+        },
+      });
+    }
+    expect(financeSend).toHaveBeenCalledTimes(routes.length);
+    expect(identitySend).not.toHaveBeenCalled();
+    expect(res.setHeader).not.toHaveBeenCalled();
+  });
+
+  it('boshqa 5xx (kodsiz yoki boshqa kod) — avvalgidek umumiy «Ichki xato», matn almashtirilmaydi', async () => {
+    financeSend.mockReturnValueOnce(
+      throwError(() => ({
+        statusCode: 503,
+        message: 'Moliya ishlamayapti',
+        errorCode: 'INTERNAL_ERROR',
+      })),
+    );
+    const coded = (await controller
+      .late()
+      .catch((e: unknown) => e)) as HttpException;
+    expect(coded).not.toBeInstanceOf(ServiceUnavailableException);
+    expect(http(coded)).toEqual({
+      status: 503,
+      body: {
+        statusCode: 503,
+        message: 'Ichki xato. Birozdan so‘ng qayta urinib ko‘ring',
+        errorCode: 'INTERNAL_ERROR',
+      },
+    });
+    financeSend.mockReturnValueOnce(
+      throwError(() => ({
+        statusCode: 500,
+        message: 'relation "finance.order_fact" does not exist',
+      })),
+    );
+    const plain = (await controller
+      .days({ from: '2027-01-13', to: '2027-01-16' })
+      .catch((e: unknown) => e)) as HttpException;
+    expect(plain.getStatus()).toBe(500);
+    expect(plain.getResponse()).toBe(
+      'Ichki xato. Birozdan so‘ng qayta urinib ko‘ring',
+    );
+  });
+
+  it('PDF band — 409 o‘z matni bilan (errorCode CONFLICT), audit va fayl yo‘q, xato sifatida log’ga yozilmaydi', async () => {
+    financeSend.mockReturnValueOnce(
+      throwError(() => ({
+        statusCode: 409,
+        message: BUSY,
+        errorCode: 'CONFLICT',
+      })),
+    );
+    const res = response();
+    const error = await controller
+      .exportDay('2027-01-13', pdf, user, '203.0.113.7', panel, res as never)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HttpException);
+    expect(http(error)).toEqual({
+      status: 409,
+      body: { statusCode: 409, message: BUSY, errorCode: 'CONFLICT' },
+    });
+    expect(financeSend).toHaveBeenCalledWith(
+      { cmd: FINANCE_RECONCILIATION_RPC.EXPORT },
+      { day: '2027-01-13', format: 'pdf', parts: ['items', 'totals'] },
+    );
+    expect(identitySend).not.toHaveBeenCalled();
+    expect(res.setHeader).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalled();
   });
 });

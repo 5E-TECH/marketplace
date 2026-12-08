@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   Inject,
   Ip,
@@ -42,6 +43,7 @@ import {
   ElchiCheckItemsQueryDto,
   ElchiCheckQueryDto,
   ElchiCheckRunDto,
+  ErrorCode,
   FINANCE_RECONCILIATION_RPC,
   JwtUser,
   LateSummaryDto,
@@ -76,6 +78,31 @@ function fromApiClient(req: Request): boolean {
   );
 }
 
+/** FE-19 review (F4): sverka o‘qishi moliyada umumiy muddatdan (8 s) oshganda foydalanuvchiga ko‘rinadigan matn. */
+export const RECONCILIATION_TIMEOUT_MESSAGE =
+  'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib qayta urinib ko‘ring';
+
+/** Swagger: sverka o‘qish yo‘llaridagi 503 (F4). */
+const TIMEOUT_RESPONSE = {
+  description:
+    'errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring',
+};
+
+/**
+ * F4: moliya o‘qish muddati tugagani (503, `errorCode` RECONCILIATION_TIMEOUT). `sendRpc` 5xx matnini «Ichki xato»
+ * ga almashtiradi, lekin `errorCode` ni saqlaydi — shu bo‘yicha aniqlanadi.
+ */
+function isReconciliationTimeout(error: unknown): boolean {
+  if (!(error instanceof HttpException)) return false;
+  const response = error.getResponse();
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    (response as { errorCode?: unknown }).errorCode ===
+      ErrorCode.RECONCILIATION_TIMEOUT
+  );
+}
+
 /**
  * BE-46 (FE-19, ELC-4, DZ-07 «Elchi sverkasi»): kunlar, posilkalar va farqni izoh bilan yopish.
  * Ko‘rish — FINANCE, ADMIN, SUPERADMIN; yopish — FINANCE va SUPERADMIN [taklif]. Yopish audit jurnaliga yoziladi
@@ -101,18 +128,34 @@ export class AdminReconciliationController {
   /** FE-19 §2 (R9): farqni yopgan xodim ismi — identity (1,5 s, javob bo‘lmasa null). */
   private readonly names: UserNamesClient;
 
+  /**
+   * F4: sverka o‘qishi (kunlar, posilkalar, kutilayotganlar, kechikkanlar, eksport) — moliya muddati tugasa 503
+   * foydalanuvchiga tushunarli matn bilan (`errorCode` RECONCILIATION_TIMEOUT qoladi); boshqa xatolar o‘zgarishsiz
+   * (eksport bandligi — 409 o‘z matni bilan).
+   */
+  private read<T>(cmd: string, data: unknown): Promise<T> {
+    return sendRpc<T>(this.finance, { cmd }, data).catch((error: unknown) => {
+      if (isReconciliationTimeout(error))
+        throw new ServiceUnavailableException({
+          message: RECONCILIATION_TIMEOUT_MESSAGE,
+          errorCode: ErrorCode.RECONCILIATION_TIMEOUT,
+        });
+      throw error;
+    });
+  }
+
   @Get('days')
   @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
   @ApiOperation({
     summary: 'Elchi o‘tkazmasi kunlari: holat va kun jami (yangisi birinchi)',
   })
   @ApiOkResponse({ type: [RemittanceDayDto] })
+  @ApiServiceUnavailableResponse(TIMEOUT_RESPONSE)
   days(@Query() query: RemittanceDaysQueryDto): Promise<RemittanceDayDto[]> {
-    return sendRpc(
-      this.finance,
-      { cmd: FINANCE_RECONCILIATION_RPC.DAYS },
-      { from: query.from, to: query.to },
-    );
+    return this.read(FINANCE_RECONCILIATION_RPC.DAYS, {
+      from: query.from,
+      to: query.to,
+    });
   }
 
   @Get('items')
@@ -125,12 +168,12 @@ export class AdminReconciliationController {
       'Yopilgan farqda `resolution.byName` — yopgan xodim ismi (identity; topilmasa yoki javob bo‘lmasa — null).',
   })
   @ApiOkResponse({ type: RemittanceItemPageDto })
+  @ApiServiceUnavailableResponse(TIMEOUT_RESPONSE)
   async items(
     @Query() query: RemittanceItemsQueryDto,
   ): Promise<RemittanceItemPageDto> {
-    const page = await sendRpc<RemittanceItemPageDto>(
-      this.finance,
-      { cmd: FINANCE_RECONCILIATION_RPC.ITEMS },
+    const page = await this.read<RemittanceItemPageDto>(
+      FINANCE_RECONCILIATION_RPC.ITEMS,
       { query },
     );
     return { ...page, items: await withResolverNames(this.names, page.items) };
@@ -151,12 +194,12 @@ export class AdminReconciliationController {
     description:
       '`from`/`to` YYYY-MM-DD emas, `from > to` yoki davr 366 kundan oshgan',
   })
+  @ApiServiceUnavailableResponse(TIMEOUT_RESPONSE)
   awaiting(@Query() query: RemittanceDaysQueryDto): Promise<AwaitingDayDto[]> {
-    return sendRpc(
-      this.finance,
-      { cmd: FINANCE_RECONCILIATION_RPC.AWAITING },
-      { from: query.from, to: query.to },
-    );
+    return this.read(FINANCE_RECONCILIATION_RPC.AWAITING, {
+      from: query.from,
+      to: query.to,
+    });
   }
 
   @Get('awaiting/items')
@@ -172,14 +215,11 @@ export class AdminReconciliationController {
   @ApiBadRequestResponse({
     description: '`day` YYYY-MM-DD emas yoki sahifa juda katta',
   })
+  @ApiServiceUnavailableResponse(TIMEOUT_RESPONSE)
   awaitingItems(
     @Query() query: AwaitingItemsQueryDto,
   ): Promise<RemittanceItemPageDto> {
-    return sendRpc(
-      this.finance,
-      { cmd: FINANCE_RECONCILIATION_RPC.AWAITING_ITEMS },
-      { query },
-    );
+    return this.read(FINANCE_RECONCILIATION_RPC.AWAITING_ITEMS, { query });
   }
 
   @Get('late')
@@ -192,8 +232,9 @@ export class AdminReconciliationController {
       'Farq (MISMATCH), hal qilingan, mos va rad etilgan — kechikkan emas. Sana chegarasi yo‘q. Doim 200 (`count` 0 bo‘lsa ham).',
   })
   @ApiOkResponse({ type: LateSummaryDto })
+  @ApiServiceUnavailableResponse(TIMEOUT_RESPONSE)
   late(): Promise<LateSummaryDto> {
-    return sendRpc(this.finance, { cmd: FINANCE_RECONCILIATION_RPC.LATE }, {});
+    return this.read(FINANCE_RECONCILIATION_RPC.LATE, {});
   }
 
   @Get('days/:day/export')
@@ -230,9 +271,13 @@ export class AdminReconciliationController {
     description:
       'Cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q',
   })
+  @ApiConflictResponse({
+    description:
+      'Eksport band — boshqa PDF tayyorlanmoqda (bir vaqtda bitta), birozdan so‘ng qayta urinish',
+  })
   @ApiServiceUnavailableResponse({
     description:
-      'Audit yozilmadi yoki boshqa PDF tayyorlanmoqda — birozdan so‘ng qayta urinish',
+      'Audit yozilmadi (fayl berilmaydi) yoki errorCode RECONCILIATION_TIMEOUT — kun o‘qilishi va fayl tayyorlanishi muddatdan oshdi; birozdan so‘ng qayta urinish',
   })
   async exportDay(
     @Param('day') day: string,
@@ -246,10 +291,9 @@ export class AdminReconciliationController {
       throw new ForbiddenException(
         'Eksport faqat panel orqali: X-Requested-With sarlavhasi kerak',
       );
-    // Moliya 4xx qaytarsa (kun, format, chegara) — fayl ham, audit ham yo‘q.
-    const file = await sendRpc<RemittanceExportFile>(
-      this.finance,
-      { cmd: FINANCE_RECONCILIATION_RPC.EXPORT },
+    // Moliya xato qaytarsa (kun, format, chegara — 400; PDF band — 409; muddat — 503) — fayl ham, audit ham yo‘q.
+    const file = await this.read<RemittanceExportFile>(
+      FINANCE_RECONCILIATION_RPC.EXPORT,
       { day, format: query.format, parts: query.parts },
     );
     try {

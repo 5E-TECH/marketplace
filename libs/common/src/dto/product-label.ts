@@ -10,9 +10,12 @@ export function productLabel(
   name: string | null | undefined,
   lines: number,
 ): string | null {
+  // 255 — UTF-16 kod birligi: kesish emoji (surrogat juft) o‘rtasiga tushsa, yolg‘iz yuqori yarmi tashlanadi —
+  // aks holda pg uni U+FFFD qilib yozadi (`order_fact`, `elchi_check_item`), keyin bo‘shliq ham kesiladi
   const first = String(name ?? '')
     .trim()
     .slice(0, FIRST_NAME_MAX)
+    .replace(/[\uD800-\uDBFF]$/, '')
     .trim();
   if (!first) return null;
   // SQL COUNT satr bo‘lib kelishi mumkin ('2') — son qilib olinadi; noto‘g‘ri qiymatda « +N» qo‘shilmaydi
