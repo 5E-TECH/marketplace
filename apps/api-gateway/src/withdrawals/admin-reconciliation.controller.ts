@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
-  HttpException,
   HttpStatus,
   Inject,
   Ip,
@@ -43,7 +42,6 @@ import {
   ElchiCheckItemsQueryDto,
   ElchiCheckQueryDto,
   ElchiCheckRunDto,
-  ErrorCode,
   FINANCE_RECONCILIATION_RPC,
   JwtUser,
   LateSummaryDto,
@@ -64,6 +62,11 @@ import {
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { labelPdf } from '../orders/label-pdf';
 import { withResolverName, withResolverNames } from './resolver-names';
+import {
+  onReconciliationTimeout,
+  RECONCILIATION_TIMEOUT_MESSAGE,
+  RECONCILIATION_TIMEOUT_RETRY_MESSAGE,
+} from './reconciliation-timeout';
 
 /**
  * Cookie bilan kelgan GET ni boshqa sayt ham (`<img>`, havola) yubora oladi — global guard GET da CSRF sarlavhasini
@@ -78,30 +81,11 @@ function fromApiClient(req: Request): boolean {
   );
 }
 
-/** FE-19 review (F4): sverka o‘qishi moliyada umumiy muddatdan (8 s) oshganda foydalanuvchiga ko‘rinadigan matn. */
-export const RECONCILIATION_TIMEOUT_MESSAGE =
-  'Sverka so‘rovi juda uzoq davom etdi — davrni qisqartirib qayta urinib ko‘ring';
-
 /** Swagger: sverka o‘qish yo‘llaridagi 503 (F4). */
 const TIMEOUT_RESPONSE = {
   description:
-    'errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring',
+    'errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib (kunlar ro‘yxatida) yoki birozdan so‘ng qayta urinib ko‘ring',
 };
-
-/**
- * F4: moliya o‘qish muddati tugagani (503, `errorCode` RECONCILIATION_TIMEOUT). `sendRpc` 5xx matnini «Ichki xato»
- * ga almashtiradi, lekin `errorCode` ni saqlaydi — shu bo‘yicha aniqlanadi.
- */
-function isReconciliationTimeout(error: unknown): boolean {
-  if (!(error instanceof HttpException)) return false;
-  const response = error.getResponse();
-  return (
-    typeof response === 'object' &&
-    response !== null &&
-    (response as { errorCode?: unknown }).errorCode ===
-      ErrorCode.RECONCILIATION_TIMEOUT
-  );
-}
 
 /**
  * BE-46 (FE-19, ELC-4, DZ-07 «Elchi sverkasi»): kunlar, posilkalar va farqni izoh bilan yopish.
@@ -131,17 +115,17 @@ export class AdminReconciliationController {
   /**
    * F4: sverka o‘qishi (kunlar, posilkalar, kutilayotganlar, kechikkanlar, eksport) — moliya muddati tugasa 503
    * foydalanuvchiga tushunarli matn bilan (`errorCode` RECONCILIATION_TIMEOUT qoladi); boshqa xatolar o‘zgarishsiz
-   * (eksport bandligi — 409 o‘z matni bilan).
+   * (eksport bandligi — 409 o‘z matni bilan). Davr bo‘yicha yo‘llarda «davrni qisqartiring», qolganida «birozdan
+   * so‘ng qayta urinib ko‘ring» (qisqartiradigan davr yo‘q).
    */
-  private read<T>(cmd: string, data: unknown): Promise<T> {
-    return sendRpc<T>(this.finance, { cmd }, data).catch((error: unknown) => {
-      if (isReconciliationTimeout(error))
-        throw new ServiceUnavailableException({
-          message: RECONCILIATION_TIMEOUT_MESSAGE,
-          errorCode: ErrorCode.RECONCILIATION_TIMEOUT,
-        });
-      throw error;
-    });
+  private read<T>(
+    cmd: string,
+    data: unknown,
+    message = RECONCILIATION_TIMEOUT_RETRY_MESSAGE,
+  ): Promise<T> {
+    return sendRpc<T>(this.finance, { cmd }, data).catch(
+      onReconciliationTimeout(message),
+    );
   }
 
   @Get('days')
@@ -152,10 +136,11 @@ export class AdminReconciliationController {
   @ApiOkResponse({ type: [RemittanceDayDto] })
   @ApiServiceUnavailableResponse(TIMEOUT_RESPONSE)
   days(@Query() query: RemittanceDaysQueryDto): Promise<RemittanceDayDto[]> {
-    return this.read(FINANCE_RECONCILIATION_RPC.DAYS, {
-      from: query.from,
-      to: query.to,
-    });
+    return this.read(
+      FINANCE_RECONCILIATION_RPC.DAYS,
+      { from: query.from, to: query.to },
+      RECONCILIATION_TIMEOUT_MESSAGE,
+    );
   }
 
   @Get('items')
@@ -196,10 +181,11 @@ export class AdminReconciliationController {
   })
   @ApiServiceUnavailableResponse(TIMEOUT_RESPONSE)
   awaiting(@Query() query: RemittanceDaysQueryDto): Promise<AwaitingDayDto[]> {
-    return this.read(FINANCE_RECONCILIATION_RPC.AWAITING, {
-      from: query.from,
-      to: query.to,
-    });
+    return this.read(
+      FINANCE_RECONCILIATION_RPC.AWAITING,
+      { from: query.from, to: query.to },
+      RECONCILIATION_TIMEOUT_MESSAGE,
+    );
   }
 
   @Get('awaiting/items')

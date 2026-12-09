@@ -42,8 +42,10 @@ export const EXPORT_MAX_ROWS: Readonly<Record<RemittanceExportFormat, number>> =
 /**
  * G5 (FE-19 review 2): eksportning o‘qish muddati (kun turi, kun jami, qatorlar; `remittances.read`). Taxtadagi
  * 8 s dan kichik — gateway 10 s ichida (`RPC_TIMEOUT_MS`) ism so‘rovi (≤ 1,5 s) va fayl yozishga vaqt qolsin.
+ * O‘qish (6 s) + ism so‘rovi (1,5 s) = 7,5 s < `EXPORT_RENDER_DEADLINE_MS`: har qadam o‘z muddatida bo‘lsa, eksport
+ * yozishdan oldingi tekshiruvda yiqilmaydi (FE-19 tekshiruvi; katta hajmda qatorlar o‘qishi < 0,1 s).
  */
-export const EXPORT_READ_BUDGET_MS = 7_000;
+export const EXPORT_READ_BUDGET_MS = 6_000;
 /**
  * F3, G5: so‘rov boshidan shuncha ms o‘tgan bo‘lsa fayl yozish boshlanmaydi — 503 (o‘qish muddati xatosi). Gateway
  * 10 s da javob bermay qo‘yadi: undan keyin tayyorlangan faylni hech kim olmaydi, PDF semafori esa band turardi;
@@ -236,7 +238,10 @@ const maskPhones = (text: string) => text.replace(PHONE_LIKE, '***');
  * ochib qo‘ymaydi.
  */
 export function pdfText(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
+  // `\s` U+0085 (NEL) ni qamramaydi, pdfkit esa uni (va boshqa C0/C1 boshqaruv belgilarini) qator ko‘chishi deb
+  // biladi — FE-19 tekshiruvi: NEL li izoh PDF ni minglab betga yoyardi. Hammasi bitta probel.
+  // eslint-disable-next-line no-control-regex
+  const flat = text.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
   if (flat.length <= max) return flat;
   return `${flat
     .slice(0, max - 1)

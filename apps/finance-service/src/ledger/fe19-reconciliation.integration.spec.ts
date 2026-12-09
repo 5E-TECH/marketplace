@@ -50,6 +50,7 @@ import {
 import {
   lateCandidatesSql,
   lateSql,
+  MIN_DAY,
   ReadQuery,
   readTimeoutError,
   readWithTimeout,
@@ -1447,11 +1448,12 @@ describePostgres(
         ).rejects.toBeInstanceOf(BadRequestException);
       });
 
-      it('G6: 2000-yildan oldingi kun (0000-01-01 ham) — 400 «YYYY-MM-DD sana kerak», bazaga bormaydi; 2000-01-01 — o‘tadi', async () => {
+      it('G6: 2000-yildan oldingi kun (0000-01-01 ham) — 400 «2000-01-01 dan oldingi sana qabul qilinmaydi», bazaga bormaydi; 2000-01-01 — o‘tadi', async () => {
         // avval 0000-01-01 validDay dan o‘tib, PostgreSQL da 22008 bo‘lardi — gateway’da 500 «Ichki xato»
+        expect(MIN_DAY).toBe('2000-01-01');
         const bad = (field: string) => ({
           status: 400,
-          message: `${field}: YYYY-MM-DD sana kerak`,
+          message: `${field}: 2000-01-01 dan oldingi sana qabul qilinmaydi`,
         });
         const tx = jest.spyOn(ds, 'transaction');
         for (const day of ['0000-01-01', '1999-12-31']) {
@@ -2135,13 +2137,13 @@ describePostgres(
             );
         });
 
-        it('G6: 0000-01-01 (va 2000-yildan oldingi kun) — 400 «YYYY-MM-DD sana kerak»; PDF semafori olinmaydi, bazaga bormaydi', async () => {
+        it('G6: 0000-01-01 (va 2000-yildan oldingi kun) — 400 «2000-01-01 dan oldingi sana qabul qilinmaydi»; PDF semafori olinmaydi, bazaga bormaydi', async () => {
           const tx = jest.spyOn(ds, 'transaction');
           for (const day of ['0000-01-01', '1999-12-31'])
             for (const format of ['pdf', 'csv'])
               await expect(run(day, format)).rejects.toMatchObject({
                 status: 400,
-                message: 'day: YYYY-MM-DD sana kerak',
+                message: 'day: 2000-01-01 dan oldingi sana qabul qilinmaydi',
               });
           expect(tx).not.toHaveBeenCalled();
           await expect(run('2027-01-14', 'pdf')).resolves.toMatchObject({
@@ -2489,19 +2491,23 @@ describePostgres(
           expect(EXPORT_RENDER_DEADLINE_MS).toBe(8_000);
         });
 
-        it('G5: eksport o‘qishi kichikroq muddat bilan (7 s) — fayl yozishga vaqt qoladi; taxta o‘qishlari 8 s da qoladi', async () => {
-          expect(EXPORT_READ_BUDGET_MS).toBe(7_000);
+        it('G5: eksport o‘qishi kichikroq muddat bilan (6 s) — o‘qish + ism so‘rovi (1,5 s) yozishdan oldingi 8 s tekshiruvidan oshmaydi; taxta o‘qishlari 8 s da qoladi', async () => {
+          expect(EXPORT_READ_BUDGET_MS).toBe(6_000);
+          // FE-19 tekshiruvi: har qadam o‘z muddatida bo‘lsa eksport 503 bilan yiqilmasin (ism so‘rovi — 1,5 s)
+          expect(EXPORT_READ_BUDGET_MS + 1_500).toBeLessThan(
+            EXPORT_RENDER_DEADLINE_MS,
+          );
           const read = jest.spyOn(remittances, 'read');
           await run('2027-01-13', 'csv');
           expect(read).toHaveBeenCalledTimes(1);
           expect((read.mock.calls[0] as unknown[])[1]).toEqual({
-            budgetMs: 7_000,
+            budgetMs: 6_000,
           });
-          // o‘qish boshida 0, keyin 6 960: eksportga 40 ms qoldi (< 50) — statement yuborilmaydi, 503
+          // o‘qish boshida 0, keyin 5 960: eksportga 40 ms qoldi (< 50) — statement yuborilmaydi, 503
           let calls = 0;
           const tick = jest
             .spyOn(RemittanceService.prototype as never, 'clockMs' as never)
-            .mockImplementation((() => (++calls === 1 ? 0 : 6_960)) as never);
+            .mockImplementation((() => (++calls === 1 ? 0 : 5_960)) as never);
           const rows = jest.spyOn(
             RemittanceExportService.prototype as never,
             'rowsOf' as never,
@@ -2514,7 +2520,7 @@ describePostgres(
           });
           expect(calls).toBe(2); // muddat hisobi va birinchi statement (yuborilmadi)
           expect(rows).not.toHaveBeenCalled();
-          // o‘sha soat bilan taxta o‘qishi (8 s) o‘tadi — 1 040 ms qoladi
+          // o‘sha soat bilan taxta o‘qishi (8 s) o‘tadi — 2 040 ms qoladi
           calls = 0;
           expect(
             (await remittances.days({ from: '2027-01-13', to: '2027-01-13' }))
@@ -2570,6 +2576,10 @@ describePostgres(
             `${'a'.repeat(298)}…`,
           );
           expect(pdfText('  qisqa\n\tizoh  ', 300)).toBe('qisqa izoh');
+          // FE-19 tekshiruvi: `\s` qamramaydigan qator ko‘chishlari — NEL (U+0085) va boshqa C0/C1 belgilari ham
+          expect(
+            pdfText('a\u0085b\u2028c\u000bd\u001ce\u009ff\u0000g', 300),
+          ).toBe('a b c d e f g');
           // CSV — izoh to‘liq (telefon yashirilgan), qo‘shtirnoqda
           const csv = text(await run('2027-01-14', 'csv', 'diffs'));
           expect(csv).toContain(

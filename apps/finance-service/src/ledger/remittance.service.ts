@@ -53,10 +53,13 @@ export function validDay(value: unknown, field: string): string {
   if (
     !DAY.test(s) ||
     Number.isNaN(d.getTime()) ||
-    d.toISOString().slice(0, 10) !== s ||
-    s < MIN_DAY
+    d.toISOString().slice(0, 10) !== s
   )
     throw new BadRequestException(`${field}: YYYY-MM-DD sana kerak`);
+  if (s < MIN_DAY)
+    throw new BadRequestException(
+      `${field}: ${MIN_DAY} dan oldingi sana qabul qilinmaydi`,
+    );
   return s;
 }
 

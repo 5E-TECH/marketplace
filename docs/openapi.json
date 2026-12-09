@@ -12780,7 +12780,7 @@
             }
           },
           "503": {
-            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib (kunlar ro‘yxatida) yoki birozdan so‘ng qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -12867,7 +12867,7 @@
             }
           },
           "503": {
-            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib (kunlar ro‘yxatida) yoki birozdan so‘ng qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -12925,7 +12925,7 @@
             "description": "`from`/`to` YYYY-MM-DD emas, `from > to` yoki davr 366 kundan oshgan"
           },
           "503": {
-            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib (kunlar ro‘yxatida) yoki birozdan so‘ng qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -12998,7 +12998,7 @@
             "description": "`day` YYYY-MM-DD emas yoki sahifa juda katta"
           },
           "503": {
-            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib (kunlar ro‘yxatida) yoki birozdan so‘ng qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -13029,7 +13029,7 @@
             }
           },
           "503": {
-            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib (kunlar ro‘yxatida) yoki birozdan so‘ng qayta urinib ko‘ring"
           }
         },
         "security": [
@@ -16805,6 +16805,9 @@
           },
           "403": {
             "description": "ADMIN va SUPERADMIN dan boshqa rol"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — moliya qismi muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
           }
         },
         "security": [

@@ -39,10 +39,11 @@ import {
   RATE_LIMIT_MESSAGE,
 } from '../rate-limit/gateway-throttler.module';
 import { RateLimitModule } from '../rate-limit/rate-limit.module';
+import { AdminReconciliationController } from './admin-reconciliation.controller';
 import {
-  AdminReconciliationController,
   RECONCILIATION_TIMEOUT_MESSAGE,
-} from './admin-reconciliation.controller';
+  RECONCILIATION_TIMEOUT_RETRY_MESSAGE,
+} from './reconciliation-timeout';
 
 /** BE-46 TC3: Elchi bilan avtomatik tekshiruv — gateway yo‘llari moliyaga uzatadi va amallarni auditga yozadi. */
 describe('AdminReconciliationController — Elchi tekshiruvi (BE-46)', () => {
@@ -817,19 +818,32 @@ describe('AdminReconciliationController — moliya muddati tugashi (503) va eksp
   });
   afterEach(() => logged.mockRestore());
 
-  it('days, items, awaiting, awaiting/items, late, eksport: muddat tugadi → 503 «davrni qisqartiring», errorCode RECONCILIATION_TIMEOUT; eksportda audit yo‘q', async () => {
+  it('muddat tugadi → 503, errorCode RECONCILIATION_TIMEOUT: davr yo‘llarida (days, awaiting) «davrni qisqartiring», qolganida (items, awaiting/items, late, eksport) «birozdan so‘ng qayta urinib ko‘ring»; eksportda audit yo‘q', async () => {
     const res = response();
-    const routes: Array<[string, () => Promise<unknown>]> = [
-      ['days', () => controller.days({ from: '2026-01-17', to: '2027-01-16' })],
-      ['items', () => controller.items({ day: '2027-01-14' })],
+    const range = RECONCILIATION_TIMEOUT_MESSAGE;
+    const retry = RECONCILIATION_TIMEOUT_RETRY_MESSAGE;
+    const routes: Array<[string, string, () => Promise<unknown>]> = [
+      [
+        'days',
+        range,
+        () => controller.days({ from: '2026-01-17', to: '2027-01-16' }),
+      ],
+      ['items', retry, () => controller.items({ day: '2027-01-14' })],
+      ['items search', retry, () => controller.items({ search: 'L-1284' })],
       [
         'awaiting',
+        range,
         () => controller.awaiting({ from: '2026-01-17', to: '2027-01-16' }),
       ],
-      ['awaiting/items', () => controller.awaitingItems({ day: '2027-01-15' })],
-      ['late', () => controller.late()],
+      [
+        'awaiting/items',
+        retry,
+        () => controller.awaitingItems({ day: '2027-01-15' }),
+      ],
+      ['late', retry, () => controller.late()],
       [
         'export',
+        retry,
         () =>
           controller.exportDay(
             '2027-01-13',
@@ -841,7 +855,7 @@ describe('AdminReconciliationController — moliya muddati tugashi (503) va eksp
           ),
       ],
     ];
-    for (const [route, call] of routes) {
+    for (const [route, message, call] of routes) {
       financeSend.mockReturnValueOnce(financeTimeout());
       const error = await call().catch((e: unknown) => e);
       expect({ route, error }).toEqual({
@@ -853,7 +867,7 @@ describe('AdminReconciliationController — moliya muddati tugashi (503) va eksp
         status: 503,
         body: {
           statusCode: 503,
-          message: RECONCILIATION_TIMEOUT_MESSAGE,
+          message,
           errorCode: 'RECONCILIATION_TIMEOUT',
         },
       });
