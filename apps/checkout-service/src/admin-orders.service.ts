@@ -13,6 +13,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource, QueryFailedError } from 'typeorm';
 import {
+  csvCell,
   ELCHI_CHECK_RPC,
   ELCHI_STATUS_ALIASES,
   ElchiRefreshDto,
@@ -119,12 +120,6 @@ const CSV_HEADER: Record<OrderExportColumn, string[]> = {
     'Platforma xizmati',
   ],
   [OrderExportColumn.SUBS]: ['Sub'],
-};
-
-/** CSV katagi: formula bo‘lib ochilmasin; «;», qo‘shtirnoq va qator ko‘chishi qo‘shtirnoqda. */
-export const csvCell = (value: string): string => {
-  const v = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[;"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 };
 
 const lastAt = (dates: Date[]): string | null =>

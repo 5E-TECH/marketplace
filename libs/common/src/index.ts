@@ -80,6 +80,8 @@ export * from './dto/settlement-response.dto';
 // BE-25 (FE-25): optoviklar «Diqqat talab qiladi» va aktlar ro‘yxati
 export * from './dto/wholesaler-attention.dto';
 export * from './dto/finance-reconciliation.dto';
+// BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
+export * from './dto/product-label';
 export * from './dto/elchi-check.dto';
 export * from './dto/user-names.dto';
 
@@ -145,6 +147,8 @@ export * from './dto/warehouse-inbound.dto';
 export * from './dto/inbound-dispute.dto';
 export * from './dto/admin-inbound-dispute.dto';
 export * from './files/document-signature';
+// CSV katagi (formula in’yeksiyasidan himoya) — eksportlar bir qoida bilan
+export * from './files/csv';
 // BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — partiyalar, brak, brak akti
 export * from './dto/wholesaler-stock.dto';
 // BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi

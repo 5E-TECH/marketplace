@@ -79,6 +79,7 @@ interface ItemRow {
   order_id: string;
   order_number: string;
   shipment_id: string;
+  product_name: string | null;
   state: 'DIFF' | 'FAILED' | 'MATCHED';
   reasons: ElchiCheckReason[];
   order_status: LeadOrderStatus;
@@ -132,6 +133,13 @@ const RUN_COLUMNS = `id::text, to_char(check_date, 'YYYY-MM-DD') AS check_date, 
   checked, matched, diff_count, resolved_count, failed, truncated, error, alerted_at`;
 const NOTHING: Recorded = { payment: null, refusalFee: null };
 const money = (v: string | null) => (v === null ? null : moneyFromDb(v));
+/** `elchi_check_item.product_name` ustuni (VARCHAR(300)): checkout’dagi xato butun tekshiruvni yiqitmasin. */
+const PRODUCT_NAME_MAX = 300;
+/** Posilka tavsifi (FE-19 §5) — imzoga kirmaydi: tovar nomi o‘zgarsa yopilgan farq qayta ochilmaydi. */
+const productNameOf = (parcel: ElchiCheckParcel): string | null =>
+  typeof parcel.productName === 'string' && parcel.productName
+    ? parcel.productName.slice(0, PRODUCT_NAME_MAX)
+    : null;
 /** TypeORM `UPDATE … RETURNING` natijasi `[qatorlar, soni]` — qatorlarni ajratadi (BE-21 `cod-daily-check` dagi kabi). */
 function returned<T>(result: unknown): T[] {
   const list = result as unknown[];
@@ -695,9 +703,9 @@ export class ElchiCheckService implements OnApplicationBootstrap {
              (run_id, order_id, order_number, shipment_id, state, reasons, order_status, elchi_status, cod_amount,
               elchi_collected, elchi_fee, elchi_market_paid, elchi_extra_cost, recorded_collected, recorded_fee,
               recorded_market_paid, recorded_refusal_fee, error, signature, resolution_comment, resolved_by,
-              resolved_at, resolution_carried)
+              resolved_at, resolution_carried, product_name)
            VALUES ($1, $2, $3, $4, $5, $6::text[], $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-                   $20, $21, $22, $23)`,
+                   $20, $21, $22, $23, $24)`,
           [
             runId,
             item.parcel.orderId,
@@ -722,6 +730,7 @@ export class ElchiCheckService implements OnApplicationBootstrap {
             carry?.by ?? null,
             carry?.at ?? null,
             Boolean(carry),
+            productNameOf(item.parcel),
           ],
         );
       }
@@ -844,6 +853,7 @@ export class ElchiCheckService implements OnApplicationBootstrap {
       orderId: row.order_id,
       orderNumber: row.order_number,
       shipmentId: row.shipment_id,
+      productName: row.product_name ?? null,
       state,
       reasons: row.reasons ?? [],
       orderStatus: row.order_status,

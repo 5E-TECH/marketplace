@@ -236,7 +236,13 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/finance/settlements/settings',
     'GET /admin/finance/ledger',
     'GET /admin/finance/reconciliation/days',
+    // FE-19 §6: kun eksporti (CSV/PDF) [taklif: TZ «eksport faqat admin»]
+    'GET /admin/finance/reconciliation/days/:day/export',
     'GET /admin/finance/reconciliation/items',
+    // FE-19 §3–4: kutilayotgan kunlar va kechikkanlar jami
+    'GET /admin/finance/reconciliation/awaiting',
+    'GET /admin/finance/reconciliation/awaiting/items',
+    'GET /admin/finance/reconciliation/late',
     // BE-46 TC3: Elchi bilan avtomatik tekshiruv (ega 2026-11-24 «Avtomatik so‘rov»)
     'GET /admin/finance/reconciliation/elchi-check',
     'GET /admin/finance/reconciliation/elchi-check/items',
@@ -260,6 +266,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'POST /admin/finance/withdrawals/:id/payout-result',
     'POST /admin/finance/withdrawals/:id/reject',
     'PUT /admin/finance/affiliates/:id/self-employed',
+    // FE-19 §7: sverkada Elchi tarifi bilan solishtirish — faqat o‘qish (yangi tarif — SUPERADMIN)
+    'GET /admin/pricing/elchi-tariffs',
     // BE-25 5-tur: JShShIR arizalari — ko‘rish ADMIN ham; raqam, hujjat va qaror — moliya
     'GET /admin/finance/self-employed',
     'GET /admin/finance/self-employed/:id',

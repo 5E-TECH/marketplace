@@ -2,6 +2,7 @@ import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import {
   CheckoutDeliveryDestination,
+  csvCell,
   LeadOrderStatus,
   LeadRejectReason,
   LeadSource,
@@ -22,7 +23,7 @@ import { OperatorStateSince1798416000000 } from './migrations/1798416000000-oper
 import { Telephony1798675200000 } from './migrations/1798675200000-telephony';
 import { LeadUpsell1799366400000 } from './migrations/1799366400000-lead-upsell';
 import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-bonus';
-import { csvCell, VariantReportService } from './variant-report.service';
+import { VariantReportService } from './variant-report.service';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 /** lead.integration.spec.ts dagi bilan bir xil: lead sxemasini DROP/CREATE qiladigan spec’lar ketma-ket. */

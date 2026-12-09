@@ -27,6 +27,7 @@ import {
   AffiliatePostbackEvent,
   AffiliatePostbackStatus,
   CatalogOfferSnapshot,
+  csvCell,
   FraudActionType,
   isLeadBigintId,
   LeadErrorCode,
@@ -77,7 +78,6 @@ import { PostbackService } from './postback.service';
 import { queuePositions } from './lead-supervisor.service';
 import { CallService } from './telephony/call.service';
 import { UserNamesClient } from './user-names.client';
-import { csvCell } from './variant-report.service';
 
 const DEFAULT_LIMIT = 20;
 const EXPORT_CHUNK = 1_000;

@@ -14,6 +14,7 @@ import { CreateSettlementResponse1796947200000 } from '../migrations/17969472000
 import { CreateSelfEmployed1798761600000 } from '../migrations/1798761600000-create-self-employed';
 import { CreatePayoutCard1799107200000 } from '../migrations/1799107200000-create-payout-card';
 import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
+import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
@@ -139,6 +140,7 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
         CreateSelfEmployed1798761600000,
         CreatePayoutCard1799107200000,
         CreateReturnPending1799193600000,
+        CreateOrderFact1799280000000,
       ],
       migrationsRun: true,
       synchronize: false,

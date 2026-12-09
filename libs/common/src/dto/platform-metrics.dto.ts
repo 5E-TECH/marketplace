@@ -157,7 +157,8 @@ export class PlatformFinanceMetricsRowDto {
   })
   platformShare: number;
   @ApiProperty({
-    description: 'Sverka farqi: hal qilinmagan, so‘m (Elchi − tizim)',
+    description:
+      'Sverka farqi: hal qilinmagan MISMATCH, so‘m (Elchi − tizim); qisman o‘tkazma (PARTIAL) kirmaydi — sverka kunining `openDiff` i bilan bir xil',
   })
   reconciliationDiff: number;
   @ApiProperty({

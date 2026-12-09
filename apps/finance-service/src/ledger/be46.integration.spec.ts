@@ -5,9 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Client } from 'pg';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import {
   LeadOrderStatus,
+  RemittanceItemFilter,
   RemittanceViewState,
   SettlementDisputeStatus,
 } from '@app/common';
@@ -22,12 +23,13 @@ import { CreateFeeHold1795824000000 } from '../migrations/1795824000000-create-f
 import { AddRemittanceResolution1796860800000 } from '../migrations/1796860800000-add-remittance-resolution';
 import { CreateSettlementResponse1796947200000 } from '../migrations/1796947200000-create-settlement-response';
 import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
+import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
 import { PlatformMetricsService } from './platform-metrics.service';
-import { RemittanceService } from './remittance.service';
+import { readTimeoutError, RemittanceService } from './remittance.service';
 import { SettlementResponseService } from './settlement-response.service';
 
 const url = process.env.FINANCE_TEST_DATABASE_URL;
@@ -150,6 +152,7 @@ describePostgres(
           AddRemittanceResolution1796860800000,
           CreateSettlementResponse1796947200000,
           CreateReturnPending1799193600000,
+          CreateOrderFact1799280000000,
         ],
         migrationsRun: true,
         synchronize: false,
@@ -177,7 +180,7 @@ describePostgres(
       finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request,
       finance.affiliate_payout_profile, finance.ledger_entry, finance.journal, finance.remittance_item,
       finance.elchi_remittance, finance.balance_check, finance.processed_event, finance.event_failure,
-      finance.fee_hold`);
+      finance.fee_hold, finance.order_fact`);
       await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);
       await ds.query(
         `UPDATE finance.account SET hold_balance = 0, available_balance = 0`,
@@ -206,7 +209,8 @@ describePostgres(
         refused = await refuse('2027-01-12T10:10:00.000Z');
         await remit(matched, RECEIVED);
         await remit(short, RECEIVED, { paid: 247000 }); // Elchi 4 000 ortiqcha ushlagan
-        await remit(refused, RECEIVED, { refusalFee: 24000 }); // rad to‘lovi 4 000 ortiq
+        // rad to‘lovi 4 000 ortiq; qator paid qatorlardan keyin keldi (11:30) — o‘tkazma vaqti emas (C9)
+        await remit(refused, '2027-01-13T06:30:00.000Z', { refusalFee: 24000 });
       });
 
       it('kun: holat «Farq bor», jami Elchi va tizim hisobi, ochiq farq Elchi − tizim (TC1, TC3)', async () => {
@@ -226,6 +230,24 @@ describePostgres(
             elchiTotal: 474000,
             systemTotal: 482000,
             openDiff: -8000,
+            // FE-19: rad to‘lovi qatori («closed») o‘tkazma vaqti emas
+            transferAt: new Date(RECEIVED),
+            // tizim: 2 × COD 291 000 (rad etilganda yig‘ilgan 0); namuna hodisada Elchi tarifi yo‘q — null
+            systemCollected: 582000,
+            systemElchiFee: null,
+            systemRefusalFee: 20000,
+            // F1: o‘tkazmaga kirmagan posilka yo‘q
+            notIncludedCount: 0,
+            notIncludedCollected: 0,
+            notIncludedElchiFee: 0,
+            notIncludedExpected: 0,
+            partialCount: 0,
+            partialRemaining: 0,
+            // MISMATCH, mos va rad etilgan hech qachon kechikkan emas (soatga bog‘liq emas)
+            lateCount: 0,
+            lateAmount: 0,
+            // faqat mos (MATCHED) yetkazilganning puli ochilgan; farqlisi HOLD da
+            releasedCount: 1,
           },
         ]);
       });
@@ -247,7 +269,7 @@ describePostgres(
         expect(
           (
             await remittances.items({
-              query: { day: DAY, state: RemittanceViewState.MATCHED },
+              query: { day: DAY, state: RemittanceItemFilter.MATCHED },
             })
           ).items.map((i) => i.orderId),
         ).toEqual([matched]);
@@ -445,6 +467,75 @@ describePostgres(
         await expect(
           metrics.platform({ from: '2026-01-01', to: '2027-02-01' }),
         ).rejects.toBeInstanceOf(BadRequestException);
+      });
+
+      it('G2: sverka farqi — MISMATCH sharti agregatda (FILTER), qator filtri faqat view_state; to‘rt o‘qish bitta REPEATABLE READ da, har biri muddat bilan', async () => {
+        // 12.01: ochiq MISMATCH −4 000; 13.01: faqat ochiq qisman (PARTIAL) — ko‘rsatkichda 0
+        const short = await deliver('2027-01-11T10:00:00.000Z');
+        await remit(short, '2027-01-12T06:00:00.000Z', { paid: 247000 });
+        const partial = await deliver('2027-01-12T10:00:00.000Z');
+        await remit(partial, '2027-01-13T06:00:00.000Z', {
+          paid: 100000,
+          status: 'partly_paid',
+        });
+        const tx = jest.spyOn(ds, 'transaction');
+        const sent = jest.spyOn(EntityManager.prototype, 'query');
+        try {
+          const r = await metrics.platform({
+            from: '2027-01-12',
+            to: '2027-01-13',
+          });
+          expect(r.rows.map((x) => [x.key, x.reconciliationDiff])).toEqual([
+            ['2027-01-12', -4000],
+            ['2027-01-13', 0],
+          ]);
+          expect(r.totals.reconciliationDiff).toBe(-4000);
+          // bitta snapshot va bitta muddat: bitta tranzaksiya, har statementdan oldin statement_timeout
+          expect(tx).toHaveBeenCalledTimes(1);
+          expect(tx.mock.calls[0][0]).toBe('REPEATABLE READ');
+          const sqls = sent.mock.calls.map((c) => String(c[0]));
+          expect(
+            sqls.filter((s) => s.startsWith('SET LOCAL statement_timeout')),
+          ).toHaveLength(4);
+          const diff = sqls.filter((s) => s.includes('view_diff'));
+          expect(diff).toHaveLength(1);
+          expect(diff[0]).toMatch(
+            /SUM\(view_diff\) FILTER \(WHERE match_state = 'MISMATCH'\)/,
+          );
+          expect(diff[0]).toMatch(/\) v WHERE view_state = 'DIFF'\s+GROUP BY/);
+        } finally {
+          tx.mockRestore();
+          sent.mockRestore();
+        }
+      });
+
+      it('G2: muddat tugasa — 503 RECONCILIATION_TIMEOUT, qolgan statementlar yuborilmaydi (gateway’dan keyin ishlab qolmaydi)', async () => {
+        // muddat soati: boshlanish va dastlabki ikki statement — 0, sverka farqi oldidan 7 960 (40 ms qoldi)
+        let calls = 0;
+        const tick = jest
+          .spyOn(PlatformMetricsService.prototype as never, 'clockMs' as never)
+          .mockImplementation((() => (++calls <= 3 ? 0 : 7_960)) as never);
+        const sent = jest.spyOn(EntityManager.prototype, 'query');
+        try {
+          await expect(
+            metrics.platform({ from: '2027-01-12', to: '2027-01-13' }),
+          ).rejects.toThrow(readTimeoutError());
+          expect(tick).toHaveBeenCalledTimes(4);
+          const sqls = sent.mock.calls.map((c) => String(c[0]));
+          expect(sqls.some((s) => s.includes('view_diff'))).toBe(false);
+          expect(sqls.some((s) => s.includes('withdrawal_request'))).toBe(
+            false,
+          );
+          // muddat yetarli bo‘lsa — o‘sha so‘rov o‘tadi
+          tick.mockReturnValue(0 as never);
+          expect(
+            (await metrics.platform({ from: '2027-01-12', to: '2027-01-13' }))
+              .totals.reconciliationDiff,
+          ).toBe(0);
+        } finally {
+          tick.mockRestore();
+          sent.mockRestore();
+        }
       });
     });
 
@@ -678,7 +769,7 @@ describePostgres(
         ).toBe(0);
       });
 
-      it('bir buyurtma ikki kunda o‘tkazma olsa — faqat oxirgi kunida, Elchi summasi oxirgi snapshot; kunlar yig‘indisi = jami', async () => {
+      it('bir buyurtma ikki kunda o‘tkazma olsa — faqat oxirgi kunida, Elchi summasi oxirgi snapshot; qisman o‘tkazma farq emas (FE-19), ko‘rsatkich ham', async () => {
         const order = await deliver('2027-01-11T10:00:00.000Z');
         await remit(order, '2027-01-12T06:00:00.000Z', {
           paid: 100000,
@@ -698,15 +789,44 @@ describePostgres(
             orders: 1,
             elchiTotal: 200000,
             systemTotal: 251000,
-            openDiff: -51000,
+            // FE-19 (R3): ochiq qisman — farq emas, qoldig‘i partialRemaining da; kun holati baribir DIFF
+            state: RemittanceViewState.DIFF,
+            diffCount: 0,
+            openDiff: 0,
+            partialCount: 1,
+            partialRemaining: 51000,
+            releasedCount: 0,
           }),
         ]);
+        // FE-22 ko‘rsatkichi sverka taxtasi bilan bir xil: qisman o‘tkazma farqqa kirmaydi
         const r = await metrics.platform({
           from: '2027-01-12',
           to: '2027-01-13',
         });
-        expect(r.rows.map((x) => x.reconciliationDiff)).toEqual([0, -51000]);
-        expect(r.totals.reconciliationDiff).toBe(-51000);
+        expect(r.rows.map((x) => x.reconciliationDiff)).toEqual([0, 0]);
+        expect(r.totals.reconciliationDiff).toBe(0);
+        // qisman qator yopiladi (D1) — qatorning o‘z holati DIFF
+        const [item] = (await remittances.items({ query: { search: order } }))
+          .items;
+        expect(item).toMatchObject({
+          state: RemittanceViewState.DIFF,
+          matchState: 'PARTIAL',
+          diff: -51000,
+        });
+        expect(
+          (
+            await remittances.items({
+              query: { day: '2027-01-13', state: RemittanceItemFilter.DIFF },
+            })
+          ).total,
+        ).toBe(0);
+        expect(
+          (
+            await remittances.items({
+              query: { day: '2027-01-13', state: RemittanceItemFilter.PARTIAL },
+            })
+          ).items.map((i) => i.orderId),
+        ).toEqual([order]);
       });
 
       it('hisob-kitobdan keyin ortiqcha to‘lov, keyin takror — farq ekranda ko‘rinadi va yopiladi; kechki tekshiruv ham yopilganini ko‘rmaydi', async () => {

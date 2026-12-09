@@ -40,6 +40,11 @@ export enum ErrorCode {
   CHANGE_REQUEST_CLOSED = 'CHANGE_REQUEST_CLOSED',
   CHANGE_REQUEST_STALE = 'CHANGE_REQUEST_STALE',
   RECENT_PHONE_CHANGE = 'RECENT_PHONE_CHANGE',
+  /**
+   * BE-25 14-tur (FE-19, F4): sverka o‘qishi (kunlar, posilkalar, kechikkanlar, kun eksporti) umumiy muddatdan oshdi —
+   * 503; gateway foydalanuvchiga «davrni qisqartirib qayta urinib ko‘ring» deydi.
+   */
+  RECONCILIATION_TIMEOUT = 'RECONCILIATION_TIMEOUT',
   FILE_REQUIRED = 'FILE_REQUIRED',
   FILE_TOO_LARGE = 'FILE_TOO_LARGE',
   FILE_TYPE_INVALID = 'FILE_TYPE_INVALID',

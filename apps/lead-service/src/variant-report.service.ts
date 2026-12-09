@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   CatalogOfferSnapshot,
+  csvCell,
   isLeadBigintId,
   LeadOrderStatus,
   LeadVariant,
@@ -38,15 +39,6 @@ export const VARIANT_REPORT_NOTE =
 /** YYYY-MM-DD va mavjud sana (2027-02-31 rad etiladi — aks holda davr jim kengayardi). */
 const realDay = (s: string) =>
   DAY.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
-
-/**
- * CSV katagi: formula sifatida ochilmasin (= + - @ tab CR bilan boshlansa «'»), «;», qo‘shtirnoq, qator ko‘chishi
- * yoki verguldan keyin formula belgisi bo‘lsa qo‘shtirnoqda (ajratgichi vergul bo‘lgan Excel’da ham formula ochilmasin). Mahsulot nomini sotuvchi yozadi.
- */
-export const csvCell = (value: string): string => {
-  const v = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[;"\r\n]|,\s*[=+\-@]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-};
 
 type Counts = Omit<
   VariantReportRowDto,

@@ -37,6 +37,14 @@ const CHECKOUT_SCHEMA_TEST_LOCK = 2_304_006;
 const VARIANT = '901';
 const WAREHOUSE = { id: '61', role: 'WAREHOUSE' };
 
+/** EXPLAIN (FORMAT JSON) tuguni — F6 testida LATERAL necha marta ishlagani. */
+type PlanNode = {
+  'Node Type'?: string;
+  'Sort Key'?: string[];
+  'Actual Loops'?: number;
+  Plans?: PlanNode[];
+};
+
 /**
  * BE-19 haqiqiy PostgreSQL da (checkout va haqiqiy inventory): yig‘ish kuni, skaner, qadoq, yorliq, Elchi posilka
  * xabarlari va topshirish akti.
@@ -584,6 +592,7 @@ describeWithPostgres(
           shipmentId: shipment(order.id),
           status: LeadOrderStatus.HANDED_TO_ELCHI,
           codAmount: expect.any(Number),
+          productName: 'Simsiz quloqchin',
         })),
         truncated: false,
       });
@@ -607,6 +616,127 @@ describeWithPostgres(
         parcels: [],
         truncated: false,
       });
+      // FE-19 §5: posilka tavsifi — buyurtmaning birinchi tovari va qolgan qatorlar soni « +N»; qatorlar buyurtma
+      // bo‘yicha sanaladi (boshqa posilkadagisi ham — moliyadagi `order_fact` bilan bir qoida)
+      const productOf = async (orderId: string) =>
+        (await check.parcels({ orderIds: [orderId] })).parcels[0]?.productName;
+      const [extra] = (await checkoutDs.query(
+        `INSERT INTO checkout.sales_order_item
+           (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
+            sku, barcode, wholesaler_id)
+         SELECT p.id, 43, 'Termos 1 l', 902, 1, 120000, 120000, 'T-1', '4780012345999', 16
+           FROM checkout.parcel p WHERE p.sales_order_id = $1
+         RETURNING id::text AS id`,
+        [second.id],
+      )) as Array<{ id: string }>;
+      let other: { id: string } | undefined;
+      try {
+        await expect(productOf(second.id)).resolves.toBe('Simsiz quloqchin +1');
+        await expect(productOf(first.id)).resolves.toBe('Simsiz quloqchin');
+        const [added] = (await checkoutDs.query(
+          `INSERT INTO checkout.parcel (sales_order_id, shop_id, subtotal) VALUES ($1, 16, 0)
+           RETURNING id::text AS id`,
+          [second.id],
+        )) as Array<{ id: string }>;
+        other = added;
+        await checkoutDs.query(
+          `INSERT INTO checkout.sales_order_item
+             (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total)
+           VALUES ($1, 44, 'Choynak', 903, 1, 90000, 90000)`,
+          [added.id],
+        );
+        // Elchi raqamisiz posilka tekshiruvga kirmaydi, lekin uning tovari buyurtma qatori sifatida sanaladi
+        const listed = (await check.parcels()).parcels;
+        expect(listed.map((parcel) => parcel.orderId)).toEqual([
+          first.id,
+          second.id,
+        ]);
+        expect(listed[1].productName).toBe('Simsiz quloqchin +2');
+
+        // P8: ikkinchi posilka ham Elchi’ga topshirildi va buyurtmaning eng kichik ID li qatori («Dazmol») — unda,
+        // birinchi posilkadagi «Simsiz quloqchin» dan oldin. Ikkala posilkada bir xil tavsif: buyurtmaning birinchi
+        // tovari (`sales_order_item.id` tartibida, posilkadan qat’i nazar) va qolgan qatorlar soni (moliyadagi
+        // `order_fact` ham event’dagi `items[0]` — `ORDER BY i.id` buyurtma bo‘yicha)
+        const otherShipment = String(1_351_100 + Number(second.id));
+        await checkoutDs.query(
+          `UPDATE checkout.parcel
+              SET elchi_shipment_id = $2,
+                  handed_over_at = (SELECT handed_over_at + interval '1 minute' FROM checkout.parcel
+                                     WHERE sales_order_id = $3 AND id <> $1)
+            WHERE id = $1`,
+          [added.id, otherShipment, second.id],
+        );
+        await checkoutDs.query(
+          `INSERT INTO checkout.sales_order_item
+             (id, sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total)
+           SELECT MIN(id) - 1, $1, 45, 'Dazmol', 904, 1, 150000, 150000 FROM checkout.sales_order_item`,
+          [added.id],
+        );
+        const both = (await check.parcels()).parcels;
+        expect(
+          both.map((parcel) => [
+            parcel.orderId,
+            parcel.shipmentId,
+            parcel.productName,
+          ]),
+        ).toEqual([
+          [first.id, shipment(first.id), 'Simsiz quloqchin'],
+          [second.id, shipment(second.id), 'Dazmol +3'],
+          [second.id, otherShipment, 'Dazmol +3'],
+        ]);
+        await expect(productOf(second.id)).resolves.toBe('Dazmol +3');
+
+        // F6: tovar nomi (LATERAL) LIMIT dan keyin — faqat qaytadigan qatorlar uchun (3 nomzod, LIMIT 2 → 2 marta)
+        const query = jest.spyOn(checkoutDs, 'query');
+        await expect(check.parcels({ limit: 1 })).resolves.toMatchObject({
+          parcels: [{ orderId: first.id, productName: 'Simsiz quloqchin' }],
+          truncated: true,
+        });
+        const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+        query.mockRestore();
+        const [
+          {
+            'QUERY PLAN': [plan],
+          },
+        ] = (await checkoutDs.query(
+          `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, FORMAT JSON) ${sql}`,
+          params,
+        )) as Array<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>;
+        const nodes: PlanNode[] = [];
+        const walk = (node: PlanNode) => {
+          nodes.push(node);
+          node.Plans?.forEach(walk);
+        };
+        walk(plan.Plan);
+        const has = (node: PlanNode, test: (n: PlanNode) => boolean): boolean =>
+          test(node) || (node.Plans ?? []).some((child) => has(child, test));
+        // LATERAL ichidagi `ORDER BY i.id` va posilkalar chegarasi (`ORDER BY p.handed_over_at, o.id LIMIT`)
+        const byItem = (node: PlanNode) => node['Sort Key']?.join() === 'i.id';
+        const parcelLimit = nodes.filter(
+          (node) =>
+            node['Node Type'] === 'Limit' &&
+            has(node, (n) => n['Sort Key']?.[0] === 'p.handed_over_at'),
+        );
+        expect(parcelLimit).toHaveLength(1);
+        expect(has(parcelLimit[0], byItem)).toBe(false);
+        // LATERAL ga LIMIT dan o‘tgan 2 qator kiradi (hamma 3 nomzod emas; Memoize bo‘lsa ham shu son)
+        const join = nodes.filter(
+          (node) => node.Plans?.[1] && has(node.Plans[1], byItem),
+        );
+        expect(join).toHaveLength(1);
+        expect(join[0].Plans![1]['Actual Loops']).toBe(2);
+      } finally {
+        await checkoutDs.query(
+          `DELETE FROM checkout.sales_order_item
+            WHERE id = $1 OR sales_order_seller_id = $2::bigint`,
+          [extra.id, other?.id ?? null],
+        );
+        if (other)
+          await checkoutDs.query(`DELETE FROM checkout.parcel WHERE id = $1`, [
+            other.id,
+          ]);
+      }
+      await expect(productOf(second.id)).resolves.toBe('Simsiz quloqchin');
       // yopilgan (pul o‘tkazilgan) buyurtma: 14 kundan eski — chiqadi, yangi — qoladi
       try {
         await checkoutDs.query(

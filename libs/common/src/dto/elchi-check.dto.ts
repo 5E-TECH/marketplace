@@ -63,6 +63,11 @@ export interface ElchiCheckParcel {
   status: LeadOrderStatus;
   /** Mijozdan olinadigan COD (Elchi’ga yuborilgan `cod_amount`), butun so‘m. */
   codAmount: number;
+  /**
+   * FE-19: posilka tavsifi — buyurtmaning birinchi tovari (`sales_order_item.id` tartibida, buyurtmaning hamma
+   * posilkalari bo‘yicha), ko‘p qatorli buyurtmada « +N» (`productLabel`); tovar nomi yo‘q — null.
+   */
+  productName: string | null;
 }
 
 export interface ElchiCheckParcelsResult {
@@ -214,6 +219,15 @@ export class ElchiCheckResolutionDto {
   @ApiProperty({ example: '6' })
   by: string;
 
+  @ApiPropertyOptional({
+    example: 'Gulnora Saidova',
+    nullable: true,
+    type: String,
+    description:
+      'FE-19: yopgan xodimning ismi (gateway identity’dan to‘ldiradi); topilmasa — null',
+  })
+  byName?: string | null;
+
   @ApiProperty({ example: '2026-12-03T07:15:00.000Z', format: 'date-time' })
   at: Date;
 
@@ -240,6 +254,16 @@ export class ElchiCheckItemDto {
 
   @ApiProperty({ example: '880113' })
   shipmentId: string;
+
+  @ApiProperty({
+    example: 'Simsiz quloqchin +1',
+    nullable: true,
+    type: String,
+    description:
+      'FE-19: buyurtmaning birinchi tovari (tekshiruv paytidagi nomi), ko‘p qatorli buyurtmada « +N»; ' +
+      'nomi yo‘q yoki FE-19 dan oldingi tekshiruv — null',
+  })
+  productName: string | null;
 
   @ApiProperty({ enum: ElchiCheckItemState, example: ElchiCheckItemState.DIFF })
   state: ElchiCheckItemState;
