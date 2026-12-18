@@ -212,6 +212,18 @@ export class WholesalerStockLotReturnRequestDto {
     example: '2026-12-07T09:15:00.000Z',
   })
   createdAt: Date;
+  /**
+   * BE-57: olib ketish kuni (admin belgilagan yoki ombor aktga kiritgan kun). Inventory doim qo‘yadi; TS da ixtiyoriy —
+   * gateway Swagger misoli eski shaklda qolishi mumkin.
+   */
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: null,
+    description:
+      'Olib ketish kuni (`YYYY-MM-DD`, Toshkent) — `SCHEDULED` da; `REQUESTED` da null',
+  })
+  pickupDate?: string | null;
 }
 
 export class AdminLotReturnRequestQueryDto {

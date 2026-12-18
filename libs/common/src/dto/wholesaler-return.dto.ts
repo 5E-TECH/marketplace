@@ -93,6 +93,31 @@ export const WHOLESALER_RETURN_SCANS_MAX = 1000;
 export const wholesalerReturnActNumber = (actId: string) =>
   `OT-${String(actId).padStart(6, '0')}`;
 
+/** Akt PDF fayli: `optovikka-topshirish-akti_OT-000001.pdf` (ombor va optovik kabineti — bir xil). */
+export const wholesalerReturnActFileName = (number: string) =>
+  `optovikka-topshirish-akti_${number}.pdf`;
+
+/**
+ * Imzoli akt skani — yopiq papka (bucket siyosatida ochiq emas; `INBOUND_DISPUTE_FILE_FOLDER` kabi). Kalit akt bo‘yicha:
+ * skan faqat topshirilgan aktga yuklanadi.
+ */
+export const WHOLESALER_RETURN_ACT_FILE_FOLDER =
+  'private/wholesaler-return-acts';
+/** `private/wholesaler-return-acts/<akt ID>/<uuid>.<pdf|jpg|png>`; 1-guruh — akt ID si (file-service `get` ro‘yxatida ham). */
+export const WHOLESALER_RETURN_ACT_FILE_KEY =
+  /^private\/wholesaler-return-acts\/([1-9]\d{0,18})\/[0-9a-f-]{36}\.(?:pdf|jpg|png)$/;
+/** Imzoli skan fayl nomi — eng ko‘p belgi (`signed_file_name`). */
+export const WHOLESALER_RETURN_SIGNED_FILE_NAME_MAX = 255;
+
+/** Imzoli skan RPC xabarlari (frontend `message` ni ko‘rsatadi). */
+export const WHOLESALER_RETURN_SIGNED_MESSAGES = {
+  NOT_HANDED: 'Akt hali topshirilmagan',
+  ALREADY_SIGNED: 'Imzolangan akt allaqachon yuklangan',
+  FILE_INVALID: 'Fayl ma’lumoti noto‘g‘ri',
+  /** 503 — `deadline` o‘tgan (navbatda kechikkan buyruq yozilmaydi, gateway faylni o‘chiradi). */
+  LATE: 'So‘rov kech yetib keldi — qayta yuboring',
+} as const;
+
 /**
  * Yo‘ldagi akt: `OT-000001`, `ot-1`, `OT-0001` yoki `1` → `'1'`; boshqasi — null (404 «Akt topilmadi»: frontend
  * mocklari `OT-0001` ishlatadi — ikkalasi ham ishlaydi).
@@ -444,6 +469,36 @@ export class WholesalerReturnSignedResultDto {
   @ApiProperty({ example: 'OT-000001' }) id: string;
   @ApiProperty({ type: WholesalerReturnSignedScanDto })
   signedScan: WholesalerReturnSignedScanDto;
+}
+
+// ---------------------------------------------------------------- PDF va imzoli skan (RPC)
+
+/**
+ * gateway → inventory: akt PDF. `wholesalerId` berilsa (optovik kabineti) — akt shu optovikniki bo‘lsin; bekor
+ * qilingan, boshqaniki yoki yo‘q — 404 «Akt topilmadi» (TC5). Ombor (`wholesalerId` siz) — bekor qilinmagan har akt.
+ */
+export interface WholesalerReturnActPdfInput {
+  id: string;
+  wholesalerId?: string | null;
+}
+
+/** inventory → gateway: imzoli skan saqlanishi mumkin (akt topshirilgan, skan hali yo‘q) — kalit uchun akt ID si. */
+export interface WholesalerReturnSignedCheckResult {
+  /** Jadval ID si — fayl kaliti `private/wholesaler-return-acts/<actId>/…`. */
+  actId: string;
+  /** `OT-000001`. */
+  number: string;
+}
+
+/** gateway → inventory: file-service saqlagan skan. `deadline` (ms) dan keyin kelgan buyruq yozilmaydi — 503. */
+export interface WholesalerReturnSignedAttachInput {
+  id: string;
+  objectKey: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+  actorId: string;
+  deadline: number;
 }
 
 // ---------------------------------------------------------------- hodisalar (outbox → notification)

@@ -87,6 +87,13 @@ export class AdminStockItemDto extends AdminVariantInfoDto {
   cell: string | null;
   /** BE-17 (OMB-3): sotuvdan chiqqan (muddatga 60 kundan kam) partiyalar — `available` ga kirmaydi. */
   @ApiProperty({ example: 0 }) blocked: number;
+  /** BE-57 (R8): optovikka hali topshirilmagan brak — qoldiqqa kirmaydi. */
+  @ApiProperty({
+    example: 2,
+    description:
+      'Variantning optovikka hali topshirilmagan braki, dona: qabuldagi va qaytgan tovarni saralashdagi brak − OT-akt bilan topshirilgani (`onHand` ga kirmaydi)',
+  })
+  defect: number;
 }
 
 /** Katalog so'rovi yiqilgan do'kon — uning qatorlari nomsiz qaytadi. */

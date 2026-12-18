@@ -303,19 +303,35 @@ export class WholesalerStockDefectDto {
   comment: string | null;
 }
 
-/** FE-23 §9 `returnAct` shakli — OMB-6 (ega savoli 82, M2) qurilganda to‘ldiriladi; hozir doim null. */
+/**
+ * FE-23 §9 `returnAct` (BE-57, OMB-6): optovikka topshirish akti (OT-…) — imzo kutayotgan, brak qatorlari bor eng eski
+ * akt; vakil olib ketgach (`HANDED`) yoki akt bekor qilinsa — null.
+ */
 export class WholesalerStockReturnActDto {
-  @ApiProperty({ example: 'OT-000001' }) id: string;
+  @ApiProperty({
+    example: 'OT-000001',
+    description: '`GET /wholesaler/stock/acts/{id}.pdf` ga',
+  })
+  id: string;
   @ApiProperty({ example: 'OT-000001' }) number: string;
-  @ApiProperty({ example: '2026-12-07T09:00:00.000Z' }) readyAt: string;
-  @ApiProperty({ example: 4 }) quantity: number;
+  @ApiProperty({
+    example: '2026-12-07T09:00:00.000Z',
+    description: 'Akt tuzilgan vaqt (ISO)',
+  })
+  readyAt: string;
+  @ApiProperty({
+    example: 4,
+    description:
+      'Aktdagi brak donasi (qabul va qaytgan; qaytarib olish so‘rovi qatorlari kirmaydi)',
+  })
+  quantity: number;
 }
 
 export class WholesalerStockDefectsDto {
   @ApiProperty({
     type: [WholesalerStockDefectDto],
     description:
-      'Yangisi tepada, 200 tagacha. Jami — panel `stockTotals.defective` bilan bir xil (brakni qaytarish operatsiyasi hali yo‘q — ro‘yxat faqat o‘sadi)',
+      'Hali optovikka topshirilmagan brak: yangisi tepada, 200 tagacha; `quantity` — brak − topshirish aktlari (OT, `HANDED`) bilan qaytarilgan, 0 bo‘lgan qator chiqmaydi. Jami — panel `stockTotals.defective` bilan bir xil',
   })
   items: WholesalerStockDefectDto[];
 
@@ -324,7 +340,7 @@ export class WholesalerStockDefectsDto {
     type: WholesalerStockReturnActDto,
     example: null,
     description:
-      'Brakni optovikka topshirish akti (OT-…) — hozir doim null: OMB-6 M2 da (ega savoli 82)',
+      'Brakni optovikka topshirish akti (OT-…) — imzo kutayotgan eng eski akt (brak qatorlari bilan); yo‘q — null',
   })
   returnAct: WholesalerStockReturnActDto | null;
 }
@@ -422,8 +438,9 @@ export function stockReturningByProduct(
 /**
  * FE-23 §9 harakat turi. Ombor turidan (`stock_movement.type`): `INBOUND` → `RECEIVED` (postavka qabuli yoki qo‘lda
  * kirim), `RESERVE` → `RESERVED`, `RELEASE` → `RELEASED`, `COMMIT` → `SHIPPED` (Elchi’ga topshirildi), `RETURN` →
- * `RETURNED`, `DEFECT` → `DEFECT` (qaytganni saralashda; qabuldagi brak harakat yozmaydi — postavka qatoridan), `ADJUST`
- * va boshqa tuzatishlar: musbat — `RECEIVED`, manfiy — `WRITTEN_OFF`.
+ * `RETURNED`, `DEFECT` → `DEFECT` (qaytganni saralashda; qabuldagi brak harakat yozmaydi — postavka qatoridan),
+ * `RETURN_TO_SUPPLIER` (BE-57: optovikka OT-akt bilan topshirildi) → `WRITTEN_OFF`, `ADJUST` va boshqa tuzatishlar:
+ * musbat — `RECEIVED`, manfiy — `WRITTEN_OFF`.
  */
 export enum WholesalerMovementType {
   RECEIVED = 'RECEIVED',
@@ -435,7 +452,10 @@ export enum WholesalerMovementType {
   WRITTEN_OFF = 'WRITTEN_OFF',
 }
 
-/** Harakat manbasi: postavka (PS-…), buyurtma (L-…), qaytgan posilka (L-…), topshirish akti (T-…), ombor tuzatishi. */
+/**
+ * Harakat manbasi: postavka (PS-…), buyurtma (L-…), qaytgan posilka (L-…), topshirish akti (Elchi’ga T-… yoki optovikka
+ * OT-…), ombor tuzatishi.
+ */
 export enum WholesalerMovementSourceKind {
   SHIPMENT = 'SHIPMENT',
   ORDER = 'ORDER',
@@ -444,7 +464,7 @@ export enum WholesalerMovementSourceKind {
   ADJUSTMENT = 'ADJUSTMENT',
 }
 
-/** Harakat hujjati: qabul akti (postavka), brak akti (BA-…), topshirish akti (T-…). */
+/** Harakat hujjati: qabul akti (postavka), brak akti (BA-…), topshirish akti (T-… yoki optovikka OT-…). */
 export enum WholesalerMovementActKind {
   RECEIVING = 'RECEIVING',
   DEFECT = 'DEFECT',
@@ -497,14 +517,14 @@ export class WholesalerMovementSourceDto {
   @ApiProperty({
     example: 'T-0042',
     description:
-      '`SHIPMENT` — postavka ID si, `ORDER` va `RETURN` — buyurtma ID si, `HANDOVER` — akt (`T-…`, `act.id` bilan bir xil), `ADJUSTMENT` — harakat ID si',
+      '`SHIPMENT` — postavka ID si, `ORDER` va `RETURN` — buyurtma ID si, `HANDOVER` — akt (`T-…` yoki optovikka topshirish `OT-…`, `act.id` bilan bir xil), `ADJUSTMENT` — harakat ID si',
   })
   id: string;
 
   @ApiProperty({
     example: 'T-0042',
     description:
-      'Ko‘rinadigan raqam: `PS-…`, `L-…`, `T-…`; ombor tuzatishi — `#<harakat ID si>`',
+      'Ko‘rinadigan raqam: `PS-…`, `L-…`, `T-…`, `OT-…`; ombor tuzatishi — `#<harakat ID si>`',
   })
   number: string;
 }
@@ -519,7 +539,7 @@ export class WholesalerMovementActDto {
   @ApiProperty({
     example: 'T-0042',
     description:
-      '`RECEIVING` — postavka ID si (`GET /wholesaler/shipments/{id}/act.pdf`); `DEFECT` (BA-…) va `HANDOVER` (T-…) — `GET /wholesaler/stock/acts/{id}.pdf` ga',
+      '`RECEIVING` — postavka ID si (`GET /wholesaler/shipments/{id}/act.pdf`); `DEFECT` (BA-…) va `HANDOVER` (T-… yoki OT-…) — `GET /wholesaler/stock/acts/{id}.pdf` ga',
   })
   id: string;
 
@@ -571,7 +591,7 @@ export class WholesalerStockMovementDto {
     type: String,
     example: null,
     description:
-      'Partiya (postavka raqami `PS-…`) — faqat kirim va qabuldagi brakda; boshqa harakatda qaysi partiyadan chiqqani yozilmaydi — null',
+      'Partiya (postavka raqami `PS-…`) — kirim, qabuldagi brak va optovikka topshirish (OT: qabuldagi brak yoki qaytarib olingan partiya qatori); boshqa harakatda qaysi partiyadan chiqqani yozilmaydi — null',
   })
   lotNumber: string | null;
 
@@ -587,7 +607,7 @@ export class WholesalerStockMovementDto {
       number: 'T-0042',
     },
     description:
-      'Hujjat: kirim va qabuldagi brak — qabul akti, qaytgan brak — brak akti, Elchi’ga topshirish — topshirish akti; band, band bo‘shashi, qaytish, hisobdan chiqarish — null',
+      'Hujjat: kirim va qabuldagi brak — qabul akti, qaytgan brak — brak akti, Elchi’ga topshirish — topshirish akti (T-…), optovikka topshirish (`WRITTEN_OFF`) — OT-akt; band, band bo‘shashi, qaytish, boshqa hisobdan chiqarish — null',
   })
   act: WholesalerMovementActDto | null;
 }

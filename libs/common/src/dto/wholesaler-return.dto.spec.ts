@@ -9,10 +9,13 @@ import {
   normaliseScanCode,
   parseWholesalerReturnActRef,
   parseWholesalerReturnLineId,
+  WHOLESALER_RETURN_ACT_FILE_FOLDER,
+  WHOLESALER_RETURN_ACT_FILE_KEY,
   WHOLESALER_RETURN_RPC,
   WholesalerReturnActCancelDto,
   WholesalerReturnActCreateDto,
   WholesalerReturnActHandoverDto,
+  wholesalerReturnActFileName,
   wholesalerReturnActNumber,
   WholesalerReturnBoardDto,
   wholesalerReturnLineId,
@@ -91,6 +94,23 @@ describe('optovikka topshirish (OT) — umumiy shartnomalar', () => {
       {},
     ])
       expect(parseWholesalerReturnActRef(raw)).toBeNull();
+  });
+
+  it('PDF fayl nomi va imzoli skan kaliti: yopiq papka, akt ID si (1-guruh), uuid va pdf|jpg|png', () => {
+    expect(wholesalerReturnActFileName('OT-000001')).toBe(
+      'optovikka-topshirish-akti_OT-000001.pdf',
+    );
+    const uuid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const key = `${WHOLESALER_RETURN_ACT_FILE_FOLDER}/12/${uuid}.pdf`;
+    expect(WHOLESALER_RETURN_ACT_FILE_KEY.exec(key)?.[1]).toBe('12');
+    for (const bad of [
+      `${WHOLESALER_RETURN_ACT_FILE_FOLDER}/0/${uuid}.pdf`,
+      `${WHOLESALER_RETURN_ACT_FILE_FOLDER}/12/${uuid}.gif`,
+      `${WHOLESALER_RETURN_ACT_FILE_FOLDER}/12/../${uuid}.pdf`,
+      `private/inbound-disputes/12/${uuid}.pdf`,
+      `public/wholesaler-return-acts/12/${uuid}.pdf`,
+    ])
+      expect(WHOLESALER_RETURN_ACT_FILE_KEY.test(bad)).toBe(false);
   });
 
   it('qator ID si: RCV-, RET-, RR- (RR — so‘rov raqami bilan bir xil); parser katta-kichik harf va nol farqsiz', () => {
