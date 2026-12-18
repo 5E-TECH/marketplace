@@ -34,6 +34,7 @@ import { User } from '../entities/user.entity';
 import { AuthSession } from '../entities/auth-session.entity';
 import { OtpCheck, OtpGuardService } from '../affiliate-auth/otp-guard.service';
 import { TwoFactorGate } from '../two-factor/two-factor.gate';
+import { withOperatorTeams } from '../operator-team/operator-team-refs';
 
 const BCRYPT_ROUNDS = 10;
 
@@ -230,8 +231,9 @@ export class AuthService {
       .take(limit);
 
     const [rows, total] = await qb.getManyAndCount();
+    const items = rows.map((u) => this.sanitize(u));
     return {
-      items: rows.map((u) => this.sanitize(u)),
+      items: await withOperatorTeams(this.dataSource, items), // BE-55: team
       total,
       page,
       limit,
@@ -245,7 +247,8 @@ export class AuthService {
       where: { id: String(userId), isDeleted: false },
     });
     if (!user) throw BusinessException.conflict('Foydalanuvchi topilmadi');
-    return this.sanitize(user);
+    const item = this.sanitize(user);
+    return (await withOperatorTeams(this.dataSource, [item]))[0]; // BE-55
   }
 
   /** Admin profil/user ma'lumotlarini, zarur bo'lsa eski parolsiz yangilaydi. */

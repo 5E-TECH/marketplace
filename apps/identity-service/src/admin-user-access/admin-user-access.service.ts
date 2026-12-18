@@ -12,6 +12,8 @@ import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
+import { assignStaffTeam } from '../operator-team/operator-team-assign';
+import { clearTeamLinks } from '../operator-team/operator-team-links';
 
 const IMPERSONATION_TTL_SECONDS = 15 * 60;
 /** BE-05: sakkiz rolning istalgani (eski SELLER/BUYER/OPERATOR — 400). */
@@ -48,7 +50,19 @@ export class AdminUserAccessService {
       const users = manager.getRepository(User);
       await this.assertSuperadmin(users, actorId);
       const user = await this.getUser(users, userId);
-      if (user.role === dto.role) return this.view(user);
+      // BE-55: jamoa (teamId faqat OPERATOR_LEAD ga) — rol o‘zgarmasa ham qo‘llanadi
+      const team = {
+        userId: user.id,
+        role: dto.role,
+        teamId: dto.teamId,
+        actorId,
+        ip: ip ?? null,
+        reason: 'role change' as const,
+      };
+      if (user.role === dto.role) {
+        await assignStaffTeam(manager, team);
+        return this.view(user);
+      }
 
       if (user.role === Role.SUPERADMIN && dto.role !== Role.SUPERADMIN) {
         const count = await users.count({
@@ -81,6 +95,12 @@ export class AdminUserAccessService {
         after: this.view(saved),
         ip: ip ?? null,
       });
+      await clearTeamLinks(manager, {
+        ...team,
+        newRole: dto.role,
+        deleted: false,
+      });
+      await assignStaffTeam(manager, team);
       return this.view(saved);
     });
   }
