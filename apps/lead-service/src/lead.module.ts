@@ -62,6 +62,8 @@ import { CallService } from './telephony/call.service';
 import { TelephonyProvider } from './telephony/telephony.provider';
 import { FraudScheduler } from './fraud.scheduler';
 import { FraudService } from './fraud.service';
+import { BlacklistController } from './blacklist.controller';
+import { BlacklistService } from './blacklist.service';
 import { LeadSupervisorController } from './lead-supervisor.controller';
 import { LeadSupervisorService } from './lead-supervisor.service';
 
@@ -157,6 +159,7 @@ import { LeadSupervisorService } from './lead-supervisor.service';
     LeadStatsController,
     LeadSupervisorController,
     CallController,
+    BlacklistController, // BE-64
   ],
   providers: [
     TelephonyProvider,
@@ -203,6 +206,7 @@ import { LeadSupervisorService } from './lead-supervisor.service';
     FraudService,
     FraudScheduler,
     LeadSupervisorService,
+    BlacklistService, // BE-64
   ],
 })
 export class LeadModule {}

@@ -28,6 +28,7 @@ import {
   RmqClient,
   sendRpc,
 } from '@app/common';
+import { countRejections } from './blacklist';
 import { CatalogOfferClient } from './catalog-offer.client';
 import {
   Lead,
@@ -178,14 +179,8 @@ export class LeadCardService {
       }),
       this.previousLeads(lead),
       this.address(lead),
-      this.leads.count({
-        where: {
-          phoneE164: lead.phoneE164,
-          status: LeadStatus.REJECTED,
-          mergedIntoId: IsNull(),
-          isDeleted: false,
-        },
-      }),
+      // BE-64: qo‘lda chiqarilgan rad etishlar sanalmaydi — lid qabuli bilan bitta hisob
+      countRejections(this.leads.manager, lead.phoneE164),
       this.leads.manager.getRepository(LeadItem).find({
         where: { leadId: lead.id },
         order: { position: 'ASC', id: 'ASC' },
