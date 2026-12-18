@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import {
@@ -21,10 +22,16 @@ import { CatalogOfferClient } from './catalog-offer.client';
 import { Lead, LeadHistory, OperatorState } from './entities';
 import {
   bookingUntil,
+  callbackGraceStart,
   QUEUE_RULES,
+  QueueRules,
   tashkentDayStart,
   tashkentParts,
 } from './lead-schedule';
+import {
+  leadRuleTimeline,
+  LeadRuleSettingsService,
+} from './lead-rule-settings.service';
 
 /** TZ 9-bo‘lim «Real vaqt»: 10 daqiqadan ortiq kutgan yangi lidlar qizil ro‘yxatga tushadi. */
 export const RED_LIST_NEW_WAIT_MINUTES = 10;
@@ -47,16 +54,18 @@ const QUEUE_SQL = `
        OR (l.status = 'NEW' AND (l.next_attempt_at IS NULL OR l.next_attempt_at <= $1))
      )`;
 
-/** Berilgan lidlarning umumiy navbatdagi o‘rni (BE-25, FE-26): navbatda bo‘lmagan lid natijada yo‘q. */
+/**
+ * Berilgan lidlarning umumiy navbatdagi o‘rni (BE-25, FE-26): navbatda bo‘lmagan lid natijada yo‘q. `rules` — shu
+ * paytda kuchga kirgan qoidalar (BE-48; 4-qoida kutish vaqti).
+ */
 export async function queuePositions(
   manager: EntityManager,
   leadIds: string[],
   now: Date,
+  rules: Pick<QueueRules, 'callbackGraceMinutes'> = QUEUE_RULES,
 ): Promise<Map<string, number>> {
   if (!leadIds.length) return new Map();
-  const grace = new Date(
-    now.getTime() - QUEUE_RULES.callbackGraceMinutes * MINUTE,
-  );
+  const grace = callbackGraceStart(now, rules);
   const rows = (await manager.query(
     `SELECT q.id::text AS id, q.pos::int AS pos FROM (${QUEUE_SQL}) q WHERE q.id = ANY($3::bigint[])`,
     [now, grace, leadIds],
@@ -73,6 +82,8 @@ export class LeadSupervisorService {
   constructor(
     private readonly db: DataSource,
     private readonly catalog: CatalogOfferClient,
+    // BE-48: 4, 5, 6-qoidalar raqamlari superadmin sozlamasidan (ulanmagan bo‘lsa — kod sukuti)
+    @Optional() private readonly rules?: LeadRuleSettingsService,
   ) {}
 
   /**
@@ -83,9 +94,8 @@ export class LeadSupervisorService {
    * Tekshiruvdagi va dublikat lidlar kirmaydi. Eng uzoq kutayotgani tepada.
    */
   async redList(now = new Date()): Promise<RedListDto> {
-    const grace = new Date(
-      now.getTime() - QUEUE_RULES.callbackGraceMinutes * MINUTE,
-    );
+    const rules = (await leadRuleTimeline(this.rules)).at(now);
+    const grace = callbackGraceStart(now, rules);
     const newBefore = new Date(
       now.getTime() - RED_LIST_NEW_WAIT_MINUTES * MINUTE,
     );
@@ -141,9 +151,7 @@ export class LeadSupervisorService {
         queuePosition: inQueue ? r.pos : null,
         returnsToQueueAt:
           r.reason === RedListReason.CALLBACK_OVERDUE && !inQueue
-            ? new Date(
-                since.getTime() + QUEUE_RULES.callbackGraceMinutes * MINUTE,
-              )
+            ? new Date(since.getTime() + rules.callbackGraceMinutes * MINUTE)
             : null,
         attempts: r.attempts,
       };
@@ -163,7 +171,7 @@ export class LeadSupervisorService {
   /**
    * Lidni boshqa operatorga o‘tkazish (TZ 3: nazoratchi va admin; dizayn E-Nazoratchi-Qizil):
    * - faqat «Ishda» holatidagi operatorga (tanaffus va oflayn — 409);
-   * - lid uning bronlariga tushadi: 10 daqiqa ichida natija kiritilmasa navbatga qaytadi (5-qoida);
+   * - lid uning bronlariga tushadi: bron muddati (sukut 10 daqiqa) ichida natija kiritilmasa navbatga qaytadi (5-qoida);
    *   bron 5 ta chegaraga kiradi [taklif, dizayn «1/5 → 2/5»], chegara to‘lgan bo‘lsa — 409 (6-qoida);
    * - navbatdagi, qayta qo‘ng‘iroqdagi va boshqa operator bron qilgan lid o‘tkaziladi; yopilgan, tekshiruvdagi
    *   va dublikat lid — 409;
@@ -184,6 +192,7 @@ export class LeadSupervisorService {
       throw new BadRequestException({ message: ['operatorId noto‘g‘ri'] });
     const target = dto.operatorId;
     const reason = dto.reason?.trim() || null;
+    const rules = (await leadRuleTimeline(this.rules)).at(now);
     return this.db.transaction(async (m) => {
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `operator:${target}`,
@@ -244,14 +253,14 @@ export class LeadSupervisorService {
             isDeleted: false,
           },
         });
-        if (active >= QUEUE_RULES.maxNewBookings)
+        if (active >= rules.maxNewBookings)
           throw new ConflictException({
-            message: `Operatorda ${QUEUE_RULES.maxNewBookings} ta bron bor — boshqasini tanlang`,
+            message: `Operatorda ${rules.maxNewBookings} ta bron bor — boshqasini tanlang`,
             errorCode: LeadErrorCode.BOOKING_LIMIT_REACHED,
           });
         lead.status = LeadStatus.BOOKED;
         lead.operatorId = target;
-        lead.bookedUntil = bookingUntil(now);
+        lead.bookedUntil = bookingUntil(now, rules);
         lead.bookedFromCallback = false;
       }
       await leads.save(lead);

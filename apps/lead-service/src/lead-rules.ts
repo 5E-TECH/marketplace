@@ -2,7 +2,7 @@ import { LeadStatus } from '@app/common';
 
 /**
  * Lid qabul qilish qoidalari (BE-12). Har raqamning manbasi yonida. TZ 5-bo‘lim: «Raqamlar admin panelda
- * o‘zgartiriladi» — sozlamalar BE-27 da; ungacha shu qiymatlar.
+ * o‘zgartiriladi» — BE-48: `contactWindowDays` superadmin sozlamasidan (`contact_window_days`), bu yerda sukut.
  * 9 va 10-qoidalar «Taklif — tasdiqlash kerak» (EQ-04): javob kelsa faqat `duplicateDecision` o‘zgaradi.
  */
 export const LEAD_RULES = {
@@ -59,8 +59,11 @@ export function duplicateDecision(
 export const duplicateWindowStart = (now: Date) =>
   new Date(now.getTime() - LEAD_RULES.duplicateWindowDays * DAY_MS);
 
-export const contactDeadline = (now: Date) =>
-  new Date(now.getTime() + LEAD_RULES.contactWindowDays * DAY_MS);
+/** 2-qoida: aloqa oynasi oxiri. `days` — kuchga kirgan sozlama (BE-48, `contact_window_days`); sukut — `LEAD_RULES`. */
+export const contactDeadline = (
+  now: Date,
+  days: number = LEAD_RULES.contactWindowDays,
+) => new Date(now.getTime() + days * DAY_MS);
 
 export const ipWindowStart = (now: Date) =>
   new Date(now.getTime() - LEAD_RULES.ipWindowMinutes * 60 * 1000);

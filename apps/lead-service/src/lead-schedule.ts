@@ -1,25 +1,38 @@
 /**
- * Operator navbati qoidalari (BE-13; TZ 5-bo‘lim, 1–8-qoidalar «Qabul qilindi», 2026-10-19).
- * «Raqamlar admin panelda o‘zgartiriladi» — sozlamalar BE-27 da; ungacha shu qiymatlar.
+ * Navbat qoidalari raqamlari (BE-13; TZ 5-bo‘lim, 1–8-qoidalar «Qabul qilindi», 2026-10-19). Vaqtlar — Toshkent kuni
+ * boshidan daqiqa. «Raqamlar admin panelda o‘zgartiriladi» — BE-48: superadmin sozlamasi (`lead.lead_rule_setting`,
+ * `LeadRuleSettingsService`) kuchga kirgan qiymatni beradi; `QUEUE_RULES` — sukut (sozlama qatori bo‘lmasa).
  */
-export const QUEUE_RULES = {
+export interface QueueRules {
   /** 1-qoida: javob bermasa — 15 daq → 1 soat → 3 soat → ertasi kuni 10:00 → keyin kuniga bir marta. */
-  retryMinutes: [15, 60, 180],
-  nextDayHour: 10,
-  /** 2-qoida: «Aloqa bo‘lmadi» — 6 urinish yoki 3 kun, qaysi biri oldin kelsa. */
-  maxAttempts: 6,
-  /** 3-qoida: qo‘ng‘iroq vaqti 09:00–21:00 (Toshkent); tashqarisi ertasi kuni 09:00 ga. */
-  windowStartHour: 9,
-  windowEndHour: 21,
+  retryMinutes: readonly number[];
+  nextDayMinute: number;
+  /** 2-qoida: «Aloqa bo‘lmadi» — 6 urinish yoki 3 kun (kun — `LEAD_RULES.contactWindowDays`), qaysi biri oldin kelsa. */
+  maxAttempts: number;
+  /** 3-qoida: qo‘ng‘iroq vaqti 09:00–21:00 (Toshkent; oxiri oynaga kirmaydi); tashqarisi ertasi kuni 09:00 ga. */
+  windowStartMinute: number;
+  windowEndMinute: number;
   /** 4-qoida: rejalashtirilgan qo‘ng‘iroq operatorda qoladi; vaqtidan 15 daq o‘tsa navbatga. */
-  callbackGraceMinutes: 15,
+  callbackGraceMinutes: number;
   /** 5-qoida: bron 10 daqiqa. */
-  bookingMinutes: 10,
+  bookingMinutes: number;
   /** 6-qoida: bir operatorda bir vaqtda ko‘pi bilan 5 ta yangi lid (rejalashtirilganlar kirmaydi). */
-  maxNewBookings: 5,
+  maxNewBookings: number;
   /** 8-qoida: rejalashtirilgan qo‘ng‘iroqdan 5 daq oldin eslatma. */
+  reminderMinutes: number;
+}
+
+export const QUEUE_RULES: Readonly<QueueRules> = Object.freeze({
+  retryMinutes: Object.freeze([15, 60, 180]),
+  nextDayMinute: 10 * 60,
+  maxAttempts: 6,
+  windowStartMinute: 9 * 60,
+  windowEndMinute: 21 * 60,
+  callbackGraceMinutes: 15,
+  bookingMinutes: 10,
+  maxNewBookings: 5,
   reminderMinutes: 5,
-} as const;
+});
 
 const TIME_ZONE = 'Asia/Tashkent';
 const MINUTE = 60 * 1000;
@@ -68,24 +81,33 @@ export function fromTashkent(
   return new Date(guess.getTime() - (asLocal - guess.getTime()));
 }
 
-function localDayAt(at: Date, dayOffset: number, hour: number): Date {
+/** `at` ning Toshkent kunidan `dayOffset` kun keyingi kunning `minuteOfDay` daqiqasi. */
+function localDayAt(at: Date, dayOffset: number, minuteOfDay: number): Date {
   const p = tashkentParts(at);
   const base = new Date(Date.UTC(p.year, p.month - 1, p.day + dayOffset));
   return fromTashkent(
     base.getUTCFullYear(),
     base.getUTCMonth() + 1,
     base.getUTCDate(),
-    hour,
+    Math.floor(minuteOfDay / 60),
+    minuteOfDay % 60,
   );
 }
 
-/** 3-qoida: 09:00 dan oldin → shu kuni 09:00; 21:00 va keyin → ertasi kuni 09:00. */
-export function clampToCallWindow(at: Date): Date {
-  const { hour } = tashkentParts(at);
-  if (hour < QUEUE_RULES.windowStartHour)
-    return localDayAt(at, 0, QUEUE_RULES.windowStartHour);
-  if (hour >= QUEUE_RULES.windowEndHour)
-    return localDayAt(at, 1, QUEUE_RULES.windowStartHour);
+/** 3-qoida: 09:00 dan oldin → shu kuni 09:00; 21:00 va keyin → ertasi kuni 09:00 (oyna — `rules` dan). */
+export function clampToCallWindow(
+  at: Date,
+  rules: Pick<
+    QueueRules,
+    'windowStartMinute' | 'windowEndMinute'
+  > = QUEUE_RULES,
+): Date {
+  const { hour, minute } = tashkentParts(at);
+  const minuteOfDay = hour * 60 + minute;
+  if (minuteOfDay < rules.windowStartMinute)
+    return localDayAt(at, 0, rules.windowStartMinute);
+  if (minuteOfDay >= rules.windowEndMinute)
+    return localDayAt(at, 1, rules.windowStartMinute);
   return at;
 }
 
@@ -94,18 +116,22 @@ export function clampToCallWindow(at: Date): Date {
  * 4 va keyingilari → ertasi kuni 10:00 («keyin kuniga bir marta» — har safar ertasi 10:00 [taklif: soat qoidada yo‘q]).
  * Natija 3-qoida oynasiga suriladi (BE-13 TC3: 20:50 → ertasi 09:00).
  */
-export function retryAt(missed: number, now: Date): Date {
-  const ladder = QUEUE_RULES.retryMinutes;
+export function retryAt(
+  missed: number,
+  now: Date,
+  rules: QueueRules = QUEUE_RULES,
+): Date {
+  const ladder = rules.retryMinutes;
   const raw =
     missed >= 1 && missed <= ladder.length
       ? new Date(now.getTime() + ladder[missed - 1] * MINUTE)
-      : localDayAt(now, 1, QUEUE_RULES.nextDayHour);
-  return clampToCallWindow(raw);
+      : localDayAt(now, 1, rules.nextDayMinute);
+  return clampToCallWindow(raw, rules);
 }
 
 /** TZ 5-bo‘lim natijalar jadvali: «O‘ylab ko‘radi» — vaqt tanlanmasa ertasi kuni (soati 1-qoidadagi 10:00 [taklif]). */
-export function nextDayAt(now: Date): Date {
-  return clampToCallWindow(localDayAt(now, 1, QUEUE_RULES.nextDayHour));
+export function nextDayAt(now: Date, rules: QueueRules = QUEUE_RULES): Date {
+  return clampToCallWindow(localDayAt(now, 1, rules.nextDayMinute), rules);
 }
 
 /** 2-qoida: 6 urinish yoki muddat (yaratilgandan 3 kun, `expires_at`) tugagan. */
@@ -113,19 +139,26 @@ export function isContactExhausted(
   attempts: number,
   expiresAt: Date | null,
   now: Date,
+  rules: Pick<QueueRules, 'maxAttempts'> = QUEUE_RULES,
 ): boolean {
   return (
-    attempts >= QUEUE_RULES.maxAttempts ||
+    attempts >= rules.maxAttempts ||
     (!!expiresAt && now.getTime() >= expiresAt.getTime())
   );
 }
 
-export const bookingUntil = (now: Date) =>
-  new Date(now.getTime() + QUEUE_RULES.bookingMinutes * MINUTE);
-export const callbackGraceStart = (now: Date) =>
-  new Date(now.getTime() - QUEUE_RULES.callbackGraceMinutes * MINUTE);
-export const reminderHorizon = (now: Date) =>
-  new Date(now.getTime() + QUEUE_RULES.reminderMinutes * MINUTE);
+export const bookingUntil = (
+  now: Date,
+  rules: Pick<QueueRules, 'bookingMinutes'> = QUEUE_RULES,
+) => new Date(now.getTime() + rules.bookingMinutes * MINUTE);
+export const callbackGraceStart = (
+  now: Date,
+  rules: Pick<QueueRules, 'callbackGraceMinutes'> = QUEUE_RULES,
+) => new Date(now.getTime() - rules.callbackGraceMinutes * MINUTE);
+export const reminderHorizon = (
+  now: Date,
+  rules: Pick<QueueRules, 'reminderMinutes'> = QUEUE_RULES,
+) => new Date(now.getTime() + rules.reminderMinutes * MINUTE);
 
 /** «YYYY-MM-DD» Toshkent sanasining boshlanishi (UTC lahza); `addDays` — shuncha kun keyingisi. */
 export function tashkentDayStart(date: string, addDays = 0): Date {

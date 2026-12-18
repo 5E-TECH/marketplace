@@ -76,6 +76,10 @@ import { contactDeadline } from './lead-rules';
 import { tashkentDayStart as dayStart } from './lead-schedule';
 import { PostbackService } from './postback.service';
 import { queuePositions } from './lead-supervisor.service';
+import {
+  leadRuleTimeline,
+  LeadRuleSettingsService,
+} from './lead-rule-settings.service';
 import { CallService } from './telephony/call.service';
 import { UserNamesClient } from './user-names.client';
 
@@ -141,6 +145,8 @@ export class LeadAdminService {
     @Optional() private readonly postback?: PostbackService,
     @Optional() private readonly capi?: CapiService,
     @Optional() private readonly fraud?: FraudService,
+    // BE-48: aloqa oynasi (2-qoida) va 4-qoida raqamlari superadmin sozlamasidan
+    @Optional() private readonly rules?: LeadRuleSettingsService,
   ) {}
 
   async list(
@@ -175,7 +181,9 @@ export class LeadAdminService {
           review?.affiliateId,
         ]),
         this.lastChanges(ids),
-        queuePositions(this.leads.manager, ids, now),
+        leadRuleTimeline(this.rules).then((timeline) =>
+          queuePositions(this.leads.manager, ids, now, timeline.at(now)),
+        ),
         this.streamCodes(rows.map((r) => r.streamId)),
         rows.some((r) => r.regionSoato)
           ? this.cards.geoNames()
@@ -284,7 +292,9 @@ export class LeadAdminService {
           isDeleted: false,
         },
       }),
-      queuePositions(m, [lead.id], now),
+      leadRuleTimeline(this.rules).then((timeline) =>
+        queuePositions(m, [lead.id], now, timeline.at(now)),
+      ),
       held
         ? m
             .getRepository(OperatorState)
@@ -521,9 +531,19 @@ export class LeadAdminService {
         message: ['leadIds, decision va reason majburiy'],
       });
     const items: LeadReviewedDto['items'] = [];
+    const contactDays = (await leadRuleTimeline(this.rules)).at(
+      now,
+    ).contactWindowDays;
     for (const leadId of ids)
       items.push(
-        await this.reviewOne(actorId, leadId, dto.decision, reason, now),
+        await this.reviewOne(
+          actorId,
+          leadId,
+          dto.decision,
+          reason,
+          now,
+          contactDays,
+        ),
       );
     return {
       done: items.filter((i) => i.result === LeadReviewResult.DONE).length,
@@ -537,6 +557,7 @@ export class LeadAdminService {
     decision: LeadReviewDecision,
     reason: string,
     now: Date,
+    contactDays: number,
   ): Promise<LeadReviewedDto['items'][number]> {
     return this.leads.manager.transaction(async (m) => {
       const leads = m.getRepository(Lead);
@@ -571,7 +592,7 @@ export class LeadAdminService {
         note = `Tekshiruvdan navbatga qo‘yildi: ${reason}${other ? `. Shu raqamda boshqa lid bor: #${other.id} — dublikatni operator belgilaydi` : ''}`;
         lead.reviewReason = null;
         lead.nextAttemptAt = now;
-        lead.expiresAt = contactDeadline(now); // aloqa oynasi (2-qoida) qarordan boshlanadi
+        lead.expiresAt = contactDeadline(now, contactDays); // aloqa oynasi (2-qoida) qarordan boshlanadi
         await leads.save(lead);
         // SOT-5, BE-31: «lid» hodisalari ko‘rib chiqilguncha ushlab turilgan edi; takrori yozilmaydi (lid + hodisa unikal)
         await this.postback?.enqueue(m, lead, AffiliatePostbackEvent.LEAD);
@@ -919,6 +940,7 @@ export class LeadAdminService {
       throw new BadRequestException({
         message: ['reason qayta ochish sababi majburiy'],
       });
+    const rules = (await leadRuleTimeline(this.rules)).at(now);
     return this.leads.manager.transaction(async (m) => {
       const leads = m.getRepository(Lead);
       const head = await leads.findOne({
@@ -949,7 +971,7 @@ export class LeadAdminService {
       lead.bookedUntil = null;
       lead.bookedFromCallback = false;
       lead.nextAttemptAt = now;
-      lead.expiresAt = contactDeadline(now);
+      lead.expiresAt = contactDeadline(now, rules.contactWindowDays);
       await leads.save(lead);
       const history = m.getRepository(LeadHistory);
       await history.save(
