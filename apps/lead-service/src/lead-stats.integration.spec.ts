@@ -842,6 +842,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
 
   describe('migratsiya', () => {
     it('mavjud tasdiqlangan lidlarga tasdiq vaqti va operatori oxirgi CONFIRMED urinishidan yoziladi; down/up', async () => {
+      await db.undoLastMigration(); // BE-55 (admin sahifa to‘xtatishi)
       await db.undoLastMigration(); // BE-45 (upsell bonusi)
       await db.undoLastMigration(); // BE-45 (upsell)
       await db.undoLastMigration(); // BE-15 (telefoniya)
