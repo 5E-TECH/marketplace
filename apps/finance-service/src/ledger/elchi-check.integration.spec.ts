@@ -30,6 +30,7 @@ import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-cr
 import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { AddElchiCheckProductName1799366400000 } from '../migrations/1799366400000-add-elchi-check-product-name';
 import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
+import { FinanceOutbox1800000006800 } from '../migrations/1800000006800-finance-outbox';
 import { ElchiCheckService } from './elchi-check.service';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
@@ -96,7 +97,17 @@ describePostgres(
     let flag = 'on';
     const checkoutSend = jest.fn();
     const integrationSend = jest.fn();
-    const emit = jest.fn();
+    /** BE-68: farq xabari outboxga yoziladi — tekshiruv tartibida, `eventId` siz. */
+    const alerts = async () =>
+      (
+        (await ds.query(
+          `SELECT payload FROM finance.outbox_event WHERE event_type = $1 ORDER BY id`,
+          [ELCHI_CHECK_MISMATCH_EVENT],
+        )) as Array<{ payload: Record<string, unknown> }>
+      ).map(({ payload: { eventId, ...rest } }) => {
+        expect(eventId).toEqual(expect.any(String));
+        return rest;
+      });
 
     const remit = async (orderId: string, money = PAID) => {
       await ledger.onOrderStatusChanged(
@@ -160,6 +171,7 @@ describePostgres(
           CreateOrderFact1799280000000,
           AddElchiCheckProductName1799366400000,
           AddDeliveryRoundingLineKind1799452800000,
+          FinanceOutbox1800000006800,
         ],
         migrationsRun: true,
         synchronize: false,
@@ -195,13 +207,11 @@ describePostgres(
               })),
           }),
       );
-      emit.mockImplementation(() => of(undefined));
       service = new ElchiCheckService(
         ds,
         { get: () => flag } as never,
         { send: checkoutSend } as never,
         { send: integrationSend } as never,
-        { emit } as never,
       );
     }, 300_000);
 
@@ -267,22 +277,23 @@ describePostgres(
           ([, data]) => (data as { shipmentIds: string[] }).shipmentIds.length,
         ),
       ).toEqual([100, 56]);
-      expect(emit).toHaveBeenCalledTimes(1);
-      expect(emit).toHaveBeenCalledWith(ELCHI_CHECK_MISMATCH_EVENT, {
-        date: first.date,
-        runId: first.id,
-        newDiffCount: 3,
-        openDiffCount: 3,
-        orders: [
-          {
-            orderId: '902',
-            orderNumber: 'L-902',
-            reasons: [R.NO_REMITTANCE, R.STATUS],
-          },
-          { orderId: '904', orderNumber: 'L-904', reasons: [R.NOT_FOUND] },
-          { orderId: '905', orderNumber: 'L-905', reasons: [R.FEE] },
-        ],
-      });
+      expect(await alerts()).toEqual([
+        {
+          date: first.date,
+          runId: first.id,
+          newDiffCount: 3,
+          openDiffCount: 3,
+          orders: [
+            {
+              orderId: '902',
+              orderNumber: 'L-902',
+              reasons: [R.NO_REMITTANCE, R.STATUS],
+            },
+            { orderId: '904', orderNumber: 'L-904', reasons: [R.NOT_FOUND] },
+            { orderId: '905', orderNumber: 'L-905', reasons: [R.FEE] },
+          ],
+        },
+      ]);
 
       const page = await service.items({ query: { runId: first.id } });
       expect(page.run).toMatchObject({ id: first.id });
@@ -387,7 +398,7 @@ describePostgres(
         failed: 1,
         alertedAt: null,
       });
-      expect(emit).toHaveBeenCalledTimes(1);
+      expect(await alerts()).toHaveLength(1);
       expect(await itemOf(second.id, '902')).toMatchObject({
         state: ElchiCheckItemState.RESOLVED,
         productName: 'Quloqchin Pro +1',
@@ -419,9 +430,8 @@ describePostgres(
       );
       const third = await service.run('CRON', null);
       expect(third).toMatchObject({ diffCount: 2, resolvedCount: 0 });
-      expect(emit).toHaveBeenCalledTimes(2);
-      expect(emit).toHaveBeenLastCalledWith(
-        ELCHI_CHECK_MISMATCH_EVENT,
+      expect(await alerts()).toHaveLength(2);
+      expect((await alerts()).at(-1)).toEqual(
         expect.objectContaining({
           runId: third.id,
           newDiffCount: 1,
@@ -540,7 +550,7 @@ describePostgres(
       elchi.set('7960', drift);
       elchiFailed = new Set();
       elchi.set('7961', shipment('961', 'cancelled'));
-      emit.mockClear();
+      const seen = (await alerts()).length;
       const c = await service.run('CRON', null);
       expect(await itemOf(c.id, '960')).toMatchObject({
         state: ElchiCheckItemState.DIFF,
@@ -551,15 +561,14 @@ describePostgres(
         state: ElchiCheckItemState.RESOLVED,
         resolution: { comment: 'Elchi bekorni tasdiqladi', carried: true },
       });
-      expect(emit).toHaveBeenCalledWith(
-        ELCHI_CHECK_MISMATCH_EVENT,
+      expect((await alerts()).slice(seen)).toEqual([
         expect.objectContaining({
           newDiffCount: 1,
           orders: [
             { orderId: '960', orderNumber: 'L-960', reasons: [R.COLLECTED] },
           ],
         }),
-      );
+      ]);
     });
 
     it('tekshiruv davomida kelgan Elchi xabari soxta farq bermaydi (farqlilar qayta o‘qiladi)', async () => {

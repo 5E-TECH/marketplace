@@ -113,6 +113,8 @@ export const LEAD_OFFER_AFFILIATES_RPC = 'lead.offer.affiliates';
 export const LOT_BLOCKED_EVENT = 'inventory.lot.blocked';
 
 export interface LotBlockedEvent {
+  /** BE-68: hodisa ID si — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
+  eventId?: string;
   lots: Array<{
     lotId: string;
     sku: string;

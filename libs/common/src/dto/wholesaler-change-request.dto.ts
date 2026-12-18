@@ -190,6 +190,8 @@ export const ACCOUNT_PHONE_CHANGED_EVENT = 'identity.phone.changed';
 
 /** Hisob raqami, kod va xodim ID si hodisalarga yozilmaydi. */
 export interface WholesalerChangeRequestedEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi. */
+  eventId?: string;
   requestId: string;
   wholesalerId: string;
   wholesalerName: string;
@@ -199,6 +201,8 @@ export interface WholesalerChangeRequestedEvent {
 }
 
 export interface WholesalerChangeReviewedEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi. */
+  eventId?: string;
   requestId: string;
   wholesalerId: string;
   /** Kabinet egasi (identity) — xabar oluvchi; egasi yo‘q bo‘lsa null. */
@@ -213,6 +217,8 @@ export interface WholesalerChangeReviewedEvent {
 }
 
 export interface AccountPhoneChangedEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi. */
+  eventId?: string;
   /** identity `phone_change_request.id` — xabar dedupe kaliti uchun. */
   requestId: string;
   userId: string;

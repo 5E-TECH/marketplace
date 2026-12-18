@@ -2,6 +2,8 @@ import { Client } from 'pg';
 import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
+  OutboxEvent,
+  OutboxService,
   sealPayoutToken,
   WITHDRAWAL_CONFLICT_EVENT,
   WITHDRAWAL_FAILED_EVENT,
@@ -10,6 +12,7 @@ import {
   WithdrawalStatus,
 } from '@app/common';
 import { FINANCE_DB } from '../database';
+import { FinanceOutboxRelayService } from '../finance-outbox-relay.service';
 import { BalanceCheckService } from '../ledger/balance-check.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { orderEvent } from '../ledger/order-events.samples';
@@ -40,8 +43,16 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
   let payouts: PayoutService;
   let seq = 0;
   const env: Record<string, string | undefined> = {};
-  const emitted: Array<{ pattern: string; payload: any }> = [];
-  let emitFails = false;
+  /** BE-68: notification-service hodisalari outboxga yoziladi — yozilish tartibida, `eventId` siz. */
+  const emitted = async () =>
+    (
+      (await ds.query(
+        `SELECT event_type, payload FROM finance.outbox_event ORDER BY id`,
+      )) as Array<{ event_type: string; payload: Record<string, unknown> }>
+    ).map(({ event_type, payload: { eventId, ...payload } }) => {
+      expect(eventId).toEqual(expect.any(String));
+      return { pattern: event_type, payload };
+    });
   const provider = {
     isConfigured: jest.fn(() => true),
     createCardSession: jest.fn(async () => ({
@@ -157,6 +168,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
       type: 'postgres',
       url,
       schema: 'finance',
+      entities: [OutboxEvent],
       migrations: FINANCE_DB.migrations,
       migrationsRun: true,
       synchronize: false,
@@ -172,13 +184,6 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
       { get: (k: string) => env[k] } as never,
       provider as never,
       withdrawals,
-      {
-        emit: (pattern: string, payload: unknown) => {
-          if (emitFails) return throwError(() => new Error('RMQ uzildi'));
-          emitted.push({ pattern, payload });
-          return of(undefined);
-        },
-      } as never,
     );
   }, 300_000);
 
@@ -186,7 +191,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
     await ds.query(`TRUNCATE finance.withdrawal_approval, finance.withdrawal_request, finance.payout_card, finance.payout_card_session,
       finance.affiliate_payout_profile, finance.self_employed_application, finance.ledger_entry, finance.journal,
       finance.remittance_item, finance.elchi_remittance, finance.balance_check, finance.processed_event, finance.event_failure,
-      finance.fee_hold CASCADE`);
+      finance.fee_hold, finance.outbox_event CASCADE`);
     await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);
     await ds.query(
       `UPDATE finance.account SET hold_balance = 0, available_balance = 0`,
@@ -197,8 +202,6 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
       PAYOUT_RETURN_URL: 'https://panel.test/balans',
       SELF_EMPLOYED_SECRET_KEY: undefined,
     });
-    emitted.length = 0;
-    emitFails = false;
     provider.isConfigured.mockImplementation(() => true);
     provider.send.mockReset();
     provider.status.mockReset();
@@ -331,7 +334,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
       });
       expect(w.payoutSentAt).not.toBeNull();
       expect(await balance()).toMatchObject({ available: 0, reserved: 0 });
-      expect(emitted).toEqual([
+      expect(await emitted()).toEqual([
         {
           pattern: 'finance.withdrawal.paid',
           payload: {
@@ -378,7 +381,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
           )[0].n,
         ),
       ).toBe(0);
-      expect(emitted).toEqual([
+      expect(await emitted()).toEqual([
         {
           pattern: WITHDRAWAL_FAILED_EVENT,
           payload: {
@@ -484,7 +487,9 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
         WithdrawalStatus.PAID,
       );
       expect(
-        emitted.filter((e) => e.pattern === 'finance.withdrawal.paid'),
+        (await emitted()).filter(
+          (e) => e.pattern === 'finance.withdrawal.paid',
+        ),
       ).toHaveLength(1);
       // «To‘landi» dan keyin kelgan FAILED — holat o‘zgarmaydi
       await payouts.onStatus({ ...ev, eventId: 'pay-2', status: 'FAILED' });
@@ -538,7 +543,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
       ).rejects.toMatchObject({ status: 409 });
 
       // keyin provayder «o‘tdi» dedi — pul ketgan: «To‘landi» bo‘ladi, moliyaga ziddiyat xabari
-      emitted.length = 0;
+      await ds.query('DELETE FROM finance.outbox_event');
       await payouts.onStatus({
         eventId: 'late-1',
         payoutRef: await refOf(id),
@@ -551,7 +556,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
         paidBy: SYSTEM_PAYER,
       });
       expect(late.payoutConflict).toContain('o‘tdi');
-      expect(emitted.map((e) => e.pattern)).toEqual([
+      expect((await emitted()).map((e) => e.pattern)).toEqual([
         'finance.withdrawal.paid',
         WITHDRAWAL_CONFLICT_EVENT,
       ]);
@@ -590,7 +595,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
         payoutMode: WithdrawalPayoutMode.CARD,
       });
       // provayder keyin «o‘tmadi» dedi — avtomatik qaytarilmaydi, moliyaga ziddiyat
-      emitted.length = 0;
+      await ds.query('DELETE FROM finance.outbox_event');
       await payouts.onStatus({
         eventId: 'late-2',
         payoutRef: await refOf(id),
@@ -600,7 +605,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
       const after = await withdrawals.one({ id });
       expect(after.status).toBe(WithdrawalStatus.PAID);
       expect(after.payoutConflict).toContain('o‘tmadi');
-      expect(emitted.map((e) => e.pattern)).toEqual([
+      expect((await emitted()).map((e) => e.pattern)).toEqual([
         WITHDRAWAL_CONFLICT_EVENT,
       ]);
 
@@ -703,7 +708,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
         payoutMode: null,
         cardMask: null,
       });
-      expect(emitted).toEqual([]);
+      expect(await emitted()).toEqual([]);
       const ref = await refOf(id);
       await payouts.tick(); // 1 soat o‘tmagan — qayta yuborilmaydi
       expect(provider.send).toHaveBeenCalledTimes(1);
@@ -760,7 +765,13 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
           if (!c.endsWith('_cipher')) values.push(v);
           else expect(v).not.toContain('tok_');
       }
-      const dump = values.join('\n');
+      // BE-68: outbox `eventId` (UUID) karta raqamiga o‘xshab qolmasin
+      const dump = values
+        .join('\n')
+        .replace(
+          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+          'uuid',
+        );
       expect(dump).not.toMatch(/\d{12,19}/);
       expect(dump).not.toContain(TOKEN);
       expect(dump).toContain('8600 **** **** 1234');
@@ -775,7 +786,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
       );
       expect(await payouts.overdue()).toBe(1);
       expect(await payouts.overdue()).toBe(0);
-      expect(emitted).toEqual([
+      expect(await emitted()).toEqual([
         {
           pattern: WITHDRAWAL_OVERDUE_EVENT,
           payload: {
@@ -793,19 +804,31 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
       ]);
     });
 
-    it('javobsiz yuborish (1 soat) — moliyaga bir marta; navbatga yozilmasa belgi qaytadi', async () => {
+    it('javobsiz yuborish (1 soat) — moliyaga bir marta; navbat ishlamasa xabar outboxda kutadi (BE-68)', async () => {
       await bindCard();
       const id = await approved();
       provider.send.mockRejectedValue(new PayoutUnknownError('vaqt tugadi'));
       await payouts.tick();
       expect(await payouts.overdue()).toBe(0);
       await ageSent(id, '90 minutes');
-      emitFails = true;
-      expect(await payouts.overdue()).toBe(0);
-      emitFails = false;
       expect(await payouts.overdue()).toBe(1);
       expect(await payouts.overdue()).toBe(0);
-      expect(emitted).toEqual([
+      const outbox = new OutboxService(ds.getRepository(OutboxEvent));
+      const failing = {
+        emit: jest.fn(() => throwError(() => new Error('RMQ uzildi'))),
+      };
+      await expect(
+        new FinanceOutboxRelayService(outbox, failing as never).relayPending(),
+      ).resolves.toBe(0);
+      const working = { emit: jest.fn(() => of(undefined)) };
+      await expect(
+        new FinanceOutboxRelayService(outbox, working as never).relayPending(),
+      ).resolves.toBe(1);
+      expect(working.emit).toHaveBeenCalledWith(
+        WITHDRAWAL_OVERDUE_EVENT,
+        expect.objectContaining({ eventId: expect.any(String) }),
+      );
+      expect(await emitted()).toEqual([
         {
           pattern: WITHDRAWAL_OVERDUE_EVENT,
           payload: {

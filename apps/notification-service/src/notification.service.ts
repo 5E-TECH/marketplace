@@ -14,6 +14,32 @@ import {
 import { Notification } from './entities/notification.entity';
 import { NotificationRecipient } from './notification.events';
 
+const EVENT_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
+
+/** Hodisa ID si (outbox `eventId`, UUID yoki `price-decision:12` kabi); yaroqsiz yoki yo‘q — null. */
+export function eventIdOf(value: unknown): string | null {
+  return typeof value === 'string' && EVENT_ID.test(value) ? value : null;
+}
+
+/**
+ * BE-68: `processed_event` iste’molchilari — bir hodisani bir nechta handler oladi (masalan, `finance.withdrawal.failed`
+ * — sotuvchiga va moliyaga), har biri o‘z nomi bilan bir marta.
+ */
+export const EVENT_CONSUMERS = {
+  PRICE_ORANGE: 'notification.price-orange',
+  LOT_BLOCKED: 'notification.lot-blocked',
+  COD_MISMATCH: 'notification.cod-mismatch',
+  ELCHI_CHECK_MISMATCH: 'notification.elchi-check-mismatch',
+  ELCHI_STATUS_CONFLICT: 'notification.elchi-status-conflict',
+  WITHDRAWAL_PAID: 'notification.withdrawal-paid',
+  WITHDRAWAL_FAILED_SELLER: 'notification.withdrawal-failed.seller',
+  WITHDRAWAL_FAILED_FINANCE: 'notification.withdrawal-failed.finance',
+  WITHDRAWAL_OVERDUE: 'notification.withdrawal-overdue',
+  WITHDRAWAL_CONFLICT: 'notification.withdrawal-conflict',
+  SETTLEMENT_PAID: 'notification.settlement-paid',
+  VERIFICATION_CODE: 'notification.verification-code',
+} as const;
+
 interface CreateNotificationInput {
   recipient: NotificationRecipient;
   type: string;
@@ -146,6 +172,14 @@ export class NotificationService {
           deliveries: NotificationDelivery[];
         }> = [];
         for (const input of inputs) {
+          // BE-68: shu kalitli xabar bor (eski yo‘l yoki boshqa hodisa yaratgan) — ikkinchisi yaratilmaydi
+          if (
+            input.dedupeKey &&
+            (await manager.count(Notification, {
+              where: { dedupeKey: input.dedupeKey },
+            }))
+          )
+            continue;
           const notification = await manager.save(
             manager.create(Notification, {
               userId: input.recipient.userId ?? null,
@@ -174,6 +208,48 @@ export class NotificationService {
       ),
     );
     return done.result.map(({ notification }) => notification);
+  }
+
+  /**
+   * BE-68: hodisa qabul qiluvchilari uchun. `eventId` bor — `createOnce` (belgi va xabarlar bitta tranzaksiyada,
+   * takror hodisa hech narsa yaratmaydi — false); yo‘q (eski, `eventId` siz xabar) — har xabar `create` bilan, takrorni
+   * `dedupeKey` ushlaydi.
+   */
+  async createForEvent(
+    event: { consumer: string; eventId?: unknown },
+    inputs: CreateNotificationInput[],
+  ): Promise<boolean> {
+    const eventId = eventIdOf(event.eventId);
+    if (!eventId) {
+      for (const input of inputs) await this.create(input);
+      return true;
+    }
+    const created = await this.createOnce(
+      { consumer: event.consumer, eventId },
+      inputs,
+    );
+    if (!created)
+      this.logger.log(
+        `${event.consumer} ${eventId}: takror hodisa — tashlandi`,
+      );
+    return created !== null;
+  }
+
+  /**
+   * BE-68: xabar jurnalga yozilmaydigan hodisa (SMS kod) uchun faqat `processed_event` belgisi: true — birinchi marta
+   * (yuborish mumkin), false — takror. `eventId` siz (eski) hodisa — true.
+   */
+  async claimEvent(consumer: string, eventId: unknown): Promise<boolean> {
+    const id = eventIdOf(eventId);
+    if (!id) return true;
+    const done = await processOnce(
+      this.notifications.manager.connection,
+      { table: 'notification.processed_event', consumer, eventId: id },
+      () => Promise.resolve(true),
+    );
+    if (done.duplicate)
+      this.logger.log(`${consumer} ${id}: takror hodisa — tashlandi`);
+    return !done.duplicate;
   }
 
   /** Xabarning yetkazish qatorlari (bo‘lmasa yaratiladi) va darhol birinchi urinish. */

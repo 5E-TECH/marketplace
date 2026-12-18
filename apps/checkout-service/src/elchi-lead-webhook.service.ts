@@ -1,12 +1,9 @@
 import {
   BadRequestException,
-  Inject,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ClientProxy } from '@nestjs/microservices';
-import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   ELCHI_STATUS_CONFLICT_EVENT,
@@ -20,7 +17,6 @@ import {
   LeadOrderStatus,
   leadOrderIdFromElchiRef,
   OutboxService,
-  RmqClient,
 } from '@app/common';
 import {
   InventoryCommand,
@@ -87,9 +83,6 @@ const ELCHI_ACTOR: LeadOrderActor = {
   id: null,
 };
 
-/** Xabar navbati ishlamasa webhook javobi kechikmasin. */
-const NOTIFY_TIMEOUT_MS = 2_000;
-
 /**
  * Elchi webhooki lid buyurtmasi uchun (BE-21; TZ ELC-3, ELC-4, ELC-5, T9-6, T9-7).
  *
@@ -107,7 +100,6 @@ export class ElchiLeadWebhookService {
     private readonly dataSource: DataSource,
     private readonly outbox: OutboxService,
     private readonly statuses: LeadOrderStatusService,
-    @Inject(RmqClient.NOTIFICATION) private readonly notifications: ClientProxy,
   ) {}
 
   /** `mp-order:<id>` — lid buyurtmasi (BE-20); aks holda null (eski do‘kon buyurtmasi). */
@@ -119,7 +111,6 @@ export class ElchiLeadWebhookService {
     const orderId = this.orderIdOf(event);
     if (!orderId) throw new BadRequestException('Lid buyurtmasi kaliti emas');
     const commands: InventoryCommand[] = [];
-    let rollback: ElchiStatusConflictEvent | null = null;
     const outcome = await this.dataSource.transaction(async (manager) => {
       await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         event.eventId,
@@ -204,14 +195,14 @@ export class ElchiLeadWebhookService {
               )) as unknown[]
             ).length > 0;
           if (conflict && !alerted)
-            rollback = {
+            await this.recordConflict(manager, {
               orderId,
               shipmentId: event.shipmentId,
               orderStatus: from,
               elchiStatus: event.status,
               eventId: event.eventId,
               occurredAt: event.occurredAt,
-            };
+            });
         } else {
           path = found;
           for (const to of path) {
@@ -253,7 +244,6 @@ export class ElchiLeadWebhookService {
     // bekor qilinganda band bo‘shaydi (BE-18): commit dan keyin darhol, o‘tmasa relay qayta yuboradi
     for (const command of commands)
       await this.statuses.sendInventoryNow(command);
-    if (rollback) await this.notifyConflict(rollback);
     return outcome;
   }
 
@@ -355,20 +345,26 @@ export class ElchiLeadWebhookService {
     );
   }
 
-  /** Elchi yetkazilgan sotuvni bekor qildi — moliya va nazoratchiga (webhook jurnalida REJECTED ham turadi). */
-  private async notifyConflict(event: ElchiStatusConflictEvent): Promise<void> {
+  /**
+   * Elchi yetkazilgan sotuvni bekor qildi — moliya va nazoratchiga (webhook jurnalida REJECTED ham turadi). BE-68:
+   * hodisa webhook bilan bitta tranzaksiyada outboxga (alohida agregat — buyurtma hodisalarini kutmaydi va to‘smaydi);
+   * relay notification-service ga yuboradi. `eventId` — Elchi webhook hodisasi ID si (bir buyurtmaga bir marta).
+   */
+  private async recordConflict(
+    manager: EntityManager,
+    event: ElchiStatusConflictEvent,
+  ): Promise<void> {
     this.logger.warn(
       `Elchi sotuvni orqaga qaytardi: buyurtma ${event.orderId} (${event.orderStatus}), Elchi ${event.elchiStatus}`,
     );
-    await firstValueFrom(
-      this.notifications
-        .emit(ELCHI_STATUS_CONFLICT_EVENT, event)
-        .pipe(timeout(NOTIFY_TIMEOUT_MS)),
-      { defaultValue: undefined },
-    ).catch((error: unknown) =>
-      this.logger.error(
-        `Sotuv qaytarilgani haqida xabar yuborilmadi (${event.orderId}): ${(error as Error)?.message}`,
-      ),
+    await this.outbox.record(
+      {
+        aggregateType: 'elchi_status_conflict',
+        aggregateId: event.orderId,
+        eventType: ELCHI_STATUS_CONFLICT_EVENT,
+        payload: event,
+      },
+      manager,
     );
   }
 }

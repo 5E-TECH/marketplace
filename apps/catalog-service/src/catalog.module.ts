@@ -3,9 +3,11 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClientsModule } from '@nestjs/microservices';
+import { ScheduleModule } from '@nestjs/schedule';
 import {
   CommonConfigModule,
   ensureSchema,
+  OutboxService,
   shouldRunMigrations,
   RmqClient,
   RmqQueue,
@@ -49,12 +51,16 @@ import { WholesalerChangeRequestController } from './wholesaler-cabinet/wholesal
 import { WholesalerChangeRequestService } from './wholesaler-cabinet/wholesaler-change-request.service';
 import { ModerationRulesController } from './moderation-rules.controller';
 import { ModerationRulesService } from './moderation-rules.service';
+// BE-68: hodisalar outbox orqali
+import { CatalogOutboxRelayService } from './catalog-outbox-relay.service';
 
 const entities = CATALOG_DB.entities;
 
 @Module({
   imports: [
     CommonConfigModule,
+    // BE-68: outbox relayi (@Cron)
+    ScheduleModule.forRoot(),
     ServiceHealthModule.register('catalog-service'),
     ClientsModule.registerAsync([
       {
@@ -148,6 +154,9 @@ const entities = CATALOG_DB.entities;
     WholesalerChangeRequestService,
     CreativeService,
     ModerationRulesService, // BE-64
+    // BE-68
+    OutboxService,
+    CatalogOutboxRelayService,
   ],
 })
 export class CatalogModule {}

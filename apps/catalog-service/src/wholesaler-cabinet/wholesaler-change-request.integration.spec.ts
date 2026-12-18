@@ -147,7 +147,6 @@ describeWithPostgres(
         ds.getRepository(PricePolicy),
         ds.getRepository(ElchiTariffEntity),
         ds.getRepository(PriceDecision),
-        quiet,
       );
       cabinet = new WholesalerCabinetService(
         ds.getRepository(Shop),
@@ -395,6 +394,8 @@ describeWithPostgres(
         {
           pattern: WHOLESALER_CHANGE_REQUESTED_EVENT,
           data: {
+            // BE-68: outbox orqali, eventId bilan (qabul qiluvchi takrorni tashlaydi)
+            eventId: `wholesaler-change:${view.id}:requested`,
             requestId: view.id,
             wholesalerId: shop.id,
             wholesalerName: expect.stringMatching(/^Optovik \d+ MChJ$/),
@@ -887,6 +888,7 @@ describeWithPostgres(
         {
           pattern: WHOLESALER_CHANGE_REVIEWED_EVENT,
           data: {
+            eventId: `wholesaler-change:${view.id}:reviewed`,
             requestId: view.id,
             wholesalerId: shop.id,
             ownerUserId: shop.owner,
@@ -1215,7 +1217,7 @@ describeWithPostgres(
       expect(count).toBe(1);
     });
 
-    it('xabar best-effort: navbat xatosi yoki tashlangan istisno so‘rovni buzmaydi', async () => {
+    it('navbat xatosi yoki tashlangan istisno so‘rovni buzmaydi — xabar outboxda kutadi (BE-68)', async () => {
       const shop = await seller();
       for (const broken of [
         { emit: () => throwError(() => new Error('RabbitMQ yo‘q')) },
@@ -1245,6 +1247,17 @@ describeWithPostgres(
             decision: REJECT,
           }),
         ).resolves.toMatchObject({ audit: { decision: REJECT } });
+        // relay keyin yuboradi
+        expect(
+          await ds.query(
+            `SELECT event_type AS "eventType", status FROM catalog.outbox_event
+              WHERE aggregate_type = 'wholesaler_change_request' AND aggregate_id = $1 ORDER BY id`,
+            [view.id],
+          ),
+        ).toEqual([
+          { eventType: WHOLESALER_CHANGE_REQUESTED_EVENT, status: 'PENDING' },
+          { eventType: WHOLESALER_CHANGE_REVIEWED_EVENT, status: 'PENDING' },
+        ]);
       }
     });
 

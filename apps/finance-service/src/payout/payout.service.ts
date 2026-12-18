@@ -2,16 +2,13 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
-  Inject,
   Injectable,
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ClientProxy } from '@nestjs/microservices';
 import { Cron } from '@nestjs/schedule';
 import { randomBytes, randomUUID } from 'crypto';
-import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   ErrorCode,
@@ -26,7 +23,7 @@ import {
   PayoutCardSessionDto,
   PayoutCardSystem,
   PayoutStatusEvent,
-  RmqClient,
+  recordOutboxEvent,
   runAsLeader,
   WITHDRAWAL_CONFLICT_EVENT,
   WITHDRAWAL_FAILED_EVENT,
@@ -66,12 +63,9 @@ const OVERDUE = `interval '24 hours'`;
 /** Kartaga yuborilganiga shuncha bo‘lib natija yo‘q — moliyaga xabar; qo‘lda «o‘tmadi» shundan keyin [taklif]. */
 const STUCK = `interval '1 hour'`;
 const RESOLVE_AFTER = STUCK;
-const EMIT_TIMEOUT_MS = 5_000;
 /** Sotuvchiga ko‘rinadigan umumiy sabablar [taklif] — texnik matn va moliya izohi faqat logda va `payout_note` da. */
 const PROVIDER_REJECTED = 'Provayder to‘lovni rad etdi';
 const MANUAL_FAILED = 'To‘lov kartaga o‘tmadi';
-
-type Emit = { pattern: string; payload: unknown };
 
 /** `wd-<id>-<8 hex>` — boshqa muhit yoki tiklangan baza bilan to‘qnashmasin. */
 export function newPayoutRef(id: string): string {
@@ -115,7 +109,6 @@ export class PayoutService {
     private readonly config: ConfigService,
     private readonly provider: PayoutProvider,
     private readonly withdrawals: WithdrawalService,
-    @Inject(RmqClient.NOTIFICATION) private readonly notifications: ClientProxy,
   ) {}
 
   /** Provayder ham, token kaliti ham bor — kartaga to‘lov yoqilgan. */
@@ -497,7 +490,8 @@ export class PayoutService {
       throw state(
         'Provayder javob bermadi va yuborilganiga 1 soat bo‘lmagan — keyinroq tekshiring',
       );
-    const event = await this.db.transaction(async (m) => {
+    // BE-68: hodisa (`paid` yoki `failed`) holat bilan bitta tranzaksiyada outboxga
+    await this.db.transaction(async (m) => {
       const h = await this.withdrawals.head(m, id);
       await affiliatePayoutLock(m, h.affiliateId);
       const row = await this.withdrawals.lockRow(m, id);
@@ -509,17 +503,16 @@ export class PayoutService {
         `UPDATE finance.withdrawal_request SET payout_resolved_by = $2, payout_note = $3 WHERE id = $1`,
         [id, actorId, note],
       );
-      return input.result === 'PAID'
-        ? this.markPaid(m, row, actorId)
-        : this.markFailed(m, row, provider?.reason || MANUAL_FAILED);
+      if (input.result === 'PAID') await this.markPaid(m, row, actorId);
+      else await this.markFailed(m, row, provider?.reason || MANUAL_FAILED);
     });
-    await this.emit(event);
     return this.withdrawals.get(this.db.manager, id);
   }
 
   /**
    * Har soat: 24 soatdan beri to‘lanmagan ochiq so‘rovlar (T01:498; qo‘lda yo‘lda ham) va kartaga yuborilganiga 1 soat
-   * bo‘lib natijasi yo‘qlar — moliyaga, har so‘rov bir marta. Xabar navbatga yozilmasa — belgi qaytariladi.
+   * bo‘lib natijasi yo‘qlar — moliyaga, har so‘rov bir marta. BE-68: belgilar va hodisa bitta tranzaksiyada (outbox) —
+   * navbat ishlamasa hodisa kutadi, belgi qaytarilmaydi.
    */
   @Cron('0 5 * * * *', { name: 'finance-withdrawal-overdue', timeZone: ZONE })
   async overdueCron(): Promise<void> {
@@ -527,7 +520,11 @@ export class PayoutService {
   }
 
   async overdue(): Promise<number> {
-    const rows = (await this.db.query(
+    return this.db.transaction((m) => this.overdueIn(m));
+  }
+
+  private async overdueIn(m: EntityManager): Promise<number> {
+    const rows = (await m.query(
       `WITH overdue AS (
          UPDATE finance.withdrawal_request
             SET overdue_notified_at = now()
@@ -552,7 +549,10 @@ export class PayoutService {
       kind: 'OVERDUE' | 'NO_RESULT';
     }>;
     if (!rows.length) return 0;
+    // ro‘yxat hodisasi — tartib kerak emas: agregat = hodisaning o‘zi
+    const eventId = randomUUID();
     const event: WithdrawalOverdueEvent = {
+      eventId,
       withdrawals: rows
         .sort((a, b) => Number(a.id) - Number(b.id))
         .map((r) => ({
@@ -564,22 +564,12 @@ export class PayoutService {
           kind: r.kind,
         })),
     };
-    if (
-      !(await this.emit({ pattern: WITHDRAWAL_OVERDUE_EVENT, payload: event }))
-    ) {
-      // keyingi soatda qayta urinadi
-      const by = (kind: string) =>
-        rows.filter((r) => r.kind === kind).map((r) => r.id);
-      await this.db.query(
-        `UPDATE finance.withdrawal_request SET overdue_notified_at = NULL WHERE id = ANY($1::bigint[])`,
-        [by('OVERDUE')],
-      );
-      await this.db.query(
-        `UPDATE finance.withdrawal_request SET payout_stuck_notified_at = NULL WHERE id = ANY($1::bigint[])`,
-        [by('NO_RESULT')],
-      );
-      return 0;
-    }
+    await recordOutboxEvent(m, 'finance', {
+      aggregateType: 'withdrawal_overdue',
+      aggregateId: eventId,
+      eventType: WITHDRAWAL_OVERDUE_EVENT,
+      payload: event,
+    });
     return rows.length;
   }
 
@@ -594,63 +584,55 @@ export class PayoutService {
     result: PayoutResult,
     eventId: string | null,
   ): Promise<void> {
-    const event = await this.db.transaction(async (m) => {
-      if (eventId && !(await this.firstTime(m, eventId))) return [];
-      if (result.status === 'PENDING') return [];
+    // BE-68: hodisalar (`paid`, `failed`, `conflict`) holat bilan bitta tranzaksiyada outboxga
+    await this.db.transaction(async (m) => {
+      if (eventId && !(await this.firstTime(m, eventId))) return;
+      if (result.status === 'PENDING') return;
       const head = await this.withdrawals.head(m, id);
       await affiliatePayoutLock(m, head.affiliateId);
       const row = await this.withdrawals.lockRow(m, id);
-      return result.status === 'SUCCESS'
-        ? this.onSuccess(m, row)
-        : this.onFailure(m, row, result.reason || PROVIDER_REJECTED);
+      if (result.status === 'SUCCESS') await this.onSuccess(m, row);
+      else await this.onFailure(m, row, result.reason || PROVIDER_REJECTED);
     });
-    for (const e of event) await this.emit(e);
   }
 
-  private async onSuccess(m: EntityManager, row: RequestRow): Promise<Emit[]> {
+  private async onSuccess(m: EntityManager, row: RequestRow): Promise<void> {
     if (row.status === WithdrawalStatus.PAYING)
-      return [await this.markPaid(m, row, SYSTEM_PAYER)];
+      return this.markPaid(m, row, SYSTEM_PAYER);
     if (
       row.status === WithdrawalStatus.FAILED ||
       row.status === WithdrawalStatus.APPROVED
     ) {
       // pul ketgan: «O‘tmadi» (yoki «yuborilmadi» deb qaytarilgan) so‘rov «To‘landi» bo‘ladi — jurnal haqiqatga mos.
       // Sotuvchi shu orada yangi so‘rov yuborgan bo‘lsa, uning yuborishi balans tekshiruvida to‘xtaydi; moliyaga xabar.
-      const paid = await this.markPaid(m, row, SYSTEM_PAYER);
-      return [
-        paid,
-        await this.conflict(
-          m,
-          row,
-          WithdrawalStatus.PAID,
-          `Provayder «o‘tdi» dedi, so‘rov ${row.status} edi — «To‘landi» qilindi. Sotuvchi balansi va keyingi so‘rovlarini tekshiring.`,
-        ),
-      ];
+      await this.markPaid(m, row, SYSTEM_PAYER);
+      await this.conflict(
+        m,
+        row,
+        WithdrawalStatus.PAID,
+        `Provayder «o‘tdi» dedi, so‘rov ${row.status} edi — «To‘landi» qilindi. Sotuvchi balansi va keyingi so‘rovlarini tekshiring.`,
+      );
     }
-    return [];
   }
 
   private async onFailure(
     m: EntityManager,
     row: RequestRow,
     reason: string,
-  ): Promise<Emit[]> {
+  ): Promise<void> {
     if (row.status === WithdrawalStatus.PAYING)
-      return [await this.markFailed(m, row, reason)];
+      return this.markFailed(m, row, reason);
     if (
       row.status === WithdrawalStatus.PAID &&
       row.payoutMode === WithdrawalPayoutMode.CARD
     )
       // pul sotuvchi hisobidan yechilgan, provayder «o‘tmadi» deydi — avtomatik qaytarilmaydi, moliya hal qiladi
-      return [
-        await this.conflict(
-          m,
-          row,
-          WithdrawalStatus.PAID,
-          'So‘rov «To‘landi», provayder «o‘tmadi» dedi — pul sotuvchiga bormagan bo‘lishi mumkin. Provayder kabinetida tekshiring.',
-        ),
-      ];
-    return [];
+      await this.conflict(
+        m,
+        row,
+        WithdrawalStatus.PAID,
+        'So‘rov «To‘landi», provayder «o‘tmadi» dedi — pul sotuvchiga bormagan bo‘lishi mumkin. Provayder kabinetida tekshiring.',
+      );
   }
 
   private async conflict(
@@ -658,7 +640,7 @@ export class PayoutService {
     row: RequestRow,
     status: WithdrawalStatus,
     text: string,
-  ): Promise<Emit> {
+  ): Promise<void> {
     this.logger.error(`So‘rov ${row.id}: ${text}`);
     await m.query(
       `UPDATE finance.withdrawal_request SET payout_conflict = $2, payout_conflict_at = now() WHERE id = $1`,
@@ -671,30 +653,25 @@ export class PayoutService {
       status,
       conflict: text,
     };
-    return { pattern: WITHDRAWAL_CONFLICT_EVENT, payload };
+    await recordOutboxEvent(m, 'finance', {
+      aggregateType: 'withdrawal_request',
+      aggregateId: row.id,
+      eventType: WITHDRAWAL_CONFLICT_EVENT,
+      payload,
+    });
   }
 
   private async fail(id: string, reason: string): Promise<void> {
     await this.apply(id, { status: 'FAILED', reason }, null);
   }
 
+  /** BE-24: «Pul o‘tkazildi» hodisasi `writePaid` ichida outboxga (qo‘lda yo‘l bilan bir xil). */
   private async markPaid(
     m: EntityManager,
     row: RequestRow,
     paidBy: string,
-  ): Promise<Emit> {
+  ): Promise<void> {
     await this.withdrawals.writePaid(m, row, paidBy, WithdrawalPayoutMode.CARD);
-    // BE-24: «Pul o‘tkazildi» SMS (notification `dedupeKey` — qo‘lda yo‘l bilan bir xil)
-    return {
-      pattern: 'finance.withdrawal.paid',
-      payload: {
-        withdrawalId: row.id,
-        affiliateId: row.affiliateId,
-        amount: moneyFromDb(row.amount),
-        tax: moneyFromDb(row.taxAmount),
-        net: moneyFromDb(row.netAmount),
-      },
-    };
   }
 
   /** `reason` sotuvchiga ko‘rinadi — provayder sababi yoki umumiy matn (texnik matn va moliya izohi emas). */
@@ -702,7 +679,7 @@ export class PayoutService {
     m: EntityManager,
     row: RequestRow,
     reason: string,
-  ): Promise<Emit> {
+  ): Promise<void> {
     const text = reason.trim().slice(0, 500) || PROVIDER_REJECTED;
     await m.query(
       `UPDATE finance.withdrawal_request
@@ -722,26 +699,12 @@ export class PayoutService {
       cardMask: mask,
       reason: text,
     };
-    return { pattern: WITHDRAWAL_FAILED_EVENT, payload };
-  }
-
-  /** Commitdan keyin; navbatga yozilganini kutadi (5 s). Qaytadi: yozildimi. */
-  private async emit(event: Emit | null): Promise<boolean> {
-    if (!event) return true;
-    try {
-      await firstValueFrom(
-        this.notifications
-          .emit(event.pattern, event.payload)
-          .pipe(timeout(EMIT_TIMEOUT_MS)),
-        { defaultValue: undefined },
-      );
-      return true;
-    } catch (error) {
-      this.logger.warn(
-        `Xabar yuborilmadi (${event.pattern}): ${(error as Error)?.message}`,
-      );
-      return false;
-    }
+    await recordOutboxEvent(m, 'finance', {
+      aggregateType: 'withdrawal_request',
+      aggregateId: row.id,
+      eventType: WITHDRAWAL_FAILED_EVENT,
+      payload,
+    });
   }
 
   private async activeCard(

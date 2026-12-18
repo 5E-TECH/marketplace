@@ -292,6 +292,8 @@ describeWithPostgres('BE-17 ombor qabuli va saralash (PostgreSQL)', () => {
     expect(notifications.emit).toHaveBeenCalledWith(
       LOT_BLOCKED_EVENT,
       expect.objectContaining({
+        // BE-68: hodisa ID si — qabul qiluvchi takrorni tashlaydi
+        eventId: expect.stringMatching(/^[0-9a-f-]{36}$/),
         lots: [expect.objectContaining({ batch: 'BAD-1', quantity: 10 })],
       }),
     );

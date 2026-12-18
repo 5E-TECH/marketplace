@@ -41,6 +41,8 @@ export const ELCHI_STATUS_BATCH_MAX = 100;
 export const ELCHI_CHECK_MISMATCH_EVENT = 'finance.elchi.check.mismatch';
 
 export interface ElchiCheckMismatchEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
+  eventId?: string;
   /** Tekshiruv kuni (Toshkent). */
   date: string;
   runId: string;

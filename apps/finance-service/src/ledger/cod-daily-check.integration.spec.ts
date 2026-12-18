@@ -5,8 +5,11 @@ import { DataSource } from 'typeorm';
 import {
   COD_RECONCILIATION_MISMATCH_EVENT,
   FinanceRemittanceEvent,
+  OutboxEvent,
+  OutboxService,
 } from '@app/common';
 import { FINANCE_DB } from '../database';
+import { FinanceOutboxRelayService } from '../finance-outbox-relay.service';
 import { CodDailyCheckService } from './cod-daily-check.service';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
@@ -53,6 +56,7 @@ describePostgres('BE-21 kunlik COD sverkasi (PostgreSQL)', () => {
       type: 'postgres',
       url,
       schema: 'finance',
+      entities: [OutboxEvent],
       migrations: FINANCE_DB.migrations,
       migrationsRun: true,
       synchronize: false,
@@ -88,6 +92,13 @@ describePostgres('BE-21 kunlik COD sverkasi (PostgreSQL)', () => {
     );
   }, 300_000);
 
+  /** BE-68: farq xabari outboxga yoziladi (relay notification-service ga yuboradi). */
+  const alerts = async () =>
+    (await ds.query(
+      `SELECT payload, status FROM finance.outbox_event WHERE event_type = $1 ORDER BY id`,
+      [COD_RECONCILIATION_MISMATCH_EVENT],
+    )) as Array<{ payload: Record<string, unknown>; status: string }>;
+
   afterAll(async () => {
     if (ds?.isInitialized) {
       await ds.query('DROP SCHEMA IF EXISTS finance CASCADE');
@@ -97,8 +108,7 @@ describePostgres('BE-21 kunlik COD sverkasi (PostgreSQL)', () => {
   });
 
   it('TC4: sverkada farq → moliya va nazoratchiga bir marta xabar; qayta hisoblashda takrorlanmaydi', async () => {
-    const notifications = { emit: jest.fn(() => of(undefined)) };
-    const service = new CodDailyCheckService(ds, notifications as never);
+    const service = new CodDailyCheckService(ds);
     const result = await service.run({ date: today() });
     expect(result).toMatchObject({
       date: today(),
@@ -113,19 +123,21 @@ describePostgres('BE-21 kunlik COD sverkasi (PostgreSQL)', () => {
     expect(gap.diff).toBe(gap.received - gap.expected);
     expect(gap.diff).toBeLessThan(0);
     expect(result.alertedAt).not.toBeNull();
-    expect(notifications.emit).toHaveBeenCalledTimes(1);
-    expect(notifications.emit).toHaveBeenCalledWith(
-      COD_RECONCILIATION_MISMATCH_EVENT,
-      expect.objectContaining({
-        date: today(),
-        mismatchCount: 1,
-        diffTotal: gap.diff,
-        orders: [expect.objectContaining({ orderId: '509' })],
-      }),
-    );
+    expect(await alerts()).toEqual([
+      {
+        payload: expect.objectContaining({
+          eventId: expect.any(String),
+          date: today(),
+          mismatchCount: 1,
+          diffTotal: gap.diff,
+          orders: [expect.objectContaining({ orderId: '509' })],
+        }),
+        status: 'PENDING',
+      },
+    ]);
 
     await service.run({ date: today() });
-    expect(notifications.emit).toHaveBeenCalledTimes(1);
+    expect(await alerts()).toHaveLength(1);
     await expect(service.get({ date: today() })).resolves.toMatchObject({
       mismatch: 1,
     });
@@ -145,43 +157,51 @@ describePostgres('BE-21 kunlik COD sverkasi (PostgreSQL)', () => {
         marketPaidAmount: 351000,
       }),
     );
-    const notifications = { emit: jest.fn(() => of(undefined)) };
     await ds.query('UPDATE finance.cod_daily_check SET alerted_at = NULL');
-    const result = await new CodDailyCheckService(
-      ds,
-      notifications as never,
-    ).run({ date: today() });
+    const result = await new CodDailyCheckService(ds).run({ date: today() });
     const late = result.mismatches.find((m) => m.orderId === '521');
     expect(late).toMatchObject({ received: 351000 });
     expect(late!.expected).toBeGreaterThan(0);
     expect(late!.diff).toBe(late!.received - late!.expected);
-    expect(notifications.emit).toHaveBeenCalledTimes(1);
+    expect(await alerts()).toHaveLength(2);
   });
 
-  it('xabar yuborilmasa — keyingi hisoblashda qayta urinadi; farqsiz kun — xabar yo‘q; sverkasiz kun — 404', async () => {
+  it('BE-68: navbat ishlamasa — xabar outboxda kutadi va broker qaytgach ketadi; farqsiz kun — xabar yo‘q; sverkasiz kun — 404', async () => {
+    await ds.query(
+      `UPDATE finance.outbox_event SET status = 'PROCESSED' WHERE status = 'PENDING'`,
+    );
     await ds.query('UPDATE finance.cod_daily_check SET alerted_at = NULL');
+    await expect(
+      new CodDailyCheckService(ds).run({ date: today() }),
+    ).resolves.toMatchObject({ alertedAt: expect.any(Date) });
+    const outbox = new OutboxService(ds.getRepository(OutboxEvent));
     const failing = {
       emit: jest.fn(() => throwError(() => new Error('navbat yopiq'))),
     };
     await expect(
-      new CodDailyCheckService(ds, failing as never).run({ date: today() }),
-    ).resolves.toMatchObject({ alertedAt: null });
+      new FinanceOutboxRelayService(outbox, failing as never).relayPending(),
+    ).resolves.toBe(0);
+    expect((await alerts()).at(-1)?.status).toBe('PENDING');
     const working = { emit: jest.fn(() => of(undefined)) };
     await expect(
-      new CodDailyCheckService(ds, working as never).run({ date: today() }),
-    ).resolves.toMatchObject({ alertedAt: expect.any(Date) });
-    expect(working.emit).toHaveBeenCalledTimes(1);
+      new FinanceOutboxRelayService(outbox, working as never).relayPending(),
+    ).resolves.toBe(1);
+    expect(working.emit).toHaveBeenCalledWith(
+      COD_RECONCILIATION_MISMATCH_EVENT,
+      expect.objectContaining({ date: today(), eventId: expect.any(String) }),
+    );
+    expect((await alerts()).at(-1)?.status).toBe('PROCESSED');
 
-    const quiet = { emit: jest.fn(() => of(undefined)) };
+    const before = (await alerts()).length;
     await expect(
-      new CodDailyCheckService(ds, quiet as never).run({ date: '2026-01-01' }),
+      new CodDailyCheckService(ds).run({ date: '2026-01-01' }),
     ).resolves.toMatchObject({ mismatch: 0, matched: 0 });
-    expect(quiet.emit).not.toHaveBeenCalled();
+    expect(await alerts()).toHaveLength(before);
     await expect(
-      new CodDailyCheckService(ds, quiet as never).get({ date: '2025-01-01' }),
+      new CodDailyCheckService(ds).get({ date: '2025-01-01' }),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      new CodDailyCheckService(ds, quiet as never).get({ date: '2026-02-30' }),
+      new CodDailyCheckService(ds).get({ date: '2026-02-30' }),
     ).rejects.toThrow('YYYY-MM-DD');
   });
 });

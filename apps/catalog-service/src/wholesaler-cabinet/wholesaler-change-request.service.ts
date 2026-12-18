@@ -4,17 +4,18 @@ import {
   HttpStatus,
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
-import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import {
   BusinessException,
+  emitWithin,
   ErrorCode,
   isLeadBigintId,
   OTP_TTL_SECONDS,
+  publishOutboxEventSoon,
+  recordOutboxEvent,
   returningRows,
   RmqClient,
   ShopStatus,
@@ -59,7 +60,7 @@ const { AWAITING_CODE, PENDING, APPROVED, REJECTED, CANCELLED } =
   WholesalerChangeStatus;
 const { REQUISITES, BANK } = WholesalerChangeKind;
 
-/** Best-effort xabar: navbat javob bermasa so‘rov shuncha kutadi, keyin ogohlantirish bilan davom etadi. */
+/** Darhol yuborish: navbat javob bermasa so‘rov shuncha kutadi, keyin hodisa outboxda qoladi (relay yuboradi). */
 const EMIT_TIMEOUT_MS = 3_000;
 /** Qisman UNIQUE indeks — tur bo‘yicha bitta ochiq so‘rov. */
 const OPEN_INDEX = 'uq_catalog_wholesaler_change_open';
@@ -147,12 +148,11 @@ const last4 = (account: string | null | undefined) =>
  * `AWAITING_CODE` → `PENDING`). Hamma yozuv tranzaksiyalarida qulf tartibi bir xil: avval optovik qatori
  * (`WholesalerService.update` ham shuni qulflaydi), keyin so‘rov — o‘zaro kutib qolish (deadlock) bo‘lmaydi.
  *
- * Xabarlar (admin va optovikka) — best-effort: catalog da outbox yo‘q, navbat javob bermasa so‘rov baribir o‘tadi.
+ * Xabarlar (admin va optovikka) — BE-68: so‘rov bilan bitta tranzaksiyada `catalog.outbox_event` ga, commitdan keyin
+ * darhol yuboriladi; navbat javob bermasa so‘rov baribir o‘tadi va relay keyin yuboradi.
  */
 @Injectable()
 export class WholesalerChangeRequestService {
-  private readonly logger = new Logger(WholesalerChangeRequestService.name);
-
   constructor(
     private readonly dataSource: DataSource,
     private readonly wholesalers: WholesalerService,
@@ -173,7 +173,7 @@ export class WholesalerChangeRequestService {
   ): Promise<WholesalerRequisitesChangeViewDto> {
     const owner = ownerOf(input?.ownerUserId);
     const dto = requisitesInput(input?.dto);
-    const { view, event } = await this.write(async (m) => {
+    const { view, outboxId } = await this.write(async (m) => {
       const shop = await this.lockOwnShop(m, owner);
       requireActive(shop);
       const document = dto.documentId
@@ -219,10 +219,14 @@ export class WholesalerChangeRequestService {
       const row = await this.requestRow(m, created.id);
       return {
         view: requisitesChangeView(row),
-        event: requestedEvent(row, shop),
+        outboxId: await this.record(
+          m,
+          WHOLESALER_CHANGE_REQUESTED_EVENT,
+          requestedEvent(row, shop),
+        ),
       };
     }, MSG.REQUISITES_PENDING);
-    await this.emit(WHOLESALER_CHANGE_REQUESTED_EVENT, event);
+    await this.publishNow(outboxId);
     return view;
   }
 
@@ -348,13 +352,13 @@ export class WholesalerChangeRequestService {
   ): Promise<WholesalerBankChangeViewDto> {
     const owner = ownerOf(input?.ownerUserId);
     const id = requestIdOf(input?.requestId);
-    const { view, event } = await this.write(async (m) => {
+    const { view, outboxId } = await this.write(async (m) => {
       const shop = await this.lockOwnShop(m, owner);
       const request = await this.lockRequest(m, id, shop.id, BANK);
       if (request.status === PENDING)
         return {
           view: bankChangeView(await this.requestRow(m, id)),
-          event: null,
+          outboxId: null,
         };
       if (request.status === CANCELLED) throw codeExpired();
       if (request.status !== AWAITING_CODE) throw closed();
@@ -367,9 +371,16 @@ export class WholesalerChangeRequestService {
       );
       await this.dismissRejected(m, shop.id, BANK);
       const row = await this.requestRow(m, id);
-      return { view: bankChangeView(row), event: requestedEvent(row, shop) };
+      return {
+        view: bankChangeView(row),
+        outboxId: await this.record(
+          m,
+          WHOLESALER_CHANGE_REQUESTED_EVENT,
+          requestedEvent(row, shop),
+        ),
+      };
     }, MSG.BANK_PENDING);
-    if (event) await this.emit(WHOLESALER_CHANGE_REQUESTED_EVENT, event);
+    await this.publishNow(outboxId);
     return view;
   }
 
@@ -448,7 +459,7 @@ export class WholesalerChangeRequestService {
       ? String(input.actorId)
       : null;
 
-    const { audit, event } = await this.write(async (m) => {
+    const { audit, outboxId } = await this.write(async (m) => {
       const [shop] = (await m.query(
         `SELECT ${SHOP_COLUMNS} FROM catalog.shop WHERE id = $1 AND is_deleted = FALSE FOR UPDATE`,
         [wholesalerId],
@@ -509,9 +520,12 @@ export class WholesalerChangeRequestService {
           approve && kind === BANK ? last4(request.bankAccount) : null,
         decidedAt: new Date(decided.decidedAt).toISOString(),
       };
-      return { audit, event };
+      return {
+        audit,
+        outboxId: await this.record(m, WHOLESALER_CHANGE_REVIEWED_EVENT, event),
+      };
     }, MSG.CLOSED);
-    await this.emit(WHOLESALER_CHANGE_REVIEWED_EVENT, event);
+    await this.publishNow(outboxId);
     return { wholesaler: await this.wholesalers.get(wholesalerId), audit };
   }
 
@@ -687,19 +701,39 @@ export class WholesalerChangeRequestService {
     );
   }
 
-  private async emit(pattern: string, payload: unknown): Promise<void> {
-    try {
-      await firstValueFrom(
-        this.notifications
-          .emit(pattern, payload)
-          .pipe(timeout(EMIT_TIMEOUT_MS)),
-        { defaultValue: undefined },
-      );
-    } catch (error) {
-      this.logger.warn(
-        `${pattern} hodisasi yuborilmadi: ${(error as Error)?.message}`,
-      );
-    }
+  /**
+   * BE-68: xabar hodisasi so‘rov bilan bitta tranzaksiyada outboxga (rollback — hodisa ham yo‘q). `eventId` — so‘rov va
+   * bosqich (`wholesaler-change:<id>:requested|reviewed`): bir so‘rov bir marta tekshiruvga tushadi va bir marta hal
+   * qilinadi.
+   */
+  private async record(
+    m: EntityManager,
+    eventType:
+      | typeof WHOLESALER_CHANGE_REQUESTED_EVENT
+      | typeof WHOLESALER_CHANGE_REVIEWED_EVENT,
+    event: WholesalerChangeRequestedEvent | WholesalerChangeReviewedEvent,
+  ): Promise<string> {
+    const step =
+      eventType === WHOLESALER_CHANGE_REQUESTED_EVENT
+        ? 'requested'
+        : 'reviewed';
+    const { id } = await recordOutboxEvent(m, 'catalog', {
+      aggregateType: 'wholesaler_change_request',
+      aggregateId: event.requestId,
+      eventType,
+      payload: {
+        ...event,
+        eventId: `wholesaler-change:${event.requestId}:${step}`,
+      },
+    });
+    return id;
+  }
+
+  /** Commitdan keyin darhol (relay 10 s ni kutmasin); navbat javob bermasa — log, relay keyin yuboradi. */
+  private publishNow(outboxId: string | null): Promise<void> {
+    return publishOutboxEventSoon(this.dataSource, 'catalog', outboxId, (e) =>
+      emitWithin(this.notifications, e.eventType, e.payload, EMIT_TIMEOUT_MS),
+    );
   }
 }
 

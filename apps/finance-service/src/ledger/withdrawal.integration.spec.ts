@@ -1,6 +1,15 @@
 import { Client } from 'pg';
+import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
-import { WithdrawalBlockReason, WithdrawalStatus } from '@app/common';
+import {
+  OutboxEvent,
+  OutboxService,
+  WITHDRAWAL_PAID_EVENT,
+  WithdrawalBlockReason,
+  WithdrawalPayoutMode,
+  WithdrawalStatus,
+} from '@app/common';
+import { FinanceOutboxRelayService } from '../finance-outbox-relay.service';
 import { CreateFinanceTables1724673600000 } from '../migrations/1724673600000-create-finance-tables';
 import { CreateCodReconciliation1724932800000 } from '../migrations/1724932800000-create-cod-reconciliation';
 import { CreatePayoutSchedule1727568000000 } from '../migrations/1727568000000-create-payout-schedule';
@@ -16,6 +25,7 @@ import { CreatePayoutCard1799107200000 } from '../migrations/1799107200000-creat
 import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
 import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
+import { FinanceOutbox1800000006800 } from '../migrations/1800000006800-finance-outbox';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
@@ -127,6 +137,7 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
       type: 'postgres',
       url,
       schema: 'finance',
+      entities: [OutboxEvent],
       migrations: [
         CreateFinanceTables1724673600000,
         CreateCodReconciliation1724932800000,
@@ -143,6 +154,8 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
         CreateReturnPending1799193600000,
         CreateOrderFact1799280000000,
         AddDeliveryRoundingLineKind1799452800000,
+        // BE-68: «To‘landi» hodisasi outboxga
+        FinanceOutbox1800000006800,
       ],
       migrationsRun: true,
       synchronize: false,
@@ -156,7 +169,7 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
   beforeEach(async () => {
     await ds.query(`TRUNCATE finance.settlement_dispute, finance.wholesaler_settlement_item, finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request, finance.affiliate_payout_profile, finance.self_employed_application,
       finance.ledger_entry, finance.journal, finance.remittance_item, finance.elchi_remittance,
-      finance.balance_check, finance.processed_event, finance.event_failure, finance.fee_hold`);
+      finance.balance_check, finance.processed_event, finance.event_failure, finance.fee_hold, finance.outbox_event`);
     await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);
     await ds.query(
       `UPDATE finance.account SET hold_balance = 0, available_balance = 0`,
@@ -534,5 +547,91 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
     await revoked;
     expect(await paid).toBe(400);
     await expectBalanced();
+  });
+  describe('BE-68: «Pul o‘tkazildi» hodisasi outbox orqali', () => {
+    const paidEvents = async () =>
+      (await ds.query(
+        `SELECT payload, status FROM finance.outbox_event WHERE event_type = $1 ORDER BY id`,
+        [WITHDRAWAL_PAID_EVENT],
+      )) as Array<{ payload: Record<string, unknown>; status: string }>;
+    const approvedRequest = async () => {
+      await fund('42', 1_000_000);
+      await selfEmployed();
+      const req = await svc.create({ affiliateId: '42', amount: 1_000_000 });
+      await svc.approve({
+        id: req.id,
+        approverId: '7',
+        currentFullName: 'Sotuvchi',
+      });
+      return req.id;
+    };
+
+    it('TC1: moliya «To‘landi» bosdi, RabbitMQ uzilgan — hodisa PENDING da kutadi, broker qaytgach sotuvchiga ketadi (bir marta)', async () => {
+      const id = await approvedRequest();
+      await svc.markPaid({ id, paidBy: '7' });
+      expect(await paidEvents()).toEqual([
+        {
+          payload: {
+            eventId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+            withdrawalId: id,
+            affiliateId: '42',
+            amount: 1_000_000,
+            tax: 10_000,
+            net: 990_000,
+          },
+          status: 'PENDING',
+        },
+      ]);
+      // takror bosildi — ikkinchi hodisa yo‘q
+      await svc.markPaid({ id, paidBy: '7' });
+      expect(await paidEvents()).toHaveLength(1);
+
+      const outbox = new OutboxService(ds.getRepository(OutboxEvent));
+      const down = {
+        emit: jest.fn(() => throwError(() => new Error('RMQ uzilgan'))),
+      };
+      await expect(
+        new FinanceOutboxRelayService(outbox, down as never).relayPending(),
+      ).resolves.toBe(0);
+      expect((await paidEvents())[0].status).toBe('PENDING');
+
+      const up = { emit: jest.fn(() => of(undefined)) };
+      const relay = new FinanceOutboxRelayService(outbox, up as never);
+      await expect(relay.relayPending()).resolves.toBe(1);
+      const [{ payload, status }] = await paidEvents();
+      expect(status).toBe('PROCESSED');
+      expect(up.emit).toHaveBeenCalledWith(WITHDRAWAL_PAID_EVENT, payload);
+      await expect(relay.relayPending()).resolves.toBe(0);
+      expect(up.emit).toHaveBeenCalledTimes(1);
+      await expectBalanced();
+    });
+
+    it('TC2: «To‘landi» tranzaksiyasi rollback bo‘ldi — hodisa ham yo‘q, yuborilmaydi', async () => {
+      const id = await approvedRequest();
+      await expect(
+        ds.transaction(async (m) => {
+          const row = await svc.lockRow(m, id);
+          await svc.writePaid(m, row, '7', WithdrawalPayoutMode.MANUAL);
+          // tranzaksiya ichida hodisa yozilgan…
+          const [{ n }] = (await m.query(
+            `SELECT count(*)::int AS n FROM finance.outbox_event`,
+          )) as Array<{ n: number }>;
+          expect(n).toBe(1);
+          // …lekin keyingi qadam xato berdi
+          throw new Error('keyingi qadam xatosi');
+        }),
+      ).rejects.toThrow('keyingi qadam xatosi');
+      expect(await paidEvents()).toEqual([]);
+      expect((await svc.one({ id })).status).toBe(WithdrawalStatus.APPROVED);
+      const up = { emit: jest.fn(() => of(undefined)) };
+      await expect(
+        new FinanceOutboxRelayService(
+          new OutboxService(ds.getRepository(OutboxEvent)),
+          up as never,
+        ).relayPending(),
+      ).resolves.toBe(0);
+      expect(up.emit).not.toHaveBeenCalled();
+      await expectBalanced();
+    });
   });
 });

@@ -1,5 +1,4 @@
 import { Client } from 'pg';
-import { of } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   FinanceRemittanceEvent,
@@ -54,7 +53,6 @@ describePostgres(
     let elchi: ElchiAccountService;
     let metrics: PlatformMetricsService;
     let daily: CodDailyCheckService;
-    const notifications = { emit: jest.fn(() => of(undefined)) };
     let seq = 0;
 
     /** Alohida rejim (SEPARATE): sotuv 251 000, yashirin yetkazish 0, COD 291 000. */
@@ -198,7 +196,7 @@ describePostgres(
       remittances = new RemittanceService(ds);
       elchi = new ElchiAccountService(ds, remittances);
       metrics = new PlatformMetricsService(ds);
-      daily = new CodDailyCheckService(ds, notifications as never);
+      daily = new CodDailyCheckService(ds);
     }, 300_000);
 
     beforeEach(async () => {
@@ -207,12 +205,11 @@ describePostgres(
         finance.affiliate_payout_profile, finance.ledger_entry, finance.journal, finance.remittance_item,
         finance.elchi_remittance, finance.balance_check, finance.processed_event, finance.event_failure,
         finance.fee_hold, finance.return_pending, finance.elchi_check_item, finance.elchi_check_run,
-        finance.order_fact, finance.cod_daily_check`);
+        finance.order_fact, finance.cod_daily_check, finance.outbox_event`);
       await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);
       await ds.query(
         `UPDATE finance.account SET hold_balance = 0, available_balance = 0`,
       );
-      notifications.emit.mockClear();
     });
 
     afterAll(async () => {
@@ -365,7 +362,10 @@ describePostgres(
         mismatches: [],
         alertedAt: null,
       });
-      expect(notifications.emit).not.toHaveBeenCalled();
+      // BE-68: farq xabari outbox orqali — mos kunda outboxga hech narsa yozilmaydi
+      expect(
+        await ds.query(`SELECT event_type FROM finance.outbox_event`),
+      ).toEqual([]);
 
       // BE-62 Elchi ko‘prigi buzilmaydi; Q78 farqi (ko‘rsatish) yozilgan qoldiqqa teng
       const summary = await elchi.summary({}, today);

@@ -138,6 +138,34 @@ describe('CheckoutOutboxRelayService (BE-03)', () => {
     expect(results[0]).toBeInstanceOf(OutboxPermanentError);
   });
 
+  it('BE-68: elchi.status.conflict — faqat notification-service ga (eventId bilan); navbat yiqilsa qayta urinish', async () => {
+    const payload = {
+      eventId: 'elchi-evt-9',
+      orderId: '7',
+      shipmentId: '1251131',
+      orderStatus: 'DELIVERED',
+      elchiStatus: 'cancelled',
+      occurredAt: '2026-12-19T08:00:00.000Z',
+    };
+    const { relay, finance, lead, notification, results } = setup([
+      { id: '9', eventType: 'elchi.status.conflict', payload },
+    ]);
+    await expect(relay.relayPending()).resolves.toBe(1);
+    expect(notification.emit).toHaveBeenCalledWith(
+      'elchi.status.conflict',
+      payload,
+    );
+    expect(finance.emit).not.toHaveBeenCalled();
+    expect(lead.emit).not.toHaveBeenCalled();
+
+    notification.emit.mockReturnValueOnce(
+      throwError(() => new Error('RMQ uzilgan')) as never,
+    );
+    await expect(relay.relayPending()).resolves.toBe(0);
+    expect(results[1]).toBeInstanceOf(Error);
+    expect(results[1]).not.toBeInstanceOf(OutboxPermanentError);
+  });
+
   it('BE-24: order.status.changed notification-service ga ham (mijozga SMS, BUY-6)', async () => {
     const payload = { eventId: 'evt_sms', orderId: '7' };
     const { relay, notification } = setup([

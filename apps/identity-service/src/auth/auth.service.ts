@@ -35,6 +35,10 @@ import { AuthSession } from '../entities/auth-session.entity';
 import { OtpCheck, OtpGuardService } from '../affiliate-auth/otp-guard.service';
 import { TwoFactorGate } from '../two-factor/two-factor.gate';
 import { withOperatorTeams } from '../operator-team/operator-team-refs';
+import {
+  recordVerificationCode,
+  sendVerificationCodeNow,
+} from '../verification-code-outbox';
 
 const BCRYPT_ROUNDS = 10;
 
@@ -408,12 +412,23 @@ export class AuthService {
     });
     // Enumerationdan himoya: user topilmasa ham bir xil javob.
     if (!user) return { sent: true, expiresIn: 300 };
-    let code: string;
+    let outboxId: string;
     try {
-      // BE-06 (T9-9): kriptografik tasodifiy kod, HMAC, blok qoidasi — `OtpGuardService`
-      code = await this.dataSource.transaction((m) =>
-        this.otp.issue(m, dto.phone, purpose),
-      );
+      // BE-06 (T9-9): kriptografik tasodifiy kod, HMAC, blok qoidasi — `OtpGuardService`;
+      // BE-68: SMS hodisasi kod bilan bitta tranzaksiyada outboxga
+      outboxId = await this.dataSource.transaction(async (m) => {
+        const { code, expiresAt } = await this.otp.issueWithExpiry(
+          m,
+          dto.phone,
+          purpose,
+        );
+        return recordVerificationCode(m, this.otp, {
+          phone: dto.phone,
+          code,
+          purpose,
+          expiresAt,
+        });
+      });
       await this.otp.cleanup(this.dataSource);
     } catch (error) {
       // blokda ham bir xil javob (raqam holati oshkor bo‘lmasin) — kod yuborilmaydi
@@ -424,11 +439,12 @@ export class AuthService {
         return { sent: true, expiresIn: 300 };
       throw error;
     }
-    this.notifications.emit('auth.verification-code.requested', {
-      phone: dto.phone,
-      code,
-      purpose,
-    });
+    await sendVerificationCodeNow(
+      this.dataSource,
+      this.otp,
+      this.notifications,
+      outboxId,
+    );
     return { sent: true, expiresIn: 300 };
   }
 

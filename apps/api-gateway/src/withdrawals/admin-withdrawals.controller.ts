@@ -11,8 +11,6 @@ import {
   Post,
   Put,
   Query,
-  Logger,
-  Optional,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
@@ -48,20 +46,16 @@ import { writeAudit } from '../admin/audit-write';
  * FINANCE va SUPERADMIN (BE-05). Ro‘yxatni ADMIN ham ko‘radi (eski payout kabi).
  * BE-27 (ADM-6, QA 2026-12-16): tasdiq, rad, «To‘landi» va qo‘lda natija markaziy audit jurnalida
  * (`entityType=WithdrawalRequest`) — kim, qachon, eski va yangi holat; kutib yoziladi (`writeAudit`).
+ * BE-68: sotuvchiga «Pul o‘tkazildi» hodisasi (`finance.withdrawal.paid`) endi finance-service da, «To‘landi» jurnali
+ * bilan bitta tranzaksiyada outboxga yoziladi — gateway yubormaydi.
  */
 @ApiTags('admin-finance')
 @ApiBearerAuth()
 @Controller('admin/finance')
 export class AdminWithdrawalsController {
-  private readonly logger = new Logger(AdminWithdrawalsController.name);
-
   constructor(
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
-    // BE-24: «Pul o‘tkazildi» SMS i sotuvchiga
-    @Optional()
-    @Inject(RmqClient.NOTIFICATION)
-    private readonly notification?: ClientProxy,
   ) {}
 
   @Get('withdrawals')
@@ -188,22 +182,7 @@ export class AdminWithdrawalsController {
         netAmount: result.netAmount,
         payoutMode: result.payoutMode ?? null,
       });
-    // BE-24 (TC4): sotuvchiga «Pul o‘tkazildi» — takror bosilsa ham bitta SMS (notification `dedupeKey`)
-    if (this.notification)
-      this.notification
-        .emit('finance.withdrawal.paid', {
-          withdrawalId: String(result.id),
-          affiliateId: String(result.affiliateId),
-          amount: result.amount,
-          tax: result.taxAmount,
-          net: result.netAmount,
-        })
-        .subscribe({
-          error: (error: Error) =>
-            this.logger.warn(
-              `«Pul o‘tkazildi» xabari yuborilmadi: ${error.message}`,
-            ),
-        });
+    // BE-24 (TC4) sotuvchiga «Pul o‘tkazildi» — BE-68 dan finance outboxidan (takror bosish yangi hodisa bermaydi)
     return result;
   }
 

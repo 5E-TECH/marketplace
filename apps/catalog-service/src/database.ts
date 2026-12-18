@@ -12,6 +12,8 @@ import { WholesalerProfileFields1800000000100 } from './migrations/1800000000100
 import { ProductStatusHistory1800000000200 } from './migrations/1800000000200-product-status-history';
 import { WholesalerChangeRequest1800000000900 } from './migrations/1800000000900-wholesaler-change-request';
 import { ModerationRules1800000006400 } from './migrations/1800000006400-moderation-rules';
+import { CatalogOutbox1800000006800 } from './migrations/1800000006800-catalog-outbox';
+import { OutboxEvent } from '@app/common';
 import {
   BannedItem,
   ModerationCheckItem,
@@ -64,6 +66,8 @@ export const CATALOG_DB: DatabaseDefinition = {
     BannedItem,
     ModerationCheckItem,
     ProductModerationCheck,
+    // BE-68: hodisalar outbox orqali
+    OutboxEvent,
   ],
   migrations: [
     CreateCatalogTables1721736000000,
@@ -90,5 +94,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     ProductStatusHistory1800000000200,
     WholesalerChangeRequest1800000000900,
     ModerationRules1800000006400,
+    CatalogOutbox1800000006800,
   ],
 };

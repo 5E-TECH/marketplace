@@ -114,7 +114,6 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
         db,
         new OutboxService(db.getRepository(OutboxEvent)),
         statuses(),
-        { emit: () => of(undefined), send: () => of({}) } as never,
       ),
       integration as never,
       lead as never,

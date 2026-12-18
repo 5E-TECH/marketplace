@@ -27,6 +27,8 @@ export const PAYOUT_EVENTS = {
   STATUS: 'finance.payout.status',
 } as const;
 
+/** So‘rov «To‘landi» (qo‘lda yoki kartaga) — sotuvchiga «Pul o‘tkazildi» SMS i (BE-24; BE-68 dan finance outboxi). */
+export const WITHDRAWAL_PAID_EVENT = 'finance.withdrawal.paid';
 /** Kartaga yuborilgan pul provayderda rad etildi — sotuvchiga va moliyaga. */
 export const WITHDRAWAL_FAILED_EVENT = 'finance.withdrawal.failed';
 /** 24 soatdan beri to‘lanmagan so‘rov (T01:498) yoki javobsiz qolgan yuborish — moliyaga. */
@@ -162,7 +164,22 @@ export interface PayoutStatusEvent {
   reason: string | null;
 }
 
+export interface WithdrawalPaidEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
+  eventId?: string;
+  withdrawalId: string;
+  affiliateId: string;
+  /** So‘ralgan summa, so‘m. */
+  amount: number;
+  /** 1% soliq (BE-23), so‘m. */
+  tax: number;
+  /** Kartaga o‘tgan summa, so‘m. */
+  net: number;
+}
+
 export interface WithdrawalFailedEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
+  eventId?: string;
   withdrawalId: string;
   affiliateId: string;
   amount: number;
@@ -172,6 +189,8 @@ export interface WithdrawalFailedEvent {
 }
 
 export interface WithdrawalOverdueEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
+  eventId?: string;
   withdrawals: Array<{
     id: string;
     affiliateId: string;
@@ -184,6 +203,8 @@ export interface WithdrawalOverdueEvent {
 }
 
 export interface WithdrawalConflictEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
+  eventId?: string;
   withdrawalId: string;
   affiliateId: string;
   net: number;

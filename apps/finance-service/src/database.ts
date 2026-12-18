@@ -24,6 +24,8 @@ import { Payout } from './entities/payout.entity';
 import { Commission } from './entities/commission.entity';
 import { CodReconciliation } from './entities/cod-reconciliation.entity';
 import { PayoutSchedule } from './entities/payout-schedule.entity';
+import { OutboxEvent } from '@app/common';
+import { FinanceOutbox1800000006800 } from './migrations/1800000006800-finance-outbox';
 
 /**
  * finance-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`finance.module.ts`) va migratsiya CLI
@@ -37,6 +39,8 @@ export const FINANCE_DB: DatabaseDefinition = {
     Commission,
     CodReconciliation,
     PayoutSchedule,
+    // BE-68: notification-service hodisalari outbox orqali
+    OutboxEvent,
   ],
   migrations: [
     CreateFinanceTables1724673600000,
@@ -59,5 +63,6 @@ export const FINANCE_DB: DatabaseDefinition = {
     CreateOrderFact1799280000000,
     AddElchiCheckProductName1799366400000,
     AddDeliveryRoundingLineKind1799452800000,
+    FinanceOutbox1800000006800,
   ],
 };

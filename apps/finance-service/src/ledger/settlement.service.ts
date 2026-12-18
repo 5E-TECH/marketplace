@@ -19,8 +19,11 @@ import {
   CatalogDisplayLookupResult,
   ErrorCode,
   moneyFromDb,
+  recordOutboxEvent,
   RmqClient,
   sendRpc,
+  SETTLEMENT_PAID_EVENT,
+  SettlementPaidEvent,
   SettlementSettingsDto,
   SettlementSettingsValues,
   WholesalerPaymentDetails,
@@ -738,6 +741,9 @@ export class SettlementService {
    * «To‘landi»: moliya bank faylidagi summani o‘tkazdi. Faqat EXPORTED; ledgerga aynan muzlatilgan summa
    * (WHOLESALER −, COD_CLEARING +). Keyin qaytgan tovar optovikda qarz bo‘lib qoladi (keyingi aktdan ushlanadi).
    * Takror bosilsa — o‘sha natija.
+   *
+   * BE-68: optovikka «Pul o‘tkazildi» (`finance.wholesaler.paid`, BE-47) shu tranzaksiyada outboxga (ilgari gateway
+   * commitdan keyin yuborardi): takror bosish yangi hodisa bermaydi, rollback bo‘lsa — hodisa yo‘q.
    */
   async markPaid(input: {
     id: string;
@@ -804,6 +810,20 @@ export class SettlementService {
           WHERE id = $1`,
         [id, paidBy, journalId],
       );
+      const event: SettlementPaidEvent = {
+        settlementId: id,
+        number: actNumber(id),
+        wholesalerId: s.wholesalerId,
+        amount: total,
+        periodStart: s.periodStart,
+        periodEnd: s.periodEnd,
+      };
+      await recordOutboxEvent(m, 'finance', {
+        aggregateType: 'wholesaler_settlement',
+        aggregateId: id,
+        eventType: SETTLEMENT_PAID_EVENT,
+        payload: event,
+      });
     });
     return this.get({ id });
   }

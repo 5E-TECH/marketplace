@@ -6,6 +6,11 @@ import { NotificationTemplateService } from './notification-template.service';
 
 describe('NotificationEventsController', () => {
   const create = jest.fn();
+  /** BE-68: `eventId` siz (eski) hodisa yo‘li — har xabar `create` bilan (haqiqiy `createForEvent` kabi). */
+  const createForEvent = jest.fn(async (_event: unknown, inputs: unknown[]) => {
+    for (const input of inputs) await create(input);
+    return true;
+  });
   /** Bazadagi tahrirlangan shablonlar (C6.8); bo'sh — standart matnlar. */
   const overrides = new Map<string, { title: string; body: string }>();
   const templates = new NotificationTemplateService({
@@ -15,13 +20,14 @@ describe('NotificationEventsController', () => {
   } as never);
   const identitySend = jest.fn();
   const controller = new NotificationEventsController(
-    { create } as unknown as NotificationService,
+    { create, createForEvent } as unknown as NotificationService,
     templates,
     { send: identitySend } as never,
   );
 
   beforeEach(() => {
     create.mockReset().mockResolvedValue({ id: '1' });
+    createForEvent.mockClear();
     overrides.clear();
   });
 
@@ -293,6 +299,7 @@ describe('NotificationEventsController', () => {
       of([{ id: '5', phone: '+998900000005', email: null }]),
     );
     await controller.withdrawalPayoutFailed({
+      eventId: 'wf-12',
       withdrawalId: '12',
       affiliateId: '42',
       amount: 1000000,
@@ -332,6 +339,12 @@ describe('NotificationEventsController', () => {
     expect(identitySend).toHaveBeenCalledWith(
       { cmd: 'identity.user.active-by-role' },
       { role: 'FINANCE' },
+    );
+    // BE-68: eventId qabul qiluvchi nomi bilan `processOnce` ga beriladi (sotuvchi SMS i — alohida iste’molchi)
+    expect(createForEvent).toHaveBeenNthCalledWith(
+      1,
+      { consumer: 'notification.withdrawal-failed.finance', eventId: 'wf-12' },
+      [expect.objectContaining({ type: 'withdrawal_payout_failed' })],
     );
     expect(create).toHaveBeenCalledTimes(3);
     expect(create).toHaveBeenNthCalledWith(

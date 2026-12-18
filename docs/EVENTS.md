@@ -2,7 +2,8 @@
 
 BE-25, TC4. Lid-sotuv modelidagi RabbitMQ hodisalari: nomi, qachon yuboriladi, maydonlari, kim yuboradi va kim qabul
 qiladi. Hamma ma’lumot `dev` dagi koddan olingan (2026-11-23, `211f6c4`; PR 127–149 `dev` da). BE-32 hodisalari —
-`dev` `4a7b767` (PR 165) dan, 2026-11-27. Yo‘llar repo ildizidan.
+`dev` `4a7b767` (PR 165) dan, 2026-11-27. BE-68 (2026-12-19): notification-service ga ketadigan hodisalar outbox orqali
+va har birida `eventId` — «Outbox» bo‘limi va «Istisnolar». Yo‘llar repo ildizidan.
 
 Bu yerda faqat **hodisalar** bor: yuboruvchi `emit` qiladi, qabul qiluvchida `@EventPattern` turadi, javob kutilmaydi.
 So‘rov-javob chaqiriqlari (`send` → `@MessagePattern`, masalan `catalog.pricing.*`, `checkout.warehouse.*`) hodisa
@@ -26,11 +27,11 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `lead.callback.reminder` | `LEAD_EVENTS.CALLBACK_REMINDER` | lead-service (outbox) | notification-service (operator paneli, BE-66) |
 | `order.returned` | `ORDER_EVENTS.RETURNED` | checkout-service (outbox, BE-44) | finance-service |
 | `finance.cod.settled` | — (satr) | 1-versiya: checkout (eski marketplace); 2-versiya: checkout `ElchiLeadWebhookService` (outbox, BE-21) | finance-service |
-| `inventory.lot.blocked` | `LOT_BLOCKED_EVENT` | inventory-service (to‘g‘ridan-to‘g‘ri) | notification-service |
-| `price.decision.orange` | — (satr) | catalog-service (to‘g‘ridan-to‘g‘ri) | notification-service |
-| `elchi.status.conflict` | `ELCHI_STATUS_CONFLICT_EVENT` | checkout-service (to‘g‘ridan-to‘g‘ri, BE-21) | notification-service |
-| `finance.cod.reconciliation.mismatch` | `COD_RECONCILIATION_MISMATCH_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-21) | notification-service |
-| `finance.elchi.check.mismatch` | `ELCHI_CHECK_MISMATCH_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-46) | notification-service |
+| `inventory.lot.blocked` | `LOT_BLOCKED_EVENT` | inventory-service (to‘g‘ridan-to‘g‘ri, `eventId` bilan — istisno, BE-68) | notification-service |
+| `price.decision.orange` | `PRICE_ORANGE_EVENT` | catalog-service (outbox, BE-68) | notification-service |
+| `elchi.status.conflict` | `ELCHI_STATUS_CONFLICT_EVENT` | checkout-service (outbox, BE-21 → BE-68) | notification-service |
+| `finance.cod.reconciliation.mismatch` | `COD_RECONCILIATION_MISMATCH_EVENT` | finance-service (outbox, BE-21 → BE-68) | notification-service |
+| `finance.elchi.check.mismatch` | `ELCHI_CHECK_MISMATCH_EVENT` | finance-service (outbox, BE-46 → BE-68) | notification-service |
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
@@ -41,22 +42,24 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `inventory.wholesaler-return.act-cancelled` | `WHOLESALER_RETURN_ACT_CANCELLED_EVENT` | inventory-service (outbox, BE-57) | notification-service |
 | `inventory.inbound.dispute-opened` | `INBOUND_DISPUTE_OPENED_EVENT` | inventory-service (outbox, BE-25 13-tur) | notification-service |
 | `inventory.inbound.dispute-answered` | `INBOUND_DISPUTE_ANSWERED_EVENT` | inventory-service (outbox, BE-25 13-tur) | notification-service |
-| `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
-| `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
-| `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
-| `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | api-gateway (qo‘lda «To‘landi», BE-24); finance-service (kartaga avtomatik, BE-32) — to‘g‘ridan-to‘g‘ri | notification-service |
-| `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
-| `finance.withdrawal.overdue` | `WITHDRAWAL_OVERDUE_EVENT` | finance-service (soatlik, to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (moliya) |
-| `finance.withdrawal.conflict` | `WITHDRAWAL_CONFLICT_EVENT` | finance-service (to‘g‘ridan-to‘g‘ri, BE-32) | notification-service (moliya) |
-| `finance.payout.card-bound`, `finance.payout.status` | `PAYOUT_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri, BE-32; token shifrlangan) | finance-service |
-| `finance.wholesaler.paid` | `SETTLEMENT_PAID_EVENT` | api-gateway (to‘g‘ridan-to‘g‘ri, BE-47) | notification-service |
+| `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
+| `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
+| `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
+| `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | finance-service (outbox, BE-68: qo‘lda «To‘landi» va kartaga avtomatik — ikkalasi ham `WithdrawalService.writePaid`) | notification-service |
+| `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (outbox, BE-32 → BE-68) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
+| `finance.withdrawal.overdue` | `WITHDRAWAL_OVERDUE_EVENT` | finance-service (soatlik, outbox, BE-32 → BE-68) | notification-service (moliya) |
+| `finance.withdrawal.conflict` | `WITHDRAWAL_CONFLICT_EVENT` | finance-service (outbox, BE-32 → BE-68) | notification-service (moliya) |
+| `finance.payout.card-bound`, `finance.payout.status` | `PAYOUT_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri — istisno, BE-32; token shifrlangan) | finance-service |
+| `finance.wholesaler.paid` | `SETTLEMENT_PAID_EVENT` | finance-service (outbox, BE-47 → BE-68) | notification-service |
 | `lead.site.confirm-sms` | `LEAD_EVENTS.SITE_CONFIRM_SMS` | lead-service (outbox, BE-34) | notification-service |
-| `call.status`, `call.completed`, `recording.ready` | `CALL_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri, BE-15) | lead-service |
-| `auth.verification-code.requested` | — (satr) | identity-service (to‘g‘ridan-to‘g‘ri, BE-06) | notification-service |
+| `call.status`, `call.completed`, `recording.ready` | `CALL_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri — istisno, BE-15) | lead-service |
+| `auth.verification-code.requested` | `VERIFICATION_CODE_EVENT` | identity-service (outbox + darhol yuborish, BE-06 → BE-68) | notification-service |
 
 Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER_EVENTS` —
 `libs/common/src/dto/order-events.dto.ts`, `LOT_BLOCKED_EVENT` — `libs/common/src/dto/warehouse-inbound.dto.ts`,
-`WHOLESALER_CHANGE_*_EVENT` va `ACCOUNT_PHONE_CHANGED_EVENT` — `libs/common/src/dto/wholesaler-change-request.dto.ts`.
+`WHOLESALER_CHANGE_*_EVENT` va `ACCOUNT_PHONE_CHANGED_EVENT` — `libs/common/src/dto/wholesaler-change-request.dto.ts`,
+`PRICE_ORANGE_EVENT` — `apps/catalog-service/src/pricing.service.ts`, `VERIFICATION_CODE_EVENT` —
+`apps/identity-service/src/verification-code-outbox.ts`, `WITHDRAWAL_*_EVENT` — `libs/common/src/dto/payout-card.dto.ts`.
 
 ## Yetkazish qoidalari
 
@@ -87,13 +90,17 @@ marta: hodisa takror kelishi mumkin.
 
 | Relay | Qachon ishlaydi | Qaysi hodisa → qaysi navbat |
 |---|---|---|
-| checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; boshqa nom — `FAILED` |
+| checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); boshqa nom — `FAILED` |
 | lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed` → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
 | inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled` → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
+| catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed` → notification; boshqa nom — `FAILED` |
+| identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed` → notification; boshqa nom — `FAILED` |
+| finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch` → notification; boshqa nom — `FAILED` |
 
-- checkout va elchi relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat hodisalari tartib bilan
-  ketadi (oldingisi `PENDING` bo‘lsa keyingisi kutadi), `emit` 5 s da tugamasa qayta urinish.
+- checkout, elchi, catalog, identity va finance relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat
+  hodisalari tartib bilan ketadi (oldingisi `PENDING` bo‘lsa keyingisi kutadi), `emit` 5 s da tugamasa qayta urinish.
+  Bir nechta nusxada ham bir marta: qatorlar `FOR UPDATE SKIP LOCKED` bilan olinadi.
 - lead relay o‘z so‘rovi bilan ishlaydi: `id` tartibida 20 tadan, agregat tartibisiz, `FAILED` holati yo‘q.
 - `order.status.changed` qabul qiluvchilardan biriga yetmasa, hodisa keyingi safar hammasiga qayta yuboriladi.
 - `LEAD_OUTBOX_RELAY` `.env.example` va `.env.production.example` da bo‘sh, `ELCHI_OUTBOX_RELAY` u yerda yo‘q. Ikkalasi
@@ -102,6 +109,33 @@ marta: hodisa takror kelishi mumkin.
 Qabul qiluvchi takrorni `eventId` bo‘yicha tashlaydi. Ko‘p handler `processOnce` dan foydalanadi
 (`libs/common/src/outbox/processed-event.ts`): `<sxema>.processed_event` jadvaliga `(consumer, event_id)` handler
 bilan bitta tranzaksiyada yoziladi. Ba’zilari holat bo‘yicha takrorga chidamli — har hodisada yozilgan.
+
+**BE-68 (TZ T5 «Qoidalar»).** catalog, identity va finance da ham `outbox_event` jadvali bor (migratsiya
+`1800000006800-<servis>-outbox`, jadval checkout va inventory dagi bilan bir xil). Hodisa xom SQL bilan yoziladi —
+`recordOutboxEvent(manager, '<sxema>', …)` (`libs/common/src/outbox/outbox-sql.ts`), biznes tranzaksiyasi ichida:
+rollback bo‘lsa hodisa ham yo‘q. Payloadda `eventId` bo‘lmasa — yangi UUID qo‘shiladi; aniq hodisalarda barqaror ID
+(`price-decision:<qaror ID>`, `wholesaler-change:<so‘rov ID>:requested|reviewed`, `phone-change:<so‘rov ID>`).
+Foydalanuvchi kutadigan xabarlar (SMS kod, rekvizit/bank so‘rovi, raqam almashgani) commitdan keyin darhol ham
+yuboriladi — `publishOutboxEventSoon` (qator relay bilan bir xil qulf bilan olinadi, ikki marta ketmaydi); navbat
+javob bermasa (3–5 s) so‘rov xatosiz qaytadi, qator `PENDING` da qoladi va relay yuboradi.
+
+notification-service da BE-68 hodisalari `NotificationService.createForEvent` orqali: `eventId` bor — `processOnce`
+(`notification.processed_event`; belgi, xabarlar va yetkazish qatorlari bitta tranzaksiyada), yo‘q (eski xabar) — avvalgi
+`dedupeKey` yo‘li. Bir hodisani ikki handler olsa — har biri o‘z nomi bilan (`EVENT_CONSUMERS`,
+`apps/notification-service/src/notification.service.ts`): masalan `finance.withdrawal.failed` —
+`notification.withdrawal-failed.seller` va `notification.withdrawal-failed.finance`. SMS kod jurnalga yozilmaydi —
+faqat belgi (`NotificationService.claimEvent`, consumer `notification.verification-code`).
+
+**Istisnolar (outboxsiz, asosi bilan).**
+- `finance.payout.card-bound`, `finance.payout.status`, `call.status`, `call.completed`, `recording.ready` — api-gateway
+  provayder webhookini navbatga uzatadi; gatewayda baza yo‘q. Navbatga yozilmasa provayderga 503 — provayder qayta
+  yuboradi (yo‘qolmaydi); `eventId` — provayder hodisasi, qabul qiluvchi idempotent (`finance.processed_event`,
+  `lead.call_event`).
+- `inventory.lot.blocked` — to‘g‘ridan-to‘g‘ri `emit`, lekin yo‘qolmaydi: yuborilmasa partiyaning «xabar berildi»
+  belgisi olib tashlanadi va hodisa keyingi kunlik tekshiruvda qayta ketadi. BE-68 dan `eventId` bor (UUID), qabul
+  qiluvchi `processOnce` (`notification.lot-blocked`).
+- Eski marketplace hodisalari (`payment.paid`, `shop.approved`, `order.created`, `return.status-changed`,
+  `product.hidden`, `catalog.product.changed` va boshqalar) — lid-sotuvga tegishli emas, bu hujjatga kirmaydi.
 
 ### Qabul qilish: `ReliableRmqServer`
 
@@ -440,28 +474,31 @@ Ikki versiya bor, qabul qiluvchi ularni `schemaVersion` bo‘yicha ajratadi:
 tekshiriladi.
 
 **Yuboruvchi:** inventory-service, `InboundService.notifyBlocked` (`apps/inventory-service/src/inbound.service.ts`).
-**Outboxsiz**, `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit` (5 s kutish). Avval partiyaga «xabar berildi»
-belgisi qo‘yiladi; `emit` yiqilsa belgi olib tashlanadi va hodisa keyingi kunlik tekshiruvda qayta yuboriladi.
+**Outboxsiz (istisno, BE-68)**, `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit` (5 s kutish). Avval partiyaga
+«xabar berildi» belgisi qo‘yiladi; `emit` yiqilsa belgi olib tashlanadi va hodisa keyingi kunlik tekshiruvda qayta
+yuboriladi — yo‘qolmaydi.
 
-**Maydonlar** — `LotBlockedEvent` (`libs/common/src/dto/warehouse-inbound.dto.ts`), `eventId` yo‘q: `lots[]` —
+**Maydonlar** — `LotBlockedEvent` (`libs/common/src/dto/warehouse-inbound.dto.ts`): `eventId` (UUID, BE-68), `lots[]` —
 `lotId`, `sku`, `productName`, `batch` (string \| null), `expiryDate`, `sellableUntil` (muddat − 60 kun), `quantity`.
 
 **Qabul qiluvchi:** notification-service, `NotificationEventsController.lotBlocked`
-(`apps/notification-service/src/notification-events.controller.ts`) — admin va superadminlarga xabar.
+(`apps/notification-service/src/notification-events.controller.ts`) — admin va superadminlarga xabar; bir hodisaga bir
+marta (`processOnce`, consumer `notification.lot-blocked`).
 
 ### `price.decision.orange`
 
 **Qachon:** admin «to‘q sariq» narxni tasdiqladi (platforma yoki sotuvchi zarar ko‘radi, sabab majburiy).
 
-**Yuboruvchi:** catalog-service, `PricingService.emitOrange` (`apps/catalog-service/src/pricing.service.ts`).
-**Outboxsiz**, qaror saqlangandan keyin `notification_queue_v2` ga `emit`. Yuborish xatosi faqat logga yoziladi —
-hodisa yo‘qolishi mumkin.
+**Yuboruvchi:** catalog-service, `PricingService.decide` (`apps/catalog-service/src/pricing.service.ts`). **Outbox**
+(BE-68): qaror bilan bitta tranzaksiyada `catalog.outbox_event` ga, agregat `product`; `CatalogOutboxRelayService`
+`notification_queue_v2` ga yuboradi. RabbitMQ yoki notification-service ishlamasa hodisa `PENDING` da kutadi.
 
-**Maydonlar** (umumiy interfeys yo‘q), `eventId` yo‘q: `productId`, `productName`, `price` (tasdiqlangan narx),
-`recommended` (tavsiya narx), `reason` (string \| null), `decidedBy` (admin).
+**Maydonlar** (umumiy interfeys yo‘q): `eventId` (`price-decision:<qaror ID>`), `productId`, `productName`, `price`
+(tasdiqlangan narx), `recommended` (tavsiya narx), `reason` (string \| null), `decidedBy` (admin).
 
 **Qabul qiluvchi:** notification-service, `NotificationEventsController.priceOrange`
-(`apps/notification-service/src/notification-events.controller.ts`) — faol superadminlarga xabar.
+(`apps/notification-service/src/notification-events.controller.ts`) — faol superadminlarga xabar; bir hodisaga bir
+marta (`processOnce`, consumer `notification.price-orange`).
 
 ### `inventory.inbound.received`
 
@@ -608,11 +645,11 @@ da darhol, bank — SMS kod tasdiqlanganda (`POST /wholesaler/profile/bank-chang
 (`AWAITING_CODE`) so‘rov va takroriy tasdiq hodisa bermaydi.
 
 **Yuboruvchi:** catalog-service, `WholesalerChangeRequestService` (`apps/catalog-service/src/wholesaler-cabinet/
-wholesaler-change-request.service.ts`) — commitdan keyin `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit` (3 s
-kutish). **Outboxsiz** [taklif]: catalog da outbox yo‘q, yuborilmasa faqat log — admin so‘rovni optovik kartasida
-ko‘radi.
+wholesaler-change-request.service.ts`). **Outbox** (BE-68): so‘rov bilan bitta tranzaksiyada `catalog.outbox_event` ga
+(agregat `wholesaler_change_request`), commitdan keyin darhol yuboriladi (3 s kutish); navbat javob bermasa so‘rov
+baribir o‘tadi va `CatalogOutboxRelayService` keyin yuboradi.
 
-**Maydonlar** — `WholesalerChangeRequestedEvent`: `requestId`, `wholesalerId`, `wholesalerName`, `kind`
+**Maydonlar** — `WholesalerChangeRequestedEvent`: `eventId` (`wholesaler-change:<requestId>:requested`), `requestId`, `wholesalerId`, `wholesalerName`, `kind`
 (`REQUISITES` | `BANK`), `requestedAt` (ISO 8601). Hisob raqami, hujjat va so‘ragan foydalanuvchi ID si yo‘q.
 
 **Qabul qiluvchi:** notification-service, `CabinetMessagesController.onWholesalerChangeRequested`
@@ -629,10 +666,9 @@ kaliti (`wholesaler-change:<requestId>:requested:user:<userId>` — umumiy kalit
 (`POST /admin/wholesalers/{id}/bank-change|requisites-change/{requestId}/review`). Tasdiqda qiymat optovik yozuviga shu
 hodisadan oldin, bitta tranzaksiyada yozilgan.
 
-**Yuboruvchi:** catalog-service, `WholesalerChangeRequestService.review` — commitdan keyin to‘g‘ridan-to‘g‘ri `emit`,
-outboxsiz (yuqoridagi kabi).
+**Yuboruvchi:** catalog-service, `WholesalerChangeRequestService.review` — outbox va darhol yuborish (yuqoridagi kabi).
 
-**Maydonlar** — `WholesalerChangeReviewedEvent`: `requestId`, `wholesalerId`, `ownerUserId` (kabinet egasi, yo‘q — null),
+**Maydonlar** — `WholesalerChangeReviewedEvent`: `eventId` (`wholesaler-change:<requestId>:reviewed`), `requestId`, `wholesalerId`, `ownerUserId` (kabinet egasi, yo‘q — null),
 `kind`, `decision` (`APPROVE` | `REJECT`), `note` (admin izohi yoki null), `bankAccountLast4` (faqat bank tasdig‘ida —
 yangi hisobning oxirgi 4 raqami, SMS uchun; boshqa holda null), `decidedAt` (ISO 8601). To‘liq hisob raqami va qaror
 qilgan xodim yo‘q.
@@ -652,11 +688,11 @@ Foydalanuvchi topilmasa (4xx) — faqat kabinet xabari; identity ishlamasa — x
 `auth_version` +1 va foydalanuvchining hamma sessiyalari yopilgan.
 
 **Yuboruvchi:** identity-service, `AccountChangeService.confirmPhoneChange`
-(`apps/identity-service/src/account-change/account-change.service.ts`) — commitdan keyin `notification_queue_v2` ga
-to‘g‘ridan-to‘g‘ri `emit` (3 s kutish). **Outboxsiz** [taklif]: identity da outbox yo‘q, yuborilmasa faqat log — raqam
-baribir almashgan.
+(`apps/identity-service/src/account-change/account-change.service.ts`). **Outbox** (BE-68): raqam almashishi bilan bitta
+tranzaksiyada `identity.outbox_event` ga (agregat `phone_change_request`), commitdan keyin darhol yuboriladi (3 s
+kutish); navbat javob bermasa raqam baribir almashgan, `IdentityOutboxRelayService` keyin yuboradi.
 
-**Maydonlar** — `AccountPhoneChangedEvent`: `requestId` (`phone_change_request.id`, dedupe uchun), `userId`, `oldPhone`
+**Maydonlar** — `AccountPhoneChangedEvent`: `eventId` (`phone-change:<requestId>`), `requestId` (`phone_change_request.id`, dedupe uchun), `userId`, `oldPhone`
 (eski kirish raqami — ogohlantirish SMS i shu raqamga), `newPhoneTail` (yangi raqamning oxirgi 2 raqami), `changedAt`
 (ISO 8601). Yangi raqam to‘liq va kod yo‘q.
 
@@ -673,23 +709,23 @@ yo‘l: moliya qo‘lda «To‘landi» bosdi (BE-23); kartaga yuborilgan pul pro
 `SUCCESS`, holat so‘rovi yoki yuborish javobi); moliya kartaga yuborilgan so‘rov natijasini qo‘lda `PAID` deb kiritdi
 (BE-32, `POST /admin/withdrawals/:id/payout-result`).
 
-**Yuboruvchi:**
-- api-gateway, `AdminWithdrawalsController.paid` (`apps/api-gateway/src/withdrawals/admin-withdrawals.controller.ts`)
-  — moliya RPC muvaffaqiyatli bo‘lgach `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit`. «To‘landi» ni qayta
-  bosish xabarni qayta yuboradi (holat idempotent).
-- finance-service, `PayoutService.markPaid` (`apps/finance-service/src/payout/payout.service.ts`) — kartaga to‘lovda:
-  hodisa «To‘landi» jurnali bilan bitta tranzaksiyada tayyorlanadi, commitdan keyin `notification_queue_v2` ga `emit`
-  (5 s kutish). Provayder «o‘tdi» degan, so‘rov esa `FAILED` yoki `APPROVED` bo‘lsa ham yuboriladi — yonida
-  `finance.withdrawal.conflict`.
+**Yuboruvchi:** finance-service, `WithdrawalService.writePaid` (`apps/finance-service/src/ledger/withdrawal.service.ts`)
+— «To‘landi» jurnali va holati bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat `withdrawal_request`);
+`FinanceOutboxRelayService` `notification_queue_v2` ga yuboradi. **Outbox** (BE-68), ikkala yo‘lda bir xil:
+- qo‘lda — `WithdrawalService.markPaid` (gateway `AdminWithdrawalsController.paid` RPC si; ilgari gateway commitdan
+  keyin o‘zi yuborardi — endi faqat RPC, BE-27 auditi gatewayda qoladi). «To‘landi» ni qayta bosish hodisa bermaydi;
+- kartaga — `PayoutService.markPaid` (`apps/finance-service/src/payout/payout.service.ts`). Provayder «o‘tdi» degan,
+  so‘rov esa `FAILED` yoki `APPROVED` bo‘lsa ham — yonida `finance.withdrawal.conflict`.
 
-Ikkalasi ham **outboxsiz** [taklif]: yuborilmasa faqat log, qayta yuborilmaydi.
+RabbitMQ uzilgan paytda «To‘landi» bosilsa — hodisa `PENDING` da kutadi, broker qaytgach sotuvchiga SMS ketadi (TC1).
 
-**Maydonlar** (`WithdrawalPaidEvent`, `apps/notification-service/src/order-sms.ts`; finance shu shakldagi obyektni
-yuboradi): `withdrawalId`, `affiliateId`, `amount`, `tax`, `net` (so‘m). `eventId` yo‘q.
+**Maydonlar** (`WithdrawalPaidEvent`, `libs/common/src/dto/payout-card.dto.ts`): `eventId` (UUID), `withdrawalId`,
+`affiliateId`, `amount`, `tax`, `net` (so‘m).
 
 **Qabul qiluvchi:** notification-service, `OrderSmsController.onWithdrawalPaid`
-(`apps/notification-service/src/order-sms.controller.ts`) — telefon identity dan (RPC), SMS; bir so‘rovga bitta
-(`dedupeKey` = `withdrawal:<withdrawalId>:PAID`, ikkala yo‘lda bir xil).
+(`apps/notification-service/src/order-sms.controller.ts`) — telefon identity dan (RPC), SMS; bir hodisaga bir marta
+(`processOnce`, consumer `notification.withdrawal-paid`) va bir so‘rovga bitta (`dedupeKey` =
+`withdrawal:<withdrawalId>:PAID`).
 
 ### `finance.withdrawal.failed`
 
@@ -699,10 +735,11 @@ etdi; provayder `FAILED` dedi (webhook `payout.status` yoki holat so‘rovi); mo
 (`POST /admin/withdrawals/:id/payout-result`).
 
 **Yuboruvchi:** finance-service, `PayoutService.markFailed` (`apps/finance-service/src/payout/payout.service.ts`) —
-holat bilan bitta tranzaksiyada tayyorlanadi, commitdan keyin `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit`
-(5 s). **Outboxsiz**: yuborilmasa faqat log, qayta yuborilmaydi.
+holat bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat `withdrawal_request`). **Outbox** (BE-68):
+`FinanceOutboxRelayService` yuboradi, navbat ishlamasa kutadi.
 
-**Maydonlar** — `WithdrawalFailedEvent` (`libs/common/src/dto/payout-card.dto.ts`), `eventId` yo‘q:
+**Maydonlar** — `WithdrawalFailedEvent` (`libs/common/src/dto/payout-card.dto.ts`):
+- `eventId` (UUID, BE-68);
 - `withdrawalId`, `affiliateId`;
 - `amount` — so‘ralgan summa, so‘m;
 - `net` — kartaga yuborilgan summa (so‘rov − 1% soliq), so‘m;
@@ -712,11 +749,12 @@ holat bilan bitta tranzaksiyada tayyorlanadi, commitdan keyin `notification_queu
 
 **Qabul qiluvchi:** notification-service, ikki handler (Nest bitta hodisaga ikkalasini ham chaqiradi):
 - `OrderSmsController.onWithdrawalFailed` (`apps/notification-service/src/order-sms.controller.ts`) — sotuvchiga SMS
-  va kabinet xabari «Pul kartaga o‘tmadi» (summa va karta oxirgi 4 raqami, sababsiz); bir so‘rovga bitta
-  (`dedupeKey` = `withdrawal:<withdrawalId>:FAILED`).
+  va kabinet xabari «Pul kartaga o‘tmadi» (summa va karta oxirgi 4 raqami, sababsiz); bir hodisaga bir marta
+  (`processOnce`, consumer `notification.withdrawal-failed.seller`) va bir so‘rovga bitta (`dedupeKey` =
+  `withdrawal:<withdrawalId>:FAILED`) — hodisa ikki marta kelsa ham bitta SMS (TC3).
 - `NotificationEventsController.withdrawalPayoutFailed` (`apps/notification-service/src/notification-events.controller.ts`)
-  — faol moliya xodimlariga, sabab bilan (shablon `withdrawal_payout_failed`); har xodimga bitta
-  (`withdrawal:<withdrawalId>:FAILED:<userId>`).
+  — faol moliya xodimlariga, sabab bilan (shablon `withdrawal_payout_failed`); consumer
+  `notification.withdrawal-failed.finance`, har xodimga bitta (`withdrawal:<withdrawalId>:FAILED:<userId>`).
 
 ### `finance.withdrawal.overdue`
 
@@ -729,16 +767,17 @@ Har so‘rov har tur bo‘yicha bir marta (`overdue_notified_at`, `payout_stuck_
 bitta turda.
 
 **Yuboruvchi:** finance-service, `PayoutService.overdue` (`apps/finance-service/src/payout/payout.service.ts`) —
-belgilar qo‘yilgach `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit`, outboxsiz. Navbatga yozilmasa belgilar olib
-tashlanadi — keyingi soatda qayta yuboriladi.
+belgilar bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat `withdrawal_overdue`). **Outbox** (BE-68):
+navbat ishlamasa hodisa kutadi, belgilar qaytarilmaydi.
 
-**Maydonlar** — `WithdrawalOverdueEvent` (`libs/common/src/dto/payout-card.dto.ts`), `eventId` yo‘q: `withdrawals[]`
+**Maydonlar** — `WithdrawalOverdueEvent` (`libs/common/src/dto/payout-card.dto.ts`): `eventId` (UUID), `withdrawals[]`
 (ID bo‘yicha) — `id`, `affiliateId`, `amount` (so‘m), `status` (`WithdrawalStatus`), `createdAt` (ISO 8601), `kind`
 (`OVERDUE` — 24 soatdan oshdi; `NO_RESULT` — kartaga yuborilganiga 1 soat, natija yo‘q).
 
 **Qabul qiluvchi:** notification-service, `NotificationEventsController.withdrawalOverdue` — faol moliya xodimlariga
 bitta xabar (shablon `withdrawal_overdue`: soni va birinchi 20 tasi «raqam — holat», `NO_RESULT` da «(javob yo‘q)»);
-RMQ qayta yuborsa — bitta (`dedupeKey` = ro‘yxat xeshi + `userId`).
+qayta kelsa — bitta (`processOnce`, consumer `notification.withdrawal-overdue`; eski xabarda `dedupeKey` = ro‘yxat xeshi
++ `userId`).
 
 ### `finance.withdrawal.conflict`
 
@@ -751,16 +790,15 @@ RMQ qayta yuborsa — bitta (`dedupeKey` = ro‘yxat xeshi + `userId`).
 Matn so‘rovga yoziladi (`payout_conflict`, `payout_conflict_at`).
 
 **Yuboruvchi:** finance-service, `PayoutService.conflict` (`apply` → `onSuccess`/`onFailure`,
-`apps/finance-service/src/payout/payout.service.ts`) — holat bilan bitta tranzaksiyada tayyorlanadi, commitdan keyin
-`notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit`, outboxsiz: yuborilmasa faqat log (ziddiyat matni so‘rovda va
-error logida qoladi).
+`apps/finance-service/src/payout/payout.service.ts`) — holat bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat
+`withdrawal_request`). **Outbox** (BE-68).
 
-**Maydonlar** — `WithdrawalConflictEvent` (`libs/common/src/dto/payout-card.dto.ts`), `eventId` yo‘q:
-`withdrawalId`, `affiliateId`, `net` (so‘m), `status` (ziddiyatdan keyingi holat — hozir ikkala holatda `PAID`),
+**Maydonlar** — `WithdrawalConflictEvent` (`libs/common/src/dto/payout-card.dto.ts`): `eventId` (UUID), `withdrawalId`, `affiliateId`, `net` (so‘m), `status` (ziddiyatdan keyingi holat — hozir ikkala holatda `PAID`),
 `conflict` (moliya uchun matn: nima bo‘ldi va nimani tekshirish kerak).
 
 **Qabul qiluvchi:** notification-service, `NotificationEventsController.withdrawalPayoutConflict` — faol moliya
-xodimlariga (shablon `withdrawal_payout_conflict`); har xodimga bitta (`withdrawal:<withdrawalId>:CONFLICT:<userId>`).
+xodimlariga (shablon `withdrawal_payout_conflict`); consumer `notification.withdrawal-conflict`, har xodimga bitta
+(`withdrawal:<withdrawalId>:CONFLICT:<userId>`).
 
 ### `finance.payout.card-bound`, `finance.payout.status`
 
@@ -775,7 +813,9 @@ provayder sahifasida uladi; `payout.status` — to‘lov natijasi.
   `finance_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit` qiladi (5 s);
 - provayderga javob: navbatga yozilmasa yoki kalit sozlanmagan bo‘lsa — 503 (provayder qayta yuboradi); imzo yo‘q yoki
   noto‘g‘ri — 401; tana noto‘g‘ri — 400;
-- provayder yuborgan ortiqcha maydonlar (masalan, to‘liq karta raqami) navbatga tushmaydi.
+- provayder yuborgan ortiqcha maydonlar (masalan, to‘liq karta raqami) navbatga tushmaydi;
+- outboxsiz — istisno (BE-68): gatewayda baza yo‘q, 503 da provayder qayta yuboradi, takror `eventId` bo‘yicha
+  tashlanadi.
 
 **Maydonlar** — `PayoutCardBoundEvent`, `PayoutStatusEvent` (`libs/common/src/dto/payout-card.dto.ts`):
 
@@ -807,14 +847,17 @@ provayder sahifasida uladi; `payout.status` — to‘lov natijasi.
 
 **Qachon:** moliya optovik aktini «To‘landi» qildi (BE-33) — optovikka «Pul o‘tkazildi» (BE-47, TC3).
 
-**Yuboruvchi:** api-gateway, `AdminSettlementsController` (`apps/api-gateway/src/withdrawals/admin-settlements.controller.ts`)
-— `finance.withdrawal.paid` kabi, outboxsiz [taklif].
+**Yuboruvchi:** finance-service, `SettlementService.markPaid` (`apps/finance-service/src/ledger/settlement.service.ts`)
+— akt «To‘landi» bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat `wholesaler_settlement`). **Outbox**
+(BE-68; ilgari api-gateway `AdminSettlementsController` commitdan keyin yuborardi — endi faqat RPC).
 
-**Maydonlar** — `SettlementPaidEvent` (`libs/common/src/dto/wholesaler-settlement.dto.ts`): `settlementId`, `number`
-(akt raqami), `wholesalerId`, `amount` (bankka o‘tkazilgan summa, so‘m), `periodStart`, `periodEnd`. `eventId` yo‘q.
+**Maydonlar** — `SettlementPaidEvent` (`libs/common/src/dto/wholesaler-settlement.dto.ts`): `eventId` (UUID),
+`settlementId`, `number` (akt raqami), `wholesalerId`, `amount` (bankka o‘tkazilgan summa, so‘m), `periodStart`,
+`periodEnd`.
 
 **Qabul qiluvchi:** notification-service, `CabinetMessagesController.onSettlementPaid` — optovik kabineti va SMS; bir
-aktga bitta (`dedupeKey` = `settlement:<settlementId>:PAID`).
+hodisaga bir marta (`processOnce`, consumer `notification.settlement-paid`), bir aktga bitta (`dedupeKey` =
+`settlement:<settlementId>:PAID`).
 
 ### `lead.site.confirm-sms`
 
@@ -838,18 +881,24 @@ kod optovikning kirish raqamiga, `POST /wholesaler/profile/bank-change`).
 
 **Yuboruvchi:** identity-service, `AffiliateAuthService` (`apps/identity-service/src/affiliate-auth/affiliate-auth.service.ts`),
 `AuthService` (`apps/identity-service/src/auth/auth.service.ts`) va `AccountChangeService`
-(`apps/identity-service/src/account-change/account-change.service.ts`) — kod bazaga yozilgach `notification_queue_v2` ga
-to‘g‘ridan-to‘g‘ri `emit`, outboxsiz. Blokdagi raqamga kod yuborilmaydi: BE-06 `AffiliateAuthService.sendOtp` 423
-(`OTP_BLOCKED`) qaytaradi, eski `AuthService` yo‘li — raqam holati bilinmasin uchun oddiy javob.
+(`apps/identity-service/src/account-change/account-change.service.ts`). **Outbox** (BE-68,
+`apps/identity-service/src/verification-code-outbox.ts`): kod bilan bitta tranzaksiyada `identity.outbox_event` ga
+(agregat `verification_code`, har kod alohida). Kod outboxda ochiq emas — `codeCipher` (AES-256-GCM, kalit OTP
+sirining hosilasi), yuborishda ochiladi. Kod kechikmasin: commitdan keyin darhol yuboriladi (5 s kutish, TC5 —
+SMS adapteriga 5 s ichida); navbat ishlamasa so‘rov xatosiz qaytadi va `IdentityOutboxRelayService` 10 s da qayta
+yuboradi. Kod muddati (5 daqiqa) o‘tgan hodisa yuborilmaydi — `FAILED` [taklif]. Blokdagi raqamga kod yuborilmaydi:
+BE-06 `AffiliateAuthService.sendOtp` 423 (`OTP_BLOCKED`) qaytaradi, eski `AuthService` yo‘li — raqam holati bilinmasin
+uchun oddiy javob.
 
-**Maydonlar** (`VerificationCodeRequestedEvent`, `apps/notification-service/src/otp-sms.controller.ts`): `phone`
+**Maydonlar** (`VerificationCodeRequestedEvent`, `apps/notification-service/src/otp-sms.controller.ts`): `eventId`
+(UUID, BE-68), `phone`
 (`+998XXXXXXXXX`), `code` (6 raqam), `purpose` (`REGISTER`, `LOGIN`, `PASSWORD_RESET`, `PHONE_VERIFY`, `PHONE_CHANGE`,
 `BANK_CHANGE`). `PHONE_CHANGE` va `BANK_CHANGE` — faqat SMS matni uchun: bazada bu kodlar foydalanuvchiga bog‘langan
 maqsad bilan (`PC:<userId>`, `BC:<userId>`) saqlanadi, hodisaga u yozilmaydi. `BANK_CHANGE` kodi kirish raqamiga; SMS
 matni «bank hisobini o‘zgartirish kodi», hisob raqami SMS ga yozilmaydi.
 
-**Qabul qiluvchi:** notification-service, `OtpSmsController.onCode` — noto‘g‘ri telefon yoki kod tashlanadi; SMS adapteri
-orqali, provayder javob bermasa 15 s va 60 s dan keyin qayta urinadi (BE-24 TC5). Adapter sozlanmagan bo‘lsa:
+**Qabul qiluvchi:** notification-service, `OtpSmsController.onCode` — noto‘g‘ri telefon yoki kod tashlanadi; bir hodisaga
+bitta SMS (`claimEvent`, consumer `notification.verification-code`; kod bazaga yozilmaydi); SMS adapteri orqali, provayder javob bermasa 15 s va 60 s dan keyin qayta urinadi (BE-24 TC5). Adapter sozlanmagan bo‘lsa:
 production’da xato logi (kod yuborilmaydi), boshqa muhitda kod logga yoziladi (test stub).
 
 ### `call.status`, `call.completed`, `recording.ready`
@@ -857,7 +906,8 @@ production’da xato logi (kod yuborilmaydi), boshqa muhitda kod logga yoziladi 
 **Qachon:** telefoniya provayderi (EQ-02) webhook yubordi: qo‘ng‘iroq bosqichi, tugashi yoki yozuv tayyorligi (BE-15; TZ T4, T6).
 
 **Yuboruvchi:** api-gateway, `TelephonyWebhookController` (`apps/api-gateway/src/webhooks/telephony-webhook.controller.ts`).
-Imzo tekshirilgach to‘g‘ridan-to‘g‘ri `lead_queue_v2` ga; yozilmasa provayderga 503.
+Imzo tekshirilgach to‘g‘ridan-to‘g‘ri `lead_queue_v2` ga; yozilmasa provayderga 503. Outboxsiz — istisno (BE-68):
+gatewayda baza yo‘q, provayder 503 da qayta yuboradi, takror `eventId` bo‘yicha tashlanadi.
 
 **Maydonlar** — `CallStatusEvent`, `CallCompletedEvent`, `RecordingReadyEvent` (`libs/common/src/dto/lead-telephony.dto.ts`):
 
@@ -879,15 +929,16 @@ log va ack. Mijoz raqami hodisada yo‘q.
 orasida farq topdi.
 
 **Yuboruvchi:** finance-service, `CodDailyCheckService` (`apps/finance-service/src/ledger/cod-daily-check.service.ts`) —
-`notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit`, outboxsiz. Yuborilsa kunga `alerted_at` yoziladi; xato bo‘lsa
-logga va `alerted_at` bo‘shatiladi — shu kun qayta hisoblanganda xabar yana yuboriladi.
+kunga `alerted_at` belgisi bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat `cod_daily_check`). **Outbox**
+(BE-68): navbat ishlamasa hodisa kutadi, belgi qaytarilmaydi; kun qayta hisoblansa ikkinchi xabar yo‘q.
 
-**Maydonlar** — `CodReconciliationMismatchEvent` (`libs/common/src/dto/cod-daily-check.dto.ts`): `date`,
+**Maydonlar** — `CodReconciliationMismatchEvent` (`libs/common/src/dto/cod-daily-check.dto.ts`): `eventId` (UUID), `date`,
 `mismatchCount`, `diffTotal` (kelgan − kutilgan, so‘m), `orders[]` (`orderId`, `expected`, `received`, `diff`; birinchi
 bir nechtasi).
 
 **Qabul qiluvchi:** notification-service, `NotificationEventsController.codMismatch`
-(`apps/notification-service/src/notification-events.controller.ts`) — faol moliya xodimlari va nazoratchilarga.
+(`apps/notification-service/src/notification-events.controller.ts`) — faol moliya xodimlari va nazoratchilarga; bir
+hodisaga bir marta (`processOnce`, consumer `notification.cod-mismatch`).
 
 ### `finance.elchi.check.mismatch`
 
@@ -897,14 +948,15 @@ bilan mos emas. «Yangi» — posilkaning oldingi tekshiruvdagi farqidan boshqac
 qilinmaydi).
 
 **Yuboruvchi:** finance-service, `ElchiCheckService` (`apps/finance-service/src/ledger/elchi-check.service.ts`) —
-`notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit`, outboxsiz. Yuborilsa tekshiruvga `alerted_at` yoziladi; xato
-bo‘lsa — faqat log.
+tekshiruvga `alerted_at` belgisi bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat `elchi_check_run`).
+**Outbox** (BE-68).
 
-**Maydonlar** — `ElchiCheckMismatchEvent` (`libs/common/src/dto/elchi-check.dto.ts`): `date`, `runId`, `newDiffCount`,
+**Maydonlar** — `ElchiCheckMismatchEvent` (`libs/common/src/dto/elchi-check.dto.ts`): `eventId` (UUID), `date`, `runId`, `newDiffCount`,
 `openDiffCount`, `orders[]` (`orderId`, `orderNumber`, `reasons`; birinchi 20 tasi).
 
 **Qabul qiluvchi:** notification-service, `NotificationEventsController.elchiCheckMismatch` — faol moliya xodimlari va
-nazoratchilarga (shablon `elchi_check_mismatch`).
+nazoratchilarga (shablon `elchi_check_mismatch`); bir hodisaga bir marta (`processOnce`, consumer
+`notification.elchi-check-mismatch`).
 
 **RPC (bu tekshiruv uchun):** finance → checkout `checkout.elchi-check.parcels` (Elchi’ga topshirilgan lid
 posilkalari); finance → elchi-integration `integration.shipments.status` (100 tagacha, Elchi
@@ -923,11 +975,14 @@ PR 128 2026-11-22 da `dev` ga tushdi. Undagi hodisalar:
 - **`elchi.status.conflict`** (`ELCHI_STATUS_CONFLICT_EVENT`, `libs/common/src/dto/elchi-webhook.dto.ts`) — Elchi
   xabari buyurtma holatiga zid. Masalan, yetkazilgan sotuvni bekor qildi yoki rad etilgan posilkani «sotildi» dedi.
   Buyurtma o‘zgarmaydi; moliya va nazoratchi qo‘lda hal qiladi. Bir buyurtma uchun bir marta.
-  - Yuboruvchi: checkout `ElchiLeadWebhookService`, `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit`.
+  - Yuboruvchi: checkout `ElchiLeadWebhookService` — webhook bilan bitta tranzaksiyada `checkout.outbox_event` ga
+    (agregat `elchi_status_conflict`, buyurtma ID si), checkout relay `notification_queue_v2` ga (BE-68; ilgari
+    commitdan keyin to‘g‘ridan-to‘g‘ri `emit`).
   - Maydonlar — `ElchiStatusConflictEvent`: `orderId`, `shipmentId`, `orderStatus` (bizdagi holat), `elchiStatus`
-    (Elchi holati), `eventId`, `occurredAt`.
+    (Elchi holati), `eventId` (Elchi webhook hodisasi), `occurredAt`.
   - Qabul qiluvchi: notification-service, `NotificationEventsController.elchiStatusConflict` — moliya xodimlari va
-    nazoratchilarga xabar (`elchi_status_conflict` shabloni).
+    nazoratchilarga xabar (`elchi_status_conflict` shabloni); bir hodisaga bir marta (`processOnce`, consumer
+    `notification.elchi-status-conflict`).
 
 ## Outbox orqali yuboriladigan ombor buyruqlari (RPC)
 
@@ -951,11 +1006,13 @@ qator `FAILED` bo‘ladi va qo‘lda ko‘riladi. Qabul qiluvchi — inventory-s
 2. ~~`fraud.measure.applied` va `lead.callback.reminder` ning qabul qiluvchisi yo‘q~~ — yopildi (BE-66): sotuvchiga
    kabinet xabari, operatorga panel xabari, `processOnce` bilan bir marta. Ikkalasi ham lead relay orqali ketadi —
    `LEAD_OUTBOX_RELAY=on` bo‘lmasa yetib bormaydi (1-band).
-3. Outboxsiz hodisalar yo‘qolishi mumkin (yuborish xatosi logga): `price.decision.orange`,
+3. ~~Outboxsiz hodisalar yo‘qolishi mumkin (yuborish xatosi logga): `price.decision.orange`,
    `finance.withdrawal.paid` (gateway va finance), `finance.withdrawal.failed`, `finance.withdrawal.conflict`,
-   `finance.wholesaler.paid`, `auth.verification-code.requested`, `elchi.status.conflict`;
-   `finance.cod.reconciliation.mismatch` — kun qayta hisoblanganda, `finance.withdrawal.overdue` — keyingi soatda qayta
-   yuboriladi. `eventId` yo‘q: `inventory.lot.blocked`, `price.decision.orange`, `finance.withdrawal.*`.
+   `finance.wholesaler.paid`, `auth.verification-code.requested`, `elchi.status.conflict`; `eventId` yo‘q:
+   `inventory.lot.blocked`, `price.decision.orange`, `finance.withdrawal.*`~~ — yopildi (BE-68): ular, shuningdek
+   `finance.cod.reconciliation.mismatch`, `finance.elchi.check.mismatch`, `finance.withdrawal.overdue`,
+   `catalog.wholesaler.change-*` va `identity.phone.changed` — outbox orqali, har birida `eventId`, notification-service
+   da `processOnce`. Outboxsiz qolganlari — «Outbox» bo‘limidagi «Istisnolar» (asosi bilan).
 
 Eski marketplace hodisalari (`payment.paid`, `shop.approved`, `order.created`, `return.status-changed` va boshqalar)
 lid-sotuvga tegishli emas va bu ro‘yxatga kiritilmadi.

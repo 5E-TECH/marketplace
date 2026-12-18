@@ -16,9 +16,10 @@ import { PhoneChangeRequest1800000001000 } from './migrations/1800000001000-phon
 import { OperatorTeam1800000002000 } from './migrations/1800000002000-operator-team';
 import { ActivityLogImmutable1797292800000 } from './migrations/1797292800000-activity-log-immutable';
 import { StaffTwoFactor1797724800000 } from './migrations/1797724800000-staff-two-factor';
+import { IdentityOutbox1800000006800 } from './migrations/1800000006800-identity-outbox';
 import { User } from './entities/user.entity';
 import { AuthSession } from './entities/auth-session.entity';
-import { ActivityLog } from '@app/common';
+import { ActivityLog, OutboxEvent } from '@app/common';
 import { PlatformSettings } from './entities/platform-settings.entity';
 
 /**
@@ -27,7 +28,8 @@ import { PlatformSettings } from './entities/platform-settings.entity';
  */
 export const IDENTITY_DB: DatabaseDefinition = {
   schema: 'identity',
-  entities: [User, AuthSession, ActivityLog, PlatformSettings],
+  // BE-68: OutboxEvent — SMS kod va raqam almashtirish hodisalari outbox orqali
+  entities: [User, AuthSession, ActivityLog, PlatformSettings, OutboxEvent],
   migrations: [
     CreateAuthSession1721908800000,
     CreateUsers1722776400000,
@@ -46,5 +48,6 @@ export const IDENTITY_DB: DatabaseDefinition = {
     AuthSessionUserCreated1800000000110,
     PhoneChangeRequest1800000001000,
     OperatorTeam1800000002000,
+    IdentityOutbox1800000006800,
   ],
 };

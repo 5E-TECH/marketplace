@@ -41,6 +41,10 @@ import { AuthService } from '../auth/auth.service';
 import { legalDocumentPdf } from './legal-document-pdf';
 import { OtpGuardService } from './otp-guard.service';
 import {
+  recordVerificationCode,
+  sendVerificationCodeNow,
+} from '../verification-code-outbox';
+import {
   isAllowedOperatorPhone,
   PHONE_OPERATOR_INVALID_MESSAGE,
 } from './phone-operator';
@@ -114,16 +118,28 @@ export class AffiliateAuthService {
         HttpStatus.NOT_FOUND,
       );
 
-    const code = await this.dataSource.transaction((m) =>
-      this.otp.issue(m, phone, purpose),
-    );
+    // BE-68: kod va SMS hodisasi bitta tranzaksiyada (outbox), commitdan keyin darhol yuboriladi
+    const outboxId = await this.dataSource.transaction(async (m) => {
+      const { code, expiresAt } = await this.otp.issueWithExpiry(
+        m,
+        phone,
+        purpose,
+      );
+      return recordVerificationCode(m, this.otp, {
+        phone,
+        code,
+        purpose,
+        expiresAt,
+      });
+    });
     await this.otp.cleanup(this.dataSource);
     // notification-service SMS adapteri orqali yuboradi (sozlanmagan bo‘lsa — test stub, kod logda)
-    this.notifications.emit('auth.verification-code.requested', {
-      phone,
-      code,
-      purpose,
-    });
+    await sendVerificationCodeNow(
+      this.dataSource,
+      this.otp,
+      this.notifications,
+      outboxId,
+    );
     return { expiresIn: OTP_TTL_SECONDS, delivery: 'SENT' };
   }
 
