@@ -23,6 +23,8 @@ import { InboundService } from './inbound.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
+import { WholesalerReturnController } from './wholesaler-return.controller';
+import { WholesalerReturnService } from './wholesaler-return.service';
 import {
   WholesalerAttentionController,
   WholesalerAttentionService,
@@ -84,6 +86,8 @@ const entities = INVENTORY_DB.entities;
     AdminInventoryController,
     InboundController,
     WholesalerAttentionController,
+    // BE-57 (OMB-6): optovikka topshirish akti (OT-…)
+    WholesalerReturnController,
   ],
   providers: [
     InboundService,
@@ -92,6 +96,7 @@ const entities = INVENTORY_DB.entities;
     LotReturnRequestService,
     InboundDisputeService,
     WholesalerAttentionService,
+    WholesalerReturnService,
     InventoryService,
     ReservationSweeperService,
     OutboxService,
