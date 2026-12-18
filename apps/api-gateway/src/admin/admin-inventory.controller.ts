@@ -359,12 +359,12 @@ export class AdminInventoryController {
     );
   }
 
-  /** BE-25 (FE-23 §9): optovik kabinetidan partiyani qaytarib olish so‘rovlari — yo‘qolmasin (ishlov — OMB-6, M2). */
+  /** BE-25 (FE-23 §9): optovik kabinetidan partiyani qaytarib olish so‘rovlari; qaror — `AdminLotReturnRequestsController` (BE-57). */
   @Get('lot-return-requests')
   @ApiOperation({
     summary: 'Partiyani qaytarib olish so‘rovlari (optovik kabinetidan)',
     description:
-      'Yangisi tepada, sahifalab (`page`, `limit` ≤ 100). `status`, `wholesalerId` — ixtiyoriy filtr. Hozir so‘rovlar faqat `REQUESTED` bo‘ladi: olib ketish kuni, akt va qoldiqdan chiqarish — OMB-6 (M2). `wholesalerName`, `requestedByName` — katalog va identity dan (javob bermasa null).',
+      'Yangisi tepada, sahifalab (`page`, `limit` ≤ 100). `status`, `wholesalerId` — ixtiyoriy filtr. BE-57: kun belgilash va rad etish — `POST …/lot-return-requests/{id}/schedule|reject` (admin, superadmin); `SCHEDULED` so‘rov OT-aktga kiradi (`/warehouse/wholesaler-returns`), vakilga topshirilgach — `DONE`. `pickupDate`, `rejectReason`, `decidedAt` (kun belgilangan yoki rad etilgan vaqt), `actId` (`OT-…`, imzo kutayotgan yoki topshirilgan akt; yo‘q — null). `wholesalerName`, `requestedByName` — katalog va identity dan (javob bermasa null).',
   })
   @ApiOkResponse({ type: AdminLotReturnRequestPageDto })
   @ApiBadRequestResponse({

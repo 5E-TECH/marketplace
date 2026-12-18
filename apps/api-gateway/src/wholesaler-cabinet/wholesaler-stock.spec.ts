@@ -21,6 +21,7 @@ import {
   WAREHOUSE_RPC,
   WHOLESALER_ATTENTION_RPC,
   WHOLESALER_CABINET_RPC,
+  WHOLESALER_RETURN_RPC,
   WHOLESALER_STOCK_RPC,
   WholesalerHandoversResult,
   WholesalerLotReturnRequestDto,
@@ -115,6 +116,7 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
       variants?: ReturnType<typeof variant>[];
       checkout?: 'ok' | 'fail';
       inventoryError?: Error;
+      returnAct?: Record<string, unknown> | null;
       returning?: WholesalerReturningVariant[];
       reserved?: WholesalerStockReservedOrdersDto[];
       movements?: WholesalerMovementsResult;
@@ -142,8 +144,18 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
         if (options.inventoryError)
           return throwError(() => options.inventoryError);
         if (pattern.cmd === INBOUND_RPC.DEFECT_ACT_PDF) return of(pdf);
+        if (pattern.cmd === WHOLESALER_RETURN_RPC.ACT_PDF)
+          return of({
+            ...pdf,
+            fileName: 'optovikka-topshirish-akti_OT-000001.pdf',
+          });
         if (pattern.cmd === WHOLESALER_STOCK_RPC.DEFECTS)
-          return of({ items: [{ id: 'RCV-1', quantity: 2 }] });
+          return of({
+            items: [{ id: 'RCV-1', quantity: 2 }],
+            ...(options.returnAct !== undefined
+              ? { returnAct: options.returnAct }
+              : {}),
+          });
         if (pattern.cmd === WHOLESALER_STOCK_RPC.RESERVED_ORDERS)
           return of({ items: options.reserved ?? [] });
         if (pattern.cmd === WHOLESALER_STOCK_RPC.MOVEMENTS)
@@ -231,7 +243,21 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     expect(inventory.send).not.toHaveBeenCalled();
   });
 
-  it('brak: o‘z variantlari (o‘chirilganlari ham — attention-variants) omborga; returnAct doim null', async () => {
+  it('brak (BE-57): imzo kutayotgan OT-akt ombordan o‘zgarmay o‘tadi', async () => {
+    const returnAct = {
+      id: 'OT-000001',
+      number: 'OT-000001',
+      readyAt: '2026-12-18T09:15:00.000Z',
+      quantity: 2,
+    };
+    const { controller } = make({ returnAct });
+    await expect(controller.defects(user)).resolves.toEqual({
+      items: [{ id: 'RCV-1', quantity: 2 }],
+      returnAct,
+    });
+  });
+
+  it('brak: o‘z variantlari (o‘chirilganlari ham — attention-variants) omborga; ombor returnAct bermasa — null', async () => {
     const { controller, catalog, inventory } = make();
     await expect(controller.defects(user)).resolves.toEqual({
       items: [{ id: 'RCV-1', quantity: 2 }],
@@ -276,8 +302,36 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     );
   });
 
-  it('OT-, noto‘g‘ri raqam yoki optovikda variant yo‘q — 404, ombor so‘ralmaydi; ombor 404 (boshqa optovik akti) o‘zgarmay', async () => {
-    for (const name of ['OT-0001.pdf', 'BA-0.pdf', 'T-0.pdf', 'akt.pdf']) {
+  it('OT- (BE-57, TC5/TC8): o‘z akti — inventory act-pdf {id, wholesalerId}, katalog variantlarisiz; boshqa optovikniki — ombor 404 o‘zgarmay', async () => {
+    const { controller, inventory, catalog } = make();
+    await expect(
+      controller.act('OT-000001.pdf', user, res()),
+    ).resolves.toBeInstanceOf(StreamableFile);
+    expect(inventory.send).toHaveBeenCalledWith(
+      { cmd: WHOLESALER_RETURN_RPC.ACT_PDF },
+      { id: '1', wholesalerId: '15' },
+    );
+    expect(catalog.send).not.toHaveBeenCalledWith(
+      { cmd: WHOLESALER_ATTENTION_RPC.CATALOG_VARIANTS },
+      expect.anything(),
+    );
+    const foreign = make({
+      inventoryError: new NotFoundException('Akt topilmadi'),
+    });
+    await expect(
+      foreign.controller.act('OT-0001', user, res()),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('noto‘g‘ri raqam yoki optovikda variant yo‘q — 404, ombor so‘ralmaydi; ombor 404 (boshqa optovik akti) o‘zgarmay', async () => {
+    for (const name of [
+      'OT-0.pdf',
+      'OT-99999999999999999999.pdf',
+      'OT-.pdf',
+      'BA-0.pdf',
+      'T-0.pdf',
+      'akt.pdf',
+    ]) {
       const { controller, inventory } = make();
       await expect(controller.act(name, user, res())).rejects.toThrow(
         new NotFoundException('Akt topilmadi'),
@@ -743,7 +797,7 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     expect(actOf(WholesalerMovementActKind.RECEIVING).id).toMatch(/^\d+$/);
   });
 
-  it('Swagger misollari FE-23 §8, §9 maydonlari bilan; COUNTING yo‘q, returnAct — null', () => {
+  it('Swagger misollari FE-23 §8, §9 maydonlari bilan; COUNTING yo‘q, returnAct — OT-akt (BE-57)', () => {
     const lotKeys = [
       'id',
       'number',
@@ -783,7 +837,14 @@ describe('BE-25 (FE-23 §8, §9): optovik qoldiq sahifasi — gateway', () => {
     ];
     for (const defect of WHOLESALER_STOCK_DEFECTS_EXAMPLE.items)
       expect(Object.keys(defect).sort()).toEqual([...defectKeys].sort());
-    expect(WHOLESALER_STOCK_DEFECTS_EXAMPLE.returnAct).toBeNull();
+    expect(
+      Object.keys(WHOLESALER_STOCK_DEFECTS_EXAMPLE.returnAct!).sort(),
+    ).toEqual(['id', 'number', 'quantity', 'readyAt']);
+    expect(
+      parseStockActFile(
+        `${WHOLESALER_STOCK_DEFECTS_EXAMPLE.returnAct!.id}.pdf`,
+      ),
+    ).toEqual({ kind: 'RETURN_TO_SUPPLIER', actId: '1' });
     // jarayonda: frontend `readDto(['returning', 'receiving'])` + `reservedOrders`
     expect(Object.keys(WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE).sort()).toEqual([
       'receiving',
@@ -1148,6 +1209,8 @@ describe('BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi — gateway', ()
         quantity: 60,
         status: LotReturnRequestStatus.REQUESTED,
         createdAt: expect.any(Date),
+        // BE-57: olib ketish kuni — `REQUESTED` da null
+        pickupDate: null,
       },
       null,
     ]);
