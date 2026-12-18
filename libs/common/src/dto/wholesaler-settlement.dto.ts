@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
@@ -90,6 +90,18 @@ export class SettlementSettingsDto {
 }
 
 export class UpdateSettlementSettingsDto {
+  @ApiProperty({
+    example:
+      'Moliya bo‘limi so‘rovi (Dilnoza, 2026-12-19): bank hisobi almashdi',
+    description:
+      'BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); auditga yoziladi, izohsiz — 400',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  comment: string;
+
   @ApiPropertyOptional({ example: 10, description: 'Kun, 0–365' })
   @IsOptional()
   @IsInt()
@@ -140,6 +152,12 @@ export class UpdateSettlementSettingsDto {
   @Matches(/^\d{5}$/, { message: 'To‘lov maqsadi kodi 5 raqam bo‘lishi kerak' })
   paymentPurposeCode?: string;
 }
+
+/** Moliyaga ketadigan hisob-kitob sozlamalari — izoh (`comment`) faqat gateway auditida. */
+export type SettlementSettingsValues = Omit<
+  UpdateSettlementSettingsDto,
+  'comment'
+>;
 
 export class WholesalerSettlementItemDto {
   @ApiProperty({ example: '9001' }) orderId: string;

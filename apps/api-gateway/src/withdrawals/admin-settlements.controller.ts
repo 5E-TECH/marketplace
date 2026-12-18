@@ -1,10 +1,12 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
   HttpCode,
   HttpStatus,
   Inject,
+  Ip,
   Logger,
   Optional,
   Param,
@@ -15,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
   ApiNotFoundResponse,
@@ -36,6 +39,7 @@ import {
   sendRpc,
   SettlementRunResultDto,
   SettlementSettingsDto,
+  SettlementSettingsValues,
   UpdateSettlementSettingsDto,
   WholesalerSettlementDto,
   WholesalerSettlementPageDto,
@@ -44,6 +48,18 @@ import {
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { LabelDocument, labelPdf } from '../orders/label-pdf';
+import { writeAudit } from '../admin/audit-write';
+
+/** Hisob-kitob sozlamalari maydonlari — auditda faqat so‘rovda berilganlari (eski va yangi). */
+const SETTLEMENT_SETTING_FIELDS = [
+  'returnWindowDays',
+  'payerName',
+  'payerTin',
+  'payerAccount',
+  'payerMfo',
+  'payerBankName',
+  'paymentPurposeCode',
+] as const satisfies ReadonlyArray<keyof SettlementSettingsValues>;
 
 /**
  * Moliya: optovik bilan haftalik hisob-kitob va akt-sverka (BE-33; MOL-7). Aktlar har dushanba 09:00 avtomatik;
@@ -57,6 +73,8 @@ export class AdminSettlementsController {
 
   constructor(
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
+    // BE-27 (ADM-6): hisob-kitob sozlamalari auditi
+    @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
     // BE-47: optovikka «Pul o‘tkazildi» (SMS va kabinet)
     @Optional()
     @Inject(RmqClient.NOTIFICATION)
@@ -143,18 +161,49 @@ export class AdminSettlementsController {
   @ApiOperation({
     summary: 'Hisob-kitob sozlamalarini o‘zgartirish (superadmin) [taklif]',
     description:
-      'Berilgan maydonlar tarixga yoziladi (kim, qachon); berilmagani o‘zgarmaydi. Bank fayli to‘lovchining nomi, STIR i, hisob raqami, bank nomi, MFO si va to‘lov maqsadi kodisiz chiqmaydi (409).',
+      'Berilgan maydonlar tarixga yoziladi (kim, qachon); berilmagani o‘zgarmaydi. Izoh (`comment`) majburiy va kamida bitta maydon kerak (aks holda 400). Audit (BE-27, ADM-6): `finance.settlement-settings.update`, `entityType=SettlementSettings` — berilgan maydonlarning eski (`before`) va yangi (`after`) qiymati, izoh. Bank fayli to‘lovchining nomi, STIR i, hisob raqami, bank nomi, MFO si va to‘lov maqsadi kodisiz chiqmaydi (409).',
   })
   @ApiOkResponse({ type: SettlementSettingsDto })
-  updateSettings(
+  @ApiBadRequestResponse({
+    description:
+      'Qiymat noto‘g‘ri, o‘zgartiriladigan maydon yo‘q yoki izoh yo‘q (izoh majburiy, kamida 3 belgi)',
+  })
+  async updateSettings(
     @Body() dto: UpdateSettlementSettingsDto,
     @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
   ): Promise<SettlementSettingsDto> {
-    return sendRpc(
+    // BE-27: izoh faqat auditga — moliyaga ketmaydi
+    const { comment, ...settings } = dto;
+    const fields = SETTLEMENT_SETTING_FIELDS.filter(
+      (field) => settings[field] !== undefined,
+    );
+    if (!fields.length)
+      throw new BadRequestException(
+        'O‘zgartiriladigan sozlama berilmagan (kamida bitta maydon kerak)',
+      );
+    const before = await sendRpc<SettlementSettingsDto>(
+      this.finance,
+      { cmd: FINANCE_SETTLEMENT_RPC.SETTINGS_GET },
+      {},
+    );
+    const after = await sendRpc<SettlementSettingsDto>(
       this.finance,
       { cmd: FINANCE_SETTLEMENT_RPC.SETTINGS_UPDATE },
-      { dto, changedBy: user.sub },
+      { dto: settings, changedBy: user.sub },
     );
+    const pick = (source: SettlementSettingsDto) =>
+      Object.fromEntries(fields.map((field) => [field, source[field] ?? null]));
+    // BE-27 (QA 2026-12-16): rekvizitlar bank fayliga ketadi — kim, qachon, eski, yangi va izoh auditda
+    await writeAudit(this.identity, {
+      actorId: user.sub,
+      action: 'finance.settlement-settings.update',
+      entityType: 'SettlementSettings',
+      entityId: 'settlement',
+      meta: { before: pick(before), after: pick(after), comment },
+      ip,
+    });
+    return after;
   }
 
   @Get(':id')
