@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   ErrorCode,
+  hasNulChar,
   isLeadBigintId,
   OperatorTeamCreateRpc,
   OperatorTeamGetRpc,
@@ -55,6 +56,8 @@ export function teamReasonOf(value: unknown): string | undefined {
   const reason = value.trim();
   if (reason.length > REASON_MAX)
     throw teamFieldError('reason', OPERATOR_TEAM_MESSAGES.REASON_TOO_LONG);
+  if (hasNulChar(reason))
+    throw teamFieldError('reason', 'reason da NUL belgisi bo‘lmasin');
   return reason || undefined;
 }
 

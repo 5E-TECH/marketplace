@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   AffiliateStreamStatus,
+  hasNulChar,
   isLeadBigintId,
   STREAM_CODE_PATTERN,
 } from '@app/common';
@@ -69,6 +70,7 @@ export function reasonOf(value: unknown): string {
   const reason = typeof value === 'string' ? value.trim() : '';
   if (!reason) throw bad('reason sabab majburiy');
   if (reason.length > REASON_MAX) throw bad('reason 500 belgidan oshmasin');
+  if (hasNulChar(reason)) throw bad('reason da NUL belgisi bo‘lmasin');
   return reason;
 }
 

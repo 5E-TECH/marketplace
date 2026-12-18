@@ -391,6 +391,42 @@ describe('BE-55: admin sotuvchilar ro‘yxati (gateway yig‘ishi)', () => {
     expect(identity.send).not.toHaveBeenCalled();
   });
 
+  it('filtr 10000 dan ortiq ID ga yoyilsa — 400 (identity so‘ralmaydi, RPC 500 bermaydi)', async () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) => String(i + 1));
+    const holds = many(10_001).map((affiliateId) => ({
+      affiliateId,
+      kind: 'HOLD',
+      since: '2026-12-02T00:00:00.000Z',
+    }));
+    const { service, identity } = setup([row('42')], {
+      lead: {
+        [LEAD_ADMIN_SELLER_RPC.SANCTIONS]: () => holds,
+        [LEAD_OFFER_AFFILIATES_RPC]: () => many(10_001),
+      },
+    });
+    for (const [query, field] of [
+      [{ status: AdminSellerStatus.HOLD }, 'status'],
+      [{ status: AdminSellerStatus.ACTIVE }, 'status'],
+      [{ productId: '501' }, 'productId'],
+    ] as const) {
+      const error = (await service
+        .list(query, NOW)
+        .catch((e: unknown) => e)) as HttpException;
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse()).toMatchObject({
+        details: [
+          {
+            field,
+            error:
+              'Filtr juda keng — qidiruv yoki boshqa filtr bilan toraytiring',
+          },
+        ],
+      });
+    }
+    expect(identity.send).not.toHaveBeenCalled();
+  });
+
   it('qidiruv: 6 belgili kod — sahifa egasi `searchIds` ga, matn ham identity ga; boshqa matnda sahifa so‘ralmaydi', async () => {
     const list = jest.fn(() => ({ items: [{ affiliateId: '42' }], total: 1 }));
     const { service, identity } = setup([row('42')], {

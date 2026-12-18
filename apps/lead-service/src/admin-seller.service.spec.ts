@@ -16,6 +16,9 @@ describe('BE-55 admin sotuvchilar (lead)', () => {
     expect(sellerQuality(stats(100, 100, 24))).toBe(AdminSellerQuality.LOW);
     expect(sellerQuality(stats(100, 100, 25))).toBe(AdminSellerQuality.OK);
     expect(sellerQuality(stats(60, 0, 0))).toBe(AdminSellerQuality.LOW); // yaroqli yo‘q
+    // yaxlitlanmagan sondan: 59,5% yaroqli va 24,5% tasdiq ham past (FraudService bilan bir xil)
+    expect(sellerQuality(stats(200, 119, 119))).toBe(AdminSellerQuality.LOW);
+    expect(sellerQuality(stats(200, 200, 49))).toBe(AdminSellerQuality.LOW);
     expect(sellerQuality(row('1', empty(), false, false))).toBe(
       AdminSellerQuality.NOT_RATED,
     );

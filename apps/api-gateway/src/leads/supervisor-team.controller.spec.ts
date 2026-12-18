@@ -236,6 +236,65 @@ describe('BE-55 (AC3, TC6): nazoratchi — o‘z jamoasi va ko‘rsatkichlari', 
     );
   });
 
+  it('kun kesimi ham yopiq: platforma voronkasi, davrdan tashqari kun yoki voronkali jami — 503', async () => {
+    const team = () => ({ team: TEAM, operators: [operator('12', 'Dilnoza')] });
+    const funnel = (key: string) => ({
+      ...metricsRow(key),
+      clicks: 120,
+      leads: 40,
+      validLeads: 30,
+      affiliateIncome: 900000,
+      epc: 7500,
+    });
+    for (const stats of [
+      // eski lead-service operatorIds ni bilmaydi — butun platforma kun kesimi
+      () => ({ rows: [funnel('2026-12-01')], totals: funnel('TOTAL') }),
+      // qatorlar operator rejimida, lekin jami platformaniki
+      () => ({ rows: [metricsRow('2026-12-01')], totals: funnel('TOTAL') }),
+      // operator rejimida, lekin worked yo‘q (eski javob)
+      () => ({
+        rows: [{ ...metricsRow('2026-12-01'), worked: null }],
+        totals: metricsRow('TOTAL'),
+      }),
+      // davrdan tashqari kun yoki kun bo‘lmagan kalit
+      () => ({
+        rows: [metricsRow('2026-11-30')],
+        totals: metricsRow('TOTAL'),
+      }),
+      () => ({ rows: [metricsRow('12')], totals: metricsRow('TOTAL') }),
+    ]) {
+      const { controller } = setup(team, stats);
+      await expect(controller.metrics('15', DAYS)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    }
+  });
+
+  it('javobda voronka va moliya maydonlari har doim null (operator qatori)', async () => {
+    const { controller } = setup(
+      () => ({ team: TEAM, operators: [operator('12', 'Dilnoza')] }),
+      () => ({
+        rows: [{ ...metricsRow('12'), invalid: 3, averageCheck: 250000 }],
+        totals: { ...metricsRow('TOTAL'), noContact: 2, validLeadRate: 75 },
+      }),
+    );
+    const result = await controller.metrics('15', {
+      ...DAYS,
+      groupBy: PlatformMetricsGroupBy.OPERATOR,
+    });
+    expect(result.leads.rows[0]).toMatchObject({
+      invalid: null,
+      averageCheck: null,
+      attempts: 9,
+      name: 'Dilnoza',
+    });
+    expect(result.leads.totals).toMatchObject({
+      noContact: null,
+      validLeadRate: null,
+      worked: 5,
+    });
+  });
+
   it('davr: from > to yoki bir yildan ortiq — 400 (RPC yo‘q); groupBy faqat DAY/OPERATOR', async () => {
     const { controller, identity } = setup(() => ({
       team: null,

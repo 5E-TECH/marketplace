@@ -79,6 +79,9 @@ describe('operator-team RPC yuklamasi (BE-55)', () => {
       { field: 'reason', error: 'reason 500 belgidan oshmasin' },
     ]);
     expect(detailsOf(() => teamReasonOf(42)).details[0].field).toBe('reason');
+    expect(detailsOf(() => teamReasonOf('a\u0000b')).details).toEqual([
+      { field: 'reason', error: 'reason da NUL belgisi bo‘lmasin' },
+    ]);
   });
 
   it('UPDATE_SUPERVISOR: teamId ham tekshiriladi', () => {

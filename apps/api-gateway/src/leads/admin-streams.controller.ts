@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   Inject,
   Ip,
@@ -10,6 +11,7 @@ import {
   Param,
   Post,
   Query,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
@@ -43,6 +45,10 @@ import {
 } from '@app/common';
 import { ParseLeadIdPipe } from './lead-id.pipe';
 import { LandingRevalidateService } from './landing-revalidate.service';
+
+/** Qayta ochishda lead identity dan sotuvchi blokini so‘raydi; javob bo‘lmasa sahifa o‘zgarmaydi (503). */
+const RESUME_IDENTITY_UNAVAILABLE =
+  'Sotuvchi holatini tekshirib bo‘lmadi — sahifa o‘zgarmadi, birozdan so‘ng qayta urinib ko‘ring';
 
 /**
  * BE-55: admin — sotuvchi sahifalari (oqimlar) ro‘yxati, sabab bilan to‘xtatish va qayta ochish. Faqat ADMIN va
@@ -148,7 +154,12 @@ export class AdminStreamsController {
       this.lead,
       { cmd: ADMIN_STREAM_RPC.RESUME },
       payload,
-    );
+    ).catch((error: unknown) => {
+      // sendRpc 5xx matnini umumiy «Ichki xato» ga almashtiradi; 503 — identity javob bermadi, sahifa o‘zgarmagan
+      if (error instanceof HttpException && error.getStatus() === 503)
+        throw new ServiceUnavailableException(RESUME_IDENTITY_UNAVAILABLE);
+      throw error;
+    });
     await this.after('stream.resume', actorId, id, result, ip, {
       reason: body.reason,
       overrideFraud,

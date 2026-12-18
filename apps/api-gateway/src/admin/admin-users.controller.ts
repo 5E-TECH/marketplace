@@ -75,6 +75,11 @@ export class AdminUsersController {
             isBlocked: false,
             authVersion: 1,
             totpEnabledAt: null,
+            team: {
+              id: '3',
+              supervisorId: '15',
+              supervisorName: 'Sardor Aliyev',
+            },
             isDeleted: false,
             createdAt: '2026-11-20T08:00:00.000Z',
             updatedAt: '2026-11-20T08:00:00.000Z',

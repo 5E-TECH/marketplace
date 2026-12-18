@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Inject,
   Injectable,
   Logger,
@@ -6,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
+  ADMIN_SELLER_RPC_LIMITS,
   ADMIN_STREAM_RPC,
   AdminSellerDto,
   AdminSellersPageDto,
@@ -76,6 +78,20 @@ export class AdminSellersService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const constraints = await this.constraints(query);
+    // identity bir so‘rovda ko‘pi bilan 10000 ID oladi — ichki maydon nomi bilan 400 o‘rniga tushunarli xato
+    const cap = ADMIN_SELLER_RPC_LIMITS.filterIds;
+    if (
+      (constraints.ids?.length ?? 0) > cap ||
+      (constraints.excludeIds?.length ?? 0) > cap
+    ) {
+      const field = query.productId ? 'productId' : 'status';
+      const error =
+        'Filtr juda keng — qidiruv yoki boshqa filtr bilan toraytiring';
+      throw new BadRequestException({
+        message: error,
+        details: [{ field, error }],
+      });
+    }
     if (constraints.ids && constraints.ids.length === 0)
       return {
         items: [],

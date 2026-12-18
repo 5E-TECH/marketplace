@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   PlatformLeadMetricsDto,
+  PlatformLeadMetricsRowDto,
   PlatformMetricsGroupBy,
   SupervisorLeadMetricsDto,
 } from '@app/common';
@@ -65,33 +66,76 @@ export function zeroSupervisorLeads(
 }
 
 /**
- * Lead javobini nazoratchi javobiga aylantiradi. Operator kesimida har qator kaliti jamoa operatorlaridan biri
- * bo‘lishi shart — aks holda `null` (chaqiruvchi 503 beradi: boshqa jamoa operatori hech qachon ko‘rinmaydi, AC3).
+ * Operator rejimidagi qatormi: urinishlar va ishlaganlar son, voronka (klik, lid) va daromad maydonlari null. Eski
+ * lead-service `operatorIds` ni bilmasa platforma voronkasini qaytaradi — bunday javob nazoratchiga berilmaydi.
+ */
+function operatorMode(
+  row: PlatformLeadMetricsRowDto | null | undefined,
+): boolean {
+  return (
+    !!row &&
+    typeof row.attempts === 'number' &&
+    typeof row.worked === 'number' &&
+    row.clicks == null &&
+    row.leads == null &&
+    row.validLeads == null &&
+    row.affiliateIncome == null &&
+    row.epc == null
+  );
+}
+
+/** Faqat operator ko‘rsatkichlari: voronka va moliya maydonlari har doim null (nazoratchiga platforma raqami chiqmaydi). */
+function operatorRow(
+  row: PlatformLeadMetricsRowDto,
+): PlatformLeadMetricsRowDto {
+  return {
+    ...platformRow(row),
+    clicks: null,
+    leads: null,
+    invalid: null,
+    duplicates: null,
+    validLeads: null,
+    noContact: null,
+    validLeadRate: null,
+    lostLeadRate: null,
+    averageCheck: null,
+    affiliateIncome: null,
+    epc: null,
+  };
+}
+
+/**
+ * Lead javobini nazoratchi javobiga aylantiradi (AC3, yopiq holat). Har qator va jami operator rejimida bo‘lishi,
+ * operator kesimida kalit jamoa operatorlaridan biri, kun kesimida davr ichidagi kun bo‘lishi shart — aks holda
+ * `foreign` (chaqiruvchi 503 beradi: boshqa jamoa yoki butun platforma raqami hech qachon ko‘rinmaydi).
  */
 export function supervisorLeads(
   result: PlatformLeadMetricsDto | null | undefined,
   groupBy: PlatformMetricsGroupBy,
   operators: Array<{ id: string; name: string }>,
+  period: { from: string; to: string },
 ): { leads: SupervisorLeadMetricsDto } | { foreign: string[] } {
-  if (!Array.isArray(result?.rows) || !result?.totals)
+  if (!Array.isArray(result?.rows) || !operatorMode(result?.totals))
     return { foreign: ['<javob>'] };
   const names = new Map(operators.map((o) => [String(o.id), o.name]));
-  if (groupBy === PlatformMetricsGroupBy.OPERATOR) {
-    const foreign = result.rows
-      .map((row) => String(row.key))
-      .filter((key) => !names.has(key));
-    if (foreign.length) return { foreign };
-  }
+  const own = (key: string) =>
+    groupBy === PlatformMetricsGroupBy.OPERATOR
+      ? names.has(key)
+      : DAY.test(key) && key >= period.from && key <= period.to;
+  const foreign = result.rows
+    .filter((row) => !operatorMode(row) || !own(String(row.key)))
+    .map((row) => String(row?.key));
+  if (foreign.length) return { foreign };
   return {
     leads: {
       rows: result.rows.map((row) => ({
-        ...platformRow(row),
+        ...operatorRow(row),
         name:
           groupBy === PlatformMetricsGroupBy.OPERATOR
             ? (names.get(String(row.key)) ?? null)
             : null,
       })),
-      totals: platformRow(result.totals),
+      totals: operatorRow(result.totals),
     },
   };
 }

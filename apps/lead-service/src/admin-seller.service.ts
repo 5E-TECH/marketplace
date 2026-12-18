@@ -20,15 +20,20 @@ import { PlatformStatsService } from './platform-stats.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Sifat (TZ 7, firibgarlik qoidalari bilan bir xil chegaralar): kam lidda baholanmaydi, aks holda past yoki yaxshi. */
+/**
+ * Sifat (TZ 7, firibgarlik qoidalari bilan bir xil chegaralar): kam lidda baholanmaydi, aks holda past yoki yaxshi.
+ * Yaxlitlanmagan sonlardan (FraudService.detectQuality kabi): 59,5% yaroqli yoki 24,5% tasdiq — past.
+ */
 export function sellerQuality(
   stats: PlatformLeadMetricsRowDto,
 ): AdminSellerQuality {
-  if ((stats.leads ?? 0) < FRAUD_RULES.qualityMinLeads)
-    return AdminSellerQuality.NOT_RATED;
+  const leads = stats.leads ?? 0;
+  const valid = stats.validLeads ?? 0;
+  if (leads < FRAUD_RULES.qualityMinLeads) return AdminSellerQuality.NOT_RATED;
   if (
-    (stats.validLeadRate ?? 0) < FRAUD_RULES.qualityMinValidPercent ||
-    (stats.approveRate ?? 0) < FRAUD_RULES.qualityMinConfirmPercent
+    valid * 100 < FRAUD_RULES.qualityMinValidPercent * leads ||
+    valid === 0 ||
+    stats.confirmed * 100 < FRAUD_RULES.qualityMinConfirmPercent * valid
   )
     return AdminSellerQuality.LOW;
   return AdminSellerQuality.OK;

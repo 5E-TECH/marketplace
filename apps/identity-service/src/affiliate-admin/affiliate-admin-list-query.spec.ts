@@ -62,6 +62,9 @@ describe('identity.affiliate.admin-list yuklamasi (BE-55)', () => {
     expect(fieldOf(() => parseAffiliateAdminList({ search: 5 }))).toBe(
       'search',
     );
+    expect(
+      fieldOf(() => parseAffiliateAdminList({ search: 'Ali\u0000' })),
+    ).toBe('search');
     const eleven = Array.from({ length: 11 }, (_, i) => String(i + 1));
     expect(fieldOf(() => parseAffiliateAdminList({ searchIds: eleven }))).toBe(
       'searchIds',

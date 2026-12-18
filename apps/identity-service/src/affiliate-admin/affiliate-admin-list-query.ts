@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   ADMIN_SELLER_RPC_LIMITS,
   ErrorCode,
+  hasNulChar,
   isLeadBigintId,
 } from '@app/common';
 
@@ -70,6 +71,8 @@ export function parseAffiliateAdminList(
     search = p.search.trim();
     if (search.length > SEARCH_MAX)
       throw fieldError('search', `search ${SEARCH_MAX} belgidan oshmasin`);
+    if (hasNulChar(search))
+      throw fieldError('search', 'search da NUL belgisi bo‘lmasin');
   }
   if (
     p.blocked !== undefined &&

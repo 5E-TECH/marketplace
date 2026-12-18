@@ -129,6 +129,7 @@ export class SupervisorTeamController {
       ),
       groupBy,
       operators,
+      { from, to },
     );
     if ('foreign' in result) {
       this.logger.error(

@@ -37,6 +37,9 @@ describe('BE-55 admin sahifa RPC yuklamalari', () => {
     expect(messages(() => reasonOf('x'.repeat(501)))).toEqual([
       'reason 500 belgidan oshmasin',
     ]);
+    expect(messages(() => reasonOf('a\u0000b'))).toEqual([
+      'reason da NUL belgisi bo‘lmasin',
+    ]);
   });
 
   it('STOP/RESUME: actorId, streamId — bigint ID; overrideFraud — faqat mantiqiy', () => {

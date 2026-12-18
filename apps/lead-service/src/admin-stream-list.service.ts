@@ -16,6 +16,12 @@ import { effectiveSalePrice } from './offer-math';
 import { StreamService } from './stream.service';
 import { UserNamesClient } from './user-names.client';
 
+/**
+ * Katalogdan nom va narx chegarasi uchun kutish: to‘xtatish/qayta ochish javobi tranzaksiyadan keyin quriladi, gateway
+ * esa 10 s kutadi — sekin katalog bajarilgan amalni 504 ga aylantirmasin (nom null, narx — saqlangani).
+ */
+const CATALOG_TIMEOUT_MS = 2_000;
+
 /** Firibgarlik qarori bilan to‘xtatilgan sahifaning oxirgi STOP_STREAM chorasi (hodisa bo‘yicha qaror). */
 export interface FraudStop {
   incidentId: string;
@@ -203,7 +209,19 @@ export class AdminStreamListService {
     const productIds = [...new Set(rows.map((r) => String(r.productId)))];
     if (!productIds.length) return new Map();
     try {
-      const offers = await this.catalog.list({ productIds });
+      let timer: NodeJS.Timeout | undefined;
+      const offers = await Promise.race([
+        this.catalog.list({ productIds }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(`katalog ${CATALOG_TIMEOUT_MS} ms da javob bermadi`),
+              ),
+            CATALOG_TIMEOUT_MS,
+          );
+        }),
+      ]).finally(() => clearTimeout(timer));
       return new Map(offers.map((o) => [String(o.productId), o]));
     } catch (err) {
       this.logger.warn(`Offerlar olinmadi: ${(err as Error)?.message}`);

@@ -305,5 +305,24 @@ describe('BE-55: admin sahifalar — to‘xtatish va qayta ochish', () => {
         }),
       ).details?.map((d) => d.field),
     ).toEqual(['overrideFraud']);
+    // NUL belgisi PostgreSQL ga yozilmaydi — 500 emas, 400
+    expect(
+      body(await check(AdminStreamStopBodyDto, { reason: 'a\u0000b' })).details,
+    ).toEqual([{ field: 'reason', error: 'reason da NUL belgisi bo‘lmasin' }]);
+  });
+
+  it('qayta ochishda lead 503 (identity javob bermadi) — tushunarli 503 matni, audit va landing yo‘q', async () => {
+    const { controller, identity } = setup(() => {
+      throw { status: 503, message: 'Identity javob bermadi' };
+    });
+    const error = (await controller
+      .resume('7', '3301', { reason: 'x' }, '')
+      .catch((e: unknown) => e)) as HttpException;
+    expect(error.getStatus()).toBe(503);
+    expect(error.message).toBe(
+      'Sotuvchi holatini tekshirib bo‘lmadi — sahifa o‘zgarmadi, birozdan so‘ng qayta urinib ko‘ring',
+    );
+    expect(identity.send).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
