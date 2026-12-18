@@ -15,6 +15,8 @@ export const COD_RECONCILIATION_MISMATCH_EVENT =
   'finance.cod.reconciliation.mismatch';
 
 export interface CodReconciliationMismatchEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
+  eventId?: string;
   date: string;
   mismatchCount: number;
   /** Farqlar yig‘indisi (kelgan − kutilgan), so‘m. */

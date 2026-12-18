@@ -337,6 +337,8 @@ export class SettlementRunResultDto {
 export const SETTLEMENT_PAID_EVENT = 'finance.wholesaler.paid';
 
 export interface SettlementPaidEvent {
+  /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
+  eventId?: string;
   settlementId: string;
   /** Akt raqami (masalan, OPT-2026-48). */
   number: string;
