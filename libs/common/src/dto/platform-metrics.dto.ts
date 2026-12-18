@@ -191,7 +191,7 @@ export class PlatformFinanceMetricsRowDto {
   contributionPerSale: number | null;
   @ApiProperty({
     description:
-      'Platforma ulushi yig‘indisi (yetkazilgan, rad to‘lovi, qaytarish), so‘m',
+      'Platforma ulushi yig‘indisi (yetkazilgan, rad to‘lovi, qaytarish, Elchi o‘tkazmasidagi yetkazish yaxlitlash qoldig‘i), so‘m',
   })
   platformShare: number;
   @ApiProperty({
