@@ -27,7 +27,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 100;
 const MAX_DAYS = 366;
-const TASHKENT_DATE = (col: string) =>
+/** `timestamptz` ustun → Toshkent kalendar kuni (SQL ifodasi); BE-62 Elchi hisobi ham shu qoida bilan. */
+export const TASHKENT_DATE = (col: string) =>
   `(${col} AT TIME ZONE 'Asia/Tashkent')::date`;
 
 /** FE-19 §4: «yetkazilganiga 2 kundan oshgan» — yakunlangan kundan beri ≥ 3 Toshkent kalendar kuni [taklif]. */
@@ -589,11 +590,16 @@ async function pageOf(
  * qatorida `available_at` yo‘q) yetkazilgan buyurtmalar; orqaga qarash chegarasi yo‘q — eski qarz ogohlantirishdan
  * tushib qolmaydi. Qaytarilgan (ORDER_REVERSAL) buyurtma nomzod emas (F2): yozuvlari REVERSED bo‘lib, `available_at`
  * siz qoladi — aks holda abadiy «ochilmagan» bo‘lardi. `today` — Toshkent bugungi kuni parametri (masalan `$3`).
+ * BE-62: `anyAge` — yosh sharti (`occurred_at`) yozilmaydi: hamma yoshdagi nomzodlar (Elchi hisobi, «Elchi’dan
+ * kutilayotgan»); default matn `/late` niki bilan bayt-bayt bir xil qoladi.
  */
-export function lateCandidatesSql(today: string): string {
+export function lateCandidatesSql(today: string, anyAge = false): string {
+  const age = anyAge
+    ? ''
+    : `
+          AND cj.occurred_at < (${today}::date - ${LATE_AFTER_DAYS})::timestamp AT TIME ZONE 'Asia/Tashkent'`;
   return `SELECT cj.order_id FROM finance.journal cj
-        WHERE cj.kind = 'ORDER_DELIVERED'
-          AND cj.occurred_at < (${today}::date - ${LATE_AFTER_DAYS})::timestamp AT TIME ZONE 'Asia/Tashkent'
+        WHERE cj.kind = 'ORDER_DELIVERED'${age}
           AND NOT EXISTS (SELECT 1 FROM finance.ledger_entry ce
                            WHERE ce.journal_id = cj.id AND ce.available_at IS NOT NULL)
           AND NOT EXISTS (SELECT 1 FROM finance.journal cr
