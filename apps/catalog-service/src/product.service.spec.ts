@@ -21,6 +21,8 @@ describe('ProductService', () => {
   let service: ProductService;
   let searchClient: { emit: jest.Mock };
   let notificationClient: { emit: jest.Mock };
+  // BE-64: tekshiruv ro‘yxati alohida (moderation-rules.service.spec.ts); bu yerda har doim o‘tadi
+  let rules: { assertChecklist: jest.Mock; recordCheck: jest.Mock };
 
   beforeEach(() => {
     productRepo = {
@@ -55,6 +57,10 @@ describe('ProductService', () => {
     };
     searchClient = { emit: jest.fn(() => of(undefined)) };
     notificationClient = { emit: jest.fn(() => of(undefined)) };
+    rules = {
+      assertChecklist: jest.fn(async () => ({ isBad: false, items: [] })),
+      recordCheck: jest.fn(async () => undefined),
+    };
     service = new ProductService(
       productRepo as any,
       shopRepo as any,
@@ -62,6 +68,7 @@ describe('ProductService', () => {
       variantRepo as any,
       searchClient as any,
       notificationClient as any,
+      rules as any,
     );
   });
 

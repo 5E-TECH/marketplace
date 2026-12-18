@@ -24,6 +24,7 @@ import { Telephony1798675200000 } from './migrations/1798675200000-telephony';
 import { LeadUpsell1799366400000 } from './migrations/1799366400000-lead-upsell';
 import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-bonus';
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
+import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
 import { VariantReportService } from './variant-report.service';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -145,6 +146,7 @@ describeWithPostgres('BE-39 S1 va S3 sinovi hisoboti (PostgreSQL)', () => {
         LeadUpsell1799366400000,
         OperatorBonus1799452800000,
         AdminStreamStop1799539200000,
+        BlacklistRelease1800000006400, // BE-64
       ],
       synchronize: false,
       logging: false,

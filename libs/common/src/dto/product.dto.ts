@@ -23,6 +23,7 @@ import {
 } from '@nestjs/swagger';
 import { ProductStatus, Role } from '../enums';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
+import { ProductBannedMarkDto } from './moderation-rules.dto';
 
 /** Og‘irlik (g) va o‘lcham (mm) uchun texnik yuqori chegara — INTEGER ustuni (2^31 − 1). */
 const MAX_DIMENSION = 2_147_483_647;
@@ -364,6 +365,14 @@ export class ProductDto {
       'BE-25 (TZ 8): toifasi BAD — o‘z `isBad` belgisi bo‘lmasa ham sahifada «Dori vositasi emas». Faqat admin ro‘yxati va kartasida',
   })
   badByCategory?: boolean;
+  @ApiPropertyOptional({
+    type: () => ProductBannedMarkDto,
+    nullable: true,
+    description:
+      'BE-64 (TC4): mahsulot toifasi (yoki uning otasi) taqiqlangan ro‘yxatda — moderatsiyada belgi; yo‘q — null. ' +
+      'Faqat admin ro‘yxati va kartasida',
+  })
+  banned?: ProductBannedMarkDto | null;
   @ApiProperty({ example: false }) isBlocked: boolean;
   @ApiProperty({
     example: null,

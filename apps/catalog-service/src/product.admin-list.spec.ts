@@ -33,6 +33,7 @@ describe('ProductService admin list SQL', () => {
       source.getRepository(ProductVariant),
       { emit: () => of(undefined) } as any,
       { emit: () => of(undefined) } as any,
+      {} as any, // BE-64: tekshiruv ro‘yxati — ro‘yxatda ishlatilmaydi
     );
 
     await expect(

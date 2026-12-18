@@ -30,6 +30,7 @@ import {
   LeadVariant,
   PartnerLeadDto,
 } from '@app/common';
+import { countRejections } from './blacklist';
 import { CatalogOfferClient } from './catalog-offer.client';
 import { Click, Lead, LeadHistory, Stream } from './entities';
 import { landingState } from './landing.service';
@@ -460,14 +461,8 @@ export class LeadIntakeService {
   /** Qora ro‘yxat (7-bo‘lim: 2 marta rad). Ishga tushishdagi chora EQ-04 javobida; hozircha belgi lid tarixida. */
   /** Raqamning rad etilgan asosiy lidlari soni (qora ro‘yxat, 7-bo‘lim). BE-34: SMS tanlovi shu bilan o‘chadi. */
   rejectionsOf(manager: EntityManager, phone: string): Promise<number> {
-    return manager.getRepository(Lead).count({
-      where: {
-        phoneE164: phone,
-        status: LeadStatus.REJECTED,
-        mergedIntoId: IsNull(),
-        isDeleted: false,
-      },
-    });
+    // BE-64: admin qo‘lda chiqargan paytdagi rad etishlar sanalmaydi (`blacklist.ts`)
+    return countRejections(manager, phone);
   }
 
   /** BE-34: sayt buyurtmasi ham ishlatadi. */

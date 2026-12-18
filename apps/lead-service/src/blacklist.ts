@@ -1,0 +1,24 @@
+import { EntityManager } from 'typeorm';
+
+/**
+ * Qora ro‘yxat hisobi (TZ 7, BE-12): raqamning rad etilgan asosiy lidlari (dublikat va o‘chirilgan emas). BE-64: admin
+ * qo‘lda chiqargan paytdagi lidlar (`blacklist_release.lead_ids`) sanalmaydi — keyingi rad etishlar yana sanaladi.
+ * Shu shart hamma joyda bitta: lid qabuli, sayt buyurtmasi (SMS tanlovi), lid kartasi, admin ro‘yxati.
+ */
+export const COUNTED_REJECTION_SQL = `l.status = 'REJECTED' AND l.merged_into_id IS NULL AND NOT l.is_deleted
+  AND NOT EXISTS (
+    SELECT 1 FROM lead.blacklist_release r
+     WHERE r.phone_e164 = l.phone_e164 AND l.id = ANY (r.lead_ids)
+  )`;
+
+/** Raqamning hisobdagi rad etishlari soni. */
+export async function countRejections(
+  manager: EntityManager,
+  phone: string,
+): Promise<number> {
+  const [row] = (await manager.query(
+    `SELECT count(*)::int AS n FROM lead.lead l WHERE l.phone_e164 = $1 AND ${COUNTED_REJECTION_SQL}`,
+    [phone],
+  )) as Array<{ n: number }>;
+  return Number(row?.n ?? 0);
+}

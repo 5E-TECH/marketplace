@@ -19,6 +19,7 @@ import {
   CatalogProductChangedEvent,
   MyProductsPageDto,
   MyProductsQueryDto,
+  ProductBannedMarkDto,
   ProductStatus,
   RmqClient,
   Role,
@@ -27,10 +28,12 @@ import {
 } from '@app/common';
 import { Category } from './entities/category.entity';
 import { loadCategoryFlags } from './category-flags';
+import { loadBannedCategories } from './banned-categories';
 import { Product } from './entities/product.entity';
 import { Shop } from './entities/shop.entity';
 import { ProductVariant } from './entities/product-variant.entity';
 import { hasContract } from './wholesaler.service';
+import { ModerationRulesService } from './moderation-rules.service';
 
 /** Foydalanuvchi ID si (bigint); boshqasi — null (tizim yoki noma’lum). */
 const USER_ID = /^[1-9]\d{0,18}$/;
@@ -65,10 +68,11 @@ const ADMIN_PEOPLE_COLUMNS = [
   'product.createdById',
 ];
 
-/** Admin ro‘yxati va kartasi: mahsulot va toifa belgilari (BE-25). */
+/** Admin ro‘yxati va kartasi: mahsulot va toifa belgilari (BE-25), taqiqlangan toifa (BE-64). */
 export type AdminProduct = Product & {
   expiryTracked: boolean;
   badByCategory: boolean;
+  banned: ProductBannedMarkDto | null;
 };
 
 @Injectable()
@@ -87,6 +91,8 @@ export class ProductService {
     @Inject(RmqClient.SEARCH) private readonly search: ClientProxy,
     @Inject(RmqClient.NOTIFICATION)
     private readonly notifications: ClientProxy,
+    // BE-64: tasdiqdagi tekshiruv ro‘yxati
+    private readonly rules: ModerationRulesService,
   ) {}
 
   async create(ownerUserId: string, dto: CreateProductDto): Promise<Product> {
@@ -365,18 +371,23 @@ export class ProductService {
 
   /**
    * BE-25 (FE-12, FE-16): toifa belgilari (ota toifadan meros) — «muddat kuzatiladi» (OMB-3: BAD yoki toifa) va toifasi
-   * BAD ekani (TZ 8: mahsulotning o‘z belgisidan tashqari ham «Dori vositasi emas» chiqadi).
+   * BAD ekani (TZ 8: mahsulotning o‘z belgisidan tashqari ham «Dori vositasi emas» chiqadi). BE-64 (TC4): toifasi
+   * (yoki otasi) taqiqlangan ro‘yxatda — `banned` belgisi.
    */
   private async withCategoryFlags(
     products: Product[],
   ): Promise<AdminProduct[]> {
     if (!products.length) return [];
-    const flags = await loadCategoryFlags(this.products.manager);
+    const [flags, bannedOf] = await Promise.all([
+      loadCategoryFlags(this.products.manager),
+      loadBannedCategories(this.products.manager),
+    ]);
     return products.map((product) => {
       const { isBad, expiryTracked } = flags(product.categoryId);
       return Object.assign(product, {
         expiryTracked: product.isBad || expiryTracked,
         badByCategory: isBad,
+        banned: bannedOf(product.categoryId),
       });
     });
   }
@@ -407,8 +418,15 @@ export class ProductService {
     return saved;
   }
 
-  /** BE-07 (OPT-2, ADM-1): admin tasdig‘i — mahsulot sotuvga chiqadi. BE-25: `actorId` — holat tarixi uchun. */
-  async adminApprove(id: string, actorId?: string | null): Promise<Product> {
+  /**
+   * BE-07 (OPT-2, ADM-1): admin tasdig‘i — mahsulot sotuvga chiqadi. BE-25: `actorId` — holat tarixi uchun. BE-64:
+   * `checklist` — belgilangan tekshiruv bandlari; to‘liq bo‘lmasa (BAD da «Dori vositasi emas» ham) — 400.
+   */
+  async adminApprove(
+    id: string,
+    actorId?: string | null,
+    checklist?: unknown,
+  ): Promise<Product> {
     const product = await this.getAdminProduct(id);
     if (product.status === ProductStatus.ACTIVE)
       throw new ConflictException('Mahsulot allaqachon tasdiqlangan');
@@ -446,10 +464,13 @@ export class ProductService {
       throw new ConflictException(
         'Optovik STIR i kiritilmagan — CPA mahsulotini tasdiqlab bo‘lmaydi (fiskal chek)',
       );
+    // BE-64: boshqa shartlardan keyin — admin avval mahsulotning o‘zidagi kamchilikni ko‘radi
+    const check = await this.rules.assertChecklist(product, checklist);
     product.status = ProductStatus.ACTIVE;
     product.moderationNote = null;
     markStatusChanged(product, actorId);
     const saved = await this.save(product);
+    await this.rules.recordCheck(saved.id, actorId, check);
     await this.publish(saved);
     return saved;
   }

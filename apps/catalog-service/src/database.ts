@@ -11,6 +11,12 @@ import { ProductUpsellPair1799366400000 } from './migrations/1799366400000-produ
 import { WholesalerProfileFields1800000000100 } from './migrations/1800000000100-wholesaler-profile-fields';
 import { ProductStatusHistory1800000000200 } from './migrations/1800000000200-product-status-history';
 import { WholesalerChangeRequest1800000000900 } from './migrations/1800000000900-wholesaler-change-request';
+import { ModerationRules1800000006400 } from './migrations/1800000006400-moderation-rules';
+import {
+  BannedItem,
+  ModerationCheckItem,
+  ProductModerationCheck,
+} from './entities/moderation-rules.entity';
 import { Creative } from './entities/creative.entity';
 import { ProductFiscalCodes1797033600000 } from './migrations/1797033600000-product-fiscal-codes';
 import {
@@ -54,6 +60,10 @@ export const CATALOG_DB: DatabaseDefinition = {
     ElchiTariffEntity,
     PriceDecision,
     Creative,
+    // BE-64: taqiqlangan ro‘yxat va tekshiruv ro‘yxati
+    BannedItem,
+    ModerationCheckItem,
+    ProductModerationCheck,
   ],
   migrations: [
     CreateCatalogTables1721736000000,
@@ -79,5 +89,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     WholesalerProfileFields1800000000100,
     ProductStatusHistory1800000000200,
     WholesalerChangeRequest1800000000900,
+    ModerationRules1800000006400,
   ],
 };

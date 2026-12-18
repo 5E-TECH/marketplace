@@ -303,12 +303,13 @@ describe('AdminProductsController (C4.5)', () => {
   it('BE-25 (FE-12 §1): tasdiq va rad — holat tarixi uchun admin ID si catalogga', async () => {
     const { controller, catalog } = setup();
     const admin = { sub: '7', role: Role.ADMIN } as never;
-    await controller.approve('10', admin, '1.2.3.4');
+    await controller.approve('10', { checklist: ['1'] }, admin, '1.2.3.4');
     await controller.reject('10', { reason: 'Rasm yo‘q' }, admin, '1.2.3.4');
+    // BE-64: belgilangan tekshiruv bandlari catalogga (u to‘liqligini tekshiradi)
     expect(catalog).toHaveBeenNthCalledWith(
       1,
       { cmd: 'catalog.product.admin-approve' },
-      { productId: '10', actorId: '7' },
+      { productId: '10', actorId: '7', checklist: ['1'] },
     );
     expect(catalog).toHaveBeenNthCalledWith(
       2,

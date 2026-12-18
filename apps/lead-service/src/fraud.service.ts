@@ -53,8 +53,11 @@ export const FRAUD_RULES = {
   selfOrderLookbackHours: 24,
 } as const;
 
-/** Qora ro‘yxat yozuvi bir raqamga bir marta (bir vaqtda ikki ariza kelsa ham) [taklif]: 2104 — BE-35. */
-const LOCK_SPACE_FRAUD = 2104;
+/**
+ * Qora ro‘yxat yozuvi bir raqamga bir marta (bir vaqtda ikki ariza kelsa ham) [taklif]: 2104 — BE-35. BE-64: qo‘lda
+ * chiqarish ham shu qulf bilan.
+ */
+export const LOCK_SPACE_FRAUD = 2104;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const DEFAULT_LIMIT = 20;
@@ -158,8 +161,13 @@ export class FraudService {
       LOCK_SPACE_FRAUD,
       `phone:${lead.phoneE164}`,
     ]);
+    // BE-64: admin qo‘lda chiqargan bo‘lsa — chiqarishdan keyingi birinchi qayta tushish yana yoziladi
     const [done] = (await m.query(
-      `SELECT 1 FROM lead.fraud_action WHERE action = 'BLACKLIST' AND target_type = 'PHONE' AND target_id = $1 LIMIT 1`,
+      `SELECT 1 FROM lead.fraud_action
+        WHERE action = 'BLACKLIST' AND target_type = 'PHONE' AND target_id = $1
+          AND created_at > COALESCE(
+            (SELECT max(created_at) FROM lead.blacklist_release WHERE phone_e164 = $1), '-infinity'::timestamptz)
+        LIMIT 1`,
       [lead.phoneE164],
     )) as unknown[];
     if (done) return;

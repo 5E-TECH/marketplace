@@ -47,6 +47,8 @@ import { WholesalerCabinetController } from './wholesaler-cabinet/wholesaler-cab
 import { WholesalerCabinetService } from './wholesaler-cabinet/wholesaler-cabinet.service';
 import { WholesalerChangeRequestController } from './wholesaler-cabinet/wholesaler-change-request.controller';
 import { WholesalerChangeRequestService } from './wholesaler-cabinet/wholesaler-change-request.service';
+import { ModerationRulesController } from './moderation-rules.controller';
+import { ModerationRulesService } from './moderation-rules.service';
 
 const entities = CATALOG_DB.entities;
 
@@ -123,6 +125,7 @@ const entities = CATALOG_DB.entities;
     CatalogOfferController,
     CreativeController,
     PricingController,
+    ModerationRulesController, // BE-64
   ],
   providers: [
     SellerShopService,
@@ -144,6 +147,7 @@ const entities = CATALOG_DB.entities;
     WholesalerCabinetService,
     WholesalerChangeRequestService,
     CreativeService,
+    ModerationRulesService, // BE-64
   ],
 })
 export class CatalogModule {}

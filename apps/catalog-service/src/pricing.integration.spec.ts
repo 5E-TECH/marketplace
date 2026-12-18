@@ -19,6 +19,11 @@ import { CreativeService } from './creative.service';
 import { Creative } from './entities/creative.entity';
 import { PricingService } from './pricing.service';
 import { ProductService } from './product.service';
+import { ModerationRulesService } from './moderation-rules.service';
+import {
+  BannedItem,
+  ModerationCheckItem,
+} from './entities/moderation-rules.entity';
 import { WholesalerService } from './wholesaler.service';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -94,6 +99,11 @@ describeWithPostgres('BE-09 narx kalkulyatori (PostgreSQL)', () => {
       ds.getRepository(ProductVariant),
       quiet,
       quiet,
+      new ModerationRulesService(
+        ds.getRepository(BannedItem),
+        ds.getRepository(ModerationCheckItem),
+        ds.getRepository(Category),
+      ),
     );
     const w = await wholesalers.create({
       name: 'Gadget Trade MChJ',
@@ -119,7 +129,7 @@ describeWithPostgres('BE-09 narx kalkulyatori (PostgreSQL)', () => {
       packageCode: '1500012',
     });
     productId = String(p.id);
-    await products.adminApprove(productId);
+    await products.adminApprove(productId, undefined, []);
   });
 
   afterAll(async () => {

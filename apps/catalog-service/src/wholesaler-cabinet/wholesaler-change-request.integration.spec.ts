@@ -26,6 +26,11 @@ import {
 import { Shop } from '../entities/shop.entity';
 import { PricingService } from '../pricing.service';
 import { ProductService } from '../product.service';
+import { ModerationRulesService } from '../moderation-rules.service';
+import {
+  BannedItem,
+  ModerationCheckItem,
+} from '../entities/moderation-rules.entity';
 import { WholesalerService } from '../wholesaler.service';
 import { WholesalerCabinetService } from './wholesaler-cabinet.service';
 import { WholesalerChangeRequestService } from './wholesaler-change-request.service';
@@ -131,6 +136,11 @@ describeWithPostgres(
         ds.getRepository(ProductVariant),
         quiet,
         quiet,
+        new ModerationRulesService(
+          ds.getRepository(BannedItem),
+          ds.getRepository(ModerationCheckItem),
+          ds.getRepository(Category),
+        ),
       );
       const pricing = new PricingService(
         ds.getRepository(Product),
