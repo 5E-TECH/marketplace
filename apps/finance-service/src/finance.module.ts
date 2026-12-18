@@ -29,6 +29,8 @@ import { FinanceSettingsController } from './ledger/finance-settings.controller'
 import { FinanceSettingsService } from './ledger/finance-settings.service';
 import { SettlementService } from './ledger/settlement.service';
 import { WholesalerBalanceService } from './ledger/wholesaler-balance.service';
+import { WholesalerSalesExportController } from './ledger/wholesaler-sales-export.controller';
+import { WholesalerSalesExportService } from './ledger/wholesaler-sales-export.service';
 import { PlatformMetricsService } from './ledger/platform-metrics.service';
 import { ReconciliationController } from './ledger/reconciliation.controller';
 import { RemittanceService } from './ledger/remittance.service';
@@ -118,6 +120,7 @@ import { PayoutService } from './payout/payout.service';
     SelfEmployedController,
     AffiliateBalancesController,
     SettlementController,
+    WholesalerSalesExportController, // BE-79
     ReconciliationController,
     SettlementResponseController,
     FinanceSettingsController,
@@ -136,6 +139,7 @@ import { PayoutService } from './payout/payout.service';
     AffiliateBalancesService,
     SettlementService,
     WholesalerBalanceService,
+    WholesalerSalesExportService, // BE-79
     PlatformMetricsService,
     RemittanceService,
     RemittanceExportService,
