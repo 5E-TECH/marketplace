@@ -147,7 +147,6 @@ describeWithPostgres('BE-07 optovik va CPA mahsulot (PostgreSQL)', () => {
         ds.getRepository(PricePolicy),
         ds.getRepository(ElchiTariffEntity),
         ds.getRepository(PriceDecision),
-        emitter,
       ),
       ds.getRepository(ProductVariant),
       // BE-16: inventory — har bir faol variantda 5 dona bo‘sh qoldiq

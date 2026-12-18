@@ -632,6 +632,8 @@ describeWithPostgres(
       );
       expect(changed).toHaveLength(1);
       expect(changed[0].data).toEqual({
+        // BE-68: outbox orqali, eventId bilan
+        eventId: `phone-change:${requestId}`,
         requestId,
         userId: user.id,
         oldPhone: user.phone,

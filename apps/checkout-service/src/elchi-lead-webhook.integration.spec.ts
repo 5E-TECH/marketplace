@@ -43,7 +43,6 @@ describeWithPostgres(
     let status: LeadOrderStatusService;
     let parcels: ElchiParcelEventsService;
     let webhook: ElchiLeadWebhookService;
-    const notifications = { emit: jest.fn(() => from([undefined])) };
 
     const rpc = (work: () => Promise<unknown>) =>
       defer(() =>
@@ -253,12 +252,7 @@ describeWithPostgres(
         inventoryClient as never,
       );
       parcels = new ElchiParcelEventsService(checkoutDs);
-      webhook = new ElchiLeadWebhookService(
-        checkoutDs,
-        outbox,
-        status,
-        notifications as never,
-      );
+      webhook = new ElchiLeadWebhookService(checkoutDs, outbox, status);
     });
 
     afterAll(async () => {
@@ -418,19 +412,23 @@ describeWithPostgres(
     it('Elchi yetkazilgan sotuvni bekor qildi — holat o‘zgarmaydi (REJECTED), pul yozilmaydi, moliya va nazoratchiga xabar', async () => {
       const target = await order('8107');
       await webhook.process(hook(target, 'sold'));
-      notifications.emit.mockClear();
       await expect(
         webhook.process(hook(target, 'cancelled', { extraCost: 20_000 })),
       ).resolves.toMatchObject({ result: 'REJECTED', status: 'DELIVERED' });
       expect(await outboxOf(target.id, 'finance.cod.settled')).toEqual([]);
-      expect(notifications.emit).toHaveBeenCalledWith(
-        'elchi.status.conflict',
+      // BE-68: xabar webhook tranzaksiyasida outboxga (relay notification-service ga yuboradi)
+      expect(
+        (await outboxOf(target.id, 'elchi.status.conflict')).map(
+          (e) => e.payload,
+        ),
+      ).toEqual([
         expect.objectContaining({
           orderId: target.id,
           orderStatus: 'DELIVERED',
           elchiStatus: 'cancelled',
+          eventId: expect.any(String),
         }),
-      );
+      ]);
     });
 
     it('rad to‘lovi faqat musbat `extra_cost`: 0 — yozilmaydi; keyingi xabarda kiritilsa — yoziladi; keyingi «bekor» — NOOP', async () => {
@@ -458,7 +456,6 @@ describeWithPostgres(
           reason: 'Mijoz qaytarmoqchi (test)',
         }),
       );
-      notifications.emit.mockClear();
       await expect(
         webhook.process(hook(target, 'delivered')),
       ).resolves.toMatchObject({ result: 'NOOP', status: 'RETURN_REQUESTED' });
@@ -480,7 +477,7 @@ describeWithPostgres(
           refusalFee: null,
         }),
       ]);
-      expect(notifications.emit).not.toHaveBeenCalled();
+      expect(await outboxOf(target.id, 'elchi.status.conflict')).toEqual([]);
     });
 
     describe('QA-02: qaytarish so‘rovi va Elchi puli', () => {
@@ -555,7 +552,6 @@ describeWithPostgres(
         const { target, returnId } = await requested('8132');
         await returns().decide({ returnId, approve: true, actor: STAFF });
         expect(await statusOf(target.id)).toBe('RETURNING');
-        notifications.emit.mockClear();
         await expect(
           webhook.process(hook(target, 'paid', money)),
         ).resolves.toMatchObject({
@@ -572,7 +568,7 @@ describeWithPostgres(
             marketPaidAmount: 266_000,
           }),
         ]);
-        expect(notifications.emit).not.toHaveBeenCalled();
+        expect(await outboxOf(target.id, 'elchi.status.conflict')).toEqual([]);
       });
     });
 
@@ -580,7 +576,6 @@ describeWithPostgres(
       const target = await order('8109');
       await webhook.process(hook(target, 'on_the_road'));
       await webhook.process(hook(target, 'cancelled'));
-      notifications.emit.mockClear();
       await expect(
         webhook.process(hook(target, 'sold')),
       ).resolves.toMatchObject({ result: 'REJECTED', status: 'REFUSED' });
@@ -588,11 +583,10 @@ describeWithPostgres(
         hook(target, 'paid', { marketPaidAmount: 266_000 }),
       );
       expect(await outboxOf(target.id, 'finance.cod.settled')).toEqual([]);
-      expect(notifications.emit).toHaveBeenCalledTimes(1);
-      expect(notifications.emit).toHaveBeenCalledWith(
-        'elchi.status.conflict',
+      const conflicts = await outboxOf(target.id, 'elchi.status.conflict');
+      expect(conflicts.map((e) => e.payload)).toEqual([
         expect.objectContaining({ orderId: target.id, elchiStatus: 'sold' }),
-      );
+      ]);
     });
   },
 );

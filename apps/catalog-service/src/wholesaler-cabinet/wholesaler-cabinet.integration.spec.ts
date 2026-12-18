@@ -110,7 +110,6 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
       ds.getRepository(PricePolicy),
       ds.getRepository(ElchiTariffEntity),
       ds.getRepository(PriceDecision),
-      emitter,
     );
     cabinet = new WholesalerCabinetService(
       ds.getRepository(Shop),

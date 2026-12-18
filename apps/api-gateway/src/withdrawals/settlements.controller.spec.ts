@@ -1,5 +1,5 @@
 import { of } from 'rxjs';
-import { Role, ROLES_KEY, SETTLEMENT_PAID_EVENT } from '@app/common';
+import { Role, ROLES_KEY } from '@app/common';
 import { AdminSettlementsController } from './admin-settlements.controller';
 
 describe('BE-33: optovik aktlari endpointlari finance-service ga', () => {
@@ -40,30 +40,20 @@ describe('BE-33: optovik aktlari endpointlari finance-service ga', () => {
     expect(roles('bankFile')).toEqual([Role.FINANCE, Role.SUPERADMIN]);
   });
 
-  it('BE-47 TC3: «To‘landi» dan keyin optovikka «Pul o‘tkazildi» hodisasi (bankka o‘tgan summa bilan)', async () => {
+  it('BE-68: «To‘landi» — faqat finance RPC; optovikka «Pul o‘tkazildi» hodisasi finance outboxidan', async () => {
     const settlement = {
       id: '12',
-      number: 'OPT-2026-48',
+      number: 'AS-000012',
       wholesalerId: '15',
       exportedTotal: 1_250_000,
-      totalAmount: 1_300_000,
-      periodStart: '2026-11-16',
-      periodEnd: '2026-11-22',
     };
-    const emit = jest.fn(() => of(undefined));
+    const send = jest.fn(() => of(settlement));
     const c = new AdminSettlementsController(
-      { send: jest.fn(() => of(settlement)) } as never,
+      { send } as never,
       { send: jest.fn(() => of({ id: '1' })) } as never,
-      { emit } as never,
     );
     await expect(c.paid('12', '7')).resolves.toEqual(settlement);
-    expect(emit).toHaveBeenCalledWith(SETTLEMENT_PAID_EVENT, {
-      settlementId: '12',
-      number: 'OPT-2026-48',
-      wholesalerId: '15',
-      amount: 1_250_000,
-      periodStart: '2026-11-16',
-      periodEnd: '2026-11-22',
-    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(AdminSettlementsController.length).toBe(2);
   });
 });
