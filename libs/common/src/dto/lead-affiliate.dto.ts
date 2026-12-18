@@ -105,6 +105,8 @@ export class AffiliateOffersQueryDto extends AffiliatePageQueryDto {
   @ApiPropertyOptional({
     enum: AffiliateOfferSort,
     default: AffiliateOfferSort.NEWEST,
+    description:
+      'NEWEST — yangisi birinchi; FEE, EPC, APPROVE_RATE — kattasi birinchi, qiymati bo‘sh (null) offerlar oxirida',
   })
   @IsOptional()
   @IsEnum(AffiliateOfferSort)
@@ -144,11 +146,11 @@ export class AffiliateOfferDto {
   affiliateFee: number;
 
   @ApiProperty({
-    example: null,
+    example: 3250,
     nullable: true,
     type: Number,
     description:
-      'EPC, so‘m: daromad / klik. Bo‘sh — statistika yo‘q (daromad BE-22, BE-28 dan keyin)',
+      'EPC, so‘m: sotuvchi daromadi / kliklar (TZ 9-bo‘lim) — hamma sotuvchilar, oxirgi 365 kun (Toshkent kunlari, bugun bilan) [taklif]; `GET /admin/metrics?groupBy=OFFER` dagi shu offer qatorining `epc` si bilan bir xil (1 daqiqagacha kesh). Bo‘sh — davrda klik yo‘q yoki moliya javob bermadi',
   })
   epc: number | null;
 
@@ -162,11 +164,11 @@ export class AffiliateOfferDto {
   approveRate: number | null;
 
   @ApiProperty({
-    example: null,
+    example: 72,
     nullable: true,
     type: Number,
     description:
-      'Sotilish foizi: mijoz olgan / jo‘natilgan buyurtmalar (TZ 1-bo‘lim «Sotilish foizi (jo‘natilgandan)»). Bo‘sh — statistika yo‘q (BE-21, BE-28 dan keyin)',
+      'Sotilish foizi: mijoz olgan / jo‘natilgan (olgan + rad) buyurtmalar (TZ 1-bo‘lim «Sotilish foizi (jo‘natilgandan)», 9-bo‘lim) — hamma sotuvchilar, `epc` bilan bir xil davr; `GET /admin/metrics?groupBy=OFFER` dagi `saleRate` bilan bir xil. Bo‘sh — davrda yetkazilgan ham, rad ham yo‘q',
   })
   saleRate: number | null;
 

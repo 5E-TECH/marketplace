@@ -11,26 +11,43 @@ import {
   CatalogOfferSnapshot,
   LeadStatus,
   OfferContentDto,
+  offerResultsPeriod,
   UpdateOfferContentDto,
 } from '@app/common';
 import { CatalogOfferClient } from './catalog-offer.client';
 import { Lead, OfferContent } from './entities';
 import { isOfferVisible, maxSalePrice, percent } from './offer-math';
+import {
+  OfferSalesRates,
+  PlatformStatsService,
+} from './platform-stats.service';
 
 /** Yaroqli lid: yaroqsiz va birlashtirilgandan boshqa hammasi (tasdiq foizining maxraji). */
 const NOT_VALID = [LeadStatus.INVALID, LeadStatus.MERGED];
+/** EPC va sotilish foizi keshi [taklif]: katalogning har so‘rovi statistikani qayta hisoblamasin. */
+export const OFFER_RATES_TTL_MS = 60_000;
+/** Sotuvchi daromadini (moliya) kutish [taklif; admin «Natijalar» bilan bir xil] — katalog uning ortidan osilmasin. */
+const OFFER_INCOME_TIMEOUT_MS = 3_000;
 
 /**
- * Offerlar katalogi sotuvchi uchun (BE-11, SOT-2) va offer matnlari (FE-12).
- * Tasdiq foizi lid-servisdan; EPC va sotilish foizi daromad va yetkazish ma’lumoti kelgach (BE-28).
+ * Offerlar katalogi sotuvchi uchun (BE-11, SOT-2) va offer matnlari (FE-12). Tasdiq foizi lid-servisdan; EPC va
+ * sotilish foizi (QA 2026-12-16) — admin ko‘rsatkichlarining offer qatori (`PlatformStatsService.offerRates`, hamma
+ * sotuvchilar, oxirgi 365 kun [taklif]): hamma offer uchun bitta hisob, 60 s keshda.
  */
 @Injectable()
 export class OfferService {
+  private salesCache: {
+    at: number;
+    value: Map<string, OfferSalesRates>;
+  } | null = null;
+  private salesPending: Promise<Map<string, OfferSalesRates>> | null = null;
+
   constructor(
     @InjectRepository(Lead) private readonly leads: Repository<Lead>,
     @InjectRepository(OfferContent)
     private readonly contents: Repository<OfferContent>,
     private readonly catalog: CatalogOfferClient,
+    private readonly stats: PlatformStatsService,
   ) {}
 
   async listForAffiliate(
@@ -44,9 +61,12 @@ export class OfferService {
         categoryId: query.categoryId,
       })
     ).filter(isOfferVisible);
-    const rates = await this.approveRates(offers.map((o) => o.productId));
+    const [rates, sales] = await Promise.all([
+      this.approveRates(offers.map((o) => o.productId)),
+      this.salesRates(),
+    ]);
     let items = offers.map((o) =>
-      this.toDto(o, rates.get(o.productId) ?? null),
+      this.toDto(o, rates.get(o.productId) ?? null, sales.get(o.productId)),
     );
 
     if (query.minApproveRate !== undefined)
@@ -75,11 +95,18 @@ export class OfferService {
     const id = String(productId ?? '');
     const o = /^[1-9]\d{0,18}$/.test(id) ? await this.catalog.get(id) : null;
     if (!isOfferVisible(o)) throw new NotFoundException('Offer topilmadi');
-    const rate = (await this.approveRates([o.productId])).get(o.productId);
-    const content = await this.contents.findOne({
-      where: { productId: o.productId, isDeleted: false },
-    });
-    const base = this.toDto(o, rate ?? null);
+    const [rates, sales, content] = await Promise.all([
+      this.approveRates([o.productId]),
+      this.salesRates(),
+      this.contents.findOne({
+        where: { productId: o.productId, isDeleted: false },
+      }),
+    ]);
+    const base = this.toDto(
+      o,
+      rates.get(o.productId) ?? null,
+      sales.get(o.productId),
+    );
     return {
       ...base,
       categoryName: o.categoryName,
@@ -162,9 +189,33 @@ export class OfferService {
     );
   }
 
+  /**
+   * Hamma offerning EPC va sotilish foizi (offer ID → qiymat): keshdan, eskirgan bo‘lsa — bitta hisob (bir vaqtdagi
+   * so‘rovlar shu bitta hisobni kutadi). Xato keshlanmaydi.
+   */
+  private salesRates(): Promise<Map<string, OfferSalesRates>> {
+    const at = Date.now();
+    if (this.salesCache && at - this.salesCache.at < OFFER_RATES_TTL_MS)
+      return Promise.resolve(this.salesCache.value);
+    this.salesPending ??= (async () => {
+      const { from, to } = offerResultsPeriod(new Date(at));
+      const value = await this.stats.offerRates(
+        from,
+        to,
+        OFFER_INCOME_TIMEOUT_MS,
+      );
+      this.salesCache = { at, value };
+      return value;
+    })().finally(() => {
+      this.salesPending = null;
+    });
+    return this.salesPending;
+  }
+
   private toDto(
     o: CatalogOfferSnapshot,
     approveRate: number | null,
+    sales: OfferSalesRates | undefined,
   ): AffiliateOfferDto {
     return {
       productId: o.productId,
@@ -173,9 +224,9 @@ export class OfferService {
       approvedPrice: o.approvedPrice!,
       maxSalePrice: maxSalePrice(o)!,
       affiliateFee: o.affiliateFee ?? 0,
-      epc: null,
+      epc: sales?.epc ?? null,
       approveRate,
-      saleRate: null,
+      saleRate: sales?.saleRate ?? null,
       stock: o.stock ?? 0, // noma’lum — 0 ko‘rinadi (yangi sahifa ochilmaydi)
       hasVideo: o.creatives.some((c) => c.type === 'VIDEO') || !!o.videoUrl,
       creatives: o.creatives.map((c) => ({
