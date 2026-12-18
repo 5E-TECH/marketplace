@@ -6804,6 +6804,7 @@
     },
     "/api/v1/admin/products/{id}/price-policy": {
       "put": {
+        "description": "Izoh (`comment`) majburiy. Audit: `pricing.policy.update`, `entityType=Product` — eski, yangi, izoh.",
         "operationId": "AdminPricingController_setProductPolicy",
         "parameters": [
           {
@@ -6852,6 +6853,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Qiymat noto‘g‘ri yoki izoh yo‘q (izoh majburiy, kamida 3 belgi)"
           }
         },
         "security": [
@@ -6909,6 +6913,7 @@
         ]
       },
       "put": {
+        "description": "Izoh (`comment`) majburiy. Audit: `pricing.policy.update`, `entityType=PricePolicy`, `entityId=GLOBAL` — eski, yangi, izoh.",
         "operationId": "AdminPricingController_setGlobal",
         "parameters": [],
         "requestBody": {
@@ -6948,6 +6953,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Qiymat noto‘g‘ri yoki izoh yo‘q (izoh majburiy, kamida 3 belgi)"
           }
         },
         "security": [
@@ -7014,6 +7022,7 @@
         ]
       },
       "put": {
+        "description": "Izoh (`comment`) majburiy. Audit: `pricing.policy.update`, `entityType=PricePolicy`, `entityId=<kategoriya ID>` — eski, yangi, izoh.",
         "operationId": "AdminPricingController_setCategory",
         "parameters": [
           {
@@ -7062,6 +7071,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Qiymat noto‘g‘ri yoki izoh yo‘q (izoh majburiy, kamida 3 belgi)"
           }
         },
         "security": [
@@ -7116,6 +7128,7 @@
         ]
       },
       "post": {
+        "description": "Izoh (`comment`) majburiy. Audit: `pricing.elchi-tariff.add`, `entityType=ElchiTariff` — `before` (yangi tarif kuchga kirgan paytda amalda bo‘lgan tarif; yo‘q bo‘lsa null), `after` (yangi tarif), izoh.",
         "operationId": "AdminPricingController_addTariff",
         "parameters": [],
         "requestBody": {
@@ -7149,6 +7162,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Qiymat noto‘g‘ri yoki izoh yo‘q (izoh majburiy, kamida 3 belgi)"
           }
         },
         "security": [
@@ -13627,7 +13643,7 @@
         ]
       },
       "put": {
-        "description": "Berilgan maydonlar tarixga yoziladi (kim, qachon); berilmagani o‘zgarmaydi. Bank fayli to‘lovchining nomi, STIR i, hisob raqami, bank nomi, MFO si va to‘lov maqsadi kodisiz chiqmaydi (409).",
+        "description": "Berilgan maydonlar tarixga yoziladi (kim, qachon); berilmagani o‘zgarmaydi. Izoh (`comment`) majburiy va kamida bitta maydon kerak (aks holda 400). Audit (BE-27, ADM-6): `finance.settlement-settings.update`, `entityType=SettlementSettings` — berilgan maydonlarning eski (`before`) va yangi (`after`) qiymati, izoh. Bank fayli to‘lovchining nomi, STIR i, hisob raqami, bank nomi, MFO si va to‘lov maqsadi kodisiz chiqmaydi (409).",
         "operationId": "AdminSettlementsController_updateSettings",
         "parameters": [],
         "requestBody": {
@@ -13650,6 +13666,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Qiymat noto‘g‘ri, o‘zgartiriladigan maydon yo‘q yoki izoh yo‘q (izoh majburiy, kamida 3 belgi)"
           }
         },
         "security": [
@@ -19655,7 +19674,7 @@
         ]
       },
       "put": {
-        "description": "Yangi summa keyin yetkazilgan buyurtmalarga qo‘llanadi; avval yozilgan bonuslar o‘z summasi bilan qoladi. Audit: `operator-bonus.settings`.",
+        "description": "Yangi summa keyin yetkazilgan buyurtmalarga qo‘llanadi; avval yozilgan bonuslar o‘z summasi bilan qoladi. Izoh majburiy (BE-27, ADM-6). Audit: `operator-bonus.settings` (`entityType=OperatorBonusSetting`) — eski va yangi summa, izoh.",
         "operationId": "AdminOperatorBonusController_update",
         "parameters": [],
         "requestBody": {
@@ -19680,7 +19699,7 @@
             }
           },
           "400": {
-            "description": "Summa noto‘g‘ri"
+            "description": "Summa noto‘g‘ri yoki izoh yo‘q"
           }
         },
         "security": [
@@ -30054,7 +30073,7 @@
           "comment": {
             "type": "string",
             "example": "Superadmin so‘rovi (Shodiyor, 2026-11-22): Elchi tarifi oshdi",
-            "description": "BE-27: izoh — kim so‘radi va sabab; faqat auditga yoziladi"
+            "description": "BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); faqat auditga yoziladi, izohsiz — 400"
           },
           "deliveryMode": {
             "type": "string",
@@ -30077,7 +30096,10 @@
             "nullable": true,
             "description": "Ko‘rinadigan yetkazish, eshikkacha"
           }
-        }
+        },
+        "required": [
+          "comment"
+        ]
       },
       "PricePolicyDto": {
         "type": "object",
@@ -30085,7 +30107,7 @@
           "comment": {
             "type": "string",
             "example": "Superadmin so‘rovi (Shodiyor, 2026-11-22): Elchi tarifi oshdi",
-            "description": "BE-27: izoh — kim so‘radi va sabab; faqat auditga yoziladi"
+            "description": "BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); faqat auditga yoziladi, izohsiz — 400"
           },
           "kSale70": {
             "type": "number",
@@ -30158,7 +30180,10 @@
             "nullable": true,
             "description": "Ko‘rinadigan yetkazish, eshikkacha"
           }
-        }
+        },
+        "required": [
+          "comment"
+        ]
       },
       "ElchiTariffDto": {
         "type": "object",
@@ -30166,7 +30191,7 @@
           "comment": {
             "type": "string",
             "example": "Superadmin so‘rovi (Shodiyor, 2026-11-22): Elchi tarifi oshdi",
-            "description": "BE-27: izoh — kim so‘radi va sabab; faqat auditga yoziladi"
+            "description": "BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); faqat auditga yoziladi, izohsiz — 400"
           },
           "centerBase": {
             "type": "number",
@@ -30191,6 +30216,7 @@
           }
         },
         "required": [
+          "comment",
           "centerBase",
           "baseWeightGrams",
           "perExtraKg",
@@ -36601,6 +36627,11 @@
       "UpdateSettlementSettingsDto": {
         "type": "object",
         "properties": {
+          "comment": {
+            "type": "string",
+            "example": "Moliya bo‘limi so‘rovi (Dilnoza, 2026-12-19): bank hisobi almashdi",
+            "description": "BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); auditga yoziladi, izohsiz — 400"
+          },
           "returnWindowDays": {
             "type": "number",
             "example": 10,
@@ -36635,7 +36666,10 @@
             "example": "00668",
             "description": "To‘lov maqsadi kodi, 5 raqam [taklif]"
           }
-        }
+        },
+        "required": [
+          "comment"
+        ]
       },
       "RemittanceDayDto": {
         "type": "object",
@@ -43162,10 +43196,16 @@
             "example": 10000,
             "minimum": 0,
             "description": "Har qo‘shilgan boshqa tovar uchun operatorga bonus, so‘m; 0 — bonus hisoblanmaydi. Mijoz tovarni olganda, shu paytdagi summa bilan yoziladi (keyin o‘zgartirilsa eski bonuslar o‘zgarmaydi). Ish haqi bilan to‘lanadi (TZ 2.5)"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Superadmin so‘rovi (Shodiyor, 2026-12-19): bonus 10 000 so‘m",
+            "description": "BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); auditga yoziladi, izohsiz — 400"
           }
         },
         "required": [
-          "upsellBonus"
+          "upsellBonus",
+          "comment"
         ]
       },
       "LeadCallDto": {
