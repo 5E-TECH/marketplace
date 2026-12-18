@@ -41301,12 +41301,29 @@
           "orderId": {
             "type": "string",
             "example": null,
-            "nullable": true
+            "nullable": true,
+            "description": "Oldingi lid buyurtmasi ID si (checkout); buyurtma bo‘lmasa bo‘sh"
           },
           "orderStatus": {
             "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "PICKING",
+              "PACKED",
+              "HANDED_TO_ELCHI",
+              "IN_TRANSIT",
+              "DELIVERED",
+              "REMITTED",
+              "RETURN_REQUESTED",
+              "SETTLED",
+              "REFUSED",
+              "RETURNING",
+              "RETURNED_GRADED",
+              "CANCELLED"
+            ],
             "example": null,
-            "nullable": true
+            "nullable": true,
+            "description": "Buyurtmaning oxirgi holati (`order.status.changed`, BE-28); buyurtma bo‘lmasa yoki hali hodisa kelmagan bo‘lsa bo‘sh (OPR-2)"
           },
           "rejectReason": {
             "type": "string",
