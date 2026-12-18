@@ -65,9 +65,9 @@ Hammasi `WHOLESALER`, optovik JWT dan; har qanday holatdagi optovik o‘qiy olad
 | Yo‘l | Javob |
 |---|---|
 | `GET /wholesaler/stock/lots?productId=` | `{items}` — qabul qilingan (`RECEIVED`, `DISCREPANCY`) postavka qatorlari, yangisi tepada, 500 tagacha. `productId` noto‘g‘ri — 400 `details[productId]`; boshqa optovik mahsuloti — bo‘sh ro‘yxat |
-| `GET /wholesaler/stock/defects` | `{items, returnAct: null}` — qaytarilmagan brak: qabuldagi (`RECEIVING`) va qaytgan posilkadagi (`RETURN`, `act` — BA-…), yangisi tepada, 200 tagacha. Jami panel `stockTotals.defective` bilan bir xil |
+| `GET /wholesaler/stock/defects` | `{items, returnAct: null}` — qaytarilmagan brak: qabuldagi (`RECEIVING`) va qaytgan posilkadagi (`RETURN`, `act` — BA-…), yangisi tepada, 200 tagacha. Jami panel `stockTotals.defective` bilan bir xil. **BE-57:** son — OT-akt bilan topshirilgani ayirilgan, `returnAct` — imzo kutayotgan OT-akt (`docs/BE-57-OPTOVIKKA-QAYTARISH.md`) |
 | `GET /wholesaler/stock/in-progress` | `{returning: [{productId, sorting, atCourier}], receiving: [], reservedOrders: [{productId, orders: ['L-…']}]}` |
-| `GET /wholesaler/stock/acts/{BA-000123}.pdf` | Brak akti — faqat shu optovikning qatorlari, fayl `brak-akti_BA-000123.pdf`. Optovikning brak qatori yo‘q, noto‘g‘ri nom, `T-…`, `OT-…` — 404 |
+| `GET /wholesaler/stock/acts/{BA-000123}.pdf` | Brak akti — faqat shu optovikning qatorlari, fayl `brak-akti_BA-000123.pdf`. Optovikning brak qatori yo‘q, noto‘g‘ri nom, `T-…`, `OT-…` — 404 (**BE-57:** `OT-…` — o‘z akti PDF) |
 
 Partiya maydonlari: `id` (postavka qatori ID si), `number` (postavka raqami, `PS-…`), `stockLotId` (admin «Muddat»
 ro‘yxatidagi partiya ID si, muddatsizda null), `shipmentId`, `productId`, `productName`, `receivedAt`, `declared`,
@@ -164,7 +164,8 @@ Env yo‘q.
   `cabinet` ni hamma optovikka qaytaradi.
 - `in-progress` birinchi yuklanishda xato bo‘lsa — KPI «0» emas, «noma’lum» ko‘rsatilsin (backend qisman javob bermaydi).
 - `REQUEST_DOCUMENTS` uchun admin tugmasi yo‘q (FE-25) — `documentRequest` shu tugmagacha null.
-- Partiya raqami `PS-…`, akt ID — `BA-000123`; `OT-…` hozircha 404 (`T-…` — 12-turda).
+- Partiya raqami `PS-…`, akt ID — `BA-000123`; `OT-…` hozircha 404 (`T-…` — 12-turda). BE-57 dan keyin `OT-…` — o‘z
+  akti PDF (`docs/BE-57-OPTOVIKKA-QAYTARISH.md`).
 
 ## 12-tur (2026-12-07): mahsulot kartasi «Sotuv» va «Qaytganlar», harakatlar jurnali, qaytarib olish so‘rovi
 
@@ -230,7 +231,8 @@ Mavjud yo‘lga qo‘shilgan maydon: `GET /wholesaler/stock/lots` qatorida `retu
   qoldiq yo‘q») → ochiq so‘rov (409 «Bu partiya bo‘yicha so‘rov allaqachon yuborilgan») → `quantity` 1…qoldiq (400
   `details[quantity]`) → `comment` ≤ 500 (400 `details[comment]`).
 - Bir vaqtdagi so‘rovlardan bittasi o‘tadi: qator `FOR UPDATE` bilan qulflanadi, qisman noyob indeks ikkinchi himoya.
-- So‘rov zaxirani o‘zgartirmaydi va hech narsani band qilmaydi — ombor keyin ko‘rib chiqadi (OMB-6, M2).
+- So‘rov zaxirani o‘zgartirmaydi va hech narsani band qilmaydi — ombor keyin ko‘rib chiqadi (OMB-6, M2). BE-57: admin
+  kun belgilaydi yoki rad etadi, ombor OT-akt bilan topshiradi (`docs/BE-57-OPTOVIKKA-QAYTARISH.md`).
 - Adminlarga (ADMIN, SUPERADMIN) ilova ichida xabar boradi (`inventory.lot.return-requested`, outbox orqali). Audit
   `inventory.lot.return-request`.
 - Admin ro‘yxatida `id` raqamli (kelajakdagi admin amallari uchun), `number` — `RR-…`; `wholesalerName` va
@@ -254,7 +256,8 @@ Mavjud yo‘lga qo‘shilgan maydon: `GET /wholesaler/stock/lots` qatorida `retu
    muddati yaqinini taklif qiladi. Band qilingan dona ayirilmaydi — ombor olib ketish paytida qayta tekshiradi.
 8. So‘rov raqami 6 xonali `RR-000001` (PS-, BA- kabi). Topshirish akti — 4 xonali `T-0042`, admin buyurtma kartasi
    bilan bitta formatlovchi (ID 9999 dan katta bo‘lsa — to‘liq).
-9. Xabar faqat ADMIN va SUPERADMIN ga, SMS yo‘q; omborchi va optovikka — yo‘q.
+9. Xabar faqat ADMIN va SUPERADMIN ga, SMS yo‘q; omborchi va optovikka — yo‘q. (BE-57: kun belgilash, rad etish va
+   OT-akt haqida optovikka kabinet xabari boradi — `docs/BE-57-OPTOVIKKA-QAYTARISH.md`.)
 10. Qisman mijoz qaytarishi ledgerda hozir teskari yozilmaydi (mavjud ega savoli) — bunday buyurtma `REFUNDED` bermaydi
     va `credited` da qoladi.
 
@@ -476,9 +479,11 @@ Keyingi turlar (ega qarori kerak emas):
 
 Ega qarori yoki M2:
 
-- `defectReturn`, `returnAct`, `OT-…` akt — brakni optovikka qaytarish (OMB-6) M2 da (ega savoli 82).
+- `defectReturn`, `returnAct`, `OT-…` akt — brakni optovikka qaytarish (OMB-6) M2 da (ega savoli 82). **BE-57 da
+  qurildi:** `returnAct`, `OT-…` akt; `defectReturn` — hali yo‘q (`docs/BE-57-OPTOVIKKA-QAYTARISH.md`).
 - Qaytarib olish so‘rovini ombor ko‘rib chiqishi (`SCHEDULED`, `DONE`, `REJECTED`, olib ketish, `OT-…` akt), admin
-  amallari va optovik bekor qilishi — OMB-6, M2 (ega savoli 82).
+  amallari va optovik bekor qilishi — OMB-6, M2 (ega savoli 82). **BE-57 da qurildi** (optovik bekor qilishidan
+  tashqari).
 - FE-25 admin kartasi uchun «Sotuv», «Qaytganlar» yo‘llari — ichki RPC lar tayyor, admin yo‘li qurilmagan.
 - §4 qoralama (`draft`, `submit`) — ega savoli 43 tavsiyasi: taxtadan olinadi.
 - `contractFile` — shartnoma skani saqlanmaydi (ega savoli 35).
