@@ -22,8 +22,8 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `fraud.fee.hold` | `LEAD_EVENTS.FRAUD_FEE_HOLD` | lead-service (outbox) | finance-service |
 | `fraud.fee.release` | `LEAD_EVENTS.FRAUD_FEE_RELEASE` | lead-service (outbox) | finance-service |
 | `fraud.fee.cancel` | `LEAD_EVENTS.FRAUD_FEE_CANCEL` | lead-service (outbox) | finance-service |
-| `fraud.measure.applied` | `LEAD_EVENTS.FRAUD_MEASURE` | lead-service (outbox) | notification navbati — handler yo‘q |
-| `lead.callback.reminder` | `LEAD_EVENTS.CALLBACK_REMINDER` | lead-service (outbox) | notification navbati — handler yo‘q |
+| `fraud.measure.applied` | `LEAD_EVENTS.FRAUD_MEASURE` | lead-service (outbox) | notification-service (sotuvchi kabineti, BE-66) |
+| `lead.callback.reminder` | `LEAD_EVENTS.CALLBACK_REMINDER` | lead-service (outbox) | notification-service (operator paneli, BE-66) |
 | `order.returned` | `ORDER_EVENTS.RETURNED` | checkout-service (outbox, BE-44) | finance-service |
 | `finance.cod.settled` | — (satr) | 1-versiya: checkout (eski marketplace); 2-versiya: checkout `ElchiLeadWebhookService` (outbox, BE-21) | finance-service |
 | `inventory.lot.blocked` | `LOT_BLOCKED_EVENT` | inventory-service (to‘g‘ridan-to‘g‘ri) | notification-service |
@@ -351,9 +351,23 @@ borishi kerak. BE-55: admin sahifani firibgarlik hodisasisiz, «Sahifalar» ro�
 `fraud`; lead relay orqali `notification_queue_v2` ga.
 
 **Maydonlar** — `FraudMeasureEvent` (`libs/common/src/dto/lead-events.dto.ts`): `eventId`, `incidentId` (string \|
-null), `affiliateId`, `streamId` (string \| null), `action` (chora), `reason`, `at` (ISO 8601).
+null), `affiliateId`, `streamId` (string \| null), `streamCode` (string \| null, BE-66; eski hodisalarda yo‘q),
+`action` (`WARN`, `STOP_STREAM` yoki `BLOCK_AFFILIATE`), `reason`, `at` (ISO 8601).
 
-**Qabul qiluvchi: yo‘q.** notification-service da bu hodisaga `@EventPattern` yo‘q — server uni logga yozib tashlaydi.
+**Qabul qiluvchi:** notification-service, `LeadMessagesController.onFraudMeasure`
+(`apps/notification-service/src/lead-messages.controller.ts`, BE-66). `processOnce` (`notification.processed_event`,
+consumer `notification.fraud-measure`): takror hodisa ikkinchi xabar yaratmaydi.
+- Sotuvchiga (`affiliateId`) kabinet xabari, tur `fraud_measure`: sarlavha — chora («Ogohlantirish», «Sahifa
+  to‘xtatildi», «Hisobingiz bloklandi»), matnda sahifa kodi (bo‘lsa) va admin yozgan sabab; `data` — `action`,
+  `streamId`, `streamCode`. Matnlar — `apps/notification-service/src/lead-messages.ts` [taklif].
+- SMS — faqat `STOP_STREAM` va `BLOCK_AFFILIATE` da va `FRAUD_MEASURE_SMS=on` bo‘lsa (ega hali tasdiqlamagan [taklif],
+  sukut o‘chiq). Sotuvchining kirish raqamiga (identity `identity.user.admin-get`), qisqa matn, sababsiz; alohida
+  xabar `user_id` siz (tur `fraud_measure_sms`) — kabinet ro‘yxatida ikki marta chiqmaydi. Raqam olinmasa SMS ketmaydi,
+  kabinet xabari baribir yoziladi.
+- Boshqa `action` yoki noto‘g‘ri `eventId`/`affiliateId` — logga yoziladi va tashlanadi.
+
+Sotuvchi o‘z choralarini kabinetda ham ko‘radi: `GET /affiliate/measures` (tarix) va
+`GET /affiliate/measures/overview` (joriy jazo, ushlangan haq, sahifalar sifati) — BE-66.
 
 ### `lead.callback.reminder`
 
@@ -362,10 +376,14 @@ null), `affiliateId`, `streamId` (string \| null), `action` (chora), `reason`, `
 **Yuboruvchi:** lead-service, `LeadQueueService.sweep` (`apps/lead-service/src/lead-queue.service.ts`). Outbox, agregat
 `lead`; lead relay orqali `notification_queue_v2` ga.
 
-**Maydonlar** (umumiy interfeys yo‘q, obyekt shu faylda yoziladi): `eventId`, `leadId`, `operatorId`, `callbackAt`
-(ISO 8601).
+**Maydonlar** — `CallbackReminderEvent` (`libs/common/src/dto/lead-events.dto.ts`, BE-66): `eventId`, `leadId`,
+`operatorId`, `callbackAt` (ISO 8601).
 
-**Qabul qiluvchi: yo‘q.** notification-service da handler yo‘q — hodisa tashlanadi (bo‘shliqlar, 2-band).
+**Qabul qiluvchi:** notification-service, `LeadMessagesController.onCallbackReminder`
+(`apps/notification-service/src/lead-messages.controller.ts`, BE-66). `processOnce` (`notification.processed_event`,
+consumer `notification.callback-reminder`). Operatorga (`operatorId`) panel xabari, tur `lead_callback_reminder`:
+«Qayta qo‘ng‘iroq vaqti yaqin» — lid raqami va qo‘ng‘iroq vaqti (Toshkent, `HH:mm`; boshqa kun bo‘lsa `dd.MM HH:mm`);
+`data` — `leadId`, `callbackAt`. Mijoz ismi va raqami yo‘q. Operator xabarni `GET /notifications` da ko‘radi.
 
 ### `order.returned`
 
@@ -876,8 +894,9 @@ qator `FAILED` bo‘ladi va qo‘lda ko‘riladi. Qabul qiluvchi — inventory-s
 
 1. `LEAD_OUTBOX_RELAY` va `ELCHI_OUTBOX_RELAY` sukutda o‘chiq. Yoqilmasa `lead.confirmed`, `fraud.*`, `elchi.parcel.*`
    yuborilmaydi.
-2. `fraud.measure.applied` va `lead.callback.reminder` notification navbatiga ketadi, lekin handler yo‘q — sotuvchi
-   va operatorga xabar bormaydi.
+2. ~~`fraud.measure.applied` va `lead.callback.reminder` ning qabul qiluvchisi yo‘q~~ — yopildi (BE-66): sotuvchiga
+   kabinet xabari, operatorga panel xabari, `processOnce` bilan bir marta. Ikkalasi ham lead relay orqali ketadi —
+   `LEAD_OUTBOX_RELAY=on` bo‘lmasa yetib bormaydi (1-band).
 3. Outboxsiz hodisalar yo‘qolishi mumkin (yuborish xatosi logga): `price.decision.orange`,
    `finance.withdrawal.paid` (gateway va finance), `finance.withdrawal.failed`, `finance.withdrawal.conflict`,
    `finance.wholesaler.paid`, `auth.verification-code.requested`, `elchi.status.conflict`;
