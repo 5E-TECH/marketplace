@@ -8,6 +8,7 @@ import { InboundLotReturn1796688000000 } from './migrations/1796688000000-inboun
 import { InboundWholesalerActions1799539200000 } from './migrations/1799539200000-inbound-wholesaler-actions';
 import { LotReturnRequest1800000000800 } from './migrations/1800000000800-lot-return-request';
 import { InboundDispute1800000000950 } from './migrations/1800000000950-inbound-dispute';
+import { WholesalerReturnAct1800000005700 } from './migrations/1800000005700-wholesaler-return-act';
 import { Warehouse } from './entities/warehouse.entity';
 import { Stock } from './entities/stock.entity';
 import { StockMovement } from './entities/stock-movement.entity';
@@ -41,5 +42,6 @@ export const INVENTORY_DB: DatabaseDefinition = {
     InboundWholesalerActions1799539200000,
     LotReturnRequest1800000000800,
     InboundDispute1800000000950,
+    WholesalerReturnAct1800000005700,
   ],
 };
