@@ -17490,6 +17490,316 @@
         ]
       }
     },
+    "/api/v1/wholesaler/orders": {
+      "get": {
+        "description": "Qator — buyurtmadagi optovikning bitta mahsuloti (o‘z qatorlari yig‘indisi): upsell bilan aralash buyurtmada boshqa optovik tovari va puli kirmaydi. Yorliq (`status`) — hozirgi holat: `WAREHOUSE` (tasdiqlangan, yig‘ilmoqda, qadoqlangan), `TRANSIT` (Elchi’ga topshirilgan, yo‘lda), `DELIVERED` (yetkazilgan, pul o‘tkazilgan, hisob-kitob qilingan, qaytarish so‘ralgan), `REFUSED` (mijoz olmadi — Elchi’da, qaytmoqda yoki saralangan), `RETURNED` (yetkazilgandan keyin mijoz qaytardi), `CANCELLED`. Davr — buyurtma sanasi (Toshkent kunlari, ikkalasi ham kiradi, ixtiyoriy). `counts`, `units` — yorliqsiz (davr va mahsulot bo‘yicha), har kalit doim. Filtrsiz `units.DELIVERED` = panel `stockTotals.sold`, mahsulot bo‘yicha — `stock[].sold` (TC4). `amount` — optovikka summa: bazaviy narx × dona, butun so‘m. Mijoz ismi, telefoni, manzili, tumani yo‘q — faqat viloyat [taklif]. Yangisi tepada.",
+        "operationId": "WholesalerOrdersController_orders",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Davr boshi — Toshkent kuni (kiradi); berilmasa — boshidan",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Davr oxiri — Toshkent kuni (kiradi); berilmasa — bugungacha. Ikkalasi bo‘lsa `from ≤ to`",
+            "schema": {
+              "example": "2027-01-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu mahsulot qatorlari. Boshqa optovik mahsuloti — bo‘sh ro‘yxat",
+            "schema": {
+              "example": "42",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Yorliq (hozirgi holat). Berilmasa — hammasi. `counts` va `units` — yorliqsiz, davr va mahsulot bo‘yicha",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "WAREHOUSE",
+                "TRANSIT",
+                "DELIVERED",
+                "REFUSED",
+                "RETURNED",
+                "CANCELLED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerOrdersPageDto"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "orderId": "1291",
+                      "orderNumber": "L-1291",
+                      "createdAt": "2027-01-14T08:12:00.000Z",
+                      "productId": "42",
+                      "productName": "Simsiz quloqchin",
+                      "quantity": 1,
+                      "regionName": "Samarqand viloyati",
+                      "status": "TRANSIT",
+                      "orderStatus": "IN_TRANSIT",
+                      "amount": 140000
+                    },
+                    {
+                      "orderId": "1284",
+                      "orderNumber": "L-1284",
+                      "createdAt": "2027-01-12T10:40:00.000Z",
+                      "productId": "42",
+                      "productName": "Simsiz quloqchin",
+                      "quantity": 2,
+                      "regionName": "Toshkent shahri",
+                      "status": "DELIVERED",
+                      "orderStatus": "REMITTED",
+                      "amount": 280000
+                    }
+                  ],
+                  "total": 12,
+                  "page": 1,
+                  "limit": 20,
+                  "counts": {
+                    "ALL": 12,
+                    "WAREHOUSE": 2,
+                    "TRANSIT": 1,
+                    "DELIVERED": 6,
+                    "REFUSED": 1,
+                    "RETURNED": 1,
+                    "CANCELLED": 1
+                  },
+                  "units": {
+                    "ALL": 15,
+                    "WAREHOUSE": 2,
+                    "TRANSIT": 1,
+                    "DELIVERED": 9,
+                    "REFUSED": 1,
+                    "RETURNED": 1,
+                    "CANCELLED": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` YYYY-MM-DD haqiqiy sana emas yoki `from > to`; `status`, `productId`, `page`, `limit` noto‘g‘ri — `details[field]`"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q (ro‘yxat yakunlanmagan) yoki boshqa rol"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Buyurtmalar — o‘z tovari tushgan lid buyurtmalarining taqdiri (OPT-3)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/returns": {
+      "get": {
+        "description": "Qator — qaytish yo‘lidagi buyurtmadagi optovikning bitta mahsuloti. `kind`: `REFUSED` — mijoz olmadi, `CUSTOMER_RETURN` — yetkazilgandan keyin mijoz qaytardi (qaytarish tasdiqlangan). `stage`: `AT_COURIER` — posilka Elchi’da, `SORTING` — omborda saralanmoqda, `SORTED` — saralandi (`sorting`: yaroqli — omborga qaytdi, brak, brak akti BA-…, optovikka topshirilgani va OT-akt). Davr — qaytish yo‘liga kirgan kun (ixtiyoriy). `amount` — mijoz qaytarganda teskari yoziladigan bazaviy summa, mijoz olmaganda null. `acts` — optovikning OT-aktlari (BE-57: brak va qaytarib olish; imzo kutayotgan va topshirilgan, yangisi tepada, 50 tagacha; filtrlarga bog‘liq emas), PDF — `GET /wholesaler/stock/acts/{id}.pdf`. Upsell bilan aralash buyurtmada boshqa optovik tovari kirmaydi; omborchi izohi chiqmaydi. Mijoz ma’lumoti yo‘q — faqat viloyat. Qisman javob yo‘q: checkout yoki ombor javob bermasa — xato (5xx).",
+        "operationId": "WholesalerOrdersController_returns",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Davr boshi — Toshkent kuni (kiradi); berilmasa — boshidan",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Davr oxiri — Toshkent kuni (kiradi); berilmasa — bugungacha. Ikkalasi bo‘lsa `from ≤ to`",
+            "schema": {
+              "example": "2027-01-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu mahsulot qatorlari. Boshqa optovik mahsuloti — bo‘sh ro‘yxat",
+            "schema": {
+              "example": "42",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "description": "`REFUSED` — mijoz olmagan posilka, `CUSTOMER_RETURN` — yetkazilgandan keyin mijoz qaytargani. Berilmasa — ikkalasi. Davr — qaytish yo‘liga kirgan kun",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "REFUSED",
+                "CUSTOMER_RETURN"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerReturnsPageDto"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "orderId": "1302",
+                      "orderNumber": "L-1302",
+                      "kind": "REFUSED",
+                      "stage": "AT_COURIER",
+                      "returnedAt": "2027-01-15T12:05:00.000Z",
+                      "productId": "42",
+                      "productName": "Simsiz quloqchin",
+                      "quantity": 1,
+                      "regionName": "Farg‘ona viloyati",
+                      "amount": null,
+                      "sorting": null
+                    },
+                    {
+                      "orderId": "1284",
+                      "orderNumber": "L-1284",
+                      "kind": "CUSTOMER_RETURN",
+                      "stage": "SORTED",
+                      "returnedAt": "2027-01-13T09:00:00.000Z",
+                      "productId": "42",
+                      "productName": "Simsiz quloqchin",
+                      "quantity": 2,
+                      "regionName": "Toshkent shahri",
+                      "amount": 280000,
+                      "sorting": {
+                        "restocked": 1,
+                        "defective": 1,
+                        "sortedAt": "2027-01-14T07:30:00.000Z",
+                        "defectAct": "BA-001284",
+                        "handedToWholesaler": 1,
+                        "returnAct": "OT-000003"
+                      }
+                    }
+                  ],
+                  "total": 2,
+                  "page": 1,
+                  "limit": 20,
+                  "counts": {
+                    "ALL": 2,
+                    "REFUSED": 1,
+                    "CUSTOMER_RETURN": 1
+                  },
+                  "acts": [
+                    {
+                      "id": "OT-000003",
+                      "number": "OT-000003",
+                      "status": "HANDED",
+                      "createdAt": "2027-01-15T09:00:00.000Z",
+                      "handedAt": "2027-01-16T11:00:00.000Z",
+                      "quantity": 5,
+                      "defective": 3,
+                      "lotReturn": 2,
+                      "lines": 3,
+                      "signed": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` noto‘g‘ri yoki `from > to`; `kind`, `productId`, `page`, `limit` noto‘g‘ri — `details[field]`"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q (ro‘yxat yakunlanmagan) yoki boshqa rol"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qaytganlar — mijoz olmagan posilkalar, mijoz qaytargani, saralash natijasi, OT-aktlar (OPT-3)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
     "/api/v1/wholesaler/profile/requisites-change": {
       "post": {
         "description": "Faqat faol optovik. `WHOLESALER_REQUISITES_CHANGE_ENABLED` o‘chiq (sukut) — 501 (admin panelida ko‘rib chiqish oynasi chiqquncha) [taklif]. STIR o‘zgarmaydi: tanada `tin` — 400. `address` berilmasa yoki bo‘sh — manzil o‘zgarmaydi (javobda null). `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati; boshqasi — 400 `details[documentId]`. Qiymatlar hozirgisi bilan bir xil va hujjatsiz — 400; bir xil + hujjat — so‘rov bo‘ladi. Ochiq (`PENDING`) so‘rov bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — 429. Yangi so‘rov rad etilgan eski so‘rovni kabinetdan yopadi. Superadmin «nomidan kirish» — 403. Audit `wholesaler.requisites-change.request` (o‘zgargan maydon nomlari).",
@@ -40566,6 +40876,447 @@
           "items",
           "handover",
           "truncated"
+        ]
+      },
+      "WholesalerOrderRowDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1284",
+            "description": "Buyurtma ID si"
+          },
+          "orderNumber": {
+            "type": "string",
+            "example": "L-1284"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2027-01-10T10:00:00.000Z",
+            "description": "Buyurtma sanasi — liddan buyurtma yaratilgan (tasdiqlangan) vaqt; admin buyurtmalar ro‘yxati bilan bir sana"
+          },
+          "productId": {
+            "type": "string",
+            "example": "42"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Simsiz quloqchin",
+            "description": "Buyurtma paytidagi nom (narx nusxasi)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 2,
+            "description": "Shu buyurtmadagi shu mahsulotning optovikka tegishli donasi (o‘z qatorlari yig‘indisi)"
+          },
+          "regionName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Samarqand viloyati",
+            "description": "Yetkazish viloyati [taklif — mijoz shaxsiy ma’lumoti emas]. Tuman, manzil, mijoz ismi va telefoni yo‘q. Geo javob bermasa — null"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "WAREHOUSE",
+              "TRANSIT",
+              "DELIVERED",
+              "REFUSED",
+              "RETURNED",
+              "CANCELLED"
+            ],
+            "example": "DELIVERED"
+          },
+          "orderStatus": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "PICKING",
+              "PACKED",
+              "HANDED_TO_ELCHI",
+              "IN_TRANSIT",
+              "DELIVERED",
+              "REMITTED",
+              "RETURN_REQUESTED",
+              "SETTLED",
+              "REFUSED",
+              "RETURNING",
+              "RETURNED_GRADED",
+              "CANCELLED"
+            ],
+            "example": "DELIVERED",
+            "description": "Buyurtmaning aniq holati (T5) — yorliq ichidagi belgi uchun"
+          },
+          "amount": {
+            "type": "number",
+            "nullable": true,
+            "example": 280000,
+            "description": "Optovikka summa: bazaviy narx × dona, butun so‘m (moliya taqsimoti bilan bir formula). Yetkazilganda yoziladi, mijoz olmasa yoki bekor bo‘lsa yozilmaydi, mijoz qaytarsa teskari yoziladi. Narx nusxasi yo‘q eski qatorda — null"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "createdAt",
+          "productId",
+          "productName",
+          "quantity",
+          "regionName",
+          "status",
+          "orderStatus",
+          "amount"
+        ]
+      },
+      "WholesalerOrderCountsDto": {
+        "type": "object",
+        "properties": {
+          "ALL": {
+            "type": "number",
+            "example": 12
+          },
+          "WAREHOUSE": {
+            "type": "number",
+            "example": 2
+          },
+          "TRANSIT": {
+            "type": "number",
+            "example": 1
+          },
+          "DELIVERED": {
+            "type": "number",
+            "example": 6
+          },
+          "REFUSED": {
+            "type": "number",
+            "example": 1
+          },
+          "RETURNED": {
+            "type": "number",
+            "example": 1
+          },
+          "CANCELLED": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "ALL",
+          "WAREHOUSE",
+          "TRANSIT",
+          "DELIVERED",
+          "REFUSED",
+          "RETURNED",
+          "CANCELLED"
+        ]
+      },
+      "WholesalerOrdersPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerOrderRowDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 6,
+            "description": "Tanlangan yorliqdagi qatorlar"
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "counts": {
+            "description": "Qatorlar soni yorliq bo‘yicha (yorliq filtrisiz; davr va mahsulot bo‘yicha)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerOrderCountsDto"
+              }
+            ]
+          },
+          "units": {
+            "description": "Dona yorliq bo‘yicha. Filtrsiz `units.DELIVERED` = panel `stockTotals.sold` (yetkazilgan va teskari yozilmagan dona)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerOrderCountsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "counts",
+          "units"
+        ]
+      },
+      "WholesalerReturnSortingDto": {
+        "type": "object",
+        "properties": {
+          "restocked": {
+            "type": "number",
+            "example": 1,
+            "description": "Yaroqli — omborga qaytdi, yana sotuvda"
+          },
+          "defective": {
+            "type": "number",
+            "example": 1,
+            "description": "Brak"
+          },
+          "sortedAt": {
+            "type": "string",
+            "example": "2027-01-12T07:30:00.000Z"
+          },
+          "defectAct": {
+            "type": "string",
+            "nullable": true,
+            "example": "BA-001284",
+            "description": "Brak akti (brak bo‘lsa) — PDF `GET /wholesaler/stock/acts/{defectAct}.pdf`"
+          },
+          "handedToWholesaler": {
+            "type": "number",
+            "example": 1,
+            "description": "Shu brakdan optovikka topshirilgani (BE-57, topshirilgan OT-akt bilan)"
+          },
+          "returnAct": {
+            "type": "string",
+            "nullable": true,
+            "example": "OT-000003",
+            "description": "Shu brak kirgan OT-akt (imzo kutayotgan yoki topshirilgan) — PDF `GET /wholesaler/stock/acts/{act}.pdf`"
+          }
+        },
+        "required": [
+          "restocked",
+          "defective",
+          "sortedAt",
+          "defectAct",
+          "handedToWholesaler",
+          "returnAct"
+        ]
+      },
+      "WholesalerReturnRowDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1284"
+          },
+          "orderNumber": {
+            "type": "string",
+            "example": "L-1284"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "REFUSED",
+              "CUSTOMER_RETURN"
+            ]
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "AT_COURIER",
+              "SORTING",
+              "SORTED"
+            ]
+          },
+          "returnedAt": {
+            "type": "string",
+            "example": "2027-01-11T09:00:00.000Z",
+            "description": "Qaytish yo‘liga kirgan vaqt: mijoz olmagani (`REFUSED`) yoki mijoz qaytarishi tasdiqlangani (`RETURNING`)"
+          },
+          "productId": {
+            "type": "string",
+            "example": "42"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Simsiz quloqchin"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 2,
+            "description": "Buyurtmadagi shu mahsulotning optovikka tegishli donasi"
+          },
+          "regionName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Samarqand viloyati",
+            "description": "Viloyat [taklif]; tuman va mijoz ma’lumoti yo‘q"
+          },
+          "amount": {
+            "type": "number",
+            "nullable": true,
+            "example": 280000,
+            "description": "`CUSTOMER_RETURN` — teskari yoziladigan bazaviy summa (bazaviy narx × dona, butun so‘m); `REFUSED` — null (optovikka yozilmagan)"
+          },
+          "sorting": {
+            "nullable": true,
+            "description": "Saralash natijasi — faqat `SORTED` da (ombor natijasi topilmasa ham null)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerReturnSortingDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "kind",
+          "stage",
+          "returnedAt",
+          "productId",
+          "productName",
+          "quantity",
+          "regionName",
+          "amount",
+          "sorting"
+        ]
+      },
+      "WholesalerReturnCountsDto": {
+        "type": "object",
+        "properties": {
+          "ALL": {
+            "type": "number",
+            "example": 4
+          },
+          "REFUSED": {
+            "type": "number",
+            "example": 3
+          },
+          "CUSTOMER_RETURN": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "ALL",
+          "REFUSED",
+          "CUSTOMER_RETURN"
+        ]
+      },
+      "WholesalerCabinetReturnActDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "OT-000003",
+            "description": "PDF — `GET /wholesaler/stock/acts/{id}.pdf`"
+          },
+          "number": {
+            "type": "string",
+            "example": "OT-000003"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AWAITING_SIGNATURE",
+              "HANDED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2027-01-12T09:00:00.000Z",
+            "description": "Tuzilgan"
+          },
+          "handedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-01-13T11:00:00.000Z",
+            "description": "Vakilga topshirilgan (imzo kutilayotganda null)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 5,
+            "description": "Jami dona"
+          },
+          "defective": {
+            "type": "number",
+            "example": 3,
+            "description": "Shundan brak (qabuldagi va qaytgan saralashdagi)"
+          },
+          "lotReturn": {
+            "type": "number",
+            "example": 2,
+            "description": "Shundan qaytarib olish so‘rovi (sotuvdagi partiya, RR-…)"
+          },
+          "lines": {
+            "type": "number",
+            "example": 3,
+            "description": "Akt qatorlari"
+          },
+          "signed": {
+            "type": "boolean",
+            "example": true,
+            "description": "Imzolangan skan yuklangan"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "createdAt",
+          "handedAt",
+          "quantity",
+          "defective",
+          "lotReturn",
+          "lines",
+          "signed"
+        ]
+      },
+      "WholesalerReturnsPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnRowDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 4
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "counts": {
+            "description": "Tur bo‘yicha qatorlar (tur filtrisiz; davr va mahsulot bo‘yicha)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerReturnCountsDto"
+              }
+            ]
+          },
+          "acts": {
+            "description": "Brak va qaytarib olish aktlari (OT-…, BE-57) — imzo kutayotgan va topshirilgan, yangisi tepada, 50 tagacha; filtrlarga bog‘liq emas",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerCabinetReturnActDto"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "counts",
+          "acts"
         ]
       },
       "WholesalerRequisitesChangeDto": {

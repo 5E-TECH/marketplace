@@ -116,7 +116,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     /^[A-Z]+ \/affiliate\//.test(key),
   ),
   // BE-46: o‘z akt-sverkalari — qabul va e’tiroz (FE-24). BE-30: kabinet — profil, panel, mahsulot taklifi va narx
-  // hisobi, postavka arizasi, yopiq hujjatlar (OPT-1–4). Hammasi `/wholesaler/` ostida, boshqa hech narsa.
+  // hisobi, postavka arizasi, yopiq hujjatlar (OPT-1–4). BE-61: buyurtmalar (tovar taqdiri) va qaytganlar (OPT-3).
+  // Hammasi `/wholesaler/` ostida, boshqa hech narsa.
   [Role.WHOLESALER]: routeKeys.filter((key) =>
     /^[A-Z]+ \/wholesaler\//.test(key),
   ),
@@ -476,6 +477,23 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
         'POST /affiliate/api-keys',
       ]),
     );
+  });
+
+  it('BE-61: optovik buyurtmalari va qaytganlari — faqat WHOLESALER (admin, omborchi va boshqa rollar emas)', async () => {
+    const keys = ['GET /wholesaler/orders', 'GET /wholesaler/returns'];
+    expect(EXPECTED[Role.WHOLESALER]).toEqual(expect.arrayContaining(keys));
+    expect(await reachable(Role.WHOLESALER)).toEqual(
+      expect.arrayContaining(keys),
+    );
+    for (const role of Object.values(Role).filter(
+      (r) => r !== Role.WHOLESALER,
+    )) {
+      const open = await reachable(role);
+      expect([role, keys.filter((key) => open.includes(key))]).toEqual([
+        role,
+        [],
+      ]);
+    }
   });
 
   it('TC2: AFFILIATE token bilan admin API — 403 (har bir /admin yo‘li)', async () => {

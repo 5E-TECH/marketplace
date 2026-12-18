@@ -45,6 +45,8 @@ import { LeadOrderStatusService } from './lead-order-status.service';
 import { FulfillmentController } from './fulfillment.controller';
 import { WarehouseReturnsController } from './warehouse-returns.controller';
 import { WarehouseReturnsService } from './warehouse-returns.service';
+import { WholesalerOrdersController } from './wholesaler-orders.controller';
+import { WholesalerOrdersService } from './wholesaler-orders.service';
 import { WholesalerSalesController } from './wholesaler-sales.controller';
 import { WholesalerSalesService } from './wholesaler-sales.service';
 import { WholesalerHandoverController } from './wholesaler-handover.controller';
@@ -148,6 +150,8 @@ import {
     ElchiCheckController,
     ProductOpenOrdersController,
     WholesalerSalesController,
+    // BE-61 (OPT-3): optovik kabineti — buyurtmalar va qaytganlar ro‘yxati
+    WholesalerOrdersController,
     WholesalerHandoverController,
   ],
   providers: [
@@ -178,6 +182,7 @@ import {
     ElchiCheckParcelsService,
     ProductOpenOrdersService,
     WholesalerSalesService,
+    WholesalerOrdersService,
     WholesalerHandoverService,
   ],
 })
