@@ -3,7 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { SIGNED_LINK_TTL_SECONDS } from '@app/common';
 
-export type ExportKind = 'leads' | 'orders';
+/** BE-79: `audit` — audit jurnali (admin), `wholesaler-sales` — optovikning o‘z sotuvi. */
+export type ExportKind = 'leads' | 'orders' | 'audit' | 'wholesaler-sales';
 
 /** Nima eksport qilinadi: kim so‘ragan, filtr, ustunlar va so‘ralgan vaqt (undan keyingi qator kirmaydi). */
 export interface ExportTicket {

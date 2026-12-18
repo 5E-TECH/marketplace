@@ -9,21 +9,13 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import {
-  PLATFORM_METRICS_RPC,
-  PlatformFinanceMetricsDto,
-  PlatformLeadMetricsDto,
   PlatformMetricsDto,
-  PlatformMetricsGroupBy,
   PlatformMetricsQueryDto,
   RmqClient,
   Role,
   Roles,
-  sendRpc,
 } from '@app/common';
-import {
-  METRICS_TIMEOUT_MESSAGE,
-  onReconciliationTimeout,
-} from '../withdrawals/reconciliation-timeout';
+import { loadPlatformMetrics } from './platform-metrics.load';
 
 /**
  * BE-46 (FE-22, ADM-5, TZ 9-bo‘lim): platforma ko‘rsatkichlari — faqat ADMIN va SUPERADMIN (TC5).
@@ -53,25 +45,9 @@ export class AdminMetricsController {
     description:
       'errorCode RECONCILIATION_TIMEOUT — moliya qismi muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring',
   })
-  async metrics(
+  metrics(
     @Query() query: PlatformMetricsQueryDto,
   ): Promise<PlatformMetricsDto> {
-    const groupBy = query.groupBy ?? PlatformMetricsGroupBy.DAY;
-    const [leads, finance] = await Promise.all([
-      sendRpc<PlatformLeadMetricsDto>(
-        this.lead,
-        { cmd: PLATFORM_METRICS_RPC.LEADS },
-        { from: query.from, to: query.to, groupBy },
-      ),
-      // FE-19 tekshiruvi: moliya qismi sverka o‘qishi kabi 8 s muddat bilan — oshsa tushunarli 503
-      groupBy === PlatformMetricsGroupBy.DAY
-        ? sendRpc<PlatformFinanceMetricsDto>(
-            this.finance,
-            { cmd: PLATFORM_METRICS_RPC.FINANCE },
-            { from: query.from, to: query.to },
-          ).catch(onReconciliationTimeout(METRICS_TIMEOUT_MESSAGE))
-        : Promise.resolve(null),
-    ]);
-    return { from: query.from, to: query.to, groupBy, leads, finance };
+    return loadPlatformMetrics(this.lead, this.finance, query);
   }
 }

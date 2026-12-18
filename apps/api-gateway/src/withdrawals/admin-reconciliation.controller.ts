@@ -59,6 +59,7 @@ import {
   sendRpc,
   UserNamesClient,
 } from '@app/common';
+import { fromApiClient } from '../exports/from-api-client';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { labelPdf } from '../orders/label-pdf';
 import { withResolverName, withResolverNames } from './resolver-names';
@@ -67,19 +68,6 @@ import {
   RECONCILIATION_TIMEOUT_MESSAGE,
   RECONCILIATION_TIMEOUT_RETRY_MESSAGE,
 } from './reconciliation-timeout';
-
-/**
- * Cookie bilan kelgan GET ni boshqa sayt ham (`<img>`, havola) yubora oladi — global guard GET da CSRF sarlavhasini
- * so‘ramaydi. Eksport PDF quradi va auditga yoziladi, shuning uchun faqat API mijozidan: `Authorization` yoki
- * frontend httpClient yuboradigan `X-Requested-With: XMLHttpRequest` (boshqa sayt uni preflight siz qo‘ya olmaydi).
- */
-function fromApiClient(req: Request): boolean {
-  const requestedWith = req.headers?.['x-requested-with'];
-  return (
-    !!req.headers?.authorization ||
-    String(requestedWith ?? '').toLowerCase() === 'xmlhttprequest'
-  );
-}
 
 /** Swagger: sverka o‘qish yo‘llaridagi 503 (F4). */
 const TIMEOUT_RESPONSE = {
