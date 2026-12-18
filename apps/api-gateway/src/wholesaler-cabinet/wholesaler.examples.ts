@@ -1,6 +1,7 @@
 import {
   DeliveryDisplayMode,
   InboundDisputeStatus,
+  LeadOrderStatus,
   LotReturnRequestStatus,
   ProductStatus,
   Role,
@@ -10,6 +11,12 @@ import {
   WholesalerChangeChallengeDto,
   WholesalerChangeStatus,
   WholesalerDefectOrigin,
+  WholesalerOrdersPageDto,
+  WholesalerOrderTab,
+  WholesalerReturnActStatus,
+  WholesalerReturnKind,
+  WholesalerReturnsPageDto,
+  WholesalerReturnStage,
   WholesalerLotReturnRequestResultDto,
   WholesalerLotStatus,
   WholesalerMovementActKind,
@@ -511,3 +518,114 @@ export const WHOLESALER_SHIPMENT_DISPUTE_ANSWERED_EXAMPLE: ShipmentDisputeDto =
       actChanged: false,
     },
   };
+
+/**
+ * BE-61 (OPT-3): «Buyurtmalar» — qator buyurtmadagi optovikning bitta mahsuloti; mijoz ismi, telefoni, manzili va tumani
+ * yo‘q, faqat viloyat [taklif]. Filtrsiz `units.DELIVERED` = panel `stockTotals.sold`.
+ */
+export const WHOLESALER_ORDERS_PAGE_EXAMPLE: WholesalerOrdersPageDto = {
+  items: [
+    {
+      orderId: '1291',
+      orderNumber: 'L-1291',
+      createdAt: '2027-01-14T08:12:00.000Z',
+      productId: '42',
+      productName: 'Simsiz quloqchin',
+      quantity: 1,
+      regionName: 'Samarqand viloyati',
+      status: WholesalerOrderTab.TRANSIT,
+      orderStatus: LeadOrderStatus.IN_TRANSIT,
+      amount: 140000,
+    },
+    {
+      orderId: '1284',
+      orderNumber: 'L-1284',
+      createdAt: '2027-01-12T10:40:00.000Z',
+      productId: '42',
+      productName: 'Simsiz quloqchin',
+      quantity: 2,
+      regionName: 'Toshkent shahri',
+      status: WholesalerOrderTab.DELIVERED,
+      orderStatus: LeadOrderStatus.REMITTED,
+      amount: 280000,
+    },
+  ],
+  total: 12,
+  page: 1,
+  limit: 20,
+  counts: {
+    ALL: 12,
+    WAREHOUSE: 2,
+    TRANSIT: 1,
+    DELIVERED: 6,
+    REFUSED: 1,
+    RETURNED: 1,
+    CANCELLED: 1,
+  },
+  units: {
+    ALL: 15,
+    WAREHOUSE: 2,
+    TRANSIT: 1,
+    DELIVERED: 9,
+    REFUSED: 1,
+    RETURNED: 1,
+    CANCELLED: 1,
+  },
+};
+
+/** BE-61 (OPT-3): «Qaytganlar» — mijoz olmagan, mijoz qaytargan (saralangan) va OT-aktlar. */
+export const WHOLESALER_RETURNS_PAGE_EXAMPLE: WholesalerReturnsPageDto = {
+  items: [
+    {
+      orderId: '1302',
+      orderNumber: 'L-1302',
+      kind: WholesalerReturnKind.REFUSED,
+      stage: WholesalerReturnStage.AT_COURIER,
+      returnedAt: '2027-01-15T12:05:00.000Z',
+      productId: '42',
+      productName: 'Simsiz quloqchin',
+      quantity: 1,
+      regionName: 'Farg‘ona viloyati',
+      amount: null,
+      sorting: null,
+    },
+    {
+      orderId: '1284',
+      orderNumber: 'L-1284',
+      kind: WholesalerReturnKind.CUSTOMER_RETURN,
+      stage: WholesalerReturnStage.SORTED,
+      returnedAt: '2027-01-13T09:00:00.000Z',
+      productId: '42',
+      productName: 'Simsiz quloqchin',
+      quantity: 2,
+      regionName: 'Toshkent shahri',
+      amount: 280000,
+      sorting: {
+        restocked: 1,
+        defective: 1,
+        sortedAt: '2027-01-14T07:30:00.000Z',
+        defectAct: 'BA-001284',
+        handedToWholesaler: 1,
+        returnAct: 'OT-000003',
+      },
+    },
+  ],
+  total: 2,
+  page: 1,
+  limit: 20,
+  counts: { ALL: 2, REFUSED: 1, CUSTOMER_RETURN: 1 },
+  acts: [
+    {
+      id: 'OT-000003',
+      number: 'OT-000003',
+      status: WholesalerReturnActStatus.HANDED,
+      createdAt: '2027-01-15T09:00:00.000Z',
+      handedAt: '2027-01-16T11:00:00.000Z',
+      quantity: 5,
+      defective: 3,
+      lotReturn: 2,
+      lines: 3,
+      signed: true,
+    },
+  ],
+};
