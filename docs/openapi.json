@@ -5537,6 +5537,7 @@
     },
     "/api/v1/admin/products/{id}/approve": {
       "post": {
+        "description": "BE-64: tekshiruv ro‘yxati majburiy (`checklist` — `GET /admin/moderation/checklist` bandlari ID lari). Doirasi `ALL` hamma band, BAD mahsulotda (o‘z belgisi yoki toifasi) `BAD` bandlari ham — jumladan «Dori vositasi emas». Belgilangan bandlar tasdiq bilan saqlanadi va auditda. Taqiqlangan toifadagi mahsulot kartada `banned` belgisi bilan.",
         "operationId": "AdminProductsController_approve",
         "parameters": [
           {
@@ -5548,6 +5549,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveProductDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -5558,6 +5569,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Tekshiruv ro‘yxati yuborilmagan yoki to‘liq emas (`details[].itemId` — belgilanmagan bandlar); BAD da «Dori vositasi emas» bandi majburiy; noma’lum yoki o‘chirilgan band"
           }
         },
         "security": [
@@ -22714,6 +22728,639 @@
           "admin-fraud"
         ]
       }
+    },
+    "/api/v1/admin/moderation/banned": {
+      "get": {
+        "description": "Nom, sabab, manba hujjati va (bo‘lsa) toifa. `includeDeleted=true` — o‘chirilganlar ham (tarix).",
+        "operationId": "AdminModerationRulesController_listBanned",
+        "parameters": [
+          {
+            "name": "includeDeleted",
+            "required": false,
+            "in": "query",
+            "description": "O‘chirilganlar ham (tarix uchun)",
+            "schema": {
+              "example": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedItemListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqiqlangan tovar turlari",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "post": {
+        "description": "Toifa berilsa — shu toifa va ichki toifalaridagi mahsulot moderatsiyada `banned` belgisi bilan chiqadi (TC4).",
+        "operationId": "AdminModerationRulesController_createBanned",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBannedItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedItemDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bo‘sh maydon; toifa topilmadi"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Shu nom yoki toifa bilan faol yozuv allaqachon bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tovar turini taqiqlanganga qo‘shish (TC1)",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/banned/{id}": {
+      "patch": {
+        "operationId": "AdminModerationRulesController_updateBanned",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBannedItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedItemDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yozuv topilmadi"
+          },
+          "409": {
+            "description": "O‘chirilgan yozuv; shu nom yoki toifa bilan boshqa faol yozuv bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqiqlangan ro‘yxat yozuvini tahrirlash",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "description": "Yozuv tarixda qoladi (`includeDeleted=true`); toifa belgisi mahsulotlardan yo‘qoladi.",
+        "operationId": "AdminModerationRulesController_deleteBanned",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedItemDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yozuv topilmadi"
+          },
+          "409": {
+            "description": "Yozuv allaqachon o‘chirilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqiqlangan ro‘yxatdan chiqarish (yumshoq o‘chirish)",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/checklist": {
+      "get": {
+        "description": "`scope=ALL` — har mahsulotda, `BAD` — BAD mahsulotda (o‘z belgisi yoki toifasi). `code` bor band — tizim bandi («Dori vositasi emas»): o‘chirilmaydi, doirasi o‘zgarmaydi.",
+        "operationId": "AdminModerationRulesController_checklist",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationChecklistDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mahsulot tasdig‘idagi tekshiruv bandlari",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "post": {
+        "operationId": "AdminModerationRulesController_createCheck",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateModerationCheckItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationCheckItemDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tekshiruv bandi qo‘shish (EQ-10 matnidan)",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/checklist/{id}": {
+      "patch": {
+        "operationId": "AdminModerationRulesController_updateCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModerationCheckItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationCheckItemDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Band topilmadi"
+          },
+          "409": {
+            "description": "O‘chirilgan band; tizim bandining doirasini o‘zgartirish"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tekshiruv bandini tahrirlash",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminModerationRulesController_deleteCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationCheckItemDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Band topilmadi"
+          },
+          "409": {
+            "description": "Tizim bandi o‘chirilmaydi; band allaqachon o‘chirilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tekshiruv bandini o‘chirish (yumshoq)",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/affiliate/ad-rules": {
+      "get": {
+        "description": "Faqat o‘qish. Talablar — admin mahsulot tasdig‘ida tekshiradigan bandlar (`BAD` — faqat BAD mahsulot reklamasida); taqiqlangan ro‘yxat yuristdan (EQ-10) kelguncha bo‘sh bo‘lishi mumkin.",
+        "operationId": "AffiliateAdRulesController_rules",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdRulesDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reklama qoidalari: talablar va taqiqlangan tovar turlari",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/admin/fraud/blacklist": {
+      "get": {
+        "description": "Hisobdagi rad etishlari ≥ 2 raqamlar (oxirgi chiqarishdan keyingilari), oxirgi rad etilgani oldin. Telefon niqoblangan; aniq raqam bo‘yicha — `phone`. `leadId` — chiqarish uchun.",
+        "operationId": "AdminBlacklistController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "phone",
+            "required": false,
+            "in": "query",
+            "description": "Aniq raqam bo‘yicha qidirish (ro‘yxatda raqam niqoblangan)",
+            "schema": {
+              "example": "+998901234567",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlacklistPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qora ro‘yxatdagi raqamlar",
+        "tags": [
+          "admin-fraud"
+        ]
+      }
+    },
+    "/api/v1/admin/fraud/blacklist/{leadId}/release": {
+      "post": {
+        "description": "Shu lid raqamining hozirgi rad etishlari hisobdan chiqadi: keyingi lid odatdagidek navbatga tushadi (belgisiz, SMS tasdiq ochiq). Keyin yana 2 marta rad etsa — qayta qora ro‘yxatga tushadi. Sabab majburiy; audit va lid tarixida.",
+        "operationId": "AdminBlacklistController_release",
+        "parameters": [
+          {
+            "name": "leadId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseBlacklistDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlacklistReleaseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sabab yo‘q yoki noto‘g‘ri ID"
+          },
+          "404": {
+            "description": "Lid topilmadi"
+          },
+          "409": {
+            "description": "Raqam qora ro‘yxatda emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Raqamni qora ro‘yxatdan qo‘lda chiqarish (TC5)",
+        "tags": [
+          "admin-fraud"
+        ]
+      }
     }
   },
   "info": {
@@ -27618,6 +28265,35 @@
           "wholesalerId"
         ]
       },
+      "ProductBannedMarkDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3",
+            "description": "Taqiqlangan ro‘yxat yozuvi"
+          },
+          "name": {
+            "type": "string",
+            "example": "Retsept bilan beriladigan dori vositalari"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Faqat dorixonada sotiladi"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "description": "Taqiqlangan toifa (mahsulot toifasi yoki uning otasi)"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "reason",
+          "categoryId"
+        ]
+      },
       "ProductDto": {
         "type": "object",
         "properties": {
@@ -27770,6 +28446,16 @@
             "type": "boolean",
             "example": false,
             "description": "BE-25 (TZ 8): toifasi BAD — o‘z `isBad` belgisi bo‘lmasa ham sahifada «Dori vositasi emas». Faqat admin ro‘yxati va kartasida"
+          },
+          "banned": {
+            "nullable": true,
+            "description": "BE-64 (TC4): mahsulot toifasi (yoki uning otasi) taqiqlangan ro‘yxatda — moderatsiyada belgi; yo‘q — null. Faqat admin ro‘yxati va kartasida",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductBannedMarkDto"
+              }
+            ]
           },
           "isBlocked": {
             "type": "boolean",
@@ -28008,6 +28694,25 @@
             "description": "BE-41: qadoq (o‘lchov birligi) kodi, faqat raqam — fiskal chek qatori; CPA mahsulotida tasdiqdan oldin majburiy"
           }
         }
+      },
+      "ApproveProductDto": {
+        "type": "object",
+        "properties": {
+          "checklist": {
+            "example": [
+              "1",
+              "2"
+            ],
+            "description": "Belgilangan tekshiruv bandlari (`GET /admin/moderation/checklist`). Doirasi `ALL` bo‘lgan hamma band, BAD mahsulotda `BAD` bandlari ham (jumladan «Dori vositasi emas») majburiy; mahsulotga taalluqli band bo‘lmasa — `[]`",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "checklist"
+        ]
       },
       "RejectProductDto": {
         "type": "object",
@@ -28324,6 +29029,16 @@
             "type": "boolean",
             "example": false,
             "description": "BE-25 (TZ 8): toifasi BAD — o‘z `isBad` belgisi bo‘lmasa ham sahifada «Dori vositasi emas». Faqat admin ro‘yxati va kartasida"
+          },
+          "banned": {
+            "nullable": true,
+            "description": "BE-64 (TC4): mahsulot toifasi (yoki uning otasi) taqiqlangan ro‘yxatda — moderatsiyada belgi; yo‘q — null. Faqat admin ro‘yxati va kartasida",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductBannedMarkDto"
+              }
+            ]
           },
           "isBlocked": {
             "type": "boolean",
@@ -45333,6 +46048,500 @@
         "required": [
           "action",
           "reason"
+        ]
+      },
+      "BannedItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "name": {
+            "type": "string",
+            "example": "Retsept bilan beriladigan dori vositalari",
+            "description": "Tovar turi nomi (EQ-10 «Taqiqlangan tovarlar» bandidan)"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Faqat dorixonada sotiladi",
+            "description": "Nega taqiqlangan"
+          },
+          "sourceDocument": {
+            "type": "string",
+            "example": "EQ-10, 2-band",
+            "description": "Manba hujjati (qonun, yurist xulosasi va h.k.)"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "nullable": true,
+            "description": "Bog‘langan katalog toifasi: shu toifa va uning ichki toifalaridagi mahsulot moderatsiyada belgi bilan chiqadi (`banned`). Bo‘sh — faqat ro‘yxatdagi yozuv (sotuvchi qoidalarida ko‘rinadi)"
+          },
+          "categoryName": {
+            "type": "string",
+            "example": "Dori-darmon",
+            "nullable": true
+          },
+          "isDeleted": {
+            "type": "boolean",
+            "example": false,
+            "description": "Yumshoq o‘chirilgan (faqat `includeDeleted=true` bilan)"
+          },
+          "deletedAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-18T10:00:00.000Z"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-18T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "reason",
+          "sourceDocument",
+          "categoryId",
+          "categoryName",
+          "isDeleted",
+          "deletedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "BannedItemListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BannedItemDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateBannedItemDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Retsept bilan beriladigan dori vositalari"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Faqat dorixonada sotiladi"
+          },
+          "sourceDocument": {
+            "type": "string",
+            "example": "EQ-10, 2-band"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "nullable": true,
+            "description": "Katalog toifasi (ixtiyoriy): bitta toifaga bitta faol yozuv. `null` — bog‘lanmagan"
+          }
+        },
+        "required": [
+          "name",
+          "reason",
+          "sourceDocument"
+        ]
+      },
+      "UpdateBannedItemDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Retsept bilan beriladigan dori vositalari"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Faqat dorixonada sotiladi"
+          },
+          "sourceDocument": {
+            "type": "string",
+            "example": "EQ-10, 2-band"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "nullable": true,
+            "description": "Katalog toifasi (ixtiyoriy): bitta toifaga bitta faol yozuv. `null` — bog‘lanmagan"
+          }
+        }
+      },
+      "ModerationCheckItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "1"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "NOT_MEDICINE"
+            ],
+            "nullable": true,
+            "example": "NOT_MEDICINE",
+            "description": "Tizim bandi kodi (o‘chirilmaydi, doirasi o‘zgarmaydi); admin qo‘shgan bandda — null"
+          },
+          "title": {
+            "type": "string",
+            "example": "«Dori vositasi emas» yozuvi bor"
+          },
+          "description": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Izoh — sotuvchi qoidalarida ham ko‘rinadi"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "BAD"
+            ],
+            "description": "ALL — har mahsulot tasdig‘ida; BAD — faqat BAD mahsulotda (o‘z belgisi yoki toifasi)"
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 0,
+            "description": "Tartib (kichigi oldin)"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-18T10:00:00.000Z"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-18T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title",
+          "description",
+          "scope",
+          "sortOrder",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ModerationChecklistDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModerationCheckItemDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateModerationCheckItemDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Davolash va’dasi yo‘q"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2000
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "BAD"
+            ]
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 0,
+            "minimum": 0,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "title",
+          "scope"
+        ]
+      },
+      "UpdateModerationCheckItemDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Davolash va’dasi yo‘q"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2000
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "BAD"
+            ]
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 0,
+            "minimum": 0,
+            "maximum": 1000
+          }
+        }
+      },
+      "AdRuleCheckDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "«Dori vositasi emas» yozuvi bor"
+          },
+          "description": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "BAD"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "scope"
+        ]
+      },
+      "AdRuleBannedDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Retsept bilan beriladigan dori vositalari"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Faqat dorixonada sotiladi"
+          },
+          "sourceDocument": {
+            "type": "string",
+            "example": "EQ-10, 2-band"
+          },
+          "categoryName": {
+            "type": "string",
+            "example": "Dori-darmon",
+            "nullable": true
+          }
+        },
+        "required": [
+          "name",
+          "reason",
+          "sourceDocument",
+          "categoryName"
+        ]
+      },
+      "AdRulesDto": {
+        "type": "object",
+        "properties": {
+          "checklist": {
+            "description": "Reklama talablari — admin mahsulot tasdig‘ida tekshiradigan bandlar (BAD — faqat BAD mahsulot reklamasida)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdRuleCheckDto"
+            }
+          },
+          "banned": {
+            "description": "Taqiqlangan tovar turlari (EQ-10 kelguncha bo‘sh bo‘lishi mumkin)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdRuleBannedDto"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-18T10:00:00.000Z",
+            "nullable": true,
+            "description": "Qoidalar oxirgi o‘zgargan vaqt (o‘chirish ham); hech narsa yo‘q — null"
+          }
+        },
+        "required": [
+          "checklist",
+          "banned",
+          "updatedAt"
+        ]
+      },
+      "BlacklistEntryDto": {
+        "type": "object",
+        "properties": {
+          "leadId": {
+            "type": "string",
+            "example": "812",
+            "description": "Raqamning oxirgi rad etilgan lidi — chiqarish shu ID bilan (`POST /admin/fraud/blacklist/{leadId}/release`)"
+          },
+          "phoneMasked": {
+            "type": "string",
+            "example": "****4567"
+          },
+          "customerName": {
+            "type": "string",
+            "example": "Gulchehra",
+            "description": "Oxirgi rad etilgan liddagi ism"
+          },
+          "rejections": {
+            "type": "number",
+            "example": 2,
+            "description": "Hisobdagi rad etishlar (oxirgi chiqarishdan keyingi)"
+          },
+          "rejectedLeadIds": {
+            "example": [
+              "640",
+              "812"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lastRejectedAt": {
+            "type": "string",
+            "example": "2026-12-18T10:00:00.000Z",
+            "nullable": true,
+            "description": "Oxirgi rad etilgan vaqt (lid tarixidan; tarixsiz eski lidda — lid yangilangan vaqt)"
+          }
+        },
+        "required": [
+          "leadId",
+          "phoneMasked",
+          "customerName",
+          "rejections",
+          "rejectedLeadIds",
+          "lastRejectedAt"
+        ]
+      },
+      "BlacklistPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlacklistEntryDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "ReleaseBlacklistDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Mijoz qo‘ng‘iroq qildi: oldingi rad etishlar xato kiritilgan",
+            "description": "Chiqarish sababi (auditda)"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "BlacklistReleaseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "4"
+          },
+          "leadId": {
+            "type": "string",
+            "example": "812"
+          },
+          "phoneMasked": {
+            "type": "string",
+            "example": "****4567"
+          },
+          "rejections": {
+            "type": "number",
+            "example": 2,
+            "description": "Chiqarilgan paytdagi rad etishlar soni"
+          },
+          "releasedLeadIds": {
+            "example": [
+              "640",
+              "812"
+            ],
+            "description": "Hisobdan chiqarilgan rad etilgan lidlar",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "example": "Mijoz qo‘ng‘iroq qildi"
+          },
+          "releasedAt": {
+            "type": "string",
+            "example": "2026-12-18T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "leadId",
+          "phoneMasked",
+          "rejections",
+          "releasedLeadIds",
+          "reason",
+          "releasedAt"
         ]
       }
     }
