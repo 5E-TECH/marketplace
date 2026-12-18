@@ -1,5 +1,9 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
-import { PricePolicyDto, ProductPricePolicyDto } from './pricing.dto';
+import {
+  ElchiTariffDto,
+  PricePolicyDto,
+  ProductPricePolicyDto,
+} from './pricing.dto';
 
 describe('BE-09 narx DTO', () => {
   // gateway bilan bir xil sozlama (main.ts)
@@ -31,16 +35,44 @@ describe('BE-09 narx DTO', () => {
       check(ProductPricePolicyDto, {
         deliveryMode: 'FREE',
         visibleCenter: null,
+        comment: 'Admin so‘rovi',
       }),
     ).resolves.toMatchObject({ deliveryMode: 'FREE', visibleCenter: null });
   });
 
   it('K 2 xonagacha kasr (Narx varag‘idagi aniq qiymat); 3 xona — 400', async () => {
     await expect(
-      check(PricePolicyDto, { kSale100: 15231.75 }),
+      check(PricePolicyDto, { kSale100: 15231.75, comment: 'Narx varag‘i' }),
     ).resolves.toMatchObject({ kSale100: 15231.75 });
     await expect(
-      check(PricePolicyDto, { kSale100: 15231.755 }),
+      check(PricePolicyDto, { kSale100: 15231.755, comment: 'Narx varag‘i' }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  // BE-27 (ADM-6, QA 2026-12-16): har sozlama o‘zgarishi izoh bilan — izohsiz, bo‘sh yoki 3 belgidan qisqa — 400
+  it.each([
+    ['PricePolicyDto', PricePolicyDto, { kSale70: 29688 }],
+    ['ProductPricePolicyDto', ProductPricePolicyDto, { deliveryMode: 'FREE' }],
+    [
+      'ElchiTariffDto',
+      ElchiTariffDto,
+      {
+        centerBase: 40000,
+        baseWeightGrams: 3000,
+        perExtraKg: 4000,
+        addressExtra: 20000,
+      },
+    ],
+  ] as const)(
+    '%s: izoh majburiy (kamida 3 belgi)',
+    async (_name, dto, body) => {
+      for (const comment of [undefined, '', '   ', 'ab'])
+        await expect(
+          check(dto, comment === undefined ? body : { ...body, comment }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        check(dto, { ...body, comment: '  Shodiyor so‘rovi  ' }),
+      ).resolves.toMatchObject({ comment: 'Shodiyor so‘rovi' });
+    },
+  );
 });
