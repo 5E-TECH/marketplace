@@ -33,6 +33,13 @@ export class WholesalerReturnController {
     return this.returns.createAct(data ?? {});
   }
 
+  @MessagePattern({ cmd: WHOLESALER_RETURN_RPC.ACT_HANDOVER })
+  handoverAct(
+    @Payload() data: Parameters<WholesalerReturnService['handoverAct']>[0],
+  ) {
+    return this.returns.handoverAct(data ?? {});
+  }
+
   @MessagePattern({ cmd: WHOLESALER_RETURN_RPC.ACT_CANCEL })
   cancelAct(
     @Payload() data: Parameters<WholesalerReturnService['cancelAct']>[0],

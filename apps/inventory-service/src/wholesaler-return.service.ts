@@ -21,6 +21,7 @@ import {
   WholesalerReturnActReadyEvent,
   WholesalerReturnActStatus,
   WholesalerReturnBoardDto,
+  WholesalerReturnHandoverResult,
   wholesalerFallbackName,
   wholesalerReturnLineId,
   WholesalerReturnLineSource,
@@ -31,12 +32,14 @@ import {
   lineQuantityOf,
   scheduleRequested,
 } from './wholesaler-return-create';
+import { handOverAct } from './wholesaler-return-handover';
 import {
   ACT_NOT_FOUND,
   actIdOf,
   actorIdOf,
   cancelReasonOf,
   createActInput,
+  handoverActInput,
 } from './wholesaler-return.input';
 import {
   assertLotLinesAvailable,
@@ -85,9 +88,9 @@ function wholesalerNamesOf(raw: unknown): Map<string, string> | null {
 }
 
 /**
- * BE-57 (OMB-6, §4.1–4.4): optovikka topshirish — sahifa, akt tuzish va bekor qilish. Hisob — akt qatorlari
- * (`wholesaler_return.queries`); saralashdagi brak egasi — gateway bergan katalog variantlari (R6). Topshirish, PDF va
- * imzoli skan — keyingi bosqich (shu ko‘rinish va partiya qoidasi bilan).
+ * BE-57 (OMB-6, §4.1–4.4): optovikka topshirish — sahifa, akt tuzish, vakilga topshirish va bekor qilish. Hisob — akt
+ * qatorlari (`wholesaler_return.queries`); saralashdagi brak egasi — gateway bergan katalog variantlari (R6).
+ * Topshirish tranzaksiyasi — `wholesaler-return-handover`. PDF va imzoli skan — keyingi bosqich.
  */
 @Injectable()
 export class WholesalerReturnService {
@@ -298,6 +301,26 @@ export class WholesalerReturnService {
       });
       return (await loadActView(manager, act.id))!;
     });
+  }
+
+  /**
+   * Vakilga topshirish (§4.3, R4, R5, R7, R19): bitta tranzaksiya — akt qulfi → skanlar (409, hech narsa
+   * o‘zgarmasdan) → manba qulfi va invariant → qoldiqlar (brak — harakat, qaytarib olish — qoldiq va partiya
+   * kamayadi, so‘rov `DONE`) → akt `HANDED` → outbox `act-handed`. Topshirilgan akt — o‘z holicha,
+   * `transitioned: false`.
+   */
+  async handoverAct(input: {
+    id?: unknown;
+    representative?: unknown;
+    proxyNo?: unknown;
+    objection?: unknown;
+    scans?: unknown;
+    actorId?: unknown;
+  }): Promise<WholesalerReturnHandoverResult> {
+    const parsed = handoverActInput(input);
+    return this.dataSource.transaction((manager) =>
+      handOverAct(manager, this.stock, parsed),
+    );
   }
 
   /**
