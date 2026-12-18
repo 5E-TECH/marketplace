@@ -26,6 +26,7 @@ import { PaymentsController } from './payments/payments.controller';
 import { SupportController } from './support/support.controller';
 import { ElchiWebhookController } from './webhooks/elchi-webhook.controller';
 import { AdminFinanceController } from './admin/admin-finance.controller';
+import { AdminFinanceAccountsController } from './admin/admin-finance-accounts.controller';
 import { AdminProductsController } from './admin/admin-products.controller';
 import { AdminCreativesController } from './admin/admin-creatives.controller';
 import { AdminWholesalersController } from './admin/admin-wholesalers.controller';
@@ -223,6 +224,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminSettlementsController,
     AdminReconciliationController,
     AdminActResponsesController,
+    // BE-62: moliya hisoblari va Elchi hisobi
+    AdminFinanceAccountsController,
     WholesalerSettlementsController,
     // BE-30: optovik kabineti
     WholesalerCabinetController,
