@@ -75,4 +75,14 @@ export class Stream extends BaseEntity {
   /** Firibgarlik markazi sahifani to‘xtatgan vaqt (BE-35). Sotuvchi bloki olinganda bunday sahifa qayta ochilmaydi. */
   @Column({ name: 'fraud_stopped_at', type: 'timestamptz', nullable: true })
   fraudStoppedAt: Date | null;
+
+  /** Admin sahifani sabab bilan to‘xtatgan vaqt (BE-55). Belgi bor sahifa blok olinganda qayta ochilmaydi. */
+  @Column({ name: 'admin_stopped_at', type: 'timestamptz', nullable: true })
+  adminStoppedAt: Date | null;
+
+  @Column({ name: 'admin_stopped_by', type: 'bigint', nullable: true })
+  adminStoppedBy: string | null;
+
+  @Column({ name: 'admin_stop_reason', type: 'text', nullable: true })
+  adminStopReason: string | null;
 }

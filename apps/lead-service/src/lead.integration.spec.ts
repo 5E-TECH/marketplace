@@ -59,6 +59,7 @@ import { OperatorStateSince1798416000000 } from './migrations/1798416000000-oper
 import { Telephony1798675200000 } from './migrations/1798675200000-telephony';
 import { LeadUpsell1799366400000 } from './migrations/1799366400000-lead-upsell';
 import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-bonus';
+import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
 import { UserNamesClient } from './user-names.client';
 import { LeadCardService } from './lead-card.service';
 import { LeadOutboxRelayService } from './lead-outbox-relay.service';
@@ -137,6 +138,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         Telephony1798675200000,
         LeadUpsell1799366400000,
         OperatorBonus1799452800000,
+        AdminStreamStop1799539200000,
       ],
       synchronize: false,
       logging: false,
