@@ -36,6 +36,7 @@ import {
   AdminProductsPageDto,
   AdminProductsQueryDto,
   AdminUpdateProductDto,
+  ApproveProductDto,
   CATALOG_UPSELL_RPC,
   CurrentUser,
   HideProductDto,
@@ -161,19 +162,31 @@ export class AdminProductsController {
   @Post(':id/approve')
   @ApiOperation({
     summary: 'Mahsulotni tasdiqlash — sotuvga chiqadi (OPT-2, ADM-1)',
+    description:
+      'BE-64: tekshiruv ro‘yxati majburiy (`checklist` — `GET /admin/moderation/checklist` bandlari ID lari). Doirasi ' +
+      '`ALL` hamma band, BAD mahsulotda (o‘z belgisi yoki toifasi) `BAD` bandlari ham — jumladan «Dori vositasi emas». ' +
+      'Belgilangan bandlar tasdiq bilan saqlanadi va auditda. Taqiqlangan toifadagi mahsulot kartada `banned` belgisi bilan.',
   })
   @ApiOkResponse({ type: ProductDto })
+  @ApiBadRequestResponse({
+    description:
+      'Tekshiruv ro‘yxati yuborilmagan yoki to‘liq emas (`details[].itemId` — belgilanmagan bandlar); BAD da «Dori ' +
+      'vositasi emas» bandi majburiy; noma’lum yoki o‘chirilgan band',
+  })
   async approve(
     @Param('id') id: string,
+    @Body() dto: ApproveProductDto,
     @CurrentUser() admin: JwtUser,
     @Ip() ip: string,
   ) {
     const product = await sendRpc<ProductDto>(
       this.catalog,
       { cmd: 'catalog.product.admin-approve' },
-      { productId: id, actorId: admin.sub },
+      { productId: id, actorId: admin.sub, checklist: dto.checklist },
     );
-    this.audit(admin.sub, 'product.approve', id, ip);
+    this.audit(admin.sub, 'product.approve', id, ip, {
+      checklist: dto.checklist,
+    });
     return product;
   }
 
