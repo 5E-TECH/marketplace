@@ -46,6 +46,9 @@ import { PlatformStatsService } from './platform-stats.service';
 import { OfferService } from './offer.service';
 import { PostbackService } from './postback.service';
 import { StreamService } from './stream.service';
+import { AdminStreamController } from './admin-stream.controller';
+import { AdminStreamListService } from './admin-stream-list.service';
+import { AdminStreamService } from './admin-stream.service';
 import { VariantReportController } from './variant-report.controller';
 import { VariantReportService } from './variant-report.service';
 import { AffiliateIdentityClient } from './affiliate-identity.client';
@@ -139,6 +142,7 @@ import { LeadSupervisorService } from './lead-supervisor.service';
     LeadOpsController,
     LeadAddressController,
     LeadOfferController,
+    AdminStreamController,
     LeadIntakeController,
     VariantReportController,
     LeadQueueController,
@@ -156,6 +160,8 @@ import { LeadSupervisorService } from './lead-supervisor.service';
     OfferService,
     VariantReportService,
     StreamService,
+    AdminStreamService,
+    AdminStreamListService,
     LandingService,
     LeadIntakeService,
     SiteOrderService,
