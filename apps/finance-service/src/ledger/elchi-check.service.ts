@@ -30,6 +30,7 @@ import {
   LEADER_LOCK_CLASS,
   LeadOrderStatus,
   moneyFromDb,
+  recordOutboxEvent,
   RmqClient,
   runAsLeader,
 } from '@app/common';
@@ -50,7 +51,6 @@ const PARCELS_TIMEOUT_MS = 60_000;
 const BATCH_TIMEOUT_MS = 80_000;
 /** Ketma-ket shuncha bo‘lak o‘qilmasa — Elchi ishlamayapti, qolgani so‘ralmaydi (tekshiruv soatlab cho‘zilmasin). */
 const MAX_FAILED_BATCHES = 3;
-const NOTIFY_TIMEOUT_MS = 5_000;
 /** Xabardagi buyurtmalar soni (to‘liq ro‘yxat — moliya sahifasida) [taklif]. */
 const ALERT_ORDERS = 20;
 const DEFAULT_LIMIT = 20;
@@ -166,7 +166,6 @@ export class ElchiCheckService implements OnApplicationBootstrap {
     private readonly config: ConfigService,
     @Inject(RmqClient.CHECKOUT) private readonly checkout: ClientProxy,
     @Inject(RmqClient.INTEGRATION) private readonly integration: ClientProxy,
-    @Inject(RmqClient.NOTIFICATION) private readonly notifications: ClientProxy,
   ) {}
 
   /** Jarayon tekshiruv o‘rtasida to‘xtagan bo‘lsa — o‘sha tekshiruv «ishlamoqda» bo‘lib qolmasin. */
@@ -738,7 +737,10 @@ export class ElchiCheckService implements OnApplicationBootstrap {
     return { open, carried, fresh };
   }
 
-  /** Moliya va nazoratchiga xabar — faqat yangi farqlar bo‘lsa. Yuborilmasa — log (keyingi tekshiruv yangi emas). */
+  /**
+   * Moliya va nazoratchiga xabar — faqat yangi farqlar bo‘lsa. BE-68: hodisa va `alerted_at` bitta tranzaksiyada
+   * (outbox): navbat ishlamasa hodisa kutadi va relay keyin yuboradi — xabar yo‘qolmaydi.
+   */
   private async alert(
     run: RunRow,
     fresh: NewItem[],
@@ -755,29 +757,25 @@ export class ElchiCheckService implements OnApplicationBootstrap {
         reasons: item.reasons,
       })),
     };
-    try {
-      await firstValueFrom(
-        this.notifications
-          .emit(ELCHI_CHECK_MISMATCH_EVENT, event)
-          .pipe(timeout(NOTIFY_TIMEOUT_MS)),
-        { defaultValue: undefined },
+    const at = await this.dataSource.transaction(async (m) => {
+      await recordOutboxEvent(m, 'finance', {
+        aggregateType: 'elchi_check_run',
+        aggregateId: run.id,
+        eventType: ELCHI_CHECK_MISMATCH_EVENT,
+        payload: event,
+      });
+      const [row] = returned<{ alerted_at: Date }>(
+        await m.query(
+          `UPDATE finance.elchi_check_run SET alerted_at = now() WHERE id = $1 RETURNING alerted_at`,
+          [run.id],
+        ),
       );
-    } catch (error) {
-      this.logger.error(
-        `Elchi tekshiruvi (${run.check_date}) xabari yuborilmadi: ${(error as Error)?.message}`,
-      );
-      return null;
-    }
-    const [row] = returned<{ alerted_at: Date }>(
-      await this.dataSource.query(
-        `UPDATE finance.elchi_check_run SET alerted_at = now() WHERE id = $1 RETURNING alerted_at`,
-        [run.id],
-      ),
-    );
+      return row?.alerted_at ?? null;
+    });
     this.logger.warn(
       `Elchi tekshiruvi (${run.check_date}): yangi farq ${fresh.length}, ochiq ${open}`,
     );
-    return row?.alerted_at ?? null;
+    return at;
   }
 
   /**

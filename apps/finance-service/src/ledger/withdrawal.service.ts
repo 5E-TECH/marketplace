@@ -14,9 +14,12 @@ import {
   MAX_MONEY,
   moneyFromDb,
   payoutEnabled,
+  recordOutboxEvent,
   WithdrawalBlockReason,
   WithdrawalDto,
   WithdrawalPageDto,
+  WITHDRAWAL_PAID_EVENT,
+  WithdrawalPaidEvent,
   WithdrawalPayoutMode,
   WithdrawalQueryDto,
   WithdrawalStatus,
@@ -458,6 +461,9 @@ export class WithdrawalService {
    * «To‘landi» jurnali va holati (qo‘lda — `markPaid`; kartaga — BE-32 `PayoutService`). Chaqiruvchi so‘rov qatorini va
    * sotuvchi qulfini allaqachon olgan. Kartaga yuborilganda balans yuborishdan oldin tekshirilgan — pul ketgan, shuning
    * uchun bu yerda qayta rad etilmaydi.
+   *
+   * BE-68: sotuvchiga «Pul o‘tkazildi» hodisasi (`finance.withdrawal.paid`, BE-24) shu tranzaksiyada outboxga — ikkala
+   * yo‘lda ham (ilgari qo‘lda yo‘lda gateway commitdan keyin yuborardi); rollback bo‘lsa hodisa ham yo‘q.
    */
   async writePaid(
     m: EntityManager,
@@ -530,6 +536,19 @@ export class WithdrawalService {
           WHERE id = $1`,
       [id, paidBy, journalId, mode],
     );
+    const event: WithdrawalPaidEvent = {
+      withdrawalId: id,
+      affiliateId: row.affiliateId,
+      amount,
+      tax,
+      net,
+    };
+    await recordOutboxEvent(m, 'finance', {
+      aggregateType: 'withdrawal_request',
+      aggregateId: id,
+      eventType: WITHDRAWAL_PAID_EVENT,
+      payload: event,
+    });
   }
 
   /** Bitta so‘rov (gateway tasdiqdan oldin sotuvchini biladi). */

@@ -1,13 +1,10 @@
 import {
   BadRequestException,
-  Inject,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ClientProxy } from '@nestjs/microservices';
 import { Cron } from '@nestjs/schedule';
-import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   COD_RECONCILIATION_MISMATCH_EVENT,
@@ -15,7 +12,7 @@ import {
   CodDailyCheckMismatchDto,
   CodReconciliationMismatchEvent,
   moneyFromDb,
-  RmqClient,
+  recordOutboxEvent,
   runAsLeader,
 } from '@app/common';
 
@@ -23,8 +20,6 @@ const ZONE = 'Asia/Tashkent';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Xabardagi buyurtmalar soni (to‘liq ro‘yxat — admin sahifasida) [taklif]. */
 const ALERT_ORDERS = 20;
-/** Xabar navbati ishlamasa kunlik ish (va leader qulfi) osilib qolmasin. */
-const NOTIFY_TIMEOUT_MS = 5_000;
 
 interface DailyRow {
   check_date: string;
@@ -63,10 +58,7 @@ interface ItemRow {
 export class CodDailyCheckService {
   private readonly logger = new Logger(CodDailyCheckService.name);
 
-  constructor(
-    private readonly dataSource: DataSource,
-    @Inject(RmqClient.NOTIFICATION) private readonly notifications: ClientProxy,
-  ) {}
+  constructor(private readonly dataSource: DataSource) {}
 
   /** Har kuni 09:00 (Toshkent) [taklif] — kechagi kun uchun. */
   @Cron('0 0 9 * * *', { name: 'finance-cod-daily-check', timeZone: ZONE })
@@ -175,53 +167,47 @@ export class CodDailyCheckService {
   }
 
   /**
-   * Moliya va nazoratchiga xabar. Avval kun «xabar berildi» deb band qilinadi (ikki parallel hisoblash ikki xabar
-   * yubormasin); yuborilmasa — bo‘shatiladi va keyingi hisoblashda qayta urinadi.
+   * Moliya va nazoratchiga xabar. Kun «xabar berildi» deb band qilinadi (ikki parallel hisoblash ikki xabar
+   * yubormasin) va hodisa shu tranzaksiyada outboxga yoziladi (BE-68): navbat ishlamasa hodisa kutadi va relay keyin
+   * yuboradi — belgi qaytarilmaydi.
    */
   private async alert(
     date: string,
     mismatches: CodDailyCheckMismatchDto[],
   ): Promise<Date | null> {
-    const claimed = this.rows<{ alerted_at: Date }>(
-      await this.dataSource.query(
-        `UPDATE finance.cod_daily_check SET alerted_at = now()
-          WHERE check_date = $1::date AND alerted_at IS NULL RETURNING alerted_at`,
-        [date],
-      ),
-    );
-    if (!claimed.length) return this.alertedAt(date); // boshqasi yubordi
-    const event: CodReconciliationMismatchEvent = {
-      date,
-      mismatchCount: mismatches.length,
-      diffTotal: mismatches.reduce((sum, item) => sum + item.diff, 0),
-      orders: mismatches.slice(0, ALERT_ORDERS).map((item) => ({
-        orderId: item.orderId,
-        expected: item.expected,
-        received: item.received,
-        diff: item.diff,
-      })),
-    };
-    try {
-      await firstValueFrom(
-        this.notifications
-          .emit(COD_RECONCILIATION_MISMATCH_EVENT, event)
-          .pipe(timeout(NOTIFY_TIMEOUT_MS)),
-        { defaultValue: undefined },
+    const queued = await this.dataSource.transaction(async (m) => {
+      const claimed = this.rows<{ alerted_at: Date }>(
+        await m.query(
+          `UPDATE finance.cod_daily_check SET alerted_at = now()
+            WHERE check_date = $1::date AND alerted_at IS NULL RETURNING alerted_at`,
+          [date],
+        ),
       );
-    } catch (error) {
-      this.logger.error(
-        `Sverka farqi (${date}) xabari yuborilmadi: ${(error as Error)?.message}`,
-      );
-      await this.dataSource.query(
-        `UPDATE finance.cod_daily_check SET alerted_at = NULL WHERE check_date = $1::date`,
-        [date],
-      );
-      return null;
-    }
+      if (!claimed.length) return null; // boshqasi yubordi
+      const event: CodReconciliationMismatchEvent = {
+        date,
+        mismatchCount: mismatches.length,
+        diffTotal: mismatches.reduce((sum, item) => sum + item.diff, 0),
+        orders: mismatches.slice(0, ALERT_ORDERS).map((item) => ({
+          orderId: item.orderId,
+          expected: item.expected,
+          received: item.received,
+          diff: item.diff,
+        })),
+      };
+      await recordOutboxEvent(m, 'finance', {
+        aggregateType: 'cod_daily_check',
+        aggregateId: date,
+        eventType: COD_RECONCILIATION_MISMATCH_EVENT,
+        payload: event,
+      });
+      return { at: claimed[0].alerted_at, event };
+    });
+    if (!queued) return this.alertedAt(date);
     this.logger.warn(
-      `Sverka farqi (${date}): ${event.mismatchCount} buyurtma, farq ${event.diffTotal}`,
+      `Sverka farqi (${date}): ${queued.event.mismatchCount} buyurtma, farq ${queued.event.diffTotal}`,
     );
-    return claimed[0].alerted_at;
+    return queued.at;
   }
 
   private async alertedAt(date: string): Promise<Date | null> {

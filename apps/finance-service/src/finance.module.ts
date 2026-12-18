@@ -7,6 +7,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   CommonConfigModule,
   ensureSchema,
+  OutboxService,
   RmqClient,
   RmqQueue,
   rmqOptions,
@@ -53,6 +54,8 @@ import { ElchiCheckService } from './ledger/elchi-check.service';
 import { PayoutController } from './payout/payout.controller';
 import { PayoutProvider } from './payout/payout.provider';
 import { PayoutService } from './payout/payout.service';
+// BE-68: hodisalar outbox orqali
+import { FinanceOutboxRelayService } from './finance-outbox-relay.service';
 @Module({
   imports: [
     CommonConfigModule,
@@ -152,6 +155,9 @@ import { PayoutService } from './payout/payout.service';
     // BE-62
     FinanceAccountsService,
     ElchiAccountService,
+    // BE-68
+    OutboxService,
+    FinanceOutboxRelayService,
   ],
 })
 export class FinanceModule {}
