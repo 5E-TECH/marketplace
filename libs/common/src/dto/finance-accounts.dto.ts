@@ -62,7 +62,7 @@ export enum LedgerJournalKind {
   WHOLESALER_PAID = 'WHOLESALER_PAID',
 }
 
-/** Yozuv qatori turi (`chk_finance_entry_line_kind`, 14 ta). */
+/** Yozuv qatori turi (`chk_finance_entry_line_kind`, 15 ta). */
 export enum LedgerLineKind {
   WHOLESALER_BASE = 'WHOLESALER_BASE',
   AFFILIATE_FEE = 'AFFILIATE_FEE',
@@ -74,6 +74,8 @@ export enum LedgerLineKind {
   REFUSAL_FEE = 'REFUSAL_FEE',
   COD_RECEIVABLE = 'COD_RECEIVABLE',
   ELCHI_KEPT = 'ELCHI_KEPT',
+  /** BE-54 (2.5-7): Elchi o‘tkazmasidagi yetkazish yaxlitlash qoldig‘i — PLATFORM_SERVICE +, COD_CLEARING − */
+  DELIVERY_ROUNDING = 'DELIVERY_ROUNDING',
   WITHDRAWAL = 'WITHDRAWAL',
   WITHDRAWAL_TAX = 'WITHDRAWAL_TAX',
   WITHDRAWAL_NET = 'WITHDRAWAL_NET',

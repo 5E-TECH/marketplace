@@ -21,6 +21,8 @@ export type LineKind =
   | 'REFUSAL_FEE'
   | 'COD_RECEIVABLE'
   | 'ELCHI_KEPT'
+  // BE-54 (2.5-7): Elchi o‘tkazmasida yetkazish yaxlitlashidan qolgan pul — PLATFORM_SERVICE +, COD_CLEARING −
+  | 'DELIVERY_ROUNDING'
   // BE-23 pul yechish: sotuvchidan −summa, soliq +1%, to‘lov chiqimi +qolgani
   | 'WITHDRAWAL'
   | 'WITHDRAWAL_TAX'
@@ -215,6 +217,25 @@ export function splitDelivered(event: OrderStatusChangedEvent): SplitLine[] {
     amount: -gross,
   });
   return lines;
+}
+
+/**
+ * BE-54 (TZ 2.4, 01:101-102; 2.5-7, 01:120): Elchi o‘tkazmasidagi yetkazish yaxlitlash qoldig‘i. Qisman/bepul rejimda
+ * narxga qo‘shimcha (yashirin yetkazish) yaxlitlanadi (masalan tarifning ko‘rinmagan 10 000 i o‘rniga 11 000), Elchi
+ * esa faqat o‘z tarifini ushlaydi — kutilgan o‘tkazma (yig‘ilgan − Elchi haqi) buyurtma qatorlari bo‘yicha
+ * kutilgandan (sotuv − yashirin yetkazish) shu farqqa ko‘p keladi. Qoldiq = Elchi o‘tkazgani, lekin «yig‘ilgan −
+ * Elchi haqi» dan oshmagan qismi − kutilgan; manfiy yoki Elchi summalari noma’lum — 0. Hisoblanmagan ortiqcha
+ * to‘lov qoldiqqa kirmaydi (sverkada farq bo‘lib ko‘rinadi).
+ */
+export function deliveryRounding(input: {
+  expected: number;
+  received: number;
+  collected: number | null;
+  elchiFee: number | null;
+}): number {
+  const { expected, received, collected, elchiFee } = input;
+  if (collected === null || elchiFee === null) return 0;
+  return Math.max(0, Math.min(received, collected - elchiFee) - expected);
 }
 
 /** Buyurtmaning sotuv summasi (yashirilgan yetkazish ichida) va yashirilgan qismi. */
