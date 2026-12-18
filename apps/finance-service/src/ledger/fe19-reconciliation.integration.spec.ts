@@ -36,6 +36,7 @@ import { CreateElchiCheck1797638400000 } from '../migrations/1797638400000-creat
 import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
 import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { AddElchiCheckProductName1799366400000 } from '../migrations/1799366400000-add-elchi-check-product-name';
+import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
 import {
@@ -214,6 +215,7 @@ describePostgres(
           CreateReturnPending1799193600000,
           CreateOrderFact1799280000000,
           AddElchiCheckProductName1799366400000,
+          AddDeliveryRoundingLineKind1799452800000,
         ],
         migrationsRun: true,
         synchronize: false,

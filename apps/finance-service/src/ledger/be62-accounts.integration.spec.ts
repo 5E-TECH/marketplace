@@ -288,7 +288,8 @@ describePostgres(
     /**
      * MOL-1 ssenariysi (TC3):
      * - 501 (SEPARATE) — yetkazildi, to‘liq to‘landi (251 000);
-     * - 502 (PARTIAL, L-1184) — to‘landi 252 000 (MATCHED, hisob-kitob ELCHI_KEPT), keyin qaytarildi (so‘rov 77);
+     * - 502 (PARTIAL, L-1184) — to‘landi 252 000 (MATCHED, hisob-kitob ELCHI_KEPT va BE-54 yaxlitlash qoldig‘i
+     *   1 000: PLATFORM_SERVICE +, COD_CLEARING −), keyin qaytarildi (so‘rov 77; hisob-kitob qatorlari qoladi);
      * - 503 (L-1185) — rad etildi (rad to‘lovi 20 000, ELCHI HOLD);
      * - 504 (L-1186) — lid haqi bekor qilindi (fee_hold CANCELLED), keyin to‘landi: sotuvchi yozuvi HOLD da qoladi.
      */
@@ -663,13 +664,14 @@ describePostgres(
         expect(
           Object.fromEntries(o.types.map((x) => [x.type, quad(x)])),
         ).toEqual({
-          PLATFORM_SERVICE: [-20000, 68000, 34000, 48000],
+          // BE-54: 502 yaxlitlash qoldig‘i 1 000 — PLATFORM_SERVICE +, COD_CLEARING −
+          PLATFORM_SERVICE: [-20000, 69000, 34000, 49000],
           CALL_CENTER: [0, 24000, 12000, 24000],
           WHOLESALER: [0, 280000, 140000, 280000],
           AFFILIATE: [65000, 65000, 65000, 130000],
           ELCHI: [20000, -11000, 11000, 9000],
           TAX: [0, 0, 0, 0],
-          COD_CLEARING: [0, -491000, -262000, -491000],
+          COD_CLEARING: [0, -492000, -262000, -492000],
         });
         expect(t.AFFILIATE.feeHeld).toBe(65000);
         expect(
@@ -760,8 +762,8 @@ describePostgres(
           ['501', 'ORDER_DELIVERED', 'AVAILABLE', 65000, null],
         ]);
         const cod = await svc.entries('COD_CLEARING', '-', { limit: 100 });
-        expect(cod.total).toBe(5);
-        expect(cod.items.reduce((s, i) => s + i.amount, 0)).toBe(-491000);
+        expect(cod.total).toBe(6);
+        expect(cod.items.reduce((s, i) => s + i.amount, 0)).toBe(-492000);
 
         // ELCHI balansi: ko‘zgu qatorlarsiz, REVERSED = −Σ ko‘zgu
         const s = await elchi.summary({}, '2026-12-23');

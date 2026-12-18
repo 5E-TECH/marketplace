@@ -1,5 +1,10 @@
 import { orderEvent } from './order-events.samples';
-import { SplitError, SplitLine, splitDelivered } from './split';
+import {
+  SplitError,
+  SplitLine,
+  deliveryRounding,
+  splitDelivered,
+} from './split';
 
 const view = (lines: SplitLine[]) =>
   Object.fromEntries(
@@ -190,5 +195,39 @@ describe('splitDelivered (BE-22)', () => {
       ['W', 140000],
       ['W2', 100000],
     ]);
+  });
+});
+
+describe('deliveryRounding (BE-54, 2.5-7)', () => {
+  const r = (
+    expected: number,
+    received: number,
+    collected: number | null,
+    elchiFee: number | null,
+  ) => deliveryRounding({ expected, received, collected, elchiFee });
+
+  it('TC1: qisman rejim — 292 000 yig‘ildi, Elchi haqi 40 000, kutilgan 251 000 → qoldiq 1 000', () => {
+    expect(r(251000, 252000, 292000, 40000)).toBe(1000);
+  });
+
+  it('2 dona (12 000) va bepul rejim (3 000) — farqning hammasi qoldiq', () => {
+    expect(r(490000, 502000, 542000, 40000)).toBe(12000);
+    expect(r(248000, 251000, 291000, 40000)).toBe(3000);
+  });
+
+  it('TC2: alohida rejim — farq yo‘q, 0', () => {
+    expect(r(251000, 251000, 291000, 40000)).toBe(0);
+  });
+
+  it('kelgan pul «yig‘ilgan − Elchi haqi» dan kam — faqat kelgan qismi; ortiqchasi qoldiqqa kirmaydi', () => {
+    expect(r(251000, 251500, 292000, 40000)).toBe(500);
+    expect(r(251000, 260000, 292000, 40000)).toBe(1000);
+  });
+
+  it('manfiy farq yoki Elchi summalari noma’lum — 0', () => {
+    expect(r(251000, 251000, 290000, 40000)).toBe(0);
+    expect(r(251000, 252000, null, 40000)).toBe(0);
+    expect(r(251000, 252000, 292000, null)).toBe(0);
+    expect(r(251000, 252000, 30000, 40000)).toBe(0);
   });
 });

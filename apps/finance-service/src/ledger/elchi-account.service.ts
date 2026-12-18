@@ -291,7 +291,8 @@ type TariffGapRow = {
  *   guruhlari, kechikkanlar = `/late`), ledger ko‘prigi (ledger tomoni taxtadan mustaqil; `unexplained` 0 bo‘lishi
  *   shart), ELCHI balansi va o‘tkazma kunlari (`daysIn`, o‘sha snapshotda);
  * - `parcels` — puli kelmagan posilkalar sahifasi (eskisi birinchi);
- * - `tariffGaps` — Q78: Elchi tarifi va ledger yashirin yetkazish farqi (faqat ko‘rsatiladi, hech qayerga yozilmaydi).
+ * - `tariffGaps` — Q78: Elchi tarifi va ledger yashirin yetkazish farqi. O‘zi hech narsa yozmaydi; MATCHED farqning
+ *   musbat qismi o‘tkazma paytida PLATFORM_SERVICE ga DELIVERY_ROUNDING bo‘lib yoziladi (BE-54, `applyRemittance`).
  * Har so‘rov — bitta snapshot va bitta muddat (`readWithTimeout`, 8 s); kirish tranzaksiyadan oldin tekshiriladi.
  */
 @Injectable()

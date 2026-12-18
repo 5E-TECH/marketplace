@@ -6,6 +6,7 @@ import {
   OrderReturnedEvent,
   OrderStatusChangedEvent,
   moneyFromDb,
+  moneyOrNull,
   processOnce,
   productLabel,
   returningRows,
@@ -15,6 +16,7 @@ import {
   AccountType,
   LineKind,
   SplitError,
+  deliveryRounding,
   orderTotals,
   splitDelivered,
 } from './split';
@@ -70,7 +72,8 @@ export type RemittanceMatch = 'PENDING' | 'MATCHED' | 'PARTIAL' | 'MISMATCH';
  * - `order.status.changed` DELIVERED → ORDER_DELIVERED jurnali, hamma qator
  *   HOLD (2.5-3, MOL-2). REFUSED → platformaga −rad to'lovi, Elchi ga + (MOL-3).
  * - `finance.cod.settled` v2 (Elchi o'tkazmasi) → buyurtma yozuvlari
- *   HOLD → AVAILABLE va sverka (MOL-2, ELC-4).
+ *   HOLD → AVAILABLE va sverka (MOL-2, ELC-4); yetkazish yaxlitlash
+ *   qoldig'i — PLATFORM_SERVICE ga DELIVERY_ROUNDING (BE-54, 2.5-7).
  * - `order.returned` → asl yozuvlar REVERSED + teskari (ko'zgu) yozuvlar
  *   (2.5-4, MOL-4); mavjud balans manfiy bo'lishi mumkin va keyingi daromaddan
  *   qoplanadi.
@@ -484,6 +487,13 @@ export class LedgerService {
    * o'z tarifini, shu jumladan yashirilgan qismni, ushlab qoladi). To'liq
    * to'langan (`paid`, jami ≥ kutilgan) — HOLD → AVAILABLE va
    * ELCHI_SETTLEMENT; qisman — PARTIAL; kam — MISMATCH (yozuvlar HOLD qoladi).
+   *
+   * BE-54 (2.5-7): ELCHI_SETTLEMENT ga yetkazish yaxlitlash qoldig'i ham
+   * yoziladi — PLATFORM_SERVICE +qoldiq, COD_CLEARING −qoldiq (DELIVERY_ROUNDING,
+   * `deliveryRounding`): COD_CLEARING buyurtma bo'yicha kelgan pulga teng
+   * bo'ladi. Sverka o'zgarmaydi: holat MATCHED, `diff` — kelgan − kutilgan
+   * (qoldiq ham farq sifatida ko'rinadi, Q78). Jurnal (kind, reference_id)
+   * unikal va MATCHED dan keyingi o'tkazmalar qayta yozmaydi — qoldiq bir marta.
    */
   private async applyRemittance(
     manager: EntityManager,
@@ -491,7 +501,8 @@ export class LedgerService {
   ): Promise<RemittanceMatch | null> {
     const items = (await manager.query(
       `SELECT id::text, elchi_status AS "status", market_paid_amount AS "paid",
-              refusal_fee AS "refusalFee", match_state AS "match"
+              refusal_fee AS "refusalFee", match_state AS "match",
+              collected_from_customer AS "collected", elchi_fee AS "elchiFee"
          FROM finance.remittance_item WHERE order_id = $1 ORDER BY id`,
       [orderId],
     )) as Array<{
@@ -500,6 +511,8 @@ export class LedgerService {
       paid: string | null;
       refusalFee: string | null;
       match: RemittanceMatch;
+      collected: string | null;
+      elchiFee: string | null;
     }>;
     if (!items.length) return null;
     const journals = (await manager.query(
@@ -592,6 +605,36 @@ export class LedgerService {
           },
         );
       }
+      const rounding =
+        match === 'MATCHED'
+          ? deliveryRounding({
+              expected,
+              received,
+              collected: moneyOrNull(latest!.collected),
+              elchiFee: moneyOrNull(latest!.elchiFee),
+            })
+          : 0;
+      if (rounding) {
+        // BE-54 (2.5-7): yaxlitlash qoldig'i platforma xizmatiga; kliring kelgan pulga teng bo'ladi.
+        settle.push(
+          {
+            account: 'PLATFORM_SERVICE',
+            ownerId: '',
+            lineKind: 'DELIVERY_ROUNDING',
+            itemSeq: 0,
+            productId: null,
+            amount: rounding,
+          },
+          {
+            account: 'COD_CLEARING',
+            ownerId: '',
+            lineKind: 'DELIVERY_ROUNDING',
+            itemSeq: 0,
+            productId: null,
+            amount: -rounding,
+          },
+        );
+      }
     } else {
       // Rad: Elchi to'lovni boshqa puldan ushlaydi; summa sozlamaga teng bo'lishi kerak.
       const fee = await this.sumLines(
@@ -650,7 +693,8 @@ export class LedgerService {
           orderId,
           eventId: `settlement:${orderId}`,
           occurredAt: new Date().toISOString(),
-          gross: Math.abs(settle[0].amount),
+          // harakatdagi pul: Σ musbat qatorlar (yashirin yetkazish yoki rad to'lovi + yaxlitlash qoldig'i)
+          gross: settle.reduce((sum, l) => sum + Math.max(l.amount, 0), 0),
         },
         settle,
         'AVAILABLE',
