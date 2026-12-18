@@ -73,6 +73,7 @@ import {
 import { clampToCallWindow, nextDayAt, retryAt } from './lead-schedule';
 import { AddLeadQueue1795046400000 } from './migrations/1795046400000-add-lead-queue';
 import { OfferService } from './offer.service';
+import { PlatformStatsService } from './platform-stats.service';
 import { StreamService } from './stream.service';
 import { CreateOfferContent1794873600000 } from './migrations/1794873600000-create-offer-content';
 import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-review';
@@ -599,6 +600,10 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         db.getRepository(Lead),
         db.getRepository(OfferContent),
         fakeCatalog as never,
+        // EPC va sotilish foizi (BE-11 QA TC14 — offer-rates.integration.spec.ts); bu yerda daromad yo‘q
+        new PlatformStatsService(db, {
+          send: jest.fn(() => of({ rows: [], total: 0 })),
+        } as never),
       );
 
     beforeEach(() => {

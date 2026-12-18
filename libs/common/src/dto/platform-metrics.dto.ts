@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, Matches } from 'class-validator';
+import { tashkentDate } from './fulfillment.dto';
 
 /**
  * Admin ko‘rsatkichlari (BE-46; TZ 9-bo‘lim, 6.10 ADM-5; dizayn `admin-panel`, FE-22). Har son o‘z hodisa kunida
@@ -18,6 +19,23 @@ export const PLATFORM_METRICS_RPC = {
   /** Sotuvchi daromadi ledgerdan (BE-28 bilan bir xil manba): kun, sotuvchi yoki offer bo‘yicha. */
   AFFILIATE_INCOME: 'finance.metrics.affiliate-income',
 } as const;
+
+/**
+ * Offer natijalari davri [taklif, ega tasdiqlaydi]: oxirgi 365 kun — Toshkent kunlari, bugun bilan (`lead.stats.platform`
+ * chegarasi 366 kun; pilotning birinchi yili to‘liq kiradi). Admin «Mahsulotlar» natijalari (BE-25) va sotuvchi offerlar
+ * katalogidagi EPC va sotilish foizi (BE-11) shu bitta davrdan — bir offer ikkala joyda bir xil son.
+ */
+export const OFFER_RESULTS_WINDOW_DAYS = 365;
+
+/** `now` uchun offer natijalari davri: `from`..`to` (Toshkent kunlari, ikkalasi kiradi). */
+export function offerResultsPeriod(now: Date): { from: string; to: string } {
+  return {
+    from: tashkentDate(
+      new Date(now.getTime() - OFFER_RESULTS_WINDOW_DAYS * 86_400_000),
+    ),
+    to: tashkentDate(now),
+  };
+}
 
 /** `finance.metrics.affiliate-income` so‘rovi va javobi (lead-service chaqiradi). */
 export interface PlatformAffiliateIncomeQuery {

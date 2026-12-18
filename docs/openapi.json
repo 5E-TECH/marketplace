@@ -11132,6 +11132,7 @@
             "name": "sort",
             "required": false,
             "in": "query",
+            "description": "NEWEST — yangisi birinchi; FEE, EPC, APPROVE_RATE — kattasi birinchi, qiymati bo‘sh (null) offerlar oxirida",
             "schema": {
               "default": "NEWEST",
               "type": "string",
@@ -34642,9 +34643,9 @@
           },
           "epc": {
             "type": "number",
-            "example": null,
+            "example": 3250,
             "nullable": true,
-            "description": "EPC, so‘m: daromad / klik. Bo‘sh — statistika yo‘q (daromad BE-22, BE-28 dan keyin)"
+            "description": "EPC, so‘m: sotuvchi daromadi / kliklar (TZ 9-bo‘lim) — hamma sotuvchilar, oxirgi 365 kun (Toshkent kunlari, bugun bilan) [taklif]; `GET /admin/metrics?groupBy=OFFER` dagi shu offer qatorining `epc` si bilan bir xil (1 daqiqagacha kesh). Bo‘sh — davrda klik yo‘q yoki moliya javob bermadi"
           },
           "approveRate": {
             "type": "number",
@@ -34654,9 +34655,9 @@
           },
           "saleRate": {
             "type": "number",
-            "example": null,
+            "example": 72,
             "nullable": true,
-            "description": "Sotilish foizi: mijoz olgan / jo‘natilgan buyurtmalar (TZ 1-bo‘lim «Sotilish foizi (jo‘natilgandan)»). Bo‘sh — statistika yo‘q (BE-21, BE-28 dan keyin)"
+            "description": "Sotilish foizi: mijoz olgan / jo‘natilgan (olgan + rad) buyurtmalar (TZ 1-bo‘lim «Sotilish foizi (jo‘natilgandan)», 9-bo‘lim) — hamma sotuvchilar, `epc` bilan bir xil davr; `GET /admin/metrics?groupBy=OFFER` dagi `saleRate` bilan bir xil. Bo‘sh — davrda yetkazilgan ham, rad ham yo‘q"
           },
           "stock": {
             "type": "number",

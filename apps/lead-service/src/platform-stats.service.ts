@@ -1,5 +1,11 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
+import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   LeadStatus,
@@ -20,7 +26,13 @@ const NOT_VALID = [LeadStatus.INVALID, LeadStatus.MERGED];
 const TOTAL = 'TOTAL';
 /** Davr chegarasi [taklif]: bir so‘rovda ko‘pi bilan bir yil. */
 const MAX_DAYS = 366;
-const { DAY, AFFILIATE, OPERATOR } = PlatformMetricsGroupBy;
+const { DAY, AFFILIATE, OPERATOR, OFFER } = PlatformMetricsGroupBy;
+
+/** Offer kesimidagi EPC (so‘m) va sotilish foizi — `platform` OFFER qatoridagi bilan bir xil (BE-11). */
+export interface OfferSalesRates {
+  epc: number | null;
+  saleRate: number | null;
+}
 
 /** Toshkent kuni (kun kesimi kaliti). */
 const tashkentDay = (ts: string) =>
@@ -34,6 +46,8 @@ const tashkentDay = (ts: string) =>
  */
 @Injectable()
 export class PlatformStatsService {
+  private readonly logger = new Logger(PlatformStatsService.name);
+
   constructor(
     private readonly db: DataSource,
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
@@ -75,20 +89,16 @@ export class PlatformStatsService {
         : await this.funnel(range, groupBy, false, affiliateIds);
       total = totals.get(TOTAL) ?? empty();
     }
-    if (incomeKnown) {
+    if (incomeKnown)
       // Sotuvchi daromadi — faqat ledgerdan (BE-28 qoidasi: yetkazilgan kunda +, qaytarilgan kunda −).
-      const res = await sendRpc<PlatformAffiliateIncomeResult>(
-        this.finance,
-        { cmd: PLATFORM_METRICS_RPC.AFFILIATE_INCOME },
-        { from, to, groupBy },
+      total.income = addIncome(
+        grouped,
+        await sendRpc<PlatformAffiliateIncomeResult>(
+          this.finance,
+          { cmd: PLATFORM_METRICS_RPC.AFFILIATE_INCOME },
+          { from, to, groupBy },
+        ),
       );
-      for (const r of res.rows) {
-        let counts = grouped.get(r.key);
-        if (!counts) grouped.set(r.key, (counts = empty()));
-        counts.income = r.amount;
-      }
-      total.income = res.total;
-    }
     // Kun kesimida bo‘sh kunlar ham qator (grafik uchun; moliya qismi bilan bir xil).
     if (groupBy === DAY)
       for (
@@ -110,12 +120,62 @@ export class PlatformStatsService {
     };
   }
 
-  /** Kun, sotuvchi yoki offer kesimi (`perGroup` = false — jami); `affiliateIds` — faqat shu sotuvchilar. */
+  /**
+   * BE-11 (SOT-2; QA 2026-12-16): sotuvchi offerlar katalogi uchun offer kesimida EPC va sotilish foizi — `platform`
+   * ning OFFER qatori (hamma sotuvchilar, filtrsiz) bilan bir xil: sonlar shu `funnel` dan, formula `row` dan, daromad
+   * o‘sha moliya RPC sidan. Faqat kerakli qism hisoblanadi — kliklar, yetkazilgan va rad (hamma offer birga, guruhlangan
+   * so‘rovlar; offer soniga bog‘liq emas) va bitta moliya so‘rovi (`incomeTimeoutMs` gacha). Moliya javob bermasa —
+   * EPC null (statistika yo‘q), sotilish foizi baribir.
+   */
+  async offerRates(
+    from: string,
+    to: string,
+    incomeTimeoutMs: number,
+  ): Promise<Map<string, OfferSalesRates>> {
+    const grouped = await this.funnel(
+      [tashkentDayStart(from), tashkentDayStart(to, 1)],
+      OFFER,
+      true,
+      undefined,
+      true,
+    );
+    let incomeKnown = true;
+    try {
+      addIncome(
+        grouped,
+        await firstValueFrom(
+          this.finance
+            .send<PlatformAffiliateIncomeResult>(
+              { cmd: PLATFORM_METRICS_RPC.AFFILIATE_INCOME },
+              { from, to, groupBy: OFFER },
+            )
+            .pipe(timeout(incomeTimeoutMs)),
+        ),
+      );
+    } catch (error) {
+      incomeKnown = false;
+      this.logger.warn(
+        `Offer EPC: sotuvchi daromadi olinmadi — ${(error as Error)?.message ?? error}`,
+      );
+    }
+    const rates = new Map<string, OfferSalesRates>();
+    for (const [key, counts] of grouped) {
+      const { epc, saleRate } = row(key, counts, false, incomeKnown);
+      rates.set(key, { epc, saleRate });
+    }
+    return rates;
+  }
+
+  /**
+   * Kun, sotuvchi yoki offer kesimi (`perGroup` = false — jami); `affiliateIds` — faqat shu sotuvchilar.
+   * `salesOnly` — faqat kliklar, yetkazilgan va rad (EPC va sotilish foizi uchun; BE-11 offerlar katalogi).
+   */
   private async funnel(
     range: Date[],
     groupBy: PlatformMetricsGroupBy,
     perGroup: boolean,
     affiliateIds?: string[],
+    salesOnly = false,
   ): Promise<Map<string, Counts>> {
     const result = new Map<string, Counts>();
     const at = (key: string) => {
@@ -146,6 +206,28 @@ export class PlatformStatsService {
       params(...range),
     )) as Array<{ key: string; n: number }>)
       at(row.key).clicks = row.n;
+
+    const events = salesOnly
+      ? (['delivered_at', 'refused_at'] as const)
+      : (['confirmed_at', 'delivered_at', 'refused_at'] as const);
+    for (const ts of events)
+      for (const row of (await this.db.query(
+        `SELECT ${key(`l.${ts}`, 'l.affiliate_id', 'l.product_id')} AS key, count(*)::int AS n,
+                COALESCE(sum(l.sale_price * l.quantity), 0)::text AS goods
+           FROM lead.lead l
+          WHERE l.is_deleted = false AND l.${ts} >= $1 AND l.${ts} < $2${only('l.affiliate_id', 3)}
+          GROUP BY 1`,
+        params(...range),
+      )) as Array<{ key: string; n: number; goods: string }>) {
+        const counts = at(row.key);
+        if (ts === 'confirmed_at') counts.confirmed = row.n;
+        if (ts === 'refused_at') counts.refused = row.n;
+        if (ts === 'delivered_at') {
+          counts.delivered = row.n;
+          counts.goodsTotal = Number(row.goods);
+        }
+      }
+    if (salesOnly) return result;
 
     for (const row of (await this.db.query(
       `SELECT ${key('l.created_at', 'l.affiliate_id', 'l.product_id')} AS key, count(*)::int AS n,
@@ -178,24 +260,6 @@ export class PlatformStatsService {
       counts.validLeads = row.valid;
       counts.noContact = row.no_contact;
     }
-
-    for (const ts of ['confirmed_at', 'delivered_at', 'refused_at'] as const)
-      for (const row of (await this.db.query(
-        `SELECT ${key(`l.${ts}`, 'l.affiliate_id', 'l.product_id')} AS key, count(*)::int AS n,
-                COALESCE(sum(l.sale_price * l.quantity), 0)::text AS goods
-           FROM lead.lead l
-          WHERE l.is_deleted = false AND l.${ts} >= $1 AND l.${ts} < $2${only('l.affiliate_id', 3)}
-          GROUP BY 1`,
-        params(...range),
-      )) as Array<{ key: string; n: number; goods: string }>) {
-        const counts = at(row.key);
-        if (ts === 'confirmed_at') counts.confirmed = row.n;
-        if (ts === 'refused_at') counts.refused = row.n;
-        if (ts === 'delivered_at') {
-          counts.delivered = row.n;
-          counts.goodsTotal = Number(row.goods);
-        }
-      }
 
     // birinchi qo‘ng‘iroq: davrda kelgan lid → birinchi urinishgacha (kim bo‘lishidan qat’i nazar), median.
     // Sotuvchi filtrida ichki so‘rov ham faqat shu sotuvchilarning davrdagi lidlari bilan cheklanadi.
@@ -290,4 +354,17 @@ export class PlatformStatsService {
         row.median === null ? null : Math.round(Number(row.median));
     return result;
   }
+}
+
+/** Moliya javobini (sotuvchi daromadi) kesim qatorlariga yozadi; davr jami qaytadi. */
+function addIncome(
+  grouped: Map<string, Counts>,
+  res: PlatformAffiliateIncomeResult,
+): number {
+  for (const r of res.rows) {
+    let counts = grouped.get(r.key);
+    if (!counts) grouped.set(r.key, (counts = empty()));
+    counts.income = r.amount;
+  }
+  return res.total;
 }
