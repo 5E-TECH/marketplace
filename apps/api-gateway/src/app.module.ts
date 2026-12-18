@@ -84,6 +84,8 @@ import { PayoutWebhookController } from './webhooks/payout-webhook.controller';
 import { OperatorOrdersController } from './leads/operator-orders.controller';
 import { WarehouseController } from './warehouse/warehouse.controller';
 import { WarehouseReturnsController } from './warehouse/warehouse-returns.controller';
+import { WarehouseWholesalerReturnsController } from './warehouse/warehouse-wholesaler-returns.controller';
+import { AdminLotReturnRequestsController } from './admin/admin-lot-return-requests.controller';
 import { AdminLeadsController } from './leads/admin-leads.controller';
 import { AdminFraudController } from './leads/admin-fraud.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
@@ -247,6 +249,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     OperatorOrdersController,
     WarehouseController,
     WarehouseReturnsController,
+    // BE-57 (OMB-6): brak va qaytarib olinadigan partiyani optovikka OT-akt bilan topshirish
+    WarehouseWholesalerReturnsController,
+    AdminLotReturnRequestsController,
     AdminLeadsController,
     AdminOfferContentController,
     SupervisorLeadsController,
