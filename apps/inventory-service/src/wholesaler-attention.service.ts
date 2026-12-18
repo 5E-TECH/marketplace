@@ -12,17 +12,21 @@ import {
   WHOLESALER_STOCK_RPC,
   WholesalerActKind,
   WholesalerDefectOrigin,
-  WholesalerStockDefectDto,
+  WholesalerReturnLineSource,
+  WholesalerStockDefectsDto,
 } from '@app/common';
 import { shipmentNumber } from './inbound.service';
 import { InventoryService } from './inventory.service';
 import { blockedByVariant } from './stock-lots';
+import { awaitingDefectAct } from './wholesaler-return-readers';
+import { returnedQtyJoin } from './wholesaler-return.queries';
 
 const ID = /^[1-9]\d{0,18}$/;
 /** Ro‘yxat chegaralari (60 s da yangilanadi; pilot 30–50 SKU) [taklif]. */
 const MAX_SHIPMENTS = 200;
 const MAX_ACTS = 100;
 const MAX_CODES = 20;
+const { INBOUND, RETURN } = WholesalerReturnLineSource;
 
 /** Lid buyurtmasi raqami — checkout `leadOrderNumber` bilan bir xil (`L-<id>`). */
 export const orderNumber = (orderRef: string) => `L-${orderRef}`;
@@ -167,26 +171,31 @@ export class WholesalerAttentionService {
    * qabuldagi brak (o‘z postavkalari qatorlari) va qaytgan tovarni saralashdagi brak (o‘z variantlari, o‘chirilgan
    * mahsulotlarniki ham). Yangisi tepada, 200 tagacha. Jami — panel `stockTotals.defective` bilan bir xil (panelda
    * o‘chirilgan mahsulot qatori yo‘q — uning braki faqat shu ro‘yxatda).
+   *
+   * BE-57 (R8, §4.7): son — brak − OT-akt bilan topshirilgani; 0 bo‘lgan qator SQL da (chegaradan oldin) tashlanadi —
+   * ko‘p topshirilgan yangi qatorlar eski ochiq qatorni chegaradan siqib chiqarmaydi. `returnAct` — imzo kutayotgan,
+   * brak qatorlari bor eng eski akt (yo‘q — null).
    */
   async defects(input: {
     wholesalerId: string;
     variants: AttentionVariant[];
-  }): Promise<{ items: WholesalerStockDefectDto[] }> {
+  }): Promise<WholesalerStockDefectsDto> {
     const wholesalerId = String(input?.wholesalerId ?? '');
-    if (!ID.test(wholesalerId)) return { items: [] };
+    if (!ID.test(wholesalerId)) return { items: [], returnAct: null };
     const variants = new Map(
       variantsOf(input)
         .filter((v) => String(v.wholesalerId) === wholesalerId)
         .map((v) => [String(v.variantId), v]),
     );
-    const [receiving, returns] = await Promise.all([
+    const [receiving, returns, returnAct] = await Promise.all([
       this.dataSource.query(
         `SELECT i.id::text, s.id::text AS "shipmentId", i.product_id::text AS "productId",
-                i.product_name AS "productName", i.variant_id::text AS "variantId", i.defective_qty AS qty,
-                s.received_at AS at, s.receive_comment AS comment
+                i.product_name AS "productName", i.variant_id::text AS "variantId",
+                (i.defective_qty - rt.qty)::int AS qty, s.received_at AS at, s.receive_comment AS comment
            FROM inventory.inbound_shipment_item i
            JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
-          WHERE s.wholesaler_id = $1 AND i.defective_qty > 0
+           ${returnedQtyJoin(INBOUND, 'rt', 'i.id')}
+          WHERE s.wholesaler_id = $1 AND i.defective_qty - rt.qty > 0
           ORDER BY s.received_at DESC, i.id DESC
           LIMIT $2`,
         [wholesalerId, WHOLESALER_DEFECTS_LIMIT],
@@ -206,13 +215,14 @@ export class WholesalerAttentionService {
         ? (this.dataSource.query(
             // izoh posilka bo‘yicha bitta — buyurtmada boshqa optovik tovari bo‘lsa, ko‘rsatilmaydi
             `SELECT r.id::text, r.order_ref::text AS "orderRef", r.variant_id::text AS "variantId",
-                    r.defective_qty AS qty, r.inspected_at AS at,
+                    (r.defective_qty - rt.qty)::int AS qty, r.inspected_at AS at,
                     CASE WHEN EXISTS (SELECT 1 FROM inventory.return_inspection o
                                        WHERE o.order_ref = r.order_ref
                                          AND o.variant_id <> ALL($1::bigint[]))
                          THEN NULL ELSE r.comment END AS comment
                FROM inventory.return_inspection r
-              WHERE r.defective_qty > 0 AND r.variant_id = ANY($1::bigint[])
+               ${returnedQtyJoin(RETURN, 'rt', 'r.id')}
+              WHERE r.defective_qty - rt.qty > 0 AND r.variant_id = ANY($1::bigint[])
               ORDER BY r.inspected_at DESC, r.id DESC
               LIMIT $2`,
             [[...variants.keys()], WHOLESALER_DEFECTS_LIMIT],
@@ -227,8 +237,9 @@ export class WholesalerAttentionService {
             }>
           >)
         : Promise.resolve([]),
+      awaitingDefectAct(this.dataSource.manager, wholesalerId),
     ]);
-    const items: WholesalerStockDefectDto[] = [
+    const items: WholesalerStockDefectsDto['items'] = [
       ...receiving.map((row) => ({
         id: `RCV-${row.id}`,
         productId: row.productId,
@@ -270,10 +281,15 @@ export class WholesalerAttentionService {
             b.id.localeCompare(a.id, undefined, { numeric: true }),
         )
         .slice(0, WHOLESALER_DEFECTS_LIMIT),
+      returnAct,
     };
   }
 
-  /** Qabulda farq chiqqan postavkalar (DISCREPANCY — yakuniy holat, «hal qilindi» yo‘q). */
+  /**
+   * Qabulda farq chiqqan postavkalar (DISCREPANCY — yakuniy holat, «hal qilindi» yo‘q). BE-57 (R8): `defect` — optovikka
+   * hali topshirilmagan brak; kam/ortiq kelgan qatori yo‘q va braki to‘liq topshirilgan postavka chiqmaydi (SQL da,
+   * chegaradan oldin).
+   */
   private async defectShipments(
     wholesalerIds: string[] | null,
   ): Promise<InventoryAttentionResult['defectShipments']> {
@@ -283,11 +299,14 @@ export class WholesalerAttentionService {
                 WHERE i.shipment_id = s.id ORDER BY i.id LIMIT 1) AS "productName",
               SUM(i.declared_qty)::int AS declared,
               COALESCE(SUM(i.received_qty), 0)::int AS received,
-              COALESCE(SUM(i.defective_qty), 0)::int AS defect
+              COALESCE(SUM(GREATEST(COALESCE(i.defective_qty, 0) - rt.qty, 0)), 0)::int AS defect
          FROM inventory.inbound_shipment s
          JOIN inventory.inbound_shipment_item i ON i.shipment_id = s.id
+         ${returnedQtyJoin(INBOUND, 'rt', 'i.id')}
         WHERE s.status = $1 AND ($3::bigint[] IS NULL OR s.wholesaler_id = ANY($3::bigint[]))
         GROUP BY s.id
+       HAVING bool_or(i.declared_qty <> COALESCE(i.received_qty, 0))
+           OR SUM(GREATEST(COALESCE(i.defective_qty, 0) - rt.qty, 0)) > 0
         ORDER BY s.received_at DESC, s.id DESC
         LIMIT $2`,
       [InboundShipmentStatus.DISCREPANCY, MAX_SHIPMENTS, wholesalerIds],
@@ -363,8 +382,9 @@ export class WholesalerAttentionService {
   }
 
   /**
-   * Optovikka qaytarilmagan brak: qabuldagi brak (postavka qatorlari) va qaytgan tovarni saralashdagi brak.
-   * Brakni optovikka qaytarish operatsiyasi hali yo‘q (`RETURN_TO_SUPPLIER` yozilmaydi) — son faqat o‘sadi (ega savoli).
+   * Optovikka qaytarilmagan brak: qabuldagi brak (postavka qatorlari) va qaytgan tovarni saralashdagi brak. BE-57
+   * (§4.8, R8): har qatorda brak − optovikka topshirish akti (OT, `HANDED`) bilan qaytarilgani; kodlar faqat qolgani
+   * > 0 postavka va buyurtmalar uchun — vakil olib ketgach son kamayadi.
    */
   private async defectsNotReturned(
     variants: AttentionVariant[],
@@ -375,10 +395,11 @@ export class WholesalerAttentionService {
     const [receiving, returns] = await Promise.all([
       this.dataSource.query(
         `SELECT s.wholesaler_id::text AS "wholesalerId", s.id::text AS "shipmentId",
-                SUM(i.defective_qty)::int AS qty
+                SUM(i.defective_qty - rt.qty)::int AS qty
            FROM inventory.inbound_shipment s
            JOIN inventory.inbound_shipment_item i ON i.shipment_id = s.id
-          WHERE i.defective_qty > 0
+           ${returnedQtyJoin(INBOUND, 'rt', 'i.id')}
+          WHERE i.defective_qty - rt.qty > 0
           GROUP BY s.wholesaler_id, s.id
           ORDER BY s.id DESC`,
       ) as Promise<
@@ -386,10 +407,12 @@ export class WholesalerAttentionService {
       >,
       owner.size
         ? (this.dataSource.query(
-            `SELECT order_ref::text AS "orderRef", variant_id::text AS "variantId", defective_qty AS qty
-               FROM inventory.return_inspection
-              WHERE defective_qty > 0 AND variant_id = ANY($1::bigint[])
-              ORDER BY order_ref DESC`,
+            `SELECT r.order_ref::text AS "orderRef", r.variant_id::text AS "variantId",
+                    (r.defective_qty - rt.qty)::int AS qty
+               FROM inventory.return_inspection r
+               ${returnedQtyJoin(RETURN, 'rt', 'r.id')}
+              WHERE r.defective_qty - rt.qty > 0 AND r.variant_id = ANY($1::bigint[])
+              ORDER BY r.order_ref DESC`,
             [[...owner.keys()]],
           ) as Promise<
             Array<{ orderRef: string; variantId: string; qty: number }>

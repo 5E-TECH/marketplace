@@ -16,6 +16,12 @@ import {
  * fayllarini import qilmaydi (aylana bo‘lmasin).
  */
 
+/**
+ * Harakat manbasi (R7): akt qatori — `stock_movement.reference_id` = `wholesaler_return_act_line.id` (topshirish yozadi,
+ * kabinet jurnali shu bo‘yicha OT-aktni topadi).
+ */
+export const WHOLESALER_RETURN_LINE_REF = 'WHOLESALER_RETURN_LINE';
+
 const LINE = 'inventory.wholesaler_return_act_line';
 const ACT = 'inventory.wholesaler_return_act';
 const ALIAS = /^[a-z_][a-z0-9_]*$/;

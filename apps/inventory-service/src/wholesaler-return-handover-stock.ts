@@ -21,6 +21,7 @@ import {
   lotLineStockOf,
   LotReturnLine,
 } from './wholesaler-return-lots';
+import { WHOLESALER_RETURN_LINE_REF } from './wholesaler-return.queries';
 import { compareIds } from './wholesaler-return.view';
 import { WholesalerStockService } from './wholesaler-stock.service';
 
@@ -32,9 +33,6 @@ import { WholesalerStockService } from './wholesaler-stock.service';
  *   bazadan qayta), omborda −q, partiyadan hisobdan chiqarish (`Lot*Error` — 409), harakat −q.
  * Har harakat bitta akt qatoriga: `reference_type = 'WHOLESALER_RETURN_LINE'`, `reference_id` = qator ID si.
  */
-
-/** Harakat manbasi (R7): akt qatori — `reference_id` = `wholesaler_return_act_line.id`. */
-export const WHOLESALER_RETURN_LINE_REF = 'WHOLESALER_RETURN_LINE';
 
 /** Topshirishdagi akt qatori. */
 export interface HandoverLine {

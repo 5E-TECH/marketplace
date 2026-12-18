@@ -435,7 +435,7 @@ describeWithPostgres(
       // optovik yo‘q yoki noto‘g‘ri — bo‘sh
       await expect(
         attention.defects({ wholesalerId: 'x', variants: own }),
-      ).resolves.toEqual({ items: [] });
+      ).resolves.toEqual({ items: [], returnAct: null });
 
       // brak akti: faqat o‘z qatori, BA- raqami bilan
       const variantIds = own.map((row) => row.variantId);
