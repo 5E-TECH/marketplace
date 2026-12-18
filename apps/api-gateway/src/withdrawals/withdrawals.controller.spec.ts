@@ -39,9 +39,19 @@ describe('BE-23: pul yechish endpointlari finance-service ga', () => {
     const c = new AdminWithdrawalsController(client, identity as never);
     send.mockReturnValueOnce(of({ ok: true, affiliateId: '42' }));
     await c.approve('12', '7');
-    expect(identity.send).toHaveBeenLastCalledWith(
+    expect(identity.send).toHaveBeenCalledWith(
       { cmd: 'identity.affiliate.profile.get' },
       { userId: '42' },
+    );
+    // BE-27: tasdiq markaziy auditga (oxirgi identity chaqiruvi)
+    expect(identity.send).toHaveBeenLastCalledWith(
+      { cmd: 'identity.audit.log' },
+      expect.objectContaining({
+        action: 'withdrawal.approve',
+        entityType: 'WithdrawalRequest',
+        entityId: '12',
+        actorId: '7',
+      }),
     );
     expect(send).toHaveBeenLastCalledWith(
       { cmd: 'finance.withdrawal.approve' },
@@ -132,7 +142,7 @@ describe('BE-23: pul yechish endpointlari finance-service ga', () => {
     const notification = { emit: jest.fn(() => of(undefined)) };
     const c = new AdminWithdrawalsController(
       finance as never,
-      {} as never,
+      { send: jest.fn(() => of({ id: '1' })) } as never,
       notification as never,
     );
     await expect(c.paid('5', '7')).resolves.toEqual(dto);

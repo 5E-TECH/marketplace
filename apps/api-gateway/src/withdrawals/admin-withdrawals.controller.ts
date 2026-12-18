@@ -41,10 +41,13 @@ import {
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { currentFullName, recheckOnNameChange } from './name-recheck';
+import { writeAudit } from '../admin/audit-write';
 
 /**
  * Moliya: pul yechish so‘rovlari (BE-23; MOL-5, FE-20). Tasdiq, rad va «To‘landi» — moliya xodimi (T01:170);
  * FINANCE va SUPERADMIN (BE-05). Ro‘yxatni ADMIN ham ko‘radi (eski payout kabi).
+ * BE-27 (ADM-6, QA 2026-12-16): tasdiq, rad, «To‘landi» va qo‘lda natija markaziy audit jurnalida
+ * (`entityType=WithdrawalRequest`) — kim, qachon, eski va yangi holat; kutib yoziladi (`writeAudit`).
  */
 @ApiTags('admin-finance')
 @ApiBearerAuth()
@@ -90,15 +93,17 @@ export class AdminWithdrawalsController {
   async approve(
     @Param('id', ParseLeadIdPipe) id: string,
     @CurrentUser('sub') approverId: string,
+    @Ip() ip?: string,
   ): Promise<WithdrawalDto> {
     // pul shundan keyin o‘tkaziladi — maqom tasdiqlangan ism bilan hali mos ekani shu yerda tekshiriladi (BE-25 5-tur)
-    const { affiliateId } = await sendRpc<WithdrawalDto>(
+    const before = await sendRpc<WithdrawalDto>(
       this.finance,
       { cmd: FINANCE_WITHDRAWAL_RPC.GET },
       { id },
     );
+    const { affiliateId } = before;
     const fullName = await currentFullName(this.identity, affiliateId);
-    return recheckOnNameChange(
+    const result = await recheckOnNameChange(
       { finance: this.finance, identity: this.identity },
       { affiliateId, fullName, actorId: approverId },
       () =>
@@ -108,6 +113,12 @@ export class AdminWithdrawalsController {
           { id, approverId, currentFullName: fullName },
         ),
     );
+    // har tasdiq yoziladi: 5 mln dan katta so‘rovda birinchi tasdiqdan keyin holat o‘zgarmaydi, tasdiqlar soni oshadi
+    await this.audit(approverId, 'withdrawal.approve', id, ip, before, result, {
+      approvals: result.approvals?.length ?? null,
+      requiredApprovals: result.requiredApprovals ?? null,
+    });
+    return result;
   }
 
   @Post('withdrawals/:id/reject')
@@ -119,16 +130,26 @@ export class AdminWithdrawalsController {
   @ApiConflictResponse({
     description: 'INVALID_STATE: to‘langan yoki rad etilgan',
   })
-  reject(
+  async reject(
     @Param('id', ParseLeadIdPipe) id: string,
     @CurrentUser('sub') rejectedBy: string,
     @Body() dto: RejectWithdrawalDto,
+    @Ip() ip?: string,
   ): Promise<WithdrawalDto> {
-    return sendRpc(
+    const before = await sendRpc<WithdrawalDto>(
+      this.finance,
+      { cmd: FINANCE_WITHDRAWAL_RPC.GET },
+      { id },
+    );
+    const result = await sendRpc<WithdrawalDto>(
       this.finance,
       { cmd: FINANCE_WITHDRAWAL_RPC.REJECT },
       { id, rejectedBy, reason: dto.reason },
     );
+    await this.audit(rejectedBy, 'withdrawal.reject', id, ip, before, result, {
+      reason: dto.reason,
+    });
+    return result;
   }
 
   @Post('withdrawals/:id/paid')
@@ -148,12 +169,25 @@ export class AdminWithdrawalsController {
   async paid(
     @Param('id', ParseLeadIdPipe) id: string,
     @CurrentUser('sub') paidBy: string,
+    @Ip() ip?: string,
   ): Promise<WithdrawalDto> {
+    const before = await sendRpc<WithdrawalDto>(
+      this.finance,
+      { cmd: FINANCE_WITHDRAWAL_RPC.GET },
+      { id },
+    );
     const result = await sendRpc<WithdrawalDto>(
       this.finance,
       { cmd: FINANCE_WITHDRAWAL_RPC.PAID },
       { id, paidBy },
     );
+    // takror bosish — o‘sha natija, holat o‘zgarmagan: auditga ikkinchi marta yozilmaydi
+    if (before.status !== result.status)
+      await this.audit(paidBy, 'withdrawal.paid', id, ip, before, result, {
+        taxAmount: result.taxAmount,
+        netAmount: result.netAmount,
+        payoutMode: result.payoutMode ?? null,
+      });
     // BE-24 (TC4): sotuvchiga «Pul o‘tkazildi» — takror bosilsa ham bitta SMS (notification `dedupeKey`)
     if (this.notification)
       this.notification
@@ -197,21 +231,14 @@ export class AdminWithdrawalsController {
       { cmd: FINANCE_WITHDRAWAL_RPC.PAYOUT_RESULT },
       { id, result: dto.result, note: dto.note, actorId },
     );
-    void sendRpc(
-      this.identity,
-      { cmd: 'identity.audit.log' },
-      {
-        actorId,
-        action: 'withdrawal.payout.resolve',
-        entityType: 'WithdrawalRequest',
-        entityId: id,
-        meta: { result: dto.result, note: dto.note, ip: ip || null },
-      },
-    ).catch((error: Error) =>
-      this.logger.warn(
-        `Audit yozilmadi (withdrawal.payout.resolve ${id}): ${error?.message}`,
-      ),
-    );
+    await writeAudit(this.identity, {
+      actorId,
+      action: 'withdrawal.payout.resolve',
+      entityType: 'WithdrawalRequest',
+      entityId: id,
+      meta: { result: dto.result, note: dto.note },
+      ip,
+    });
     return result;
   }
 
@@ -248,19 +275,40 @@ export class AdminWithdrawalsController {
           { affiliateId, selfEmployed: dto.selfEmployed, updatedBy, fullName },
         ),
     );
-    void sendRpc(
-      this.identity,
-      { cmd: 'identity.audit.log' },
-      {
-        actorId: updatedBy,
-        action: 'self-employed.manual',
-        entityType: 'User',
-        entityId: affiliateId,
-        meta: { affiliateId, selfEmployed: dto.selfEmployed, ip: ip ?? null },
-      },
-    ).catch((error: Error) =>
-      this.logger.warn(`Qo‘lda belgi auditga yozilmadi: ${error.message}`),
-    );
+    await writeAudit(this.identity, {
+      actorId: updatedBy,
+      action: 'self-employed.manual',
+      entityType: 'User',
+      entityId: affiliateId,
+      meta: { affiliateId, selfEmployed: dto.selfEmployed },
+      ip,
+    });
     return result;
+  }
+
+  /** Pul yechish amali auditi: sotuvchi, summa, eski va yangi holat (`before`/`after`) va amalga xos maydonlar. */
+  private audit(
+    actorId: string,
+    action: string,
+    id: string,
+    ip: string | undefined,
+    before: WithdrawalDto,
+    after: WithdrawalDto,
+    extra: Record<string, unknown>,
+  ): Promise<boolean> {
+    return writeAudit(this.identity, {
+      actorId,
+      action,
+      entityType: 'WithdrawalRequest',
+      entityId: id,
+      meta: {
+        affiliateId: after.affiliateId ?? before.affiliateId ?? null,
+        amount: after.amount ?? before.amount ?? null,
+        before: before.status ?? null,
+        after: after.status ?? null,
+        ...extra,
+      },
+      ip,
+    });
   }
 }
