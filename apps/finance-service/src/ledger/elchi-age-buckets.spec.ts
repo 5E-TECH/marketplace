@@ -1,4 +1,10 @@
-import { ELCHI_AGE_BUCKETS, ElchiAgeBucket } from '@app/common';
+import {
+  ELCHI_AGE_BUCKETS,
+  ElchiAgeBucket,
+  ElchiAgeBucketRange,
+  elchiAgeBucket,
+} from '@app/common';
+import { ageBucketSql } from './elchi-age-buckets';
 import {
   LATE_AFTER_DAYS,
   lateCandidatesSql,
@@ -54,5 +60,55 @@ describe('ELCHI_AGE_BUCKETS ↔ LATE_AFTER_DAYS', () => {
     });
     expect(ELCHI_AGE_BUCKETS[1].bucket).toBe(ElchiAgeBucket.D3_7);
     expect(ELCHI_AGE_BUCKETS[1].minDays).toBe(LATE_AFTER_DAYS + 1);
+  });
+});
+
+describe('ageBucketSql (BE-62)', () => {
+  it('late_days bo‘yicha: null — D0_2, ≤ 7 — D3_7, qolgani D8_PLUS', () => {
+    expect(ageBucketSql('x')).toBe(
+      `CASE WHEN x IS NULL THEN 'D0_2' WHEN x <= 7 THEN 'D3_7' ELSE 'D8_PLUS' END`,
+    );
+  });
+
+  /** SQL ifodasi JS da (`late_days` — taxta qoidasi: yosh > LATE_AFTER_DAYS bo‘lsa yosh, aks holda null). */
+  const bucketBySql = (age: number): string => {
+    const lateDays = age > LATE_AFTER_DAYS ? age : null;
+    const sql = ageBucketSql('d');
+    if (lateDays === null) return /IS NULL THEN '(\w+)'/.exec(sql)![1];
+    for (const m of sql.matchAll(/WHEN d <= (\d+) THEN '(\w+)'/g))
+      if (lateDays <= Number(m[1])) return m[2];
+    return /ELSE '(\w+)'/.exec(sql)![1];
+  };
+
+  it('har yoshda elchiAgeBucket bilan bir xil (−1..400)', () => {
+    for (let age = -1; age <= 400; age++)
+      expect([age, bucketBySql(age)]).toEqual([age, elchiAgeBucket(age)]);
+  });
+
+  it.each<[string, ElchiAgeBucketRange[]]>([
+    [
+      'birinchi guruh LATE_AFTER_DAYS bilan mos emas',
+      [
+        { bucket: ElchiAgeBucket.D0_2, minDays: 0, maxDays: 3 },
+        { bucket: ElchiAgeBucket.D8_PLUS, minDays: 4, maxDays: null },
+      ],
+    ],
+    [
+      'uzilgan',
+      [
+        { bucket: ElchiAgeBucket.D0_2, minDays: 0, maxDays: 2 },
+        { bucket: ElchiAgeBucket.D3_7, minDays: 4, maxDays: 7 },
+        { bucket: ElchiAgeBucket.D8_PLUS, minDays: 8, maxDays: null },
+      ],
+    ],
+    [
+      'oxirgisida yuqori chegara bor',
+      [
+        { bucket: ElchiAgeBucket.D0_2, minDays: 0, maxDays: 2 },
+        { bucket: ElchiAgeBucket.D3_7, minDays: 3, maxDays: 7 },
+      ],
+    ],
+  ])('%s — xato', (_why, buckets) => {
+    expect(() => ageBucketSql('x', buckets)).toThrow('ELCHI_AGE_BUCKETS');
   });
 });
