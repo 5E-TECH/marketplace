@@ -11,6 +11,8 @@ describe('ActivityLogService (C6.3)', () => {
       skip: jest.fn(),
       take: jest.fn(),
       getManyAndCount: jest.fn().mockResolvedValue([rows, total]),
+      getCount: jest.fn().mockResolvedValue(total),
+      getMany: jest.fn().mockResolvedValue(rows),
     };
     for (const method of [
       'where',
@@ -22,7 +24,10 @@ describe('ActivityLogService (C6.3)', () => {
     ]) {
       qb[method as keyof typeof qb] = jest.fn().mockReturnValue(qb) as never;
     }
-    const repo = { createQueryBuilder: jest.fn().mockReturnValue(qb) };
+    const repo = {
+      createQueryBuilder: jest.fn().mockReturnValue(qb),
+      metadata: { tablePath: 'identity.activity_log' },
+    };
     return { service: new ActivityLogService(repo as never), qb };
   }
 
@@ -112,5 +117,67 @@ describe('ActivityLogService (C6.3)', () => {
     expect(qb.andWhere).toHaveBeenCalledWith('log.actor_id = :actorId', {
       actorId: '9223372036854775807',
     });
+  });
+
+  describe('BE-79 eksport (TC1: ekran bilan bir filtr)', () => {
+    const filter = {
+      actorId: '7',
+      action: ' user.block ',
+      entityType: 'User',
+      entityId: '15',
+      dateFrom: '2026-09-01',
+      dateTo: '2026-09-07',
+    };
+    const until = new Date('2026-09-10T00:00:00Z');
+
+    it('soni: ro‘yxat filtri + so‘ralgan vaqtgacha', async () => {
+      const screen = setup([], 5);
+      await screen.service.list(filter);
+      const exported = setup([], 5);
+      await expect(exported.service.exportCount(filter, until)).resolves.toBe(
+        5,
+      );
+      // filtr shartlari ekrandagi bilan aynan bir xil, faqat `until` qo‘shiladi
+      expect(exported.qb.where.mock.calls).toEqual(screen.qb.where.mock.calls);
+      expect(exported.qb.andWhere.mock.calls).toEqual([
+        ...screen.qb.andWhere.mock.calls,
+        ['log.created_at <= :until', { until }],
+      ]);
+    });
+
+    it('bo‘lak: ekran tartibida, kursor — yozuvning bazadagi aniq vaqti va ID si', async () => {
+      const { service, qb } = setup([{ id: '3' }]);
+      await expect(service.exportChunk({}, until, '41', 1000)).resolves.toEqual(
+        [{ id: '3' }],
+      );
+      expect(qb.orderBy).toHaveBeenCalledWith('log.created_at', 'DESC');
+      expect(qb.addOrderBy).toHaveBeenCalledWith('log.id', 'DESC');
+      expect(qb.take).toHaveBeenCalledWith(1000);
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        '(log.created_at, log.id) < (SELECT c.created_at, c.id FROM identity.activity_log c WHERE c.id = :afterId)',
+        { afterId: '41' },
+      );
+    });
+
+    it.each([
+      [{ actorId: 'abc' }, until, null],
+      [{}, new Date('yo‘q'), null],
+      [{}, until, '1; DROP'],
+    ])(
+      'noto‘g‘ri qiymat bazaga yetib bormaydi: %j',
+      async (query, at, after) => {
+        const { service, qb } = setup();
+        await expect(
+          service.exportChunk(query, at, after, 1000),
+        ).rejects.toThrow(BadRequestException);
+        // `afterId` faqat bo‘lakda; qolgan noto‘g‘ri qiymatlarda soni ham 400
+        if (after === null)
+          await expect(service.exportCount(query, at)).rejects.toThrow(
+            BadRequestException,
+          );
+        expect(qb.getMany).not.toHaveBeenCalled();
+        expect(qb.getCount).not.toHaveBeenCalled();
+      },
+    );
   });
 });

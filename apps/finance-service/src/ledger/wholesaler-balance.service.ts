@@ -13,17 +13,17 @@ import {
 
 /**
  * Optovikka yozilgan bazaviy qator (`WHOLESALER_BASE`, faqat yetkazildi jurnalida — split): asl qator (teskari ko‘zgu
- * qatori emas), mahsulot va dona bilan. Hisob — optovikniki (`$1`).
+ * qatori emas), mahsulot va dona bilan. Hisob — optovikniki (`$1`). BE-79: sotuv eksporti ham shu filtrdan.
  */
-const BASE_FROM = `finance.ledger_entry e
+export const BASE_FROM = `finance.ledger_entry e
          JOIN finance.account a ON a.id = e.account_id`;
-const BASE_WHERE = `a.type = 'WHOLESALER' AND a.owner_id = $1
+export const BASE_WHERE = `a.type = 'WHOLESALER' AND a.owner_id = $1
           AND e.line_kind = 'WHOLESALER_BASE' AND e.reverses_entry_id IS NULL
           AND e.product_id IS NOT NULL AND e.quantity IS NOT NULL`;
 /** Hali turgan (teskari yozilmagan) qator: ushlab turilgan yoki to‘lanadigan/to‘langan. */
 const LIVE = `e.state IN ('HOLD', 'AVAILABLE')`;
 /** Toshkent kunlari [$3, $4] — ikkalasi ham kiradi. */
-const TASHKENT_PERIOD = (col: string) =>
+export const TASHKENT_PERIOD = (col: string) =>
   `${col} >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
           AND ${col} < ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'`;
 

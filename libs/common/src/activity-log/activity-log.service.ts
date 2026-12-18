@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder } from 'typeorm';
 import { ActivityLog } from './activity-log.entity';
 
 export interface ActivityLogInput {
@@ -11,7 +11,8 @@ export interface ActivityLogInput {
   meta?: unknown;
 }
 
-export interface ActivityLogQuery {
+/** Audit filtri: ekran (`list`) va eksport (BE-79) bir xil filtr bilan ishlaydi. */
+export interface ActivityLogFilter {
   actorId?: string;
   action?: string;
   /** BE-27: ob’ekt turi va ID si bo‘yicha (masalan, «shu mahsulot auditi» — FE-12). */
@@ -19,9 +20,20 @@ export interface ActivityLogQuery {
   entityId?: string;
   dateFrom?: string;
   dateTo?: string;
+}
+
+export interface ActivityLogQuery extends ActivityLogFilter {
   page?: number;
   limit?: number;
 }
+
+const BIGINT_ID = /^[1-9]\d{0,18}$/;
+const BIGINT_MAX = BigInt('9223372036854775807');
+const isBigintId = (value: unknown): boolean => {
+  const text =
+    typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  return BIGINT_ID.test(text) && BigInt(text) <= BIGINT_MAX;
+};
 
 @Injectable()
 export class ActivityLogService {
@@ -45,11 +57,67 @@ export class ActivityLogService {
     ) {
       throw new BadRequestException('Sahifalash qiymatlari noto‘g‘ri');
     }
-    if (
-      query?.actorId !== undefined &&
-      (!/^[1-9]\d{0,18}$/.test(query.actorId) ||
-        BigInt(query.actorId) > BigInt('9223372036854775807'))
-    ) {
+    const qb = this.filtered(query);
+    qb.orderBy('log.created_at', 'DESC')
+      .addOrderBy('log.id', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+    const [items, total] = await qb.getManyAndCount();
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
+  /**
+   * BE-79 (TC1): eksportga tushadigan yozuvlar soni — ekran (`list`) filtri bilan, eksport so‘ralgan vaqtgacha
+   * (`until`) yozilganlar. Shu vaqtgacha ekrandagi `total` bilan bir xil.
+   */
+  async exportCount(query: ActivityLogFilter, until: Date): Promise<number> {
+    return this.untilFiltered(query, until).getCount();
+  }
+
+  /**
+   * BE-79: eksport bo‘lagi — ekran tartibida (yangisi tepada: vaqt, keyin ID). Keyingi bo‘lak `afterId` yozuvidan
+   * keyin boshlanadi (kursor — shu yozuvning bazadagi aniq vaqti, mikrosekundlari bilan).
+   */
+  async exportChunk(
+    query: ActivityLogFilter,
+    until: Date,
+    afterId: string | null,
+    size: number,
+  ): Promise<ActivityLog[]> {
+    if (afterId !== null && !isBigintId(afterId))
+      throw new BadRequestException('afterId musbat bigint bo‘lishi kerak');
+    const qb = this.untilFiltered(query, until)
+      .orderBy('log.created_at', 'DESC')
+      .addOrderBy('log.id', 'DESC')
+      .take(size);
+    if (afterId)
+      qb.andWhere(
+        `(log.created_at, log.id) < (SELECT c.created_at, c.id FROM ${this.repo.metadata.tablePath} c WHERE c.id = :afterId)`,
+        { afterId },
+      );
+    return qb.getMany();
+  }
+
+  private untilFiltered(
+    query: ActivityLogFilter,
+    until: Date,
+  ): SelectQueryBuilder<ActivityLog> {
+    if (!(until instanceof Date) || !Number.isFinite(until.getTime()))
+      throw new BadRequestException('until vaqti noto‘g‘ri');
+    return this.filtered(query).andWhere('log.created_at <= :until', {
+      until,
+    });
+  }
+
+  /** Ekran va eksport filtri (BE-79 TC1: ikkalasi shu bitta joydan). Noto‘g‘ri qiymat bazaga yetib bormaydi. */
+  private filtered(query: ActivityLogFilter): SelectQueryBuilder<ActivityLog> {
+    if (query?.actorId !== undefined && !isBigintId(query.actorId)) {
       throw new BadRequestException('actorId musbat bigint bo‘lishi kerak');
     }
     const dateFrom = query?.dateFrom ? new Date(query.dateFrom) : undefined;
@@ -98,18 +166,6 @@ export class ActivityLogService {
         dateTo,
       });
     }
-
-    qb.orderBy('log.created_at', 'DESC')
-      .addOrderBy('log.id', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
-    const [items, total] = await qb.getManyAndCount();
-    return {
-      items,
-      total,
-      page,
-      limit,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
-    };
+    return qb;
   }
 }

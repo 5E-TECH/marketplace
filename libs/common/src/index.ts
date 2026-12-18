@@ -169,6 +169,8 @@ export * from './dto/wholesaler-return.dto';
 export * from './text/plain-text';
 // BE-25 (FE-23 §7): optovik mahsulot kartasi — sotuv (davr)
 export * from './dto/wholesaler-sales.dto';
+// BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
+export * from './dto/report-export.dto';
 // BE-25 (FE-23 §7): optovik mahsulot kartasi — qaytganlar
 export * from './dto/wholesaler-product-returns.dto';
 // BE-09: narx kalkulyatori (sof hisob)
