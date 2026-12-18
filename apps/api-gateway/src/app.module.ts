@@ -99,6 +99,10 @@ import { WarehouseWholesalerReturnsController } from './warehouse/warehouse-whol
 import { AdminLotReturnRequestsController } from './admin/admin-lot-return-requests.controller';
 import { AdminLeadsController } from './leads/admin-leads.controller';
 import { AdminFraudController } from './leads/admin-fraud.controller';
+// BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati, sotuvchi reklama qoidalari, qora ro‘yxat
+import { AdminModerationRulesController } from './admin/admin-moderation-rules.controller';
+import { AffiliateAdRulesController } from './affiliate-account/affiliate-ad-rules.controller';
+import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
@@ -278,6 +282,10 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminOfferContentController,
     SupervisorLeadsController,
     AdminFraudController,
+    // BE-64
+    AdminModerationRulesController,
+    AffiliateAdRulesController,
+    AdminBlacklistController,
   ],
   providers: [
     AppService,
