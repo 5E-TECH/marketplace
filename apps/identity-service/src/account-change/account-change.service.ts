@@ -4,12 +4,10 @@ import {
   HttpStatus,
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClientProxy } from '@nestjs/microservices';
-import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import {
   ACCOUNT_OTP_PURPOSE,
@@ -22,6 +20,7 @@ import {
   AccountPhoneChangedEvent,
   BANK_CHANGE_AFTER_PHONE_COOLDOWN_HOURS,
   BusinessException,
+  emitWithin,
   ErrorCode,
   isLeadBigintId,
   OTP_TTL_SECONDS,
@@ -31,6 +30,8 @@ import {
   PhoneChangeConfirmResult,
   phoneChangeOtpPurpose,
   PhoneChangeRequestInput,
+  publishOutboxEventSoon,
+  recordOutboxEvent,
   returningRows,
   RmqClient,
   Role,
@@ -39,14 +40,17 @@ import {
 } from '@app/common';
 import { OtpCheck, OtpGuardService } from '../affiliate-auth/otp-guard.service';
 import {
+  IDENTITY_OUTBOX,
+  recordVerificationCode,
+  sendVerificationCodeNow,
+} from '../verification-code-outbox';
+import {
   isAllowedOperatorPhone,
   LOGIN_PHONE_PATTERN,
   PHONE_OPERATOR_INVALID_MESSAGE,
 } from '../affiliate-auth/phone-operator';
 
-/** identity → notification: SMS kod (BE-06 bilan bir xil hodisa; matn `purpose` bo‘yicha). */
-const VERIFICATION_CODE_EVENT = 'auth.verification-code.requested';
-/** Best-effort xabar: navbat javob bermasa tasdiq shuncha kutadi, keyin ogohlantirish bilan davom etadi. */
+/** Darhol yuborish: navbat javob bermasa tasdiq shuncha kutadi, keyin hodisa outboxda qoladi (relay yuboradi). */
 const EMIT_TIMEOUT_MS = 3_000;
 const USERS_PHONE_UNIQUE = 'uq_identity_users_phone';
 
@@ -104,7 +108,7 @@ interface LockedUser {
 
 type ConfirmOutcome =
   | { kind: 'code'; check: OtpCheck }
-  | { kind: 'changed'; result: PhoneChangeConfirmResult; changedAt: Date };
+  | { kind: 'changed'; result: PhoneChangeConfirmResult; outboxId: string };
 
 /**
  * BE-25 13-tur (FE-23 §10): optovik kirish raqamini almashtiradi. Kod YANGI raqamga (bitta qadam — frontendda bitta
@@ -124,8 +128,6 @@ type ConfirmOutcome =
  */
 @Injectable()
 export class AccountChangeService {
-  private readonly logger = new Logger(AccountChangeService.name);
-
   constructor(
     private readonly dataSource: DataSource,
     private readonly otp: OtpGuardService,
@@ -160,15 +162,23 @@ export class AccountChangeService {
         user.phone,
         bankChangeOtpPurpose(userId),
       );
-      return { phone: user.phone, code, expiresAt };
+      // BE-68: SMS hodisasi kod bilan bitta tranzaksiyada outboxga — matn `BANK_CHANGE` bo‘yicha
+      const outboxId = await recordVerificationCode(m, this.otp, {
+        phone: user.phone,
+        code,
+        purpose,
+        expiresAt,
+      });
+      return { phone: user.phone, expiresAt, outboxId };
     });
     await this.otp.cleanup(this.dataSource);
-    // BE-06 kabi: kod bazaga yozilgach SMS (notification-service) — matn `BANK_CHANGE` bo‘yicha
-    this.notifications.emit(VERIFICATION_CODE_EVENT, {
-      phone: issued.phone,
-      code: issued.code,
-      purpose,
-    });
+    // BE-06 kabi: kod bazaga yozilgach SMS (notification-service) — commitdan keyin darhol
+    await sendVerificationCodeNow(
+      this.dataSource,
+      this.otp,
+      this.notifications,
+      issued.outboxId,
+    );
     return {
       sentTo: issued.phone,
       expiresAt: issued.expiresAt.toISOString(),
@@ -264,15 +274,22 @@ export class AccountChangeService {
          RETURNING id::text AS id`,
         [userId, phone, PhoneChangeStatus.AWAITING_CODE, OTP_TTL_SECONDS],
       )) as Array<{ id: string }>;
-      return { requestId: request.id, code, expiresAt };
+      // BE-68: SMS hodisasi (YANGI raqamga) kod bilan bitta tranzaksiyada outboxga; maqsad — SMS matni uchun
+      const outboxId = await recordVerificationCode(m, this.otp, {
+        phone,
+        code,
+        purpose: ACCOUNT_OTP_PURPOSE.PHONE_CHANGE,
+        expiresAt,
+      });
+      return { requestId: request.id, expiresAt, outboxId };
     });
     await this.otp.cleanup(this.dataSource);
-    // BE-06 kabi: kod bazaga yozilgach SMS (notification-service); maqsad — SMS matni uchun
-    this.notifications.emit(VERIFICATION_CODE_EVENT, {
-      phone,
-      code: issued.code,
-      purpose: ACCOUNT_OTP_PURPOSE.PHONE_CHANGE,
-    });
+    await sendVerificationCodeNow(
+      this.dataSource,
+      this.otp,
+      this.notifications,
+      issued.outboxId,
+    );
     return {
       requestId: issued.requestId,
       sentTo: phone,
@@ -355,10 +372,24 @@ export class AccountChangeService {
             WHERE user_id = $1 AND revoked_at IS NULL`,
           [userId],
         );
+        // BE-68: eski raqamga ogohlantirish — raqam almashishi bilan bitta tranzaksiyada outboxga
+        const { id: outboxId } = await recordOutboxEvent(m, IDENTITY_OUTBOX, {
+          aggregateType: 'phone_change_request',
+          aggregateId: request.id,
+          eventType: ACCOUNT_PHONE_CHANGED_EVENT,
+          payload: {
+            eventId: `phone-change:${request.id}`,
+            requestId: request.id,
+            userId,
+            oldPhone: user.phone,
+            newPhoneTail: request.newPhone.slice(-2),
+            changedAt: new Date(confirmed.confirmedAt).toISOString(),
+          } satisfies AccountPhoneChangedEvent,
+        });
         return {
           kind: 'changed',
           result: { phone: request.newPhone, previousPhone: user.phone },
-          changedAt: new Date(confirmed.confirmedAt),
+          outboxId,
         };
       });
     } catch (error) {
@@ -378,13 +409,14 @@ export class AccountChangeService {
       // `ok` bu yerga kelmaydi; tur uchun
       throw codeExpired();
     }
-    await this.emit(ACCOUNT_PHONE_CHANGED_EVENT, {
-      requestId,
-      userId,
-      oldPhone: outcome.result.previousPhone,
-      newPhoneTail: outcome.result.phone.slice(-2),
-      changedAt: outcome.changedAt.toISOString(),
-    } satisfies AccountPhoneChangedEvent);
+    // commitdan keyin darhol; navbat javob bermasa — log, relay keyin yuboradi (raqam baribir almashgan)
+    await publishOutboxEventSoon(
+      this.dataSource,
+      IDENTITY_OUTBOX,
+      outcome.outboxId,
+      (e) =>
+        emitWithin(this.notifications, e.eventType, e.payload, EMIT_TIMEOUT_MS),
+    );
     return outcome.result;
   }
 
@@ -450,22 +482,6 @@ export class AccountChangeService {
     if (!LOGIN_PHONE_PATTERN.test(user.phone ?? ''))
       throw new ForbiddenException(ACCOUNT_INACTIVE_MESSAGE);
     return user;
-  }
-
-  /** Best-effort: navbat javob bermasa — ogohlantirish logi, tasdiq buzilmaydi (raqam allaqachon almashgan). */
-  private async emit(pattern: string, payload: unknown): Promise<void> {
-    try {
-      await firstValueFrom(
-        this.notifications
-          .emit(pattern, payload)
-          .pipe(timeout(EMIT_TIMEOUT_MS)),
-        { defaultValue: undefined },
-      );
-    } catch (error) {
-      this.logger.warn(
-        `${pattern} hodisasi yuborilmadi: ${(error as Error)?.message}`,
-      );
-    }
   }
 }
 

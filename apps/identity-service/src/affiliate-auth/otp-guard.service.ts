@@ -4,6 +4,8 @@ import { createHmac, randomInt, randomUUID } from 'crypto';
 import { EntityManager } from 'typeorm';
 import {
   BusinessException,
+  decryptSecret,
+  encryptSecret,
   ErrorCode,
   OTP_BLOCK_SECONDS,
   OTP_MAX_FAILED,
@@ -27,10 +29,26 @@ export class OtpGuardService {
   constructor(private readonly config: ConfigService) {}
 
   hash(code: string): string {
-    const secret =
+    return createHmac('sha256', this.secret()).update(code).digest('hex');
+  }
+
+  /**
+   * BE-68: SMS kod hodisasi outboxda shifrlangan (AES-256-GCM, kalit — shu sirdan alohida yorliq bilan): bazani
+   * o‘qigan odam kodni ko‘rmasin (yuqoridagi HMAC qoidasi kabi). Ochish — faqat identity relayida, yuborishda.
+   */
+  sealCode(code: string): string {
+    return encryptSecret(code, `${this.secret()}:outbox`);
+  }
+
+  openCode(cipher: string): string {
+    return decryptSecret(cipher, `${this.secret()}:outbox`);
+  }
+
+  private secret(): string {
+    return (
       this.config.get<string>('OTP_HASH_SECRET') ??
-      `${this.config.getOrThrow<string>('JWT_SECRET')}:otp`;
-    return createHmac('sha256', secret).update(code).digest('hex');
+      `${this.config.getOrThrow<string>('JWT_SECRET')}:otp`
+    );
   }
 
   /** Yangi kod: eskisi bekor, xato hisobi saqlanadi. Blokda — 423. */

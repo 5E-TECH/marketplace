@@ -3,11 +3,13 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClientsModule } from '@nestjs/microservices';
+import { ScheduleModule } from '@nestjs/schedule';
 import {
   ActivityLogService,
   CommonAuthModule,
   CommonConfigModule,
   ensureSchema,
+  OutboxService,
   shouldRunMigrations,
   RmqClient,
   RmqQueue,
@@ -40,12 +42,16 @@ import { OperatorTeamService } from './operator-team/operator-team.service';
 import { OperatorTeamQueryService } from './operator-team/operator-team-query.service';
 import { AffiliateAdminListController } from './affiliate-admin/affiliate-admin-list.controller';
 import { AffiliateAdminListService } from './affiliate-admin/affiliate-admin-list.service';
+// BE-68: SMS kod hodisasi outbox orqali
+import { IdentityOutboxRelayService } from './identity-outbox-relay.service';
 
 const entities = IDENTITY_DB.entities;
 
 @Module({
   imports: [
     CommonConfigModule, // .env + Joi
+    // BE-68: outbox relayi (@Cron)
+    ScheduleModule.forRoot(),
     ServiceHealthModule.register('identity-service'),
     CommonAuthModule, // JwtService (JWT_SECRET)
     ClientsModule.registerAsync([
@@ -101,6 +107,9 @@ const entities = IDENTITY_DB.entities;
     OperatorTeamService,
     OperatorTeamQueryService,
     AffiliateAdminListService,
+    // BE-68
+    OutboxService,
+    IdentityOutboxRelayService,
   ],
 })
 export class IdentityModule {}
