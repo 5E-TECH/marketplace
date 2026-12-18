@@ -1605,6 +1605,14 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
       expect(events.map((e) => e.eventType)).toEqual([
         LEAD_EVENTS.CALLBACK_REMINDER,
       ]);
+      // BE-66: CallbackReminderEvent — notification-service operatorga panel xabari yozadi
+      const { nextAttemptAt } = await reload(l.id);
+      expect(events[0].payload).toEqual({
+        eventId: expect.any(String),
+        leadId: l.id,
+        operatorId: '41',
+        callbackAt: nextAttemptAt!.toISOString(),
+      });
     });
 
     it('mijoz aytgan qayta qo‘ng‘iroq 3 kun o‘tsa ham yopilmaydi; avtomatik urinish yopiladi', async () => {
