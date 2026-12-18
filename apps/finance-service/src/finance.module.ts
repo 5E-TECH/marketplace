@@ -22,6 +22,8 @@ import { WithdrawalController } from './ledger/withdrawal.controller';
 import { WithdrawalService } from './ledger/withdrawal.service';
 import { SelfEmployedController } from './ledger/self-employed.controller';
 import { SelfEmployedService } from './ledger/self-employed.service';
+import { AffiliateBalancesController } from './ledger/affiliate-balances.controller';
+import { AffiliateBalancesService } from './ledger/affiliate-balances.service';
 import { SettlementController } from './ledger/settlement.controller';
 import { FinanceSettingsController } from './ledger/finance-settings.controller';
 import { FinanceSettingsService } from './ledger/finance-settings.service';
@@ -110,6 +112,7 @@ import { PayoutService } from './payout/payout.service';
     LedgerController,
     WithdrawalController,
     SelfEmployedController,
+    AffiliateBalancesController,
     SettlementController,
     ReconciliationController,
     SettlementResponseController,
@@ -125,6 +128,7 @@ import { PayoutService } from './payout/payout.service';
     CodDailyCheckService,
     WithdrawalService,
     SelfEmployedService,
+    AffiliateBalancesService,
     SettlementService,
     WholesalerBalanceService,
     PlatformMetricsService,
