@@ -7,7 +7,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { Role } from '../enums';
 import { SupervisorTeamRefDto } from './operator-team.dto';
@@ -194,9 +194,9 @@ export class AdminUserDto extends AuthUserDto {
 
 /**
  * BE-25 (QA 2026-11-23, 2-tur): `GET /auth/me` va `PATCH /auth/profile` — identity `sanitize(user)` (parol xeshisiz
- * foydalanuvchi qatori; maydonlar admin kartasi bilan bir xil).
+ * foydalanuvchi qatori; maydonlar admin kartasi bilan bir xil). `team` (BE-55) faqat admin ro‘yxati va kartasida.
  */
-export class CurrentUserDto extends AdminUserDto {}
+export class CurrentUserDto extends OmitType(AdminUserDto, ['team'] as const) {}
 
 export class AuthTokensDto {
   @ApiProperty({ type: AuthUserDto })
