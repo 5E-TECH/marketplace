@@ -43,7 +43,6 @@ describe('BE-27: sozlama va pul amallari auditi — HTTP (izoh majburiy, kim/qac
     '6': 'Moliya Dilnoza',
     '8': 'Admin Nodira',
   };
-  const IP = '203.0.113.7';
 
   let audit: AuditRow[];
   let auditFailures: number;
