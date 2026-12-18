@@ -80,7 +80,9 @@ export class OperatorTeamQueryService {
     );
     if (!row) return { team: null, operators: [] };
     const team = (await teamRefs(this.dataSource, [row.id])).get(row.id);
-    if (!team) return { team: null, operators: [] };
+    // bog‘lanish bor, lekin u endi faol nazoratchi emas — hech kimni ko‘rsatmaymiz (AC3, yopiq holatda)
+    if (team?.supervisorId !== String(supervisorId))
+      return { team: null, operators: [] };
     return { team, operators: await this.operators(team.id) };
   }
 

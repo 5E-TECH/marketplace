@@ -489,4 +489,19 @@ describeWithPostgres('BE-55 operatorlar jamoasi (PostgreSQL)', () => {
     ]);
     expect(await counts()).toEqual(before);
   });
+
+  it('OF_SUPERVISOR: bog‘lanish faol nazoratchiniki bo‘lmasa — jamoa ko‘rsatilmaydi (yopiq)', async () => {
+    const [{ id }] = await ds.query(
+      `INSERT INTO identity.operator_team (supervisor_id) VALUES ($1) RETURNING id::text AS id`,
+      [ids['Admin']],
+    );
+    await ds.query(`UPDATE identity.users SET team_id = $1 WHERE id = $2`, [
+      id,
+      ids['Operator Zafar'],
+    ]);
+    expect(await rpc.ofSupervisor({ supervisorId: ids['Admin'] })).toEqual({
+      team: null,
+      operators: [],
+    });
+  });
 });
