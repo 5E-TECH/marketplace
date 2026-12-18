@@ -164,7 +164,12 @@ async function main() {
     },
   });
   const productId = String(product.id);
-  await api('POST', `/admin/products/${productId}/approve`, { token });
+  // BE-64: tasdiq faqat tekshiruv ro‘yxati bilan — sinov mahsuloti uchun hamma faol band belgilanadi.
+  const checklist = await api('GET', '/admin/moderation/checklist', { token });
+  await api('POST', `/admin/products/${productId}/approve`, {
+    token,
+    body: { checklist: (checklist?.items ?? []).map((item) => item.id) },
+  });
   const pricing = await api('GET', `/admin/products/${productId}/pricing`, {
     token,
   });
