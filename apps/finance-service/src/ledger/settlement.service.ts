@@ -22,7 +22,7 @@ import {
   RmqClient,
   sendRpc,
   SettlementSettingsDto,
-  UpdateSettlementSettingsDto,
+  SettlementSettingsValues,
   WholesalerPaymentDetails,
   returningRows,
   runAsLeader,
@@ -307,7 +307,7 @@ export class SettlementService {
 
   /** Superadmin kiritadi; har o‘zgarish tarixda (kim, qachon). Berilmagan maydon o‘zgarmaydi. */
   async updateSettings(input: {
-    dto: UpdateSettlementSettingsDto;
+    dto: SettlementSettingsValues;
     changedBy: string;
   }): Promise<SettlementSettingsDto> {
     const dto = input?.dto ?? {};

@@ -1,11 +1,11 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
-  ElchiTariffDto,
+  ElchiTariffValues,
   LEAD_CATALOG_RPC,
   MarketCheckDto,
   PriceDecisionDto,
-  PricePolicyDto,
+  PricePolicyValues,
   PricingQueryDto,
   RpcHttpExceptionFilter,
 } from '@app/common';
@@ -65,7 +65,7 @@ export class PricingController {
     data: {
       scope: PricePolicyScope;
       scopeId?: string | null;
-      dto: PricePolicyDto;
+      dto: PricePolicyValues;
       actorId: string;
     },
   ) {
@@ -83,7 +83,7 @@ export class PricingController {
   }
 
   @MessagePattern({ cmd: 'catalog.pricing.tariff-add' })
-  addTariff(@Payload() data: { dto: ElchiTariffDto; actorId: string }) {
+  addTariff(@Payload() data: { dto: ElchiTariffValues; actorId: string }) {
     return this.pricing.addTariff(data.dto, String(data.actorId));
   }
 

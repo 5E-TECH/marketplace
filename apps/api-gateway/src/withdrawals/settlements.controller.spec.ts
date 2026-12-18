@@ -5,7 +5,10 @@ import { AdminSettlementsController } from './admin-settlements.controller';
 describe('BE-33: optovik aktlari endpointlari finance-service ga', () => {
   it('yo‘naltirish; «To‘landi» xodimi tokendan; «To‘landi» va qo‘lda ishga tushirish — FINANCE va SUPERADMIN', async () => {
     const send = jest.fn(() => of({ ok: true }));
-    const c = new AdminSettlementsController({ send } as never);
+    const c = new AdminSettlementsController(
+      { send } as never,
+      { send } as never,
+    );
     await c.list({ status: undefined, periodEnd: '2027-01-10' });
     expect(send).toHaveBeenLastCalledWith(
       { cmd: 'finance.settlement.list' },
@@ -50,6 +53,7 @@ describe('BE-33: optovik aktlari endpointlari finance-service ga', () => {
     const emit = jest.fn(() => of(undefined));
     const c = new AdminSettlementsController(
       { send: jest.fn(() => of(settlement)) } as never,
+      { send: jest.fn(() => of({ id: '1' })) } as never,
       { emit } as never,
     );
     await expect(c.paid('12', '7')).resolves.toEqual(settlement);

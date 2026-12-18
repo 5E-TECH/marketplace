@@ -9,7 +9,7 @@ import {
   WholesalerProductReturnsInput,
   WholesalerProductSalesInput,
   WholesalerSettlementQueryDto,
-  UpdateSettlementSettingsDto,
+  SettlementSettingsValues,
 } from '@app/common';
 import { SettlementService } from './settlement.service';
 import { WholesalerBalanceService } from './wholesaler-balance.service';
@@ -56,7 +56,7 @@ export class SettlementController {
   updateSettings(
     @Payload()
     input: {
-      dto: UpdateSettlementSettingsDto;
+      dto: SettlementSettingsValues;
       changedBy: string;
     },
   ) {

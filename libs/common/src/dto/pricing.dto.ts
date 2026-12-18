@@ -98,16 +98,16 @@ export class MarketCheckDto {
  * bo‘sh qoldirib bo‘lmaydi.
  */
 export class PricePolicyDto {
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: 'Superadmin so‘rovi (Shodiyor, 2026-11-22): Elchi tarifi oshdi',
-    description: 'BE-27: izoh — kim so‘radi va sabab; faqat auditga yoziladi',
+    description:
+      'BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); faqat auditga yoziladi, izohsiz — 400',
   })
-  @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(3)
   @MaxLength(500)
-  comment?: string;
+  comment: string;
 
   @ApiPropertyOptional({
     type: Number,
@@ -225,16 +225,16 @@ export class PricePolicyDto {
 
 /** `POST /admin/pricing/elchi-tariffs` — yangi Elchi tarifi (NRX-7), kuchga kirish vaqti bilan. */
 export class ElchiTariffDto {
-  @ApiPropertyOptional({
+  @ApiProperty({
     example: 'Superadmin so‘rovi (Shodiyor, 2026-11-22): Elchi tarifi oshdi',
-    description: 'BE-27: izoh — kim so‘radi va sabab; faqat auditga yoziladi',
+    description:
+      'BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); faqat auditga yoziladi, izohsiz — 400',
   })
-  @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @MinLength(3)
   @MaxLength(500)
-  comment?: string;
+  comment: string;
 
   @ApiProperty({ example: 40000 })
   @apply(...money())
@@ -263,6 +263,12 @@ export class ElchiTariffDto {
   @IsDateString()
   effectiveFrom?: string;
 }
+
+/** Katalogga ketadigan narx parametrlari — izoh (`comment`) faqat gateway auditida qoladi. */
+export type PricePolicyValues = Omit<PricePolicyDto, 'comment'>;
+
+/** Katalogga ketadigan Elchi tarifi — izohsiz (izoh faqat auditda). */
+export type ElchiTariffValues = Omit<ElchiTariffDto, 'comment'>;
 
 /** Misol: TZ 2.6 chegaralari (B = 140 000, A = 65 000, qisman) — 249 000 to‘q sariq (235 828 dan 251 183 gacha). */
 export class PriceDecisionViewDto {

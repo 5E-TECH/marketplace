@@ -16,7 +16,7 @@ import {
   DeliveryKind,
   deliveryView,
   ElchiTariff,
-  ElchiTariffDto,
+  ElchiTariffValues,
   elchiTariffFor,
   evaluatePrice,
   extraKgFor,
@@ -24,7 +24,7 @@ import {
   marketCheck,
   maxSalePriceFor,
   PriceDecisionDto,
-  PricePolicyDto,
+  PricePolicyValues,
   PriceStatus,
   pricingModes,
   PricingParams,
@@ -313,7 +313,7 @@ export class PricingService {
   async setPolicy(
     scope: PricePolicyScope,
     scopeId: string | null,
-    dto: PricePolicyDto,
+    dto: PricePolicyValues,
     actorId: string,
   ) {
     if (scope === PricePolicyScope.PRODUCT) await this.product(scopeId!);
@@ -356,7 +356,7 @@ export class PricingService {
   }
 
   /** NRX-7: yangi tarif qo‘shiladi (eskisi o‘zgarmaydi); buyurtmalar o‘z nusxasini saqlaydi (BE-18, NRX-10). */
-  async addTariff(dto: ElchiTariffDto, actorId: string) {
+  async addTariff(dto: ElchiTariffValues, actorId: string) {
     const effectiveFrom = dto.effectiveFrom
       ? new Date(dto.effectiveFrom)
       : new Date();
@@ -818,7 +818,7 @@ export class PricingService {
     row: PricePolicy,
     scope: PricePolicyScope,
     scopeId: string | null,
-    dto: PricePolicyDto,
+    dto: PricePolicyValues,
   ) {
     if (row.visibleCenter == null && row.visibleAddress == null) return;
     const ctx = await this.context();

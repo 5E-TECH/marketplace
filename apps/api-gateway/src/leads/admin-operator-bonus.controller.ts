@@ -18,6 +18,7 @@ import {
   sendRpc,
   UpdateOperatorBonusSettingsDto,
 } from '@app/common';
+import { writeAudit } from '../admin/audit-write';
 
 /**
  * BE-45 TC6 (ega qarori 2026-11-28, EQ-14): operatorga upsell bonusi summasi — superadmin sozlamasi.
@@ -45,11 +46,12 @@ export class AdminOperatorBonusController {
   @ApiOperation({
     summary: 'Upsell bonusi summasini o‘zgartirish (BE-45)',
     description:
-      'Yangi summa keyin yetkazilgan buyurtmalarga qo‘llanadi; avval yozilgan bonuslar o‘z summasi bilan qoladi. Audit: ' +
-      '`operator-bonus.settings`.',
+      'Yangi summa keyin yetkazilgan buyurtmalarga qo‘llanadi; avval yozilgan bonuslar o‘z summasi bilan qoladi. Izoh ' +
+      'majburiy (BE-27, ADM-6). Audit: `operator-bonus.settings` (`entityType=OperatorBonusSetting`) — eski va yangi ' +
+      'summa, izoh.',
   })
   @ApiOkResponse({ type: OperatorBonusSettingsDto })
-  @ApiBadRequestResponse({ description: 'Summa noto‘g‘ri' })
+  @ApiBadRequestResponse({ description: 'Summa noto‘g‘ri yoki izoh yo‘q' })
   async update(
     @CurrentUser() actor: JwtUser,
     @Body() dto: UpdateOperatorBonusSettingsDto,
@@ -65,21 +67,19 @@ export class AdminOperatorBonusController {
       { cmd: OPERATOR_BONUS_RPC.SETTINGS_SET },
       { actorId: actor.sub, upsellBonus: dto.upsellBonus },
     );
-    void sendRpc(
-      this.identity,
-      { cmd: 'identity.audit.log' },
-      {
-        actorId: actor.sub,
-        action: 'operator-bonus.settings',
-        entityType: 'OperatorBonusSetting',
-        entityId: '1',
-        meta: {
-          from: before.upsellBonus,
-          to: after.upsellBonus,
-          ip: ip ?? null,
-        },
+    // BE-27 (QA 2026-12-16): kutib yoziladi, bir marta qayta urinish va xato logi bilan
+    await writeAudit(this.identity, {
+      actorId: actor.sub,
+      action: 'operator-bonus.settings',
+      entityType: 'OperatorBonusSetting',
+      entityId: '1',
+      meta: {
+        before: before.upsellBonus,
+        after: after.upsellBonus,
+        comment: dto.comment,
       },
-    ).catch(() => undefined);
+      ip,
+    });
     return after;
   }
 }
