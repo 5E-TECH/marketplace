@@ -17,7 +17,12 @@ import {
   WholesalerReturnBoardDto,
   wholesalerReturnLineId,
   WholesalerReturnLineSource,
+  WHOLESALER_RETURN_SCAN_REPORT_MAX,
+  WholesalerReturnScanCheck,
+  wholesalerReturnScanErrorExtra,
+  wholesalerReturnScanProblemOf,
   WholesalerReturnUpcomingDto,
+  errorExtraOf,
 } from '../index';
 
 /** BE-57: optovikka topshirish akti — raqamlar, parserlar va gateway ValidationPipe (main.ts) shartnomasi. */
@@ -248,6 +253,52 @@ describe('optovikka topshirish (OT) — umumiy shartnomalar', () => {
         reason: 'x'.repeat(501),
       }),
     ).toEqual(['reason — 500 belgigacha']);
+  });
+
+  it('skan xatosi (R19): extra — oddiy qiymatlar (RPC filtri o‘tkazadi), ro‘yxatlar JSON satr; o‘qish — qaytadan ro‘yxat, buzug‘i tashlanadi', () => {
+    const problem = {
+      unknownCodes: ['XYZ1', 'ABC'],
+      mismatches: [{ code: 'SKU-1', expected: 2, scanned: 1 }],
+    };
+    const extra = wholesalerReturnScanErrorExtra(problem);
+    expect(extra).toEqual({
+      scanCheck: WholesalerReturnScanCheck.UNKNOWN_CODE,
+      unknownCodes: '["XYZ1","ABC"]',
+      mismatches: '[{"code":"SKU-1","expected":2,"scanned":1}]',
+    });
+    // RpcHttpExceptionFilter / sendRpc / AllExceptionsFilter faqat oddiy qiymatlarni o‘tkazadi — hammasi o‘tadi
+    expect(errorExtraOf(extra)).toEqual(extra);
+    expect(wholesalerReturnScanProblemOf(errorExtraOf(extra))).toEqual(problem);
+    expect(
+      wholesalerReturnScanErrorExtra({ ...problem, unknownCodes: [] })
+        .scanCheck,
+    ).toBe(WholesalerReturnScanCheck.QUANTITY_MISMATCH);
+
+    const many = wholesalerReturnScanErrorExtra({
+      unknownCodes: Array.from({ length: 80 }, (_, i) => `C${i}`),
+      mismatches: [],
+    });
+    expect(wholesalerReturnScanProblemOf(many)!.unknownCodes).toHaveLength(
+      WHOLESALER_RETURN_SCAN_REPORT_MAX,
+    );
+    for (const other of [
+      null,
+      'x',
+      {},
+      { scanCheck: 'BOSHQA', unknownCodes: '["A"]' },
+    ])
+      expect(wholesalerReturnScanProblemOf(other)).toBeNull();
+    expect(
+      wholesalerReturnScanProblemOf({
+        scanCheck: WholesalerReturnScanCheck.QUANTITY_MISMATCH,
+        unknownCodes: '{buzuq',
+        mismatches:
+          '[{"code":"A","expected":1,"scanned":-1},{"code":"B","expected":1,"scanned":2,"x":1},7]',
+      }),
+    ).toEqual({
+      unknownCodes: [],
+      mismatches: [{ code: 'B', expected: 1, scanned: 2 }],
+    });
   });
 
   it('Swagger: ichki sinflar nomli (OpenAPI da alohida sxema)', () => {

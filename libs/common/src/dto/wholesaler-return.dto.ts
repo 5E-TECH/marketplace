@@ -492,3 +492,100 @@ export interface WholesalerReturnActCancelledEvent {
   /** ISO 8601. */
   cancelledAt: string;
 }
+
+// ---------------------------------------------------------------- topshirish natijasi va skan xatosi (RPC)
+
+/**
+ * Topshirish RPC javobi (R19): akt va shu chaqiruvda holat o‘zgardimi. Takroriy chaqiruv (akt allaqachon `HANDED`) —
+ * o‘sha akt, `transitioned: false` (harakat va hodisasiz). Gateway `transitioned` ni audit uchun oladi, javobdan
+ * olib tashlaydi.
+ */
+export interface WholesalerReturnHandoverResult {
+  act: WholesalerReturnActDto;
+  transitioned: boolean;
+}
+
+/** Skan kodidagi son farqi: aktda `expected`, skanerlangan `scanned`. */
+export interface WholesalerReturnScanMismatch {
+  code: string;
+  expected: number;
+  scanned: number;
+}
+
+/** Skan tekshiruvi natijasi: aktda yo‘q kodlar va son farqlari (kiritilgan / akt tartibida). */
+export interface WholesalerReturnScanProblem {
+  unknownCodes: string[];
+  mismatches: WholesalerReturnScanMismatch[];
+}
+
+/** Skan xatosi turi (`extra.scanCheck`): aktda yo‘q kod (`WRONG_ITEM`) yoki son mos emas. */
+export enum WholesalerReturnScanCheck {
+  UNKNOWN_CODE = 'UNKNOWN_CODE',
+  QUANTITY_MISMATCH = 'QUANTITY_MISMATCH',
+}
+
+/** `extra` dagi ro‘yxatlar chegarasi (javob va audit cheksiz o‘smasin). */
+export const WHOLESALER_RETURN_SCAN_REPORT_MAX = 50;
+
+/**
+ * Skan xatosi (409) ning mashina o‘qiydigan qismi — `extra` (RPC filtri faqat oddiy qiymatlarni o‘tkazadi, shuning
+ * uchun ro‘yxatlar JSON satr): `{scanCheck, unknownCodes: '["…"]', mismatches: '[{"code","expected","scanned"}]'}`.
+ * Gateway `wholesalerReturnScanProblemOf` bilan o‘qib, `…handover-rejected` auditiga yozadi (R19).
+ */
+export function wholesalerReturnScanErrorExtra(
+  problem: WholesalerReturnScanProblem,
+): Record<string, string> {
+  return {
+    scanCheck: problem.unknownCodes.length
+      ? WholesalerReturnScanCheck.UNKNOWN_CODE
+      : WholesalerReturnScanCheck.QUANTITY_MISMATCH,
+    unknownCodes: JSON.stringify(
+      problem.unknownCodes.slice(0, WHOLESALER_RETURN_SCAN_REPORT_MAX),
+    ),
+    mismatches: JSON.stringify(
+      problem.mismatches.slice(0, WHOLESALER_RETURN_SCAN_REPORT_MAX),
+    ),
+  };
+}
+
+/** `extra` (yoki xato javobi) dan skan xatosi; boshqa xato — null. Noto‘g‘ri elementlar tashlanadi. */
+export function wholesalerReturnScanProblemOf(
+  extra: unknown,
+): WholesalerReturnScanProblem | null {
+  if (!extra || typeof extra !== 'object') return null;
+  const raw = extra as Record<string, unknown>;
+  if (
+    !Object.values(WholesalerReturnScanCheck).includes(
+      raw.scanCheck as WholesalerReturnScanCheck,
+    )
+  )
+    return null;
+  const list = (value: unknown): unknown[] => {
+    try {
+      const parsed: unknown =
+        typeof value === 'string' ? JSON.parse(value) : null;
+      return Array.isArray(parsed)
+        ? parsed.slice(0, WHOLESALER_RETURN_SCAN_REPORT_MAX)
+        : [];
+    } catch {
+      return [];
+    }
+  };
+  const count = (value: unknown) =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  return {
+    unknownCodes: list(raw.unknownCodes).filter(
+      (code): code is string => typeof code === 'string',
+    ),
+    mismatches: list(raw.mismatches)
+      .filter(
+        (item): item is WholesalerReturnScanMismatch =>
+          !!item &&
+          typeof item === 'object' &&
+          typeof (item as WholesalerReturnScanMismatch).code === 'string' &&
+          count((item as WholesalerReturnScanMismatch).expected) &&
+          count((item as WholesalerReturnScanMismatch).scanned),
+      )
+      .map(({ code, expected, scanned }) => ({ code, expected, scanned })),
+  };
+}
