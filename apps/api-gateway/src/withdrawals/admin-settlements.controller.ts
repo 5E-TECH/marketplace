@@ -7,8 +7,6 @@ import {
   HttpStatus,
   Inject,
   Ip,
-  Logger,
-  Optional,
   Param,
   Post,
   Put,
@@ -44,7 +42,6 @@ import {
   WholesalerSettlementDto,
   WholesalerSettlementPageDto,
   WholesalerSettlementQueryDto,
-  SETTLEMENT_PAID_EVENT,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { LabelDocument, labelPdf } from '../orders/label-pdf';
@@ -69,16 +66,10 @@ const SETTLEMENT_SETTING_FIELDS = [
 @ApiBearerAuth()
 @Controller('admin/finance/settlements')
 export class AdminSettlementsController {
-  private readonly logger = new Logger(AdminSettlementsController.name);
-
   constructor(
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
     // BE-27 (ADM-6): hisob-kitob sozlamalari auditi
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
-    // BE-47: optovikka «Pul o‘tkazildi» (SMS va kabinet)
-    @Optional()
-    @Inject(RmqClient.NOTIFICATION)
-    private readonly notification?: ClientProxy,
   ) {}
 
   @Get()
@@ -263,25 +254,7 @@ export class AdminSettlementsController {
       { cmd: FINANCE_SETTLEMENT_RPC.PAID },
       { id, paidBy },
     );
-    // BE-47 (TC3): optovikka «Pul o‘tkazildi» — takror bosilsa ham bitta xabar (notification `dedupeKey`). BE-24 dagi
-    // sotuvchi «pul o‘tkazildi» kabi gateway’dan, outbox’siz [taklif]: yuborilmasa — log; «To‘landi» ni qayta bosish
-    // xabarni qayta yuboradi (holat idempotent)
-    if (this.notification)
-      this.notification
-        .emit(SETTLEMENT_PAID_EVENT, {
-          settlementId: String(result.id),
-          number: result.number,
-          wholesalerId: String(result.wholesalerId),
-          amount: result.exportedTotal ?? result.totalAmount,
-          periodStart: result.periodStart,
-          periodEnd: result.periodEnd,
-        })
-        .subscribe({
-          error: (error: Error) =>
-            this.logger.warn(
-              `Optovikka «Pul o‘tkazildi» xabari yuborilmadi: ${error.message}`,
-            ),
-        });
+    // BE-47 (TC3): optovikka «Pul o‘tkazildi» — BE-68 dan finance-service «To‘landi» tranzaksiyasida outboxga yozadi
     return result;
   }
 }
