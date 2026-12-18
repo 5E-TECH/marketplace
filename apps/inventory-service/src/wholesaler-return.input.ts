@@ -1,11 +1,16 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   isLeadBigintId,
+  normaliseScanCode,
   parseWholesalerReturnActRef,
   parseWholesalerReturnLineId,
   plainText,
   WHOLESALER_RETURN_CANCEL_REASON_MAX,
   WHOLESALER_RETURN_LINES_MAX,
+  WHOLESALER_RETURN_OBJECTION_MAX,
+  WHOLESALER_RETURN_PROXY_MAX,
+  WHOLESALER_RETURN_REPRESENTATIVE_MAX,
+  WHOLESALER_RETURN_SCANS_MAX,
   wholesalerReturnLineId,
   WholesalerReturnLineSource,
 } from '@app/common';
@@ -20,6 +25,8 @@ export const fieldError = (field: string, error: string) =>
 
 export const ACT_NOT_FOUND = 'Akt topilmadi';
 const QUANTITY_MAX = 1_000_000;
+const SCAN_QUANTITY_MAX = 100_000;
+const SCAN_BARCODE_MAX = 100;
 
 /** Akt tuzishdagi qator: kanonik ID (`RCV-12`, `RR-000007`) va manba. */
 export interface RequestedLine {
@@ -161,4 +168,95 @@ export function createActInput(input: {
   for (const list of Object.values(ids))
     list.sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
   return { wholesalerId, actorId, lines, quantities, ids };
+}
+
+/** Topshirish kirishi (§3, R12): matnlar tozalangan, skanlar kod bo‘yicha yig‘ilgan. */
+export interface HandoverActInput {
+  id: string;
+  actorId: string;
+  representative: string;
+  proxyNo: string | null;
+  objection: string | null;
+  /** Normallashtirilgan skan kodi → jami dona (birinchi uchragan tartibda). */
+  scans: Map<string, number>;
+}
+
+/** Ixtiyoriy matn: tozalanadi, bo‘sh — null; matn emas yoki uzun — 400. */
+function optionalTextOf(raw: unknown, field: string, max: number) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') throw fieldError(field, `${field} — matn`);
+  const text = plainText(raw);
+  if (text.length > max)
+    throw fieldError(field, `${field} — ${max} belgigacha`);
+  return text || null;
+}
+
+/**
+ * Topshirish kirishi: vakil F.I.Sh. tozalangandan keyin 1…120 (faqat boshqaruv belgilari — bo‘sh, 400
+ * details[representative]); ishonchnoma ≤ 60 va e’tiroz ≤ 1000 (bo‘sh — null); skanlar 1…1000, kod 1…100 belgi
+ * (normallashtirilgandan keyin bo‘sh bo‘lmasin), dona 1…100 000; bir kod bir necha marta kelsa — qo‘shiladi.
+ */
+export function handoverActInput(input: {
+  id?: unknown;
+  representative?: unknown;
+  proxyNo?: unknown;
+  objection?: unknown;
+  scans?: unknown;
+  actorId?: unknown;
+}): HandoverActInput {
+  const id = actIdOf(input?.id);
+  const actorId = actorIdOf(input?.actorId);
+  const rawRepresentative = input?.representative;
+  const representative =
+    typeof rawRepresentative === 'string' ? plainText(rawRepresentative) : '';
+  if (!representative)
+    throw fieldError(
+      'representative',
+      'representative — vakil F.I.Sh. ni yozing',
+    );
+  if (representative.length > WHOLESALER_RETURN_REPRESENTATIVE_MAX)
+    throw fieldError(
+      'representative',
+      `representative — ${WHOLESALER_RETURN_REPRESENTATIVE_MAX} belgigacha`,
+    );
+  const proxyNo = optionalTextOf(
+    input?.proxyNo,
+    'proxyNo',
+    WHOLESALER_RETURN_PROXY_MAX,
+  );
+  const objection = optionalTextOf(
+    input?.objection,
+    'objection',
+    WHOLESALER_RETURN_OBJECTION_MAX,
+  );
+
+  const rawScans = input?.scans;
+  if (!Array.isArray(rawScans) || !rawScans.length)
+    throw fieldError('scans', 'scans — kamida bitta skan');
+  if (rawScans.length > WHOLESALER_RETURN_SCANS_MAX)
+    throw fieldError('scans', `scans — ${WHOLESALER_RETURN_SCANS_MAX} tagacha`);
+  const scans = new Map<string, number>();
+  for (const item of rawScans as Array<Record<string, unknown>>) {
+    const barcode = item?.barcode;
+    if (typeof barcode !== 'string' || barcode.length > SCAN_BARCODE_MAX)
+      throw fieldError(
+        'scans',
+        `scans — barcode 1…${SCAN_BARCODE_MAX} belgili matn`,
+      );
+    const code = normaliseScanCode(barcode);
+    if (!code) throw fieldError('scans', 'scans — barcode bo‘sh');
+    const quantity = item?.quantity;
+    if (
+      typeof quantity !== 'number' ||
+      !Number.isSafeInteger(quantity) ||
+      quantity < 1 ||
+      quantity > SCAN_QUANTITY_MAX
+    )
+      throw fieldError(
+        'scans',
+        `scans — dona 1 dan ${SCAN_QUANTITY_MAX} gacha butun son: ${shown(code)}`,
+      );
+    scans.set(code, (scans.get(code) ?? 0) + quantity);
+  }
+  return { id, actorId, representative, proxyNo, objection, scans };
 }
