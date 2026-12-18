@@ -1,4 +1,8 @@
-import { LeadOrderStatus, OrderStatusChangedEvent } from '@app/common';
+import {
+  LeadOrderStatus,
+  OrderStatusChangedEvent,
+  WithdrawalPaidEvent,
+} from '@app/common';
 
 /** BE-24: SMS matnlari — dizayn taxtalaridan (xabar-mijoz-tasdiqlandi, xabar-mijoz-yolda, xabar-pul). */
 
@@ -83,16 +87,8 @@ export function customerSmsText(
   }
 }
 
-export interface WithdrawalPaidEvent {
-  withdrawalId: string;
-  affiliateId: string;
-  /** So‘ralgan summa, so‘m. */
-  amount: number;
-  /** 1% soliq (BE-23), so‘m. */
-  tax: number;
-  /** Kartaga o‘tgan summa, so‘m. */
-  net: number;
-}
+/** BE-68: umumiy shakl (`libs/common`, finance outboxi `eventId` bilan yuboradi). */
+export type { WithdrawalPaidEvent };
 
 /** xabar-pul: «Pul kartangizga o‘tkazildi: …» — karta (Uzcard *2208) BE-32 dan keyin. */
 export function withdrawalPaidText(e: WithdrawalPaidEvent): string {

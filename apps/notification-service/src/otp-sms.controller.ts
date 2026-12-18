@@ -2,8 +2,11 @@ import { Controller, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventPattern, Payload } from '@nestjs/microservices';
 import { SmsAdapter } from './adapters/sms.adapter';
+import { EVENT_CONSUMERS, NotificationService } from './notification.service';
 
 export interface VerificationCodeRequestedEvent {
+  /** BE-68: identity outboxi beradi — bir hodisa ikki marta kelsa SMS bir marta. */
+  eventId?: string;
   phone: string;
   code: string;
   /** REGISTER, LOGIN (BE-06), PASSWORD_RESET, PHONE_VERIFY (eski), BANK_CHANGE va PHONE_CHANGE (BE-25 13-tur). */
@@ -15,6 +18,9 @@ export interface VerificationCodeRequestedEvent {
  * kimga bormasdi). Kod bazaga (bildirishnoma jurnaliga) yozilmaydi — to‘g‘ridan-to‘g‘ri SMS adapteriga.
  * SMS sozlanmagan bo‘lsa: prod’dan boshqa muhitda kod logga chiqadi (test stub, BE-06 TC4); prod’da — xato logi.
  * Haqiqiy provayder va matn — BE-24 (EQ-03).
+ *
+ * BE-68: hodisa identity outboxidan keladi («kamida bir marta») — `eventId` bo‘yicha bir marta (`processed_event`
+ * belgisi; kodning o‘zi bazaga yozilmaydi).
  */
 @Controller()
 export class OtpSmsController {
@@ -23,6 +29,7 @@ export class OtpSmsController {
   constructor(
     private readonly sms: SmsAdapter,
     private readonly config: ConfigService,
+    private readonly notifications?: NotificationService,
   ) {}
 
   @EventPattern('auth.verification-code.requested')
@@ -35,6 +42,14 @@ export class OtpSmsController {
       this.logger.warn('SMS kod hodisasi noto‘g‘ri — tashlandi');
       return;
     }
+    if (
+      this.notifications &&
+      !(await this.notifications.claimEvent(
+        EVENT_CONSUMERS.VERIFICATION_CODE,
+        event.eventId,
+      ))
+    )
+      return;
     if (!this.sms.isConfigured()) {
       if (this.config.get<string>('NODE_ENV') === 'production')
         this.logger.error(

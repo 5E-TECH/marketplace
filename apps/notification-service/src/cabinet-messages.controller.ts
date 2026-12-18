@@ -28,7 +28,7 @@ import {
   WholesalerChangeReviewedEvent,
 } from '@app/common';
 import { NotificationChannel } from './entities/notification-delivery.entity';
-import { NotificationService } from './notification.service';
+import { EVENT_CONSUMERS, NotificationService } from './notification.service';
 import { WholesalerContact, wholesalerContact } from './wholesaler-contact';
 
 const money = (n: number) =>
@@ -120,18 +120,24 @@ export class CabinetMessagesController {
       );
       return;
     }
-    await this.notifications.create({
-      recipient: {
-        userId: wholesaler.ownerUserId,
-        phone: wholesaler.phone,
-        channels: wholesaler.phone ? [NotificationChannel.SMS] : [],
-      },
-      type: 'wholesaler_paid',
-      title: 'Pul o‘tkazildi',
-      body: `Elchi Market: ${event.periodStart} – ${event.periodEnd} davri uchun ${money(event.amount)} so‘m o‘tkazildi (akt ${event.number}).`,
-      data: { settlementId: event.settlementId, number: event.number },
-      dedupeKey: `settlement:${event.settlementId}:PAID`,
-    });
+    // BE-68: finance outboxidan, eventId bo‘yicha bir marta; `dedupeKey` — aktga bitta
+    await this.notifications.createForEvent(
+      { consumer: EVENT_CONSUMERS.SETTLEMENT_PAID, eventId: event.eventId },
+      [
+        {
+          recipient: {
+            userId: wholesaler.ownerUserId,
+            phone: wholesaler.phone,
+            channels: wholesaler.phone ? [NotificationChannel.SMS] : [],
+          },
+          type: 'wholesaler_paid',
+          title: 'Pul o‘tkazildi',
+          body: `Elchi Market: ${event.periodStart} – ${event.periodEnd} davri uchun ${money(event.amount)} so‘m o‘tkazildi (akt ${event.number}).`,
+          data: { settlementId: event.settlementId, number: event.number },
+          dedupeKey: `settlement:${event.settlementId}:PAID`,
+        },
+      ],
+    );
   }
 
   /** TC2: postavka qabul qilindi (brak bo‘lsa soni bilan) — optovik kabineti (BE-30 gacha kabinet yo‘q bo‘lsa — yo‘q). */

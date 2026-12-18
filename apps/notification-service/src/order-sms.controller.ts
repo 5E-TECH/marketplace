@@ -15,10 +15,11 @@ import {
   RpcHttpExceptionFilter,
   sendRpc,
   WITHDRAWAL_FAILED_EVENT,
+  WITHDRAWAL_PAID_EVENT,
   WithdrawalFailedEvent,
 } from '@app/common';
 import { NotificationChannel } from './entities/notification-delivery.entity';
-import { NotificationService } from './notification.service';
+import { EVENT_CONSUMERS, NotificationService } from './notification.service';
 import { OrderSmsJournalService } from './order-sms-journal.service';
 import {
   CUSTOMER_SMS_STATUSES,
@@ -30,7 +31,7 @@ import {
   withdrawalPaidText,
 } from './order-sms';
 
-export const WITHDRAWAL_PAID_EVENT = 'finance.withdrawal.paid';
+export { WITHDRAWAL_PAID_EVENT };
 
 /**
  * BE-24 (BUY-6, TZ 6.12): mijozga buyurtma SMS lari (tasdiqlandi, yo‘lga chiqdi + trek, yetkazildi) va sotuvchiga
@@ -107,19 +108,25 @@ export class OrderSmsController {
     if (!event?.withdrawalId || !event.affiliateId) return;
     const user = await this.seller(String(event.affiliateId));
     if (!user) return;
-    // SMS va kabinet xabari (xabar-pul: «natijani SMS va kabinet xabari bilan oladi»)
-    await this.notifications.create({
-      recipient: {
-        userId: String(event.affiliateId),
-        phone: user.phone ?? null,
-        channels: [NotificationChannel.SMS],
-      },
-      type: 'withdrawal_paid',
-      title: 'Pul o‘tkazildi',
-      body: withdrawalPaidText(event),
-      data: { withdrawalId: event.withdrawalId },
-      dedupeKey: `withdrawal:${event.withdrawalId}:PAID`,
-    });
+    // SMS va kabinet xabari (xabar-pul: «natijani SMS va kabinet xabari bilan oladi»); BE-68: eventId bo‘yicha bir
+    // marta (finance outboxi «kamida bir marta» yuboradi), `dedupeKey` — so‘rovga bitta
+    await this.notifications.createForEvent(
+      { consumer: EVENT_CONSUMERS.WITHDRAWAL_PAID, eventId: event.eventId },
+      [
+        {
+          recipient: {
+            userId: String(event.affiliateId),
+            phone: user.phone ?? null,
+            channels: [NotificationChannel.SMS],
+          },
+          type: 'withdrawal_paid',
+          title: 'Pul o‘tkazildi',
+          body: withdrawalPaidText(event),
+          data: { withdrawalId: event.withdrawalId },
+          dedupeKey: `withdrawal:${event.withdrawalId}:PAID`,
+        },
+      ],
+    );
   }
 
   /** BE-32: kartaga o‘tmadi (provayder rad etdi yoki moliya «o‘tmadi» deb yopdi) — sotuvchiga SMS va kabinet. */
@@ -130,18 +137,27 @@ export class OrderSmsController {
     if (!event?.withdrawalId || !event.affiliateId) return;
     const user = await this.seller(String(event.affiliateId));
     if (!user) return;
-    await this.notifications.create({
-      recipient: {
-        userId: String(event.affiliateId),
-        phone: user.phone ?? null,
-        channels: [NotificationChannel.SMS],
+    // BE-68 (TC3): bir hodisa ikki marta kelsa ham bitta SMS — eventId (`processOnce`) va `dedupeKey`
+    await this.notifications.createForEvent(
+      {
+        consumer: EVENT_CONSUMERS.WITHDRAWAL_FAILED_SELLER,
+        eventId: event.eventId,
       },
-      type: 'withdrawal_failed',
-      title: 'Pul kartaga o‘tmadi',
-      body: withdrawalFailedText(event),
-      data: { withdrawalId: event.withdrawalId },
-      dedupeKey: `withdrawal:${event.withdrawalId}:FAILED`,
-    });
+      [
+        {
+          recipient: {
+            userId: String(event.affiliateId),
+            phone: user.phone ?? null,
+            channels: [NotificationChannel.SMS],
+          },
+          type: 'withdrawal_failed',
+          title: 'Pul kartaga o‘tmadi',
+          body: withdrawalFailedText(event),
+          data: { withdrawalId: event.withdrawalId },
+          dedupeKey: `withdrawal:${event.withdrawalId}:FAILED`,
+        },
+      ],
+    );
   }
 
   /**

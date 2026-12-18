@@ -19,7 +19,7 @@ import {
   WithdrawalFailedEvent,
   WithdrawalOverdueEvent,
 } from '@app/common';
-import { NotificationService } from './notification.service';
+import { EVENT_CONSUMERS, NotificationService } from './notification.service';
 import { NotificationTemplateService } from './notification-template.service';
 import { TemplateKey } from './notification-templates';
 import {
@@ -47,6 +47,8 @@ export class NotificationEventsController {
   async priceOrange(
     @Payload()
     event: {
+      /** BE-68: `price-decision:<qaror ID>` (catalog outboxi) — bir marta. */
+      eventId?: string;
       productId: string;
       productName: string;
       price: number;
@@ -74,13 +76,15 @@ export class NotificationEventsController {
       recommended: event.recommended,
       reason: event.reason ?? '',
     });
-    for (const user of recipients)
-      await this.notifications.create({
+    await this.notifications.createForEvent(
+      { consumer: EVENT_CONSUMERS.PRICE_ORANGE, eventId: event.eventId },
+      recipients.map((user) => ({
         recipient: { userId: user.id, email: user.email, phone: user.phone },
         type: 'price_orange',
         ...content,
         data: { productId: event.productId, decidedBy: event.decidedBy },
-      });
+      })),
+    );
   }
 
   /** BE-21 (TZ ELC-4, bildirishnomalar «Sverka farqi» → nazoratchi va moliya): kunlik sverkada farq. */
@@ -98,13 +102,15 @@ export class NotificationEventsController {
       mismatchCount: event.mismatchCount,
       diffTotal: event.diffTotal,
     });
-    for (const user of recipients)
-      await this.notifications.create({
+    await this.notifications.createForEvent(
+      { consumer: EVENT_CONSUMERS.COD_MISMATCH, eventId: event.eventId },
+      recipients.map((user) => ({
         recipient: { userId: user.id, email: user.email, phone: user.phone },
         type: 'cod_reconciliation_mismatch',
         ...content,
         data: { date: event.date, orders: event.orders },
-      });
+      })),
+    );
   }
 
   /** BE-46 TC3: kunlik avtomatik Elchi tekshiruvida yangi farq — moliya va nazoratchiga. */
@@ -123,13 +129,18 @@ export class NotificationEventsController {
       openDiffCount: event.openDiffCount,
       orders: (event.orders ?? []).map((order) => order.orderNumber).join(', '),
     });
-    for (const user of recipients)
-      await this.notifications.create({
+    await this.notifications.createForEvent(
+      {
+        consumer: EVENT_CONSUMERS.ELCHI_CHECK_MISMATCH,
+        eventId: event.eventId,
+      },
+      recipients.map((user) => ({
         recipient: { userId: user.id, email: user.email, phone: user.phone },
         type: 'elchi_check_mismatch',
         ...content,
         data: { date: event.date, runId: event.runId, orders: event.orders },
-      });
+      })),
+    );
   }
 
   /** BE-21: Elchi yetkazilgan sotuvni bekor qildi — buyurtma o‘zgarmaydi, moliya va nazoratchi qo‘lda hal qiladi. */
@@ -147,8 +158,13 @@ export class NotificationEventsController {
       orderStatus: event.orderStatus,
       elchiStatus: event.elchiStatus,
     });
-    for (const user of recipients)
-      await this.notifications.create({
+    // BE-68: checkout outboxidan; `eventId` — Elchi webhook hodisasi (bir buyurtmaga bir marta)
+    await this.notifications.createForEvent(
+      {
+        consumer: EVENT_CONSUMERS.ELCHI_STATUS_CONFLICT,
+        eventId: event.eventId,
+      },
+      recipients.map((user) => ({
         recipient: { userId: user.id, email: user.email, phone: user.phone },
         type: 'elchi_status_conflict',
         ...content,
@@ -157,7 +173,8 @@ export class NotificationEventsController {
           shipmentId: event.shipmentId,
           eventId: event.eventId,
         },
-      });
+      })),
+    );
   }
 
   /** BE-32: kartaga o‘tmadi — moliyaga (sotuvchiga alohida, `OrderSmsController`). */
@@ -178,14 +195,19 @@ export class NotificationEventsController {
       cardMask: event.cardMask ?? '',
       reason: event.reason,
     });
-    for (const user of recipients)
-      await this.notifications.create({
+    await this.notifications.createForEvent(
+      {
+        consumer: EVENT_CONSUMERS.WITHDRAWAL_FAILED_FINANCE,
+        eventId: event.eventId,
+      },
+      recipients.map((user) => ({
         recipient: { userId: user.id, email: user.email, phone: user.phone },
         type: 'withdrawal_payout_failed',
         ...content,
         data: { withdrawalId: event.withdrawalId },
         dedupeKey: `withdrawal:${event.withdrawalId}:FAILED:${user.id}`,
-      });
+      })),
+    );
   }
 
   /** BE-32 (T01:498): 24 soatdan beri to‘lanmagan so‘rovlar — moliyaga. */
@@ -208,18 +230,20 @@ export class NotificationEventsController {
         )
         .join(', '),
     });
-    for (const user of recipients)
-      await this.notifications.create({
+    await this.notifications.createForEvent(
+      { consumer: EVENT_CONSUMERS.WITHDRAWAL_OVERDUE, eventId: event.eventId },
+      recipients.map((user) => ({
         recipient: { userId: user.id, email: user.email, phone: user.phone },
         type: 'withdrawal_overdue',
         ...content,
         data: { withdrawals: items.map((w) => w.id) },
-        // RMQ qayta yuborsa — bitta xabar
+        // RMQ qayta yuborsa — bitta xabar (eventId siz eski xabarda ham)
         dedupeKey: `withdrawal-overdue:${createHash('sha256')
           .update(items.map((w) => `${w.id}:${w.kind}`).join(','))
           .digest('hex')
           .slice(0, 32)}:${user.id}`,
-      });
+      })),
+    );
   }
 
   /** BE-32: provayder natijasi so‘rov holatiga zid — moliyaga. */
@@ -239,14 +263,16 @@ export class NotificationEventsController {
       net: event.net,
       conflict: event.conflict,
     });
-    for (const user of recipients)
-      await this.notifications.create({
+    await this.notifications.createForEvent(
+      { consumer: EVENT_CONSUMERS.WITHDRAWAL_CONFLICT, eventId: event.eventId },
+      recipients.map((user) => ({
         recipient: { userId: user.id, email: user.email, phone: user.phone },
         type: 'withdrawal_payout_conflict',
         ...content,
         data: { withdrawalId: event.withdrawalId },
         dedupeKey: `withdrawal:${event.withdrawalId}:CONFLICT:${user.id}`,
-      });
+      })),
+    );
   }
 
   private async byRoles(
@@ -306,13 +332,15 @@ export class NotificationEventsController {
         )
         .join('; '),
     });
-    for (const user of recipients.values())
-      await this.notifications.create({
+    await this.notifications.createForEvent(
+      { consumer: EVENT_CONSUMERS.LOT_BLOCKED, eventId: event.eventId },
+      [...recipients.values()].map((user) => ({
         recipient: { userId: user.id, email: user.email, phone: user.phone },
         type: 'lot_blocked',
         ...content,
         data: { lots: event.lots.map((lot) => lot.lotId) },
-      });
+      })),
+    );
   }
 
   @EventPattern('seller.registration.created')
