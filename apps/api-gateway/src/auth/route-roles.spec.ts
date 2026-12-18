@@ -276,6 +276,12 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'POST /admin/finance/self-employed/:id/reject',
     'POST /admin/finance/self-employed/:id/reveal',
     'POST /admin/finance/self-employed/:id/revoke',
+    // BE-62: moliya hisoblari va Elchi hisobi — faqat FINANCE va SUPERADMIN (ADMIN ataylab yo‘q, TC5)
+    'GET /admin/finance/accounts',
+    'GET /admin/finance/accounts/:type/:ownerId/entries',
+    'GET /admin/finance/elchi-account',
+    'GET /admin/finance/elchi-account/parcels',
+    'GET /admin/finance/elchi-account/tariff-gaps',
   ],
 };
 
