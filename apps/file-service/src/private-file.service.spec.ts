@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
-import { INBOUND_DISPUTE_FILE_KEY, signatureMatches } from '@app/common';
+import {
+  INBOUND_DISPUTE_FILE_KEY,
+  signatureMatches,
+  WHOLESALER_RETURN_ACT_FILE_KEY,
+} from '@app/common';
 import {
   documentName,
   photoType,
@@ -475,6 +479,99 @@ describe('BE-30 yopiq hujjatlar (file-service)', () => {
         await expect(svc.get({ objectKey })).rejects.toBeInstanceOf(
           BadRequestException,
         );
+    });
+  });
+  describe('BE-57: imzolangan OT-akt skani', () => {
+    const pdf = Buffer.from('%PDF-1.7\nimzoli');
+    const make = () => {
+      const svc = new PrivateFileService(config as never);
+      const client = {
+        putObject: jest.fn(async () => undefined),
+        removeObject: jest.fn(async () => undefined),
+        statObject: jest.fn(),
+        getObject: jest.fn(),
+      };
+      (svc as unknown as { client: unknown }).client = client;
+      return { svc, client };
+    };
+    const store = (
+      svc: PrivateFileService,
+      body: Buffer,
+      over: Record<string, unknown> = {},
+    ) =>
+      svc.storeWholesalerReturnActFile({
+        actId: '1',
+        fileName: 'OT-000001 imzo.png',
+        base64: body.toString('base64'),
+        deadline: Date.now() + 5_000,
+        ...over,
+      } as never);
+
+    it('kalit akt papkasida, tur baytlardan, nom tozalanadi; o‘qish ro‘yxatida', async () => {
+      const { svc, client } = make();
+      const scan = await store(svc, pdf);
+      expect(scan).toMatchObject({
+        fileName: 'OT-000001 imzo.pdf',
+        contentType: 'application/pdf',
+        size: pdf.length,
+      });
+      expect(WHOLESALER_RETURN_ACT_FILE_KEY.exec(scan.objectKey)?.[1]).toBe(
+        '1',
+      );
+      expect(client.putObject).toHaveBeenCalledWith(
+        'marketplace-media',
+        scan.objectKey,
+        pdf,
+        pdf.length,
+        { 'Content-Type': 'application/pdf' },
+      );
+      client.statObject.mockResolvedValue({
+        size: pdf.length,
+        etag: 'e',
+        metaData: { 'content-type': 'application/pdf' },
+      });
+      const { Readable } = await import('node:stream');
+      client.getObject.mockResolvedValue(Readable.from([pdf]));
+      await expect(svc.get({ objectKey: scan.objectKey })).resolves.toEqual({
+        contentType: 'application/pdf',
+        size: pdf.length,
+        base64: pdf.toString('base64'),
+      });
+    });
+
+    it('akt ID si, bo‘sh, katta, GIF — 400; kech — 503; MinIO ga yozilmaydi', async () => {
+      const { svc, client } = make();
+      for (const [body, over] of [
+        [pdf, { actId: '0' }],
+        [pdf, { actId: '../1' }],
+        [Buffer.alloc(0), {}],
+        [Buffer.from('GIF89a\x01\x00', 'latin1'), {}],
+      ] as Array<[Buffer, Record<string, unknown>]>)
+        await expect(store(svc, body, over)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      await expect(
+        store(svc, pdf, { deadline: Date.now() - 1 }),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(client.putObject).not.toHaveBeenCalled();
+    });
+
+    it('o‘chirish faqat OT-akt kaliti; e’tiroz kaliti bu yo‘l bilan o‘chirilmaydi', async () => {
+      const { svc, client } = make();
+      const key =
+        'private/wholesaler-return-acts/1/0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.pdf';
+      await expect(
+        svc.removeWholesalerReturnActFile({ objectKey: key }),
+      ).resolves.toEqual({ removed: true });
+      for (const objectKey of [
+        'private/inbound-disputes/14/0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.pdf',
+        'private/wholesaler-return-acts/1/../2/x.pdf',
+        'private/wholesaler-return-acts/0/0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6.pdf',
+      ])
+        await expect(
+          svc.removeWholesalerReturnActFile({ objectKey }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      expect(client.removeObject).toHaveBeenCalledTimes(1);
     });
   });
 });
