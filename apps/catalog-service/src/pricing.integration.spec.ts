@@ -1,8 +1,15 @@
 import { BadRequestException } from '@nestjs/common';
 import { Client } from 'pg';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
-import { DeliveryDisplayMode, CreativeType, PriceStatus } from '@app/common';
+import {
+  DeliveryDisplayMode,
+  CreativeType,
+  OutboxEvent,
+  OutboxService,
+  PriceStatus,
+} from '@app/common';
+import { CatalogOutboxRelayService } from './catalog-outbox-relay.service';
 import { CATALOG_DB } from './database';
 import { Category } from './entities/category.entity';
 import { Product } from './entities/product.entity';
@@ -43,7 +50,13 @@ describeWithPostgres('BE-09 narx kalkulyatori (PostgreSQL)', () => {
   let offers: CatalogOfferService;
   let creatives: CreativeService;
   let productId: string;
-  const emitted: Array<[string, unknown]> = [];
+  /** BE-68: hodisalar outbox jadvalidan (yuborishni relay qiladi). */
+  const outboxed = async () =>
+    (
+      (await ds.query(
+        `SELECT event_type AS "eventType", payload, status FROM catalog.outbox_event ORDER BY id`,
+      )) as Array<{ eventType: string; payload: unknown; status: string }>
+    ).map((e) => [e.eventType, e.payload, e.status]);
 
   beforeAll(async () => {
     if (!new URL(url!).pathname.toLowerCase().includes('test'))
@@ -63,12 +76,6 @@ describeWithPostgres('BE-09 narx kalkulyatori (PostgreSQL)', () => {
       synchronize: false,
       logging: false,
     }).initialize();
-    const emitter = {
-      emit: (pattern: string, data: unknown) => {
-        emitted.push([pattern, data]);
-        return { subscribe: (o: { complete?: () => void }) => o.complete?.() };
-      },
-    } as never;
     const quiet = {
       emit: () => ({
         subscribe: (o: { complete?: () => void }) => o.complete?.(),
@@ -79,7 +86,6 @@ describeWithPostgres('BE-09 narx kalkulyatori (PostgreSQL)', () => {
       ds.getRepository(PricePolicy),
       ds.getRepository(ElchiTariffEntity),
       ds.getRepository(PriceDecision),
-      emitter,
     );
     offers = new CatalogOfferService(
       ds.getRepository(Product),
@@ -185,12 +191,47 @@ describeWithPostgres('BE-09 narx kalkulyatori (PostgreSQL)', () => {
     });
     // TC4 (NRX-13): zararsiz sotuvchi haqi
     expect(orange.evaluation.safeAffiliateFee).toBe(58_936);
-    expect(emitted).toEqual([
+    // BE-68: xabar qaror bilan bitta tranzaksiyada outboxga, eventId bilan (relay yuboradi)
+    expect(await outboxed()).toEqual([
       [
         'price.decision.orange',
-        expect.objectContaining({ productId, price: 245_000 }),
+        expect.objectContaining({
+          eventId: `price-decision:${orange.decision.id}`,
+          productId,
+          price: 245_000,
+          reason: 'Raqobatchi narxi past',
+        }),
+        'PENDING',
       ],
     ]);
+  });
+
+  it('BE-68 TC4: to‘q sariq narx tasdiqlandi, notification-service navbati ishlamaydi — hodisa kutadi, qaytgach bir marta ketadi', async () => {
+    const outbox = new OutboxService(ds.getRepository(OutboxEvent));
+    const down = {
+      emit: jest.fn(() => throwError(() => new Error('RMQ uzilgan'))),
+    };
+    await expect(
+      new CatalogOutboxRelayService(outbox, down as never).relayPending(),
+    ).resolves.toBe(0);
+    expect((await outboxed()).map(([, , status]) => status)).toEqual([
+      'PENDING',
+    ]);
+
+    const up = { emit: jest.fn(() => of(undefined)) };
+    const relay = new CatalogOutboxRelayService(outbox, up as never);
+    await expect(relay.relayPending()).resolves.toBe(1);
+    const [[, payload]] = await outboxed();
+    expect(up.emit).toHaveBeenCalledWith('price.decision.orange', payload);
+    expect(payload).toMatchObject({
+      eventId: expect.stringMatching(/^price-decision:\d+$/),
+    });
+    expect((await outboxed()).map(([, , status]) => status)).toEqual([
+      'PROCESSED',
+    ]);
+    // yuborilgani qayta ketmaydi
+    await expect(relay.relayPending()).resolves.toBe(0);
+    expect(up.emit).toHaveBeenCalledTimes(1);
   });
 
   it('sariq va yashil saqlanadi (javob — qarordan keyingi holat); offerda tasdiqlangan narx va ustama chegarasi (NRX-4); tarix — kim, qachon, holat', async () => {
