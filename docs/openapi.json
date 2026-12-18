@@ -23691,6 +23691,229 @@
           "admin-fraud"
         ]
       }
+    },
+    "/api/v1/admin/settings/leads": {
+      "get": {
+        "operationId": "AdminLeadSettingsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LeadRuleSettingStateDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lid qoidalari va qo‘ng‘iroq vaqti: amaldagi, rejalashtirilgan va oldingi qiymatlar, chegaralar",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/leads/{key}": {
+      "put": {
+        "description": "Yangi qiymat kuchga kirgandan keyingi bron, urinish va arizaga qo‘llanadi; mavjud bronlar va rejalangan qo‘ng‘iroqlar o‘zgarmaydi. Chegaradan tashqari qiymat — 400, xabar kalit nomi bilan boshlanadi (`details[].field` — kalit). Qo‘ng‘iroq oynasi: boshi oxiridan oldin (shu vaqtdan va keyingi rejalashtirilganlarda).",
+        "operationId": "AdminLeadSettingsController_set",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "retry_1_minutes",
+                "retry_2_hours",
+                "retry_3_hours",
+                "retry_next_day_at",
+                "max_attempts",
+                "contact_window_days",
+                "call_window_start",
+                "call_window_end",
+                "callback_grace_minutes",
+                "booking_minutes",
+                "max_new_bookings",
+                "reminder_minutes"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLeadRuleSettingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadRuleSettingSetResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Qiymat chegaradan tashqari, oyna boshi oxiridan keyin, vaqt o‘tmishda yoki izoh yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Shu vaqtga allaqachon kiritilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yangi qiymat (kuchga kirish vaqti bilan); izoh majburiy — auditga",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/leads/{key}/cancel": {
+      "post": {
+        "operationId": "AdminLeadSettingsController_cancel",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "retry_1_minutes",
+                "retry_2_hours",
+                "retry_3_hours",
+                "retry_next_day_at",
+                "max_attempts",
+                "contact_window_days",
+                "call_window_start",
+                "call_window_end",
+                "callback_grace_minutes",
+                "booking_minutes",
+                "max_new_bookings",
+                "reminder_minutes"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelLeadRuleSettingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadRuleSettingCancelResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bekor qilinsa qo‘ng‘iroq oynasi boshi oxiridan keyin qoladi yoki izoh yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejalashtirilgan qiymat topilmadi yoki allaqachon kuchga kirgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hali kuchga kirmagan rejalashtirilgan qiymatni bekor qilish; izoh majburiy — auditga",
+        "tags": [
+          "admin-settings"
+        ]
+      }
     }
   },
   "info": {
@@ -47334,6 +47557,298 @@
           "releasedLeadIds",
           "reason",
           "releasedAt"
+        ]
+      },
+      "LeadRuleSettingValueDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number",
+            "example": 15
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-21T19:00:00.000Z"
+          },
+          "changedBy": {
+            "type": "string",
+            "example": "user:1",
+            "nullable": true,
+            "description": "Kim kiritdi (`user:<id>`); null — boshlang‘ich qiymat (migratsiya)"
+          },
+          "changedByName": {
+            "type": "string",
+            "example": "Superadmin Shodiyor",
+            "nullable": true
+          },
+          "comment": {
+            "type": "string",
+            "example": "Operatorlar bo‘limi so‘rovi: bron 10 daqiqa yetmayapti",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-21T10:15:00.000Z"
+          }
+        },
+        "required": [
+          "value",
+          "effectiveFrom",
+          "changedBy",
+          "changedByName",
+          "comment",
+          "createdAt"
+        ]
+      },
+      "LeadRuleSettingStateDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "retry_1_minutes",
+              "retry_2_hours",
+              "retry_3_hours",
+              "retry_next_day_at",
+              "max_attempts",
+              "contact_window_days",
+              "call_window_start",
+              "call_window_end",
+              "callback_grace_minutes",
+              "booking_minutes",
+              "max_new_bookings",
+              "reminder_minutes"
+            ],
+            "example": "booking_minutes"
+          },
+          "rule": {
+            "type": "number",
+            "example": 5,
+            "description": "TZ 5-bo‘lim qoidasi raqami"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "MINUTES",
+              "HOURS",
+              "DAYS",
+              "COUNT",
+              "MINUTE_OF_DAY"
+            ],
+            "example": "MINUTES"
+          },
+          "min": {
+            "type": "number",
+            "example": 1
+          },
+          "max": {
+            "type": "number",
+            "example": 60
+          },
+          "defaultValue": {
+            "type": "number",
+            "example": 10,
+            "description": "Kod sukuti (TZ qiymati) — sozlama qatori bo‘lmasa shu"
+          },
+          "value": {
+            "type": "number",
+            "example": 10,
+            "description": "Hozir amaldagi qiymat"
+          },
+          "current": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LeadRuleSettingValueDto"
+              }
+            ]
+          },
+          "scheduled": {
+            "description": "Kelajakda kuchga kiradiganlar (eng yaqini birinchi)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeadRuleSettingValueDto"
+            }
+          },
+          "history": {
+            "description": "Oldingi qiymatlar, yangisi birinchi (ko‘pi bilan 20)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeadRuleSettingValueDto"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "rule",
+          "unit",
+          "min",
+          "max",
+          "defaultValue",
+          "value",
+          "current",
+          "scheduled",
+          "history"
+        ]
+      },
+      "UpdateLeadRuleSettingDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number",
+            "example": 15,
+            "minimum": 0,
+            "maximum": 1440,
+            "description": "Butun son, kalit birligida. Har kalitning chegarasi `GET` javobida (`min`, `max`); chegaradan tashqari — 400, xabar kalit nomi bilan boshlanadi (masalan `booking_minutes 1–60 …`)"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-22",
+            "description": "Kuchga kirish vaqti; berilmasa — hozir. Faqat sana — Toshkent kuni boshi. O‘tmish vaqti — 400. Yangi qiymat shu vaqtdan keyingi bron, urinish va arizaga qo‘llanadi; mavjud bronlar o‘zgarmaydi"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Operatorlar bo‘limi so‘rovi: bron 10 daqiqa yetmayapti",
+            "description": "Izoh majburiy: kim so‘radi va sabab (BE-27, ADM-6)"
+          }
+        },
+        "required": [
+          "value",
+          "comment"
+        ]
+      },
+      "LeadRuleSettingSetResultDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "retry_1_minutes",
+              "retry_2_hours",
+              "retry_3_hours",
+              "retry_next_day_at",
+              "max_attempts",
+              "contact_window_days",
+              "call_window_start",
+              "call_window_end",
+              "callback_grace_minutes",
+              "booking_minutes",
+              "max_new_bookings",
+              "reminder_minutes"
+            ],
+            "example": "booking_minutes"
+          },
+          "before": {
+            "type": "number",
+            "example": 10,
+            "description": "Yangi qiymat kuchga kiradigan paytdagi oldingi qiymat"
+          },
+          "after": {
+            "type": "number",
+            "example": 15
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-21T19:00:00.000Z"
+          },
+          "laterScheduled": {
+            "description": "Shu vaqtdan keyin rejalashtirilganlar — ular kuchga kirganda bu qiymatni almashtiradi",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeadRuleSettingValueDto"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "before",
+          "after",
+          "effectiveFrom",
+          "laterScheduled"
+        ]
+      },
+      "CancelLeadRuleSettingDto": {
+        "type": "object",
+        "properties": {
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-21T19:00:00.000Z"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Xato kiritilgan — 15 emas, 12 daqiqa"
+          }
+        },
+        "required": [
+          "effectiveFrom",
+          "comment"
+        ]
+      },
+      "LeadRuleSettingCancelResultDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number",
+            "example": 15
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-21T19:00:00.000Z"
+          },
+          "changedBy": {
+            "type": "string",
+            "example": "user:1",
+            "nullable": true,
+            "description": "Kim kiritdi (`user:<id>`); null — boshlang‘ich qiymat (migratsiya)"
+          },
+          "changedByName": {
+            "type": "string",
+            "example": "Superadmin Shodiyor",
+            "nullable": true
+          },
+          "comment": {
+            "type": "string",
+            "example": "Operatorlar bo‘limi so‘rovi: bron 10 daqiqa yetmayapti",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-21T10:15:00.000Z"
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "retry_1_minutes",
+              "retry_2_hours",
+              "retry_3_hours",
+              "retry_next_day_at",
+              "max_attempts",
+              "contact_window_days",
+              "call_window_start",
+              "call_window_end",
+              "callback_grace_minutes",
+              "booking_minutes",
+              "max_new_bookings",
+              "reminder_minutes"
+            ],
+            "example": "booking_minutes"
+          },
+          "restoredValue": {
+            "type": "number",
+            "example": 10,
+            "description": "Bekor qilingach o‘sha vaqtda amalda bo‘ladigan qiymat"
+          }
+        },
+        "required": [
+          "value",
+          "effectiveFrom",
+          "changedBy",
+          "changedByName",
+          "comment",
+          "createdAt",
+          "key",
+          "restoredValue"
         ]
       }
     }

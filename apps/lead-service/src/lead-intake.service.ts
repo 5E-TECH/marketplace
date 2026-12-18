@@ -39,6 +39,10 @@ import { effectiveSalePrice } from './offer-math';
 import { PostbackService } from './postback.service';
 import { CapiService } from './capi.service';
 import {
+  leadRuleTimeline,
+  LeadRuleSettingsService,
+} from './lead-rule-settings.service';
+import {
   LeadAddressService,
   ResolvedLeadAddress,
 } from './lead-address.service';
@@ -97,7 +101,14 @@ export class LeadIntakeService {
     @Optional() private readonly postback?: PostbackService,
     @Optional() private readonly capi?: CapiService,
     @Optional() private readonly fraud?: FraudService,
+    // BE-48: aloqa oynasi (2-qoida) superadmin sozlamasidan — ariza paytida kuchga kirgani
+    @Optional() private readonly rules?: LeadRuleSettingsService,
   ) {}
+
+  /** 2-qoida: shu paytda kuchga kirgan aloqa oynasi, kun (BE-48). */
+  async contactWindowDays(now: Date): Promise<number> {
+    return (await leadRuleTimeline(this.rules)).at(now).contactWindowDays;
+  }
 
   async create(input: {
     lead: CreateLeadDto;
@@ -127,6 +138,7 @@ export class LeadIntakeService {
     // Geo tekshiruv tranzaksiyadan oldin (RPC paytida qulf ushlanmaydi).
     const address = await this.address.resolve(dto);
     const now = new Date();
+    const contactDays = await this.contactWindowDays(now);
     return this.db.transaction((manager) =>
       this.write(manager, {
         dto: { ...dto, consentVersion: dto.consentVersion },
@@ -137,6 +149,7 @@ export class LeadIntakeService {
         stream,
         address,
         now,
+        contactDays,
         // Mijoz sahifada ko‘rgan narx: katalogning joriy chegarasida (BE-11 effectiveSalePrice)
         salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
         ...input,
@@ -204,6 +217,7 @@ export class LeadIntakeService {
         : null;
 
     const now = new Date();
+    const contactDays = await this.contactWindowDays(now);
     try {
       return await this.db.transaction((manager) =>
         this.write(manager, {
@@ -227,6 +241,7 @@ export class LeadIntakeService {
           stream,
           address,
           now,
+          contactDays,
           salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
           ip: input.ip,
           userAgent: input.userAgent,
@@ -267,6 +282,8 @@ export class LeadIntakeService {
       address: ResolvedLeadAddress | null;
       salePrice: number;
       now: Date;
+      /** 2-qoida aloqa oynasi, kun — ariza paytidagi sozlama (BE-48). */
+      contactDays: number;
       ip: string | null;
       userAgent: string | null;
     },
@@ -363,7 +380,7 @@ export class LeadIntakeService {
     if (decision.kind === 'NEW') {
       submission.status = LeadStatus.NEW;
       submission.nextAttemptAt = now;
-      submission.expiresAt = contactDeadline(now);
+      submission.expiresAt = contactDeadline(now, ctx.contactDays);
       resultLead = await leads.save(submission);
       await history.save(
         history.create({
@@ -418,7 +435,7 @@ export class LeadIntakeService {
         root.reviewReason = heldForReview ? LeadReviewReason.IP_RATE : null;
         root.attempts = 0;
         root.nextAttemptAt = now;
-        root.expiresAt = contactDeadline(now);
+        root.expiresAt = contactDeadline(now, ctx.contactDays);
         root.operatorId = null;
         root.bookedUntil = null;
         await leads.save(root);

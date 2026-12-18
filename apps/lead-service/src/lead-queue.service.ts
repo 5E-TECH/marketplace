@@ -23,6 +23,7 @@ import {
   LeadErrorCode,
   LeadOutcome,
   LeadResultAcceptedDto,
+  LeadRuleSettingKey,
   LeadStatus,
   OperatorQueueSummaryDto,
   OperatorStateDto,
@@ -44,17 +45,21 @@ import { LeadOutboxRelayService } from './lead-outbox-relay.service';
 import { PostbackService } from './postback.service';
 import { ACTIVE_CALL, CallService } from './telephony/call.service';
 import { UserNamesClient } from './user-names.client';
-import { contactDeadline, LEAD_RULES } from './lead-rules';
+import { contactDeadline } from './lead-rules';
 import {
   bookingUntil,
   callbackGraceStart,
   clampToCallWindow,
   isContactExhausted,
   nextDayAt,
-  QUEUE_RULES,
   reminderHorizon,
   retryAt,
 } from './lead-schedule';
+import { LeadRules, LeadRuleTimeline } from './lead-rule-settings';
+import {
+  leadRuleTimeline,
+  LeadRuleSettingsService,
+} from './lead-rule-settings.service';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
 import { dropUpsellLines, LeadUpsellService } from './lead-upsell.service';
 
@@ -90,7 +95,21 @@ export class LeadQueueService {
     @Optional() private readonly calls?: CallService,
     // BE-45: qo‘shimcha tovar narxi tasdiqdan oldin
     @Optional() private readonly upsell?: LeadUpsellService,
+    // BE-48: qoidalar raqamlari superadmin sozlamasidan (ulanmagan bo‘lsa — kod sukuti)
+    @Optional() private readonly rules?: LeadRuleSettingsService,
   ) {}
+
+  /**
+   * Qoidalar vaqt chizig‘i (BE-48, qisqa kesh). Tranzaksiyadan oldin olinadi — ichida qiymat `timeline.at(now)` bilan
+   * sinxron hisoblanadi (qulf ostida bazaga qo‘shimcha ulanish ochilmaydi).
+   */
+  private ruleTimeline(): Promise<LeadRuleTimeline> {
+    return leadRuleTimeline(this.rules);
+  }
+
+  private async rulesAt(at: Date): Promise<LeadRules> {
+    return (await this.ruleTimeline()).at(at);
+  }
 
   /** «Ishda / tanaffus / chiqdi». */
   async setState(
@@ -121,24 +140,27 @@ export class LeadQueueService {
   private async stateView(
     row: Pick<OperatorState, 'operatorId' | 'state' | 'stateSince'>,
   ): Promise<OperatorStateDto> {
+    const rules = await this.rulesAt(new Date());
     return {
       state: row.state,
       activeBookings: await this.activeNewBookings(
         this.db.manager,
         row.operatorId,
       ),
-      maxBookings: QUEUE_RULES.maxNewBookings,
+      maxBookings: rules.maxNewBookings,
       since: row.stateSince?.toISOString() ?? null,
       callEnabled: (await this.calls?.enabledFor(row.operatorId)) ?? false,
     };
   }
 
   /**
-   * «Keyingi lid» (5–7-qoidalar): avval vaqti kelgan qayta qo‘ng‘iroqlar, keyin eng yangi lidlar. Bron 10 daqiqa.
+   * «Keyingi lid» (5–7-qoidalar): avval vaqti kelgan qayta qo‘ng‘iroqlar, keyin eng yangi lidlar. Bron muddati va
+   * chegara — shu paytda kuchga kirgan sozlamadan (BE-48; sukut 10 daqiqa, 5 ta).
    * Ikki operator bitta lidni ololmaydi (SKIP LOCKED); 5 ta chegara oshmaydi (operator advisory lock): chegara to‘lsa
    * faqat mijoz aytgan (egasi bor) qayta qo‘ng‘iroq beriladi.
    */
   async takeNext(operatorId: string): Promise<string> {
+    const timeline = await this.ruleTimeline();
     return this.db.transaction(async (manager) => {
       const state = await manager
         .getRepository(OperatorState)
@@ -157,18 +179,33 @@ export class LeadQueueService {
         `operator:${operatorId}`,
       ]);
       const now = new Date();
+      const rules = timeline.at(now);
       const atLimit =
         (await this.activeNewBookings(manager, operatorId)) >=
-        QUEUE_RULES.maxNewBookings;
+        rules.maxNewBookings;
 
-      let lead = await this.pick(manager, 'due', operatorId, now, atLimit);
+      let lead = await this.pick(
+        manager,
+        'due',
+        operatorId,
+        now,
+        atLimit,
+        rules,
+      );
       if (!lead && atLimit)
         throw new ConflictException({
-          message: `Bir vaqtda ${QUEUE_RULES.maxNewBookings} tadan ortiq yangi lid bron qilinmaydi`,
+          message: `Bir vaqtda ${rules.maxNewBookings} tadan ortiq yangi lid bron qilinmaydi`,
           errorCode: LeadErrorCode.BOOKING_LIMIT_REACHED,
         });
       if (!lead)
-        lead = await this.pick(manager, 'fresh', operatorId, now, atLimit);
+        lead = await this.pick(
+          manager,
+          'fresh',
+          operatorId,
+          now,
+          atLimit,
+          rules,
+        );
       if (!lead)
         throw new NotFoundException({
           message: 'Navbat bo‘sh',
@@ -181,14 +218,15 @@ export class LeadQueueService {
         from === LeadStatus.CALLBACK && lead.operatorId !== null;
       lead.status = LeadStatus.BOOKED;
       lead.operatorId = operatorId;
-      lead.bookedUntil = bookingUntil(now);
+      // mavjud bronlar o‘z muddati bilan qoladi — yangi qiymat faqat shundan keyingi bronga (BE-48 TC1)
+      lead.bookedUntil = bookingUntil(now, rules);
       await manager.getRepository(Lead).save(lead);
       await this.history(
         manager,
         lead,
         from,
         operatorId,
-        'Operator oldi (bron 10 daqiqa)',
+        `Operator oldi (bron ${rules.bookingMinutes} daqiqa)`,
       );
       return lead.id;
     });
@@ -203,6 +241,7 @@ export class LeadQueueService {
     // BE-45: qo‘shimcha tovar sotuvda emas, qoldig‘i yetmaydi yoki narxi o‘zgargan — 409, operator tuzatadi
     if (dto?.outcome === LeadOutcome.CONFIRMED)
       await this.upsell?.checkBeforeConfirm(operatorId, leadId);
+    const timeline = await this.ruleTimeline();
     const accepted = await this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
       const lead = await leads.findOne({
@@ -217,6 +256,7 @@ export class LeadQueueService {
         throw new NotFoundException('Lid topilmadi yoki bu operatorda emas');
       const now = new Date();
       this.validate(dto, now);
+      const rules = timeline.at(now);
       if (dto.outcome === LeadOutcome.CONFIRMED)
         this.address.assertConfirmable(lead);
 
@@ -294,32 +334,35 @@ export class LeadQueueService {
           if (dto.callbackAt) {
             // Mijoz aytgan vaqt: operatorda qoladi (4-qoida), 09:00–21:00 oynasiga suriladi (3-qoida).
             // Aloqa bo‘ldi — 3 kunlik muddat shu vaqtdan qayta boshlanadi [taklif].
-            const at = clampToCallWindow(new Date(dto.callbackAt));
+            const at = clampToCallWindow(new Date(dto.callbackAt), rules);
             lead.status = LeadStatus.CALLBACK;
             lead.nextAttemptAt = at;
             lead.callbackRemindedAt = null;
-            lead.expiresAt = laterOf(lead.expiresAt, contactDeadline(at));
+            lead.expiresAt = laterOf(
+              lead.expiresAt,
+              contactDeadline(at, rules.contactWindowDays),
+            );
             note = 'Rejalashtirilgan qo‘ng‘iroq (4-qoida: operatorda qoladi)';
             break;
           }
           // «O‘ylab ko‘radi», vaqt tanlanmadi — ertasi kuni (TZ 5-bo‘lim jadvali)
           lead.status = LeadStatus.CALLBACK;
           lead.operatorId = null;
-          lead.nextAttemptAt = nextDayAt(now);
+          lead.nextAttemptAt = nextDayAt(now, rules);
           note = 'O‘ylab ko‘radi: ertasi kuni qayta qo‘ng‘iroq';
           break;
         default: {
-          if (isContactExhausted(lead.attempts, lead.expiresAt, now)) {
+          if (isContactExhausted(lead.attempts, lead.expiresAt, now, rules)) {
             lead.status = LeadStatus.NO_CONTACT;
             lead.nextAttemptAt = null;
             lead.operatorId = null;
             note = 'Aloqa bo‘lmadi (2-qoida: 6 urinish yoki 3 kun)';
             break;
           }
-          const missed = await this.missedInWindow(manager, lead);
+          const missed = await this.missedInWindow(manager, lead, timeline);
           lead.status = LeadStatus.CALLBACK;
           lead.operatorId = null;
-          lead.nextAttemptAt = retryAt(missed, now);
+          lead.nextAttemptAt = retryAt(missed, now, rules);
           note = 'Qayta qo‘ng‘iroq rejalandi (1, 3-qoidalar)';
         }
       }
@@ -343,6 +386,7 @@ export class LeadQueueService {
     options: { operatorView?: boolean } = {},
   ): Promise<OperatorQueueSummaryDto> {
     const now = new Date();
+    const rules = await this.rulesAt(now);
     const leads = this.db.getRepository(Lead);
     const base = {
       isDeleted: false,
@@ -384,7 +428,7 @@ export class LeadQueueService {
           this.db.manager,
           s.operatorId,
         ),
-        maxBookings: QUEUE_RULES.maxNewBookings,
+        maxBookings: rules.maxNewBookings,
         scheduledCalls: scheduled.get(s.operatorId) ?? 0,
         activity: activity?.get(s.operatorId) ?? null,
       })),
@@ -415,6 +459,7 @@ export class LeadQueueService {
   async sweep(
     now = new Date(),
   ): Promise<{ released: number; reminded: number; closed: number }> {
+    const rules = await this.rulesAt(now);
     return this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
       const locked = {
@@ -463,7 +508,7 @@ export class LeadQueueService {
           status: LeadStatus.CALLBACK,
           operatorId: Not(IsNull()),
           callbackRemindedAt: IsNull(),
-          nextAttemptAt: LessThan(reminderHorizon(now)),
+          nextAttemptAt: LessThan(reminderHorizon(now, rules)),
           isDeleted: false,
         },
         lock: locked,
@@ -525,6 +570,7 @@ export class LeadQueueService {
    * (vaqti kelgan qayta qo‘ng‘iroq), yangi 3 kunlik aloqa oynasi bilan (TC8; YOL-04 «lid yo‘qolmaydi»).
    */
   async onOrderCreateFailed(event: OrderCreateFailedEvent): Promise<void> {
+    const timeline = await this.ruleTimeline();
     await this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
       const lead = await leads.findOne({
@@ -542,6 +588,7 @@ export class LeadQueueService {
       )
         return;
       const now = new Date();
+      const rules = timeline.at(now);
       // BE-18: «qoldiq yo‘q» belgisi faqat qoldiq sababida; boshqa sabab (offer sotuvdan olingan, ma’lumot xato) —
       // lid shunchaki navbatga qaytadi [taklif]
       const outOfStock =
@@ -559,8 +606,8 @@ export class LeadQueueService {
       lead.confirmedAt = null; // BE-28: buyurtma yaratilmadi — «Tasdiqlangan» ga kirmaydi
       lead.confirmedBy = null;
       lead.attempts = 0;
-      lead.nextAttemptAt = clampToCallWindow(now);
-      lead.expiresAt = contactDeadline(now);
+      lead.nextAttemptAt = clampToCallWindow(now, rules);
+      lead.expiresAt = contactDeadline(now, rules.contactWindowDays);
       await leads.save(lead);
       await this.history(
         manager,
@@ -588,6 +635,7 @@ export class LeadQueueService {
     operatorId: string,
     now: Date,
     atLimit: boolean,
+    rules: LeadRules,
   ): Promise<Lead | null> {
     const qb = manager
       .getRepository(Lead)
@@ -599,7 +647,7 @@ export class LeadQueueService {
       qb.andWhere(
         `l.status = 'CALLBACK' AND l.next_attempt_at <= :now
           AND (l.operator_id = :op OR l.operator_id IS NULL OR l.next_attempt_at <= :grace)`,
-        { now, op: operatorId, grace: callbackGraceStart(now) },
+        { now, op: operatorId, grace: callbackGraceStart(now, rules) },
       );
       // Chegara to‘lgan: faqat mijoz aytgan (egasi bor) qayta qo‘ng‘iroq (6-qoida).
       if (atLimit) qb.andWhere('l.operator_id IS NOT NULL');
@@ -631,16 +679,25 @@ export class LeadQueueService {
     });
   }
 
-  /** Joriy aloqa oynasidagi aloqasiz natijalar (oyna — `expires_at` dan 3 kun oldin; qayta ochilganda yangilanadi). */
-  private missedInWindow(manager: EntityManager, lead: Lead): Promise<number> {
+  /**
+   * Joriy aloqa oynasidagi aloqasiz natijalar (oyna — `expires_at` dan 3 kun oldin; qayta ochilganda yangilanadi).
+   * Oyna boshi — oyna ochilgan paytdagi kun soni bilan (BE-48: sozlama keyin o‘zgargan bo‘lsa ham).
+   */
+  private missedInWindow(
+    manager: EntityManager,
+    lead: Lead,
+    timeline: LeadRuleTimeline,
+  ): Promise<number> {
     const where: Record<string, unknown> = {
       leadId: lead.id,
       outcome: In(MISSED_OUTCOMES),
     };
     if (lead.expiresAt)
       where.createdAt = MoreThanOrEqual(
-        new Date(
-          lead.expiresAt.getTime() - LEAD_RULES.contactWindowDays * DAY_MS,
+        timeline.startOf(
+          LeadRuleSettingKey.CONTACT_WINDOW_DAYS,
+          lead.expiresAt,
+          DAY_MS,
         ),
       );
     return manager.getRepository(LeadAttempt).count({ where });

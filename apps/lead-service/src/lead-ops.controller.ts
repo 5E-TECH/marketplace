@@ -9,7 +9,11 @@ import {
   SharedRateLimiter,
 } from '@app/common';
 import { API_KEY_RATE_LIMITER } from './api-key.service';
-import { clampToCallWindow } from './lead-schedule';
+import { clampToCallWindow, QUEUE_RULES, QueueRules } from './lead-schedule';
+import {
+  leadRuleTimeline,
+  LeadRuleSettingsService,
+} from './lead-rule-settings.service';
 
 /**
  * BE-26 (T8 «Kuzatuv»: lid navbati o‘sishi): operator navbatidagi yangi lidlar va eng eskisi qancha kutyapti.
@@ -25,6 +29,8 @@ export class LeadOpsController {
     @Optional()
     @Inject(API_KEY_RATE_LIMITER)
     private readonly apiKeyLimiter?: SharedRateLimiter,
+    // BE-48: 3-qoida oynasi superadmin sozlamasidan
+    @Optional() private readonly rules?: LeadRuleSettingsService,
   ) {}
 
   /** BE-36: lid API kaliti chegarasi — Redis berilgan, lekin uzilgan bo‘lsa monitor ogohlantiradi. */
@@ -44,7 +50,13 @@ export class LeadOpsController {
         WHERE is_deleted = FALSE AND review_reason IS NULL AND merged_into_id IS NULL
           AND status = 'NEW' AND (next_attempt_at IS NULL OR next_attempt_at <= now())`,
     )) as Array<{ waiting: number; oldest: Date | null }>;
-    return leadQueueStats(row?.waiting ?? 0, row?.oldest ?? null, new Date());
+    const now = new Date();
+    return leadQueueStats(
+      row?.waiting ?? 0,
+      row?.oldest ?? null,
+      now,
+      (await leadRuleTimeline(this.rules)).at(now),
+    );
   }
 }
 
@@ -53,11 +65,15 @@ export function leadQueueStats(
   waiting: number,
   oldest: Date | null,
   now: Date,
+  rules: Pick<
+    QueueRules,
+    'windowStartMinute' | 'windowEndMinute'
+  > = QUEUE_RULES,
 ): LeadQueueStats {
   // oyna tashqarisi — operatorlar ishlamaydi, kutish hisoblanmaydi
-  if (!oldest || clampToCallWindow(now).getTime() !== now.getTime())
+  if (!oldest || clampToCallWindow(now, rules).getTime() !== now.getTime())
     return { waiting, oldestMinutes: null };
-  const start = clampToCallWindow(new Date(oldest));
+  const start = clampToCallWindow(new Date(oldest), rules);
   return {
     waiting,
     oldestMinutes:

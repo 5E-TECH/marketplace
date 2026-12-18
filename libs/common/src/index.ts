@@ -186,3 +186,5 @@ export * from './rate-limit';
 // BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati (catalog) va qora ro‘yxatni boshqarish (lead)
 export * from './dto/moderation-rules.dto';
 export * from './dto/lead-blacklist.dto';
+// BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari (lead)
+export * from './dto/lead-rule-settings.dto';
