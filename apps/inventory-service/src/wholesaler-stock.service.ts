@@ -34,6 +34,7 @@ import {
 import { shipmentNumber } from './inbound.service';
 import { blockedByVariant, TODAY_SQL } from './stock-lots';
 import { orderNumber } from './wholesaler-attention.service';
+import { handedLotReturnByItemJoin } from './wholesaler-return.queries';
 
 const ID = /^[1-9]\d{0,18}$/;
 
@@ -48,6 +49,8 @@ interface LotLineRow {
   declared: number;
   received: number;
   defective: number;
+  /** BE-57 (R4): shu postavka qatoridan qaytarib olish akti bilan optovikka topshirilgan dona. */
+  lotReturned: number;
   cell: string | null;
   stockLotId: string | null;
   lotQuantity: number | null;
@@ -302,6 +305,10 @@ export class WholesalerStockService {
    * Partiyalar va har birining qoldig‘i — `lots()` va qaytarib olish so‘rovi (`1..onHand` tekshiruvi) uchun bitta hisob.
    * `limit` siz — mahsulotning hamma qatorlari (muddatsiz qoldiq eng yangi qatordan taqsimlanadi, shuning uchun chegara
    * ichidagi qatorlar qiymati o‘zgarmaydi). `manager` — so‘rov tranzaksiyasi (partiya qulflangan holda).
+   *
+   * BE-57 (R4): muddatsiz qatorning chegarasi = kelgan − brak − shu qatordan qaytarib olish akti bilan topshirilgan
+   * dona. Aks holda yangi qatordan qaytarilgan tovar (omborda kamaygan) taqsimotda eski qatordan ayirilardi. Muddatli
+   * qator aniq (`stock_lot.quantity`). Javobdagi `received`/`defective` o‘zgarmaydi (xom).
    */
   async lotItems(
     manager: EntityManager,
@@ -311,7 +318,8 @@ export class WholesalerStockService {
       `SELECT i.id::text, i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId",
               i.product_name AS "productName", i.variant_id::text AS "variantId", i.batch,
               s.received_at AS "receivedAt", i.declared_qty AS declared,
-              COALESCE(i.received_qty, 0) AS received, COALESCE(i.defective_qty, 0) AS defective, i.cell,
+              COALESCE(i.received_qty, 0) AS received, COALESCE(i.defective_qty, 0) AS defective,
+              lr.qty AS "lotReturned", i.cell,
               l.id::text AS "stockLotId", l.quantity AS "lotQuantity",
               to_char(COALESCE(l.expiry_date, i.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
               to_char(COALESCE(l.sellable_until, i.expiry_date - $4::int), 'YYYY-MM-DD') AS "saleUntil",
@@ -323,6 +331,7 @@ export class WholesalerStockService {
          FROM inventory.inbound_shipment_item i
          JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
          LEFT JOIN inventory.stock_lot l ON l.shipment_item_id = i.id
+         ${handedLotReturnByItemJoin('lr', 'i.id')}
          -- ochiq so‘rov partiyada bittadan ko‘p emas (qisman UNIQUE indeks) — qator ko‘paymaydi
          LEFT JOIN inventory.lot_return_request r
            ON r.shipment_item_id = i.id AND r.status IN ('${LotReturnRequestStatus.REQUESTED}', '${LotReturnRequestStatus.SCHEDULED}')
@@ -345,7 +354,9 @@ export class WholesalerStockService {
     return lines.map((line) => {
       const accepted = Math.max(
         0,
-        Number(line.received) - Number(line.defective),
+        Number(line.received) -
+          Number(line.defective) -
+          Number(line.lotReturned ?? 0),
       );
       let onHand: number;
       if (line.stockLotId) onHand = Math.max(0, Number(line.lotQuantity));

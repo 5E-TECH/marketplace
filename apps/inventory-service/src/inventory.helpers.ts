@@ -5,13 +5,18 @@ import {
   InboundDisputeAnsweredEvent,
   InboundDisputeOpenedEvent,
   InboundReceivedEvent,
+  LOT_RETURN_REJECTED_EVENT,
   LOT_RETURN_REQUESTED_EVENT,
+  LOT_RETURN_SCHEDULED_EVENT,
   LotReturnRequestedEvent,
   OutboxEvent,
   OutboxStatus,
   STOCK_DEPLETED_EVENT,
   StockDepletedEvent,
   StockMovementType,
+  WHOLESALER_RETURN_ACT_CANCELLED_EVENT,
+  WHOLESALER_RETURN_ACT_HANDED_EVENT,
+  WHOLESALER_RETURN_ACT_READY_EVENT,
 } from '@app/common';
 import { DataSource, EntityManager, In, MoreThan } from 'typeorm';
 import { InventoryOperation } from './entities/inventory-operation.entity';
@@ -177,6 +182,12 @@ export const NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   // BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz — xodimlarga; javob — optovikka
   INBOUND_DISPUTE_OPENED_EVENT,
   INBOUND_DISPUTE_ANSWERED_EVENT,
+  // BE-57 (OMB-6): so‘rov qarori va optovikka topshirish akti — optovik kabinetiga
+  LOT_RETURN_SCHEDULED_EVENT,
+  LOT_RETURN_REJECTED_EVENT,
+  WHOLESALER_RETURN_ACT_READY_EVENT,
+  WHOLESALER_RETURN_ACT_HANDED_EVENT,
+  WHOLESALER_RETURN_ACT_CANCELLED_EVENT,
 ]);
 
 /**
@@ -223,6 +234,31 @@ export async function recordOfferOutOfStock(
       aggregateId: empty[0],
       eventType: STOCK_DEPLETED_EVENT,
       payload: payload as unknown as Record<string, unknown>,
+      status: OutboxStatus.PENDING,
+    }),
+  );
+}
+
+/**
+ * BE-57 (R14): umumiy outbox yozuvi — hodisa o‘zgarish bilan bitta tranzaksiyada (yo‘qolmaydi). `aggregateType` /
+ * `aggregateId` — relay tartibi kaliti (masalan, `wholesaler_return_act` / akt ID si).
+ */
+export async function recordOutboxEvent(
+  manager: EntityManager,
+  event: {
+    aggregateType: string;
+    aggregateId: string;
+    eventType: string;
+    payload: object;
+  },
+): Promise<void> {
+  const repo = manager.getRepository(OutboxEvent);
+  await repo.save(
+    repo.create({
+      aggregateType: event.aggregateType,
+      aggregateId: event.aggregateId,
+      eventType: event.eventType,
+      payload: event.payload as Record<string, unknown>,
       status: OutboxStatus.PENDING,
     }),
   );
