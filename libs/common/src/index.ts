@@ -66,6 +66,12 @@ export * from './dto/lead-operator.dto';
 export * from './dto/lead-upsell.dto';
 export * from './dto/lead-events.dto';
 export * from './dto/lead-fraud.dto';
+// BE-55: admin sotuvchilar, sahifalarni to‘xtatish, operatorlar jamoasi
+export * from './dto/admin-stream.dto';
+export * from './dto/admin-seller.dto';
+export * from './dto/admin-seller-card.dto';
+export * from './dto/admin-seller-rpc.dto';
+export * from './dto/operator-team.dto';
 export * from './dto/lead-admin.dto';
 export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
@@ -121,6 +127,7 @@ export * from './messaging/rmq.util';
 export * from './messaging/rpc.util';
 export * from './identity/user-names.client';
 export * from './identity/person-name';
+export * from './identity/mask-phone';
 export * from './health/service-health.module';
 
 // Idempotency / Outbox / Activity-log
