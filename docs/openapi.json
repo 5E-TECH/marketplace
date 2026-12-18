@@ -7400,6 +7400,90 @@
         ]
       }
     },
+    "/api/v1/admin/audit/export": {
+      "post": {
+        "description": "`filters` — audit ekranidagi filtrlar (`GET /admin/audit`: actorId, action, entityType, entityId, dateFrom, dateTo), sahifalashsiz. `rows` — shu filtrda ekrandagi `total` bilan bir xil (so‘ralgan vaqtgacha yozilganlar). Auditga yoziladi: `audit.export` (filtr, qatorlar soni, IP); audit yozilmasa — 503. Fayl `file` havolasidan (shu admin, vaqtli). Ustunlar: ID, sana va vaqt (Toshkent), kim (ism — ekrandagi `actorName`), kim ID si, amal, ob’ekt turi va ID si, tafsilot (`meta` JSON; telefon raqamlari niqoblangan — oxirgi 4 raqam).",
+        "operationId": "AdminAuditExportController_export",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuditExportRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtr qiymati noto‘g‘ri"
+          },
+          "503": {
+            "description": "Audit yozilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit jurnali CSV eksporti so‘rovi (faqat admin)",
+        "tags": [
+          "admin-audit"
+        ]
+      }
+    },
+    "/api/v1/admin/audit/exports/{id}": {
+      "get": {
+        "operationId": "AdminAuditExportController_exportFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "description": "Havola buzilgan, muddati o‘tgan yoki boshqa adminniki"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Audit eksporti fayli (CSV, UTF-8 BOM, «;»)",
+        "tags": [
+          "admin-audit"
+        ]
+      }
+    },
     "/api/v1/admin/notifications/templates": {
       "get": {
         "operationId": "AdminNotificationsController_templates",
@@ -18203,6 +18287,263 @@
         ]
       }
     },
+    "/api/v1/admin/metrics/export": {
+      "get": {
+        "description": "Qatorlar va jami — `GET /admin/metrics` shu `from`/`to`/`groupBy` bilan qaytaradigan qiymatlar (bitta funksiya). Kesimda null bo‘lgan ustunlar faylga kirmaydi; kun kesimida moliya ustunlari (hissa, platforma ulushi, sverka farqi, pul yechish muddati) kun qatorida. Sotuvchi va operator kesimida — ism (identity), offer kesimida — mahsulot nomi (catalog); topilmasa `#ID`. PDF — ko‘pi bilan 1000 qator (oshsa 400). Auditga yoziladi: `metrics.export` (davr, kesim, format, qatorlar soni, IP).",
+        "operationId": "AdminMetricsExportController_export",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-07",
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DAY",
+                "AFFILIATE",
+                "OPERATOR",
+                "OFFER"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "csv",
+              "type": "string",
+              "enum": [
+                "csv",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fayl: CSV (UTF-8 BOM, «;», CRLF) yoki PDF (A4 albom)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr yoki kesim noto‘g‘ri; PDF uchun qatorlar chegaradan ko‘p"
+          },
+          "403": {
+            "description": "ADMIN va SUPERADMIN dan boshqa rol; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi (fayl berilmaydi) yoki errorCode RECONCILIATION_TIMEOUT — moliya qismi muddatdan oshdi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rahbariyat paneli eksporti (TZ 9, ADM-5): CSV yoki PDF",
+        "tags": [
+          "admin-metrics"
+        ]
+      }
+    },
+    "/api/v1/admin/metrics/operators/export": {
+      "get": {
+        "description": "Har operator — `GET /admin/metrics?groupBy=OPERATOR` qatori (urinishlar, ishlagan yaroqli lidlar, tasdiq, sotuv, rad, tasdiq va sotilish foizi, birinchi qo‘ng‘iroq medianasi) va jami; upsell foizi va bonusi — operatorning «Mening statistikam» (`GET /operator/stats`) hisobi bilan bir xil. Jami upsell foizi bo‘sh. Davomat — 2-bosqich (ustuni yo‘q). PDF — ko‘pi bilan 1000 qator. Auditga yoziladi: `operator-kpi.export`. Biror operator statistikasi olinmasa — fayl berilmaydi (chala fayl yo‘q).",
+        "operationId": "AdminMetricsExportController_operators",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-07",
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "csv",
+              "type": "string",
+              "enum": [
+                "csv",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fayl: CSV (UTF-8 BOM, «;», CRLF) yoki PDF (A4 albom)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri; PDF uchun qatorlar chegaradan ko‘p"
+          },
+          "403": {
+            "description": "ADMIN va SUPERADMIN dan boshqa rol; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operatorlar KPI eksporti (OPR-7): CSV yoki PDF",
+        "tags": [
+          "admin-metrics"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/sales/export": {
+      "post": {
+        "description": "Davrda (Toshkent kunlari, yetkazilgan vaqti bo‘yicha) optovikka yozilgan har buyurtma-mahsulot qatori: dona, bir dona narxi, bazaviy summa, holat (ushlab turilgan, to‘lanadigan, to‘langan, qaytarilgan). Qaytarilmaganlari summasi — mahsulot kartasi «Sotuv» `credited` bilan bir xil. Mijoz ma’lumoti yo‘q. Auditga yoziladi: `wholesaler.sales.export`. Fayl `file` havolasidan (shu foydalanuvchi, vaqtli).",
+        "operationId": "WholesalerSalesExportController_export",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerSalesExportRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` YYYY-MM-DD emas, `from > to` yoki 366 kundan uzun — `details[field]`"
+          },
+          "403": {
+            "description": "Optovik emas yoki optovik yozuvi yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvlar CSV eksporti so‘rovi (OPT-5) — faqat o‘z sotuvlari",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/sales/exports/{id}": {
+      "get": {
+        "operationId": "WholesalerSalesExportController_exportFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "description": "Havola buzilgan, muddati o‘tgan yoki boshqa foydalanuvchi (optovik) niki"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvlar CSV fayli (UTF-8 BOM, «;»)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
     "/api/v1/operator/leads/next": {
       "post": {
         "description": "Vaqti kelgan qayta qo‘ng‘iroqlar, keyin eng yangi lidlar. 5 tadan ortiq bron yoki tanaffus holatida rad (OPR-1, BE-13).",
@@ -28825,6 +29166,54 @@
           "addressExtra"
         ]
       },
+      "AuditExportFilterDto": {
+        "type": "object",
+        "properties": {
+          "actorId": {
+            "type": "string",
+            "example": "15",
+            "description": "Amalni bajargan user ID"
+          },
+          "action": {
+            "type": "string",
+            "example": "shop.suspend"
+          },
+          "entityType": {
+            "type": "string",
+            "example": "Product",
+            "description": "BE-27: ob’ekt turi (yozuvdagi `entityType`, masalan Product, User, FinanceSetting)"
+          },
+          "entityId": {
+            "type": "string",
+            "example": "12",
+            "description": "BE-27: ob’ekt ID si (`entityType` bilan birga — «shu mahsulot auditi»)"
+          },
+          "dateFrom": {
+            "type": "string",
+            "example": "2026-09-01"
+          },
+          "dateTo": {
+            "type": "string",
+            "example": "2026-09-30"
+          }
+        }
+      },
+      "AuditExportRequestDto": {
+        "type": "object",
+        "properties": {
+          "filters": {
+            "description": "Audit ekranidagi filtrlar (`GET /admin/audit` bilan bir xil, sahifalashsiz). Bo‘sh obyekt — hamma yozuvlar",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AuditExportFilterDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "filters"
+        ]
+      },
       "NotificationTemplateDto": {
         "type": "object",
         "properties": {
@@ -39352,6 +39741,25 @@
           "groupBy",
           "leads",
           "finance"
+        ]
+      },
+      "WholesalerSalesExportRequestDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2027-01-01",
+            "description": "Davr boshi — Toshkent kuni (kiradi)"
+          },
+          "to": {
+            "type": "string",
+            "example": "2027-01-31",
+            "description": "Davr oxiri — Toshkent kuni (kiradi); `from ≤ to`, ko‘pi bilan 366 kun"
+          }
+        },
+        "required": [
+          "from",
+          "to"
         ]
       },
       "LeadProductRefDto": {
