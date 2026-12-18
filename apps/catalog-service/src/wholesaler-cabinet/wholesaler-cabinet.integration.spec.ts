@@ -25,6 +25,11 @@ import {
 import { Shop } from '../entities/shop.entity';
 import { PricingService } from '../pricing.service';
 import { ProductService } from '../product.service';
+import { ModerationRulesService } from '../moderation-rules.service';
+import {
+  BannedItem,
+  ModerationCheckItem,
+} from '../entities/moderation-rules.entity';
 import { WholesalerService } from '../wholesaler.service';
 import { WholesalerCabinetService } from './wholesaler-cabinet.service';
 import { wholesalerContractPdf } from './wholesaler-contract-pdf';
@@ -94,6 +99,11 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
       ds.getRepository(ProductVariant),
       emitter,
       emitter,
+      new ModerationRulesService(
+        ds.getRepository(BannedItem),
+        ds.getRepository(ModerationCheckItem),
+        ds.getRepository(Category),
+      ),
     );
     pricing = new PricingService(
       ds.getRepository(Product),
@@ -1321,7 +1331,7 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     expect(await history()).toEqual(initial);
 
     const stamps: Array<[string, () => Promise<unknown>, string | null]> = [
-      ['tasdiq', () => products.adminApprove(id, '901'), '901'],
+      ['tasdiq', () => products.adminApprove(id, '901', []), '901'],
       ['to‘xtatish', () => products.adminSuspend(id, '902'), '902'],
       // ID siz (tizim) — kim null
       ['qayta yoqish', () => products.adminReactivate(id), null],

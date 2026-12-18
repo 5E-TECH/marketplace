@@ -17,6 +17,11 @@ import { CatalogOfferService } from './catalog-offer.service';
 import { CreativeService } from './creative.service';
 import { Creative } from './entities/creative.entity';
 import { ProductService } from './product.service';
+import { ModerationRulesService } from './moderation-rules.service';
+import {
+  BannedItem,
+  ModerationCheckItem,
+} from './entities/moderation-rules.entity';
 import { ProductArchiveService } from './product-archive.service';
 import { AdminProductListService } from './admin-product-list.service';
 import { ProductVariantService } from './product-variant.service';
@@ -125,6 +130,11 @@ describeWithPostgres('BE-07 optovik va CPA mahsulot (PostgreSQL)', () => {
       ds.getRepository(ProductVariant),
       emitter,
       emitter,
+      new ModerationRulesService(
+        ds.getRepository(BannedItem),
+        ds.getRepository(ModerationCheckItem),
+        ds.getRepository(Category),
+      ),
     );
     variants = new ProductVariantService(
       ds.getRepository(Product),
@@ -269,7 +279,7 @@ describeWithPostgres('BE-07 optovik va CPA mahsulot (PostgreSQL)', () => {
   });
 
   it('TC2: admin tasdiqladi — ACTIVE, offerlar ro‘yxatida bor', async () => {
-    await products.adminApprove(productId);
+    await products.adminApprove(productId, undefined, []);
     const listed = (await offers.list()).find((o) => o.productId === productId);
     expect(listed).toMatchObject({
       name: 'Simsiz quloqchin',
@@ -482,7 +492,7 @@ describeWithPostgres('BE-07 optovik va CPA mahsulot (PostgreSQL)', () => {
       imageUrl: 'https://cdn.example.com/r.jpg',
       ...PHYS,
     });
-    await products.adminApprove(String(extra.id));
+    await products.adminApprove(String(extra.id), undefined, []);
     await products.adminReject(String(extra.id), 'Sertifikat yo‘q');
     await expect(offers.get(String(extra.id))).resolves.toMatchObject({
       cpaAvailable: false,
@@ -605,7 +615,7 @@ describeWithPostgres('BE-07 optovik va CPA mahsulot (PostgreSQL)', () => {
     // tasdiqlanmagan narx — narx qarori kutadi
     expect(s.pricesPending).toBeGreaterThanOrEqual(1);
 
-    await products.adminApprove(String(extra.id));
+    await products.adminApprove(String(extra.id), undefined, []);
     await products.adminHide(
       String(extra.id),
       '  Sertifikat muddati tugagan  ',

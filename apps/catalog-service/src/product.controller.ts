@@ -55,10 +55,21 @@ export class ProductController {
     return this.products.adminUpdate(String(data.productId), data.dto);
   }
 
-  /** BE-25: holat amallarida `actorId` — holat tarixi (`statusChangedById`) uchun. */
+  /** BE-25: holat amallarida `actorId` — holat tarixi (`statusChangedById`) uchun. BE-64: `checklist` majburiy. */
   @MessagePattern({ cmd: 'catalog.product.admin-approve' })
-  adminApprove(@Payload() data: { productId: string; actorId?: string }) {
-    return this.products.adminApprove(String(data.productId), data.actorId);
+  adminApprove(
+    @Payload()
+    data: {
+      productId: string;
+      actorId?: string;
+      checklist?: string[];
+    },
+  ) {
+    return this.products.adminApprove(
+      String(data.productId),
+      data.actorId,
+      data.checklist,
+    );
   }
 
   @MessagePattern({ cmd: 'catalog.product.admin-reject' })
