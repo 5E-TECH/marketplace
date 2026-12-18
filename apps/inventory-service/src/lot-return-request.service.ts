@@ -14,9 +14,12 @@ import {
   LotReturnRequestStatus,
   lotReturnRequestNumber,
   WholesalerLotReturnRequestResultDto,
+  wholesalerReturnActNumber,
+  WholesalerReturnLineSource,
 } from '@app/common';
 import { shipmentNumber } from './inbound.service';
 import { recordLotReturnRequested } from './inventory.helpers';
+import { activeActIdSql } from './wholesaler-return.queries';
 import { WholesalerStockService } from './wholesaler-stock.service';
 
 const LOT_NOT_FOUND = 'Partiya topilmadi';
@@ -36,7 +39,7 @@ interface LotRow {
   stockLotId: string | null;
 }
 
-interface RequestRow {
+export interface RequestRow {
   id: string;
   status: LotReturnRequestStatus;
   wholesalerId: string;
@@ -55,6 +58,63 @@ interface RequestRow {
   createdAt: Date;
   updatedAt: Date;
   requestedBy: string;
+  pickupDate: string | null;
+  rejectReason: string | null;
+  decidedAt: Date | null;
+  /** Akt ID si (raqam) — ko‘rinishda `OT-…`. */
+  actId: string | null;
+}
+
+/**
+ * Admin qatori — ro‘yxat va qaror (kun belgilash, rad etish, BE-57) javobi uchun bitta SELECT (`WHERE` chaqiruvchida).
+ * Qaror payti — rad etilgan, bo‘lmasa oxirgi marta kun belgilangan payt; akt — so‘rovni ushlab turgan (imzo kutayotgan
+ * yoki topshirilgan) eng yangi OT-akt.
+ */
+export const ADMIN_REQUEST_SELECT = `SELECT r.id::text, r.status, r.wholesaler_id::text AS "wholesalerId",
+       r.shipment_item_id::text AS "lotId", i.shipment_id::text AS "shipmentId",
+       r.stock_lot_id::text AS "stockLotId", i.product_id::text AS "productId",
+       i.product_name AS "productName", r.variant_id::text AS "variantId", i.sku,
+       COALESCE(l.batch, i.batch) AS batch,
+       to_char(COALESCE(l.expiry_date, i.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
+       i.cell, r.quantity, r.comment, r.created_at AS "createdAt",
+       r.updated_at AS "updatedAt", r.requested_by::text AS "requestedBy",
+       to_char(r.pickup_date, 'YYYY-MM-DD') AS "pickupDate", r.reject_reason AS "rejectReason",
+       COALESCE(r.rejected_at, r.scheduled_at) AS "decidedAt",
+       ${activeActIdSql(WholesalerReturnLineSource.LOT_RETURN, 'r.id')} AS "actId"
+  FROM inventory.lot_return_request r
+  JOIN inventory.inbound_shipment_item i ON i.id = r.shipment_item_id
+  LEFT JOIN inventory.stock_lot l ON l.id = r.stock_lot_id`;
+
+/** Admin qatori ko‘rinishi; nomlar (optovik, so‘ragan) — gateway da. */
+export function adminRequestView(row: RequestRow): AdminLotReturnRequestDto {
+  return {
+    id: row.id,
+    number: lotReturnRequestNumber(row.id),
+    status: row.status,
+    wholesalerId: row.wholesalerId,
+    wholesalerName: null,
+    lotId: row.lotId,
+    lotNumber: shipmentNumber(row.shipmentId),
+    shipmentId: row.shipmentId,
+    stockLotId: row.stockLotId,
+    productId: row.productId,
+    productName: row.productName,
+    variantId: row.variantId,
+    sku: row.sku,
+    batch: row.batch,
+    expiryDate: row.expiryDate,
+    cell: row.cell,
+    quantity: Number(row.quantity),
+    comment: row.comment,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    requestedBy: row.requestedBy,
+    requestedByName: null,
+    pickupDate: row.pickupDate,
+    rejectReason: row.rejectReason,
+    decidedAt: row.decidedAt,
+    actId: row.actId ? wholesalerReturnActNumber(row.actId) : null,
+  };
 }
 
 /**
@@ -191,7 +251,10 @@ export class LotReturnRequestService {
     }
   }
 
-  /** Admin ro‘yxati: holat va optovik bo‘yicha, yangisi tepada. Nomlar (optovik, so‘ragan) — gateway da. */
+  /**
+   * Admin ro‘yxati: holat va optovik bo‘yicha, yangisi tepada. Nomlar (optovik, so‘ragan) — gateway da. BE-57: olib
+   * ketish kuni, rad etish sababi, qaror payti va OT-akt ham.
+   */
   async list(input: {
     status?: string | null;
     wholesalerId?: string | null;
@@ -230,47 +293,14 @@ export class LotReturnRequestService {
       [status, wholesalerId],
     )) as Array<{ total: number }>;
     const rows = (await this.dataSource.query(
-      `SELECT r.id::text, r.status, r.wholesaler_id::text AS "wholesalerId",
-              r.shipment_item_id::text AS "lotId", i.shipment_id::text AS "shipmentId",
-              r.stock_lot_id::text AS "stockLotId", i.product_id::text AS "productId",
-              i.product_name AS "productName", r.variant_id::text AS "variantId", i.sku,
-              COALESCE(l.batch, i.batch) AS batch,
-              to_char(COALESCE(l.expiry_date, i.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
-              i.cell, r.quantity, r.comment, r.created_at AS "createdAt",
-              r.updated_at AS "updatedAt", r.requested_by::text AS "requestedBy"
-         FROM inventory.lot_return_request r
-         JOIN inventory.inbound_shipment_item i ON i.id = r.shipment_item_id
-         LEFT JOIN inventory.stock_lot l ON l.id = r.stock_lot_id
+      `${ADMIN_REQUEST_SELECT}
         WHERE ${where}
         ORDER BY r.id DESC
         LIMIT $3 OFFSET $4`,
       [status, wholesalerId, limit, (page - 1) * limit],
     )) as RequestRow[];
     return {
-      items: rows.map((row): AdminLotReturnRequestDto => ({
-        id: row.id,
-        number: lotReturnRequestNumber(row.id),
-        status: row.status,
-        wholesalerId: row.wholesalerId,
-        wholesalerName: null,
-        lotId: row.lotId,
-        lotNumber: shipmentNumber(row.shipmentId),
-        shipmentId: row.shipmentId,
-        stockLotId: row.stockLotId,
-        productId: row.productId,
-        productName: row.productName,
-        variantId: row.variantId,
-        sku: row.sku,
-        batch: row.batch,
-        expiryDate: row.expiryDate,
-        cell: row.cell,
-        quantity: Number(row.quantity),
-        comment: row.comment,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        requestedBy: row.requestedBy,
-        requestedByName: null,
-      })),
+      items: rows.map(adminRequestView),
       total: Number(total),
       page,
       limit,

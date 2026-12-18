@@ -337,6 +337,39 @@ export class AdminLotReturnRequestDto {
     description: 'Identity dan; javob bermasa yoki ism yo‘q — null',
   })
   requestedByName: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2026-12-20',
+    description:
+      'Olib ketish kuni (Toshkent, `YYYY-MM-DD`); belgilanmagan — null',
+  })
+  pickupDate: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: null,
+    description: 'Rad etish sababi (`REJECTED` da)',
+  })
+  rejectReason: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    format: 'date-time',
+    example: '2026-12-08T10:00:00.000Z',
+    description:
+      'Qaror payti: rad etilgan yoki oxirgi marta kun belgilangan payt; qaror yo‘q — null',
+  })
+  decidedAt: Date | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'OT-000001',
+    description:
+      'So‘rov kiritilgan optovikka topshirish akti (imzo kutayotgan yoki topshirilgan); yo‘q — null',
+  })
+  actId: string | null;
 }
 
 export class AdminLotReturnRequestScheduleDto {
