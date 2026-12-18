@@ -13,6 +13,7 @@ import { AffiliateSmsRegistration1797465600000 } from './migrations/179746560000
 import { WholesalerContract1798329600000 } from './migrations/1798329600000-wholesaler-contract';
 import { AuthSessionUserCreated1800000000110 } from './migrations/1800000000110-auth-session-user-created';
 import { PhoneChangeRequest1800000001000 } from './migrations/1800000001000-phone-change-request';
+import { OperatorTeam1800000002000 } from './migrations/1800000002000-operator-team';
 import { ActivityLogImmutable1797292800000 } from './migrations/1797292800000-activity-log-immutable';
 import { StaffTwoFactor1797724800000 } from './migrations/1797724800000-staff-two-factor';
 import { User } from './entities/user.entity';
@@ -44,5 +45,6 @@ export const IDENTITY_DB: DatabaseDefinition = {
     StaffTwoFactor1797724800000,
     AuthSessionUserCreated1800000000110,
     PhoneChangeRequest1800000001000,
+    OperatorTeam1800000002000,
   ],
 };
