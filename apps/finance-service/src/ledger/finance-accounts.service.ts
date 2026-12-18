@@ -155,15 +155,19 @@ function entriesQuery(
   };
 }
 
-/** O4: oxirgi kechki tekshiruv (O(1)); jsonb massivlar faqat uzunligi bilan, `accounts` — farqi borlar. */
+/**
+ * O4: oxirgi kechki tekshiruv (O(1)); jsonb massivlar faqat uzunligi bilan, `accounts` — farqi borlar.
+ * `ORDER BY bc.id`: jadval nomi bilan — oddiy `id` chiqish ustuniga (`id::text`) bog‘lanib, matn bo‘yicha
+ * tartiblardi ('9' > '10' — 10-tekshiruvdan keyin «oxirgi» 9-da qolardi).
+ */
 const JSON_ARRAY = (key: string) =>
-  `CASE WHEN jsonb_typeof(details->'${key}') = 'array' THEN details->'${key}' ELSE '[]'::jsonb END`;
-const LATEST_CHECK_SQL = `SELECT id::text AS id, started_at AS "startedAt", finished_at AS "finishedAt", ok,
-          diff_abs_total::text AS "diffAbsTotal", ${JSON_ARRAY('accounts')} AS accounts,
+  `CASE WHEN jsonb_typeof(bc.details->'${key}') = 'array' THEN bc.details->'${key}' ELSE '[]'::jsonb END`;
+const LATEST_CHECK_SQL = `SELECT bc.id::text AS id, bc.started_at AS "startedAt", bc.finished_at AS "finishedAt",
+          bc.ok, bc.diff_abs_total::text AS "diffAbsTotal", ${JSON_ARRAY('accounts')} AS accounts,
           jsonb_array_length(${JSON_ARRAY('unbalancedJournals')})::int AS "unbalancedJournals",
           jsonb_array_length(${JSON_ARRAY('grossMismatch')})::int AS "grossMismatch",
           jsonb_array_length(${JSON_ARRAY('openRemittances')})::int AS "openRemittances"
-     FROM finance.balance_check ORDER BY id DESC LIMIT 1`;
+     FROM finance.balance_check bc ORDER BY bc.id DESC LIMIT 1`;
 
 /**
  * O3 / E4: lid haqi ushlab turilgan (fee_hold HELD/CANCELLED) sotuvchi HOLD yozuvlari — `makeAvailable` ularni
@@ -418,7 +422,8 @@ export class FinanceAccountsService {
 
     let owners: FinanceAccountPageDto | null = null;
     if (p.type !== null && isOwnerAccountType(p.type)) {
-      const sql = `FROM finance.account WHERE type = $1::text AND ($2::text IS NULL OR owner_id = $2::text)`;
+      // `a.` bilan: tartibdagi oddiy `id` chiqish ustuniga (`id::text`) bog‘lanib, matn bo‘yicha tartiblardi
+      const sql = `FROM finance.account a WHERE a.type = $1::text AND ($2::text IS NULL OR a.owner_id = $2::text)`;
       const params = [p.type, p.ownerId];
       const rows = await q<
         Array<{
@@ -430,10 +435,10 @@ export class FinanceAccountsService {
           total: number;
         }>
       >(
-        `SELECT id::text AS id, owner_id AS "ownerId", hold_balance::text AS hold,
-                available_balance::text AS available, created_at AS "createdAt", COUNT(*) OVER ()::int AS total
+        `SELECT a.id::text AS id, a.owner_id AS "ownerId", a.hold_balance::text AS hold,
+                a.available_balance::text AS available, a.created_at AS "createdAt", COUNT(*) OVER ()::int AS total
            ${sql}
-          ORDER BY hold_balance + available_balance DESC, id
+          ORDER BY a.hold_balance + a.available_balance DESC, a.id
           LIMIT ${p.paging.limit} OFFSET ${p.paging.offset}`,
         params,
       );
