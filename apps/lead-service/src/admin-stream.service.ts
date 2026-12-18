@@ -78,6 +78,7 @@ export class AdminStreamService {
             incidentId: null,
             affiliateId: String(stream.affiliateId),
             streamId: String(stream.id),
+            streamCode: stream.code, // BE-66: xabar matnida
             action: FraudActionType.STOP_STREAM,
             reason,
             at: now.toISOString(),

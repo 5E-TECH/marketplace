@@ -11,7 +11,7 @@ export const LEAD_EVENTS = {
   CONFIRMED: 'lead.confirmed',
   /** checkout-service → lead-service. Tovar band qilinmadi; lid yo‘qolmaydi (BE-18 → BE-13). */
   ORDER_CREATE_FAILED: 'order.create-failed',
-  /** lead-service ichida: rejalashtirilgan qo‘ng‘iroqqa 5 daqiqa qoldi (8-qoida) [taklif]. */
+  /** lead-service → notification-service: rejalashtirilgan qo‘ng‘iroqqa 5 daqiqa qoldi — operatorga panel xabari (8-qoida, BE-66). */
   CALLBACK_REMINDER: 'lead.callback.reminder',
   /** lead-service → finance-service: sotuvchi haqi tekshiruvgacha ushlab turiladi (BE-35, TZ 7). */
   FRAUD_FEE_HOLD: 'fraud.fee.hold',
@@ -19,7 +19,7 @@ export const LEAD_EVENTS = {
   FRAUD_FEE_RELEASE: 'fraud.fee.release',
   /** lead-service → finance-service: sotuvchi bloklandi — ushlab turilgan haq bekor qilinadi (TZ 7, 3-qadam). */
   FRAUD_FEE_CANCEL: 'fraud.fee.cancel',
-  /** lead-service → notification-service: sotuvchiga chora (ogohlantirish, sahifa to‘xtatildi) [taklif]. */
+  /** lead-service → notification-service: sotuvchiga chora (ogohlantirish, sahifa to‘xtatildi, bloklandi) — kabinet xabari (BE-66). */
   FRAUD_MEASURE: 'fraud.measure.applied',
   /** lead-service → notification-service: saytdan buyurtmani SMS havola bilan tasdiqlash (BE-34). */
   SITE_CONFIRM_SMS: 'lead.site.confirm-sms',
@@ -65,15 +65,30 @@ export interface FraudFeeEvent {
   at: string;
 }
 
-/** fraud.measure.applied — sotuvchiga xabar uchun (6.12; matn notification-service da). */
+/**
+ * fraud.measure.applied — sotuvchiga xabar uchun (6.12; matn notification-service da, BE-66). `action` — WARN,
+ * STOP_STREAM yoki BLOCK_AFFILIATE (`FraudActionType`).
+ */
 export interface FraudMeasureEvent {
   eventId: string;
   incidentId: string | null;
   affiliateId: string;
   streamId: string | null;
+  /** BE-66: sahifa kodi (xabar matnida); eski hodisalarda yo‘q — matn kodsiz. */
+  streamCode?: string | null;
   action: string;
   reason: string;
   at: string;
+}
+
+/** lead.callback.reminder — operatorga panel xabari: rejalashtirilgan qayta qo‘ng‘iroqqa 5 daqiqa qoldi (8-qoida, BE-66). */
+export interface CallbackReminderEvent {
+  eventId: string;
+  leadId: string;
+  /** Qayta qo‘ng‘iroq egasi (operator). */
+  operatorId: string;
+  /** ISO 8601 — rejalashtirilgan qo‘ng‘iroq vaqti. */
+  callbackAt: string;
 }
 
 /** lead.confirmed — operator manzil tasdiqlagan liddan buyurtma yaratish uchun hamma ma’lumot. */

@@ -891,11 +891,18 @@ export class FraudService {
     reason: string,
     now: Date,
   ): Promise<void> {
+    // BE-66: sahifa kodi sotuvchiga xabar matnida (notification-service)
+    const [stream] = streamId
+      ? ((await m.query(`SELECT code FROM lead.stream WHERE id = $1`, [
+          streamId,
+        ])) as Array<{ code: string }>)
+      : [];
     await this.outbox(m, LEAD_EVENTS.FRAUD_MEASURE, incidentId, {
       eventId: randomUUID(),
       incidentId,
       affiliateId,
       streamId,
+      streamCode: stream?.code ?? null,
       action,
       reason,
       at: now.toISOString(),
