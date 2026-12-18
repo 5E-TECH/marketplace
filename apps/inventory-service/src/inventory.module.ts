@@ -24,6 +24,8 @@ import { LotReturnDecisionService } from './lot-return-decision.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
+import { WholesalerOrderReturnsController } from './wholesaler-order-returns.controller';
+import { WholesalerOrderReturnsService } from './wholesaler-order-returns.service';
 import { WholesalerReturnController } from './wholesaler-return.controller';
 import { WholesalerReturnDocumentsService } from './wholesaler-return-documents.service';
 import { WholesalerReturnService } from './wholesaler-return.service';
@@ -90,6 +92,8 @@ const entities = INVENTORY_DB.entities;
     WholesalerAttentionController,
     // BE-57 (OMB-6): optovikka topshirish akti (OT-…)
     WholesalerReturnController,
+    // BE-61 (OPT-3): kabinet «Qaytganlar» — saralash natijasi va OT-aktlar
+    WholesalerOrderReturnsController,
   ],
   providers: [
     InboundService,
@@ -101,6 +105,7 @@ const entities = INVENTORY_DB.entities;
     WholesalerAttentionService,
     WholesalerReturnService,
     WholesalerReturnDocumentsService,
+    WholesalerOrderReturnsService,
     InventoryService,
     ReservationSweeperService,
     OutboxService,
