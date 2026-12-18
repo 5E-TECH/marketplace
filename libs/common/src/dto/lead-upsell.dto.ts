@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Max, Min, ValidateIf } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 import { IsLeadBigintId } from './lead.dto';
 import { MAX_MONEY } from '../database/money.transformer';
 
@@ -165,6 +174,17 @@ export class UpdateOperatorBonusSettingsDto {
   @Min(0)
   @Max(MAX_MONEY)
   upsellBonus: number;
+
+  @ApiProperty({
+    example: 'Superadmin so‘rovi (Shodiyor, 2026-12-19): bonus 10 000 so‘m',
+    description:
+      'BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); auditga yoziladi, izohsiz — 400',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  comment: string;
 }
 
 export class OperatorBonusSettingsDto {
