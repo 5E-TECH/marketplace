@@ -127,21 +127,21 @@ export class CreateBannedItemDto {
   @ApiProperty({ example: 'Retsept bilan beriladigan dori vositalari' })
   @Transform(toPlainText)
   @IsString()
-  @IsNotEmpty({ message: 'Nomi majburiy' })
+  @IsNotEmpty({ message: 'name nomi majburiy' })
   @MaxLength(255)
   name: string;
 
   @ApiProperty({ example: 'Faqat dorixonada sotiladi' })
   @Transform(toPlainText)
   @IsString()
-  @IsNotEmpty({ message: 'Sabab majburiy' })
+  @IsNotEmpty({ message: 'reason sabab majburiy' })
   @MaxLength(1000)
   reason: string;
 
   @ApiProperty({ example: 'EQ-10, 2-band' })
   @Transform(toPlainText)
   @IsString()
-  @IsNotEmpty({ message: 'Manba hujjati majburiy' })
+  @IsNotEmpty({ message: 'sourceDocument manba hujjati majburiy' })
   @MaxLength(500)
   sourceDocument: string;
 
@@ -208,7 +208,7 @@ export class CreateModerationCheckItemDto {
   @ApiProperty({ example: 'Davolash va’dasi yo‘q' })
   @Transform(toPlainText)
   @IsString()
-  @IsNotEmpty({ message: 'Band matni majburiy' })
+  @IsNotEmpty({ message: 'title band matni majburiy' })
   @MaxLength(255)
   title: string;
 
@@ -249,9 +249,12 @@ export class ApproveProductDto {
       'Belgilangan tekshiruv bandlari (`GET /admin/moderation/checklist`). Doirasi `ALL` bo‘lgan hamma band, BAD mahsulotda ' +
       '`BAD` bandlari ham (jumladan «Dori vositasi emas») majburiy; mahsulotga taalluqli band bo‘lmasa — `[]`',
   })
-  @IsArray({ message: 'Tekshiruv ro‘yxati (checklist) yuborilmagan' })
-  @ArrayMaxSize(200)
-  @ArrayUnique()
+  @IsArray({
+    message:
+      'checklist tekshiruv ro‘yxati yuborilmagan (massiv bo‘lishi kerak)',
+  })
+  @ArrayMaxSize(200, { message: 'checklist 200 bandgacha' })
+  @ArrayUnique({ message: 'checklist bandlari takrorlanmasin' })
   @IsLeadBigintId('checklist', { each: true })
   checklist: string[];
 }

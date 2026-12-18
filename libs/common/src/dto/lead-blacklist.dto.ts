@@ -104,8 +104,8 @@ export class ReleaseBlacklistDto {
   })
   @Transform(toPlainText)
   @IsString()
-  @IsNotEmpty({ message: 'Sabab majburiy' })
-  @MinLength(3, { message: 'Sabab kamida 3 belgi' })
+  @IsNotEmpty({ message: 'reason sabab majburiy' })
+  @MinLength(3, { message: 'reason kamida 3 belgi' })
   @MaxLength(500)
   reason: string;
 }
