@@ -85,6 +85,14 @@ export enum LeadErrorCode {
   FRAUD_INCIDENT_CLOSED = 'FRAUD_INCIDENT_CLOSED',
   /** Chora hodisaga mos emas (masalan, sahifasiz hodisada «sahifani to‘xtatish») — 400 (BE-35). */
   FRAUD_ACTION_NOT_APPLICABLE = 'FRAUD_ACTION_NOT_APPLICABLE',
+  /** Admin sahifani allaqachon to‘xtatgan — 409 (BE-55). */
+  STREAM_ALREADY_STOPPED = 'STREAM_ALREADY_STOPPED',
+  /** Qayta ochish: sahifa faol — 409 (BE-55). */
+  STREAM_NOT_STOPPED = 'STREAM_NOT_STOPPED',
+  /** Qayta ochish: sahifa firibgarlik qarori bilan to‘xtatilgan, `overrideFraud` tasdig‘i yo‘q — 409 (BE-55). */
+  STREAM_FRAUD_STOPPED = 'STREAM_FRAUD_STOPPED',
+  /** Qayta ochish: sotuvchi bloklangan yoki o‘chirilgan — 409 (BE-55). */
+  AFFILIATE_BLOCKED = 'AFFILIATE_BLOCKED',
 }
 
 /** Operator holati (T4 operator_state). BREAK — yangi lid berilmaydi. */

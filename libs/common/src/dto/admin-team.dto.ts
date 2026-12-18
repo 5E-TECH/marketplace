@@ -8,6 +8,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { Role, STAFF_ROLES } from '../enums';
+import { IsLeadBigintId } from './lead.dto';
 
 /** BE-05: jamoa — platforma xodimlari (operator, nazoratchi, omborchi, moliya, admin, superadmin). */
 const TEAM_ROLES = STAFF_ROLES;
@@ -39,6 +40,12 @@ export class CreateAdminTeamMemberDto {
   @MinLength(8)
   @MaxLength(128)
   password?: string;
+
+  /** BE-55: operatorni darhol jamoaga biriktirish (faqat OPERATOR_LEAD; null yoki yo‘q — jamoasiz). */
+  @ApiPropertyOptional({ type: String, nullable: true, example: '3' })
+  @IsOptional()
+  @IsLeadBigintId('teamId')
+  teamId?: string | null;
 }
 
 export class UpdateAdminTeamRoleDto {

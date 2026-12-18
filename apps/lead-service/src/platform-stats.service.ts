@@ -319,6 +319,7 @@ export class PlatformStatsService {
       validLeads: operator ? null : c.validLeads,
       noContact: operator ? null : c.noContact,
       attempts: operator ? c.attempts : null,
+      worked: operator ? c.worked : null,
       confirmed: c.confirmed,
       delivered: c.delivered,
       refused: c.refused,
