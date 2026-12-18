@@ -84,6 +84,10 @@ import { AdminOperatorPhoneController } from './calls/admin-operator-phone.contr
 import { CallRecordingsController } from './calls/call-recordings.controller';
 import { CallsController } from './calls/calls.controller';
 import { ExportLinkService } from './exports/export-link.service';
+// BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
+import { AdminAuditExportController } from './exports/admin-audit-export.controller';
+import { AdminMetricsExportController } from './exports/admin-metrics-export.controller';
+import { WholesalerSalesExportController } from './exports/wholesaler-sales-export.controller';
 import { RecordingLinkService } from './calls/recording-link';
 import { TelephonyWebhookController } from './webhooks/telephony-webhook.controller';
 import { PayoutWebhookController } from './webhooks/payout-webhook.controller';
@@ -203,6 +207,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminWholesalersController,
     AdminPricingController,
     AdminAuditController,
+    AdminAuditExportController, // BE-79
     AdminNotificationsController,
     AdminTeamController,
     AdminSettingsController,
@@ -248,6 +253,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminWholesalerCabinetController,
     SignedFilesController,
     AdminMetricsController,
+    AdminMetricsExportController, // BE-79
+    WholesalerSalesExportController, // BE-79
     OperatorLeadsController,
     AdminOperatorBonusController,
     // BE-15: telefoniya
