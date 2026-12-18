@@ -3,10 +3,10 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
   AdminProductResultsDto,
+  offerResultsPeriod,
   PLATFORM_METRICS_RPC,
   PlatformLeadMetricsDto,
   PlatformMetricsGroupBy,
-  tashkentDate,
 } from '@app/common';
 
 /** Lid statistikasini kutish — ro‘yxat uning ortidan osilib qolmasin [taklif]. */
@@ -15,9 +15,6 @@ export const PRODUCT_RESULTS_TIMEOUT_MS = 3_000;
 export const PRODUCT_RESULTS_TTL_MS = 5 * 60_000;
 /** Xatodan keyin qayta so‘rashgacha [taklif] — lid servisi sekin bo‘lsa har ro‘yxat so‘rovi uni yuklamasin. */
 export const PRODUCT_RESULTS_RETRY_MS = 60_000;
-/** Davr: oxirgi 365 kun [taklif] — lead va moliya RPC chegarasi 366 kun; pilotning birinchi yili to‘liq kiradi. */
-const WINDOW_DAYS = 365;
-
 /** Xatodan keyin eski natija shuncha vaqtgacha beriladi [taklif]; undan eskisi — null. */
 export const PRODUCT_RESULTS_STALE_MAX_MS = 60 * 60_000;
 
@@ -66,8 +63,8 @@ export class ProductResultsCache {
   }
 
   private async load(at: number): Promise<ProductResults> {
-    const to = tashkentDate(new Date(at));
-    const from = tashkentDate(new Date(at - WINDOW_DAYS * 24 * 60 * 60_000));
+    // Davr — oxirgi 365 kun [taklif]: sotuvchi offerlar katalogidagi EPC va sotilish foizi bilan bir xil (BE-11)
+    const { from, to } = offerResultsPeriod(new Date(at));
     try {
       const result = await firstValueFrom(
         this.lead
