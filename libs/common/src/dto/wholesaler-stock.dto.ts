@@ -6,6 +6,7 @@ import { WholesalerStockLotReturnRequestDto } from './lot-return-request.dto';
 import { LeadOrderStatus } from './order-events.dto';
 import type { AttentionVariant } from './wholesaler-attention.dto';
 import { IsSalesDay, wholesalerSalesPeriod } from './wholesaler-sales.dto';
+import { parseWholesalerReturnActRef } from './wholesaler-return.dto';
 
 /**
  * BE-25 (FE-23 §8, §9): optovik kabineti — qoldiq sahifasi. Partiyalar (`GET /wholesaler/stock/lots`), hali
@@ -95,14 +96,21 @@ export const handoverActNumber = (actId: string) =>
 
 /** `GET /wholesaler/stock/acts/{file}` dagi akt: brak akti (buyurtma bo‘yicha) yoki topshirish akti. */
 export type StockActFile =
-  { kind: 'DEFECT'; orderRef: string } | { kind: 'HANDOVER'; actId: string };
+  | { kind: 'DEFECT'; orderRef: string }
+  | { kind: 'HANDOVER'; actId: string }
+  | { kind: 'RETURN_TO_SUPPLIER'; actId: string };
 
 /**
  * `GET /wholesaler/stock/acts/{file}`: `BA-001284.pdf` (yoki `.pdf` siz) → brak akti, buyurtma `1284`; `T-0042.pdf` →
- * topshirish akti `42`. `OT-` (brakni optovikka topshirish, OMB-6 — M2) va noto‘g‘ri qiymat — null (404).
+ * topshirish akti `42`; `OT-000001.pdf` → optovikka topshirish akti `1` (BE-57, `parseWholesalerReturnActRef` bilan
+ * bir xil qoida, faqat `OT-` bilan). Noto‘g‘ri qiymat — null (404).
  */
 export function parseStockActFile(file: string): StockActFile | null {
   const id = String(file ?? '').replace(/\.pdf$/i, '');
+  if (id.startsWith('OT-')) {
+    const actId = parseWholesalerReturnActRef(id);
+    return actId ? { kind: 'RETURN_TO_SUPPLIER', actId } : null;
+  }
   const match = /^(BA|T)-0*([1-9]\d{0,18})$/.exec(id);
   const ref = match?.[2];
   if (!match || !ref || !isLeadBigintId(ref)) return null;

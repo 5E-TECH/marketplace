@@ -17,6 +17,7 @@ import {
   WholesalerStockLotsQueryDto,
   WholesalerStockMovementDto,
 } from './wholesaler-stock.dto';
+import { wholesalerReturnActNumber } from './wholesaler-return.dto';
 
 /** BE-25 (FE-23 §8, §9): partiyalar filtri (gateway ValidationPipe, main.ts) va akt fayli nomi. */
 describe('WholesalerStockLotsQueryDto', () => {
@@ -107,10 +108,27 @@ describe('parseStockActFile', () => {
     });
   });
 
-  it('OT-, nol, kichik harf, chiqindi — null (404)', () => {
+  it('OT- (BE-57): optovikka topshirish akti — nol bilan yoki nolsiz, `.pdf` siz ham', () => {
+    expect(parseStockActFile('OT-000001.pdf')).toEqual({
+      kind: 'RETURN_TO_SUPPLIER',
+      actId: '1',
+    });
+    expect(parseStockActFile('OT-0042')).toEqual({
+      kind: 'RETURN_TO_SUPPLIER',
+      actId: '42',
+    });
+    expect(
+      parseStockActFile(`${wholesalerReturnActNumber('1234567')}.pdf`),
+    ).toEqual({ kind: 'RETURN_TO_SUPPLIER', actId: '1234567' });
+  });
+
+  it('nol, kichik harf, chiqindi — null (404)', () => {
     for (const file of [
-      'OT-0001.pdf',
-      'OT-0042.pdf',
+      'OT-000000.pdf',
+      'ot-000001.pdf',
+      'OT-1a.pdf',
+      'OT-99999999999999999999.pdf',
+      'OT-1.pdf.pdf',
       'T-000000.pdf',
       't-000042.pdf',
       'T-42a.pdf',
