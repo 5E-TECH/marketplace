@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { Cron } from '@nestjs/schedule';
+import { randomUUID } from 'crypto';
 import PDFDocument from 'pdfkit';
 import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource, EntityManager } from 'typeorm';
@@ -762,7 +763,9 @@ export class InboundService {
         WHERE l.id = ANY($1::bigint[])`,
       [claimed],
     )) as LotBlockedEvent['lots'];
+    // BE-68: har yuborishga eventId — RMQ qayta yetkazsa notification-service bir marta ishlaydi (`processOnce`)
     const event: LotBlockedEvent = {
+      eventId: randomUUID(),
       lots: lots.map((lot) => ({ ...lot, quantity: Number(lot.quantity) })),
     };
     try {

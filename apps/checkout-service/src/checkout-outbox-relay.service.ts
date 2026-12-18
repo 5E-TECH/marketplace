@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
+  ELCHI_STATUS_CONFLICT_EVENT,
   LEAD_EVENTS,
   ORDER_EVENTS,
   OutboxEvent,
@@ -115,6 +116,13 @@ export class CheckoutOutboxRelayService {
     if (eventType === LEAD_EVENTS.ORDER_CREATE_FAILED) return [this.lead];
     // BE-44: yetkazilgandan keyin qaytarish — moliya teskari yozuvlari (BE-22)
     if (eventType === ORDER_EVENTS.RETURNED) return [this.finance];
+    // BE-68: Elchi yetkazilgan sotuvni bekor qildi — moliya va nazoratchiga (notification-service)
+    if (eventType === ELCHI_STATUS_CONFLICT_EVENT) {
+      // klient yo‘q bo‘lsa — vaqtinchalik xato: hodisa PENDING da qoladi (yo‘qolmaydi)
+      if (!this.notification)
+        throw new Error('notification klienti sozlanmagan');
+      return [this.notification];
+    }
     return [];
   }
 }
