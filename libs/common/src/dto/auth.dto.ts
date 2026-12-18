@@ -10,6 +10,7 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { Role } from '../enums';
+import { SupervisorTeamRefDto } from './operator-team.dto';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const PHONE_MSG = { message: "phone +998XXXXXXXXX formatida bo'lishi kerak" };
@@ -182,6 +183,13 @@ export class AdminUserDto extends AuthUserDto {
     description: '2FA ulangan vaqt (BE-26); ulanmagan — null',
   })
   totpEnabledAt: Date | null;
+  @ApiPropertyOptional({
+    type: () => SupervisorTeamRefDto,
+    nullable: true,
+    description:
+      'BE-55: faqat OPERATOR_LEAD da — operatorlar jamoasi va nazoratchisi; null — jamoasiz',
+  })
+  team?: SupervisorTeamRefDto | null;
 }
 
 /**

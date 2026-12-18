@@ -11,6 +11,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateBy,
 } from 'class-validator';
 import { AffiliateStreamStatus } from './lead-affiliate.dto';
 import { IsLeadBigintId, StreamTemplate, trimLeadText } from './lead.dto';
@@ -25,6 +26,21 @@ export const ADMIN_STREAM_RPC = {
   STOP: 'lead.admin.streams.stop',
   RESUME: 'lead.admin.streams.resume',
 } as const;
+
+/** NUL belgisi (U+0000) PostgreSQL text va jsonb ga yozilmaydi — 500 o‘rniga 400 bo‘lsin (sabab, qidiruv). */
+export function hasNulChar(value: unknown): boolean {
+  return typeof value === 'string' && value.includes('\u0000');
+}
+
+export function NoNulChar(field: string): PropertyDecorator {
+  return ValidateBy({
+    name: 'noNulChar',
+    validator: {
+      validate: (value) => !hasNulChar(value),
+      defaultMessage: () => `${field} da NUL belgisi bo‘lmasin`,
+    },
+  });
+}
 
 /** Sahifa kod formati (lead-service `CODE_ALPHABET`, 6 belgi). */
 export const STREAM_CODE_PATTERN = /^[A-Za-z0-9]{6}$/;
@@ -148,6 +164,7 @@ export class AdminStreamStopBodyDto {
   @IsString({ message: 'reason sabab majburiy' })
   @MinLength(1, { message: 'reason sabab majburiy' })
   @MaxLength(500, { message: 'reason 500 belgidan oshmasin' })
+  @NoNulChar('reason')
   reason: string;
 }
 

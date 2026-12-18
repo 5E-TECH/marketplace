@@ -10,6 +10,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Role } from '../enums';
+import { NoNulChar } from './admin-stream.dto';
 import { IsLeadBigintId, trimLeadText } from './lead.dto';
 import {
   PlatformFinanceMetricsDto,
@@ -65,6 +66,7 @@ export class CreateOperatorTeamDto {
   @Transform(trimLeadText)
   @IsString()
   @MaxLength(500, { message: 'reason 500 belgidan oshmasin' })
+  @NoNulChar('reason')
   reason?: string;
 }
 
@@ -87,6 +89,7 @@ export class SetUserTeamDto {
   @Transform(trimLeadText)
   @IsString()
   @MaxLength(500, { message: 'reason 500 belgidan oshmasin' })
+  @NoNulChar('reason')
   reason?: string;
 }
 

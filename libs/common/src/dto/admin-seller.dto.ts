@@ -10,6 +10,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { NoNulChar } from './admin-stream.dto';
 import { IsLeadBigintId, trimLeadText } from './lead.dto';
 import { PlatformLeadMetricsRowDto } from './platform-metrics.dto';
 import { SelfEmployedStatus } from './self-employed.dto';
@@ -61,6 +62,7 @@ export class AdminSellersQueryDto {
   @Transform(trimLeadText)
   @IsString()
   @MaxLength(100)
+  @NoNulChar('search')
   search?: string;
 
   @ApiPropertyOptional({ enum: AdminSellerStatus })
@@ -128,6 +130,7 @@ export class AdminUserBlockDto {
   @Transform(trimLeadText)
   @IsString()
   @MaxLength(500, { message: 'reason 500 belgidan oshmasin' })
+  @NoNulChar('reason')
   reason?: string;
 }
 
