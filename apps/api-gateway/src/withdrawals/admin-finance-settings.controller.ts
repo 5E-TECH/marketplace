@@ -4,7 +4,6 @@ import {
   Get,
   Inject,
   Ip,
-  Logger,
   HttpCode,
   HttpStatus,
   Param,
@@ -41,6 +40,7 @@ import {
   UpdateFinanceSettingDto,
   sendRpc,
 } from '@app/common';
+import { writeAudit } from '../admin/audit-write';
 
 /**
  * BE-27 (ADM-2): moliya sozlamalari — rad to‘lovi va minimal yechish, kuchga kirish vaqti va izoh bilan.
@@ -50,8 +50,6 @@ import {
 @ApiBearerAuth()
 @Controller('admin/finance/settings')
 export class AdminFinanceSettingsController {
-  private readonly logger = new Logger(AdminFinanceSettingsController.name);
-
   constructor(
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
@@ -111,12 +109,11 @@ export class AdminFinanceSettingsController {
       },
     );
     // TC1: kim (actor), qachon (yozuv vaqti), eski va yangi qiymat, kuchga kirish va izoh
-    await this.audit(user.sub, 'finance.setting.update', key, {
+    await this.audit(user.sub, 'finance.setting.update', key, ip, {
       before: result.before,
       after: result.after,
       effectiveFrom: result.effectiveFrom,
       comment: dto.comment,
-      ip: ip ?? null,
     });
     return result;
   }
@@ -152,41 +149,31 @@ export class AdminFinanceSettingsController {
         comment: dto.comment,
       },
     );
-    await this.audit(user.sub, 'finance.setting.cancel', key, {
+    await this.audit(user.sub, 'finance.setting.cancel', key, ip, {
       cancelled,
       comment: dto.comment,
-      ip: ip ?? null,
     });
     return cancelled;
   }
 
   /**
    * Audit — sozlama saqlangandan keyin (eski/yangi qiymat moliyadan). Bir marta qayta uriniladi; baribir yozilmasa
-   * sozlama javobi qaytadi (izoh moliya qatorida saqlangan), xato logda.
+   * sozlama javobi qaytadi (izoh moliya qatorida saqlangan), xato logda (`writeAudit`).
    */
-  private async audit(
+  private audit(
     actorId: string,
     action: string,
     key: string,
+    ip: string | undefined,
     meta: Record<string, unknown>,
-  ): Promise<void> {
-    const payload = {
+  ): Promise<boolean> {
+    return writeAudit(this.identity, {
       actorId,
       action,
       entityType: 'FinanceSetting',
       entityId: key,
       meta,
-    };
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        await sendRpc(this.identity, { cmd: 'identity.audit.log' }, payload);
-        return;
-      } catch (error) {
-        if (attempt === 2)
-          this.logger.error(
-            `Audit yozilmadi (${action} ${key}): ${(error as Error).message}`,
-          );
-      }
-    }
+      ip,
+    });
   }
 }
