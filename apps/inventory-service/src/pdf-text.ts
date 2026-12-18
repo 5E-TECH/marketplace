@@ -1,4 +1,10 @@
-import { shortPersonName, staffRoleLabel, UserNamesClient } from '@app/common';
+import {
+  plainText,
+  shortPersonName,
+  staffRoleLabel,
+  UserNameRow,
+  UserNamesClient,
+} from '@app/common';
 
 /**
  * Akt PDF lari uchun matn yordamchilari. Shrift — `registerPdfFonts` (`@app/common`): kirill va o‘zbekcha ʻ/ʼ
@@ -80,4 +86,31 @@ export async function staffName(
   const short = row?.name ? shortPersonName(row.name) : `#${id}`;
   const role = row ? staffRoleLabel(row.role) : '';
   return { label: role ? `${short}, ${role}` : short, short };
+}
+
+/**
+ * BE-57 (R15): hujjatdagi bir nechta xodim — bitta so‘rov bilan: «Jasur T., omborchi». Ism topilmasa yoki identity
+ * javob bermasa — «—» (hech qachon `#ID` emas: akt optovik kabinetida ham ochiladi, ichki ID ko‘rinmasin). Ism hech
+ * qachon PDF ni yiqitmaydi.
+ */
+export async function staffLabels(
+  names: UserNamesClient | undefined,
+  ids: Array<string | null | undefined>,
+): Promise<
+  (id: string | null | undefined) => { label: string; short: string }
+> {
+  let rows = new Map<string, UserNameRow>();
+  try {
+    rows = (await names?.lookup(ids)) ?? rows;
+  } catch {
+    // identity javob bermadi — «—»
+  }
+  return (id) => {
+    const row = id ? rows.get(String(id)) : undefined;
+    const name = row?.name ? plainText(row.name, 120) : '';
+    if (!name) return { label: '—', short: '—' };
+    const short = shortPersonName(name);
+    const role = staffRoleLabel(row?.role);
+    return { label: role ? `${short}, ${role}` : short, short };
+  };
 }
