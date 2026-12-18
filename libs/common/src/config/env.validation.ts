@@ -117,6 +117,11 @@ export const envValidationSchema = Joi.object({
   // Notification provider adapterlari (ixtiyoriy)
   EMAIL_WEBHOOK_URL: Joi.string().uri().optional(),
   SMS_WEBHOOK_URL: Joi.string().uri().optional(),
+  // BE-66: chora SMS i (sahifani to'xtatish, bloklash) — ega tasdiqlaguncha o'chiq (sukut)
+  FRAUD_MEASURE_SMS: Joi.string()
+    .valid('on', 'off', 'true', 'false')
+    .allow('')
+    .optional(),
 
   // BE-15: telefoniya provayderi (EQ-02). URL berilmasa qo'ng'iroq tugmasi o'chiq, natija qo'lda (BE-13 dagidek).
   TELEPHONY_API_URL: Joi.string()
