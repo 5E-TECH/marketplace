@@ -162,6 +162,10 @@ export * from './files/csv';
 export * from './dto/wholesaler-stock.dto';
 // BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi
 export * from './dto/lot-return-request.dto';
+// BE-57 (OMB-6): brak va qaytarib olinadigan partiyani optovikka OT-akt bilan topshirish
+export * from './dto/wholesaler-return.dto';
+// BE-57 (R12): erkin matnni saqlash va PDF uchun tozalash
+export * from './text/plain-text';
 // BE-25 (FE-23 §7): optovik mahsulot kartasi — sotuv (davr)
 export * from './dto/wholesaler-sales.dto';
 // BE-25 (FE-23 §7): optovik mahsulot kartasi — qaytganlar

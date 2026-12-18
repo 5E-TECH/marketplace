@@ -185,6 +185,7 @@ export const WHOLESALER_STOCK_LOTS_EXAMPLE: WholesalerStockLotsDto = {
         quantity: 60,
         status: LotReturnRequestStatus.REQUESTED,
         createdAt: new Date('2026-12-07T09:15:00.000Z'),
+        pickupDate: null,
       },
     },
     {
@@ -222,7 +223,7 @@ export const WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE: WholesalerLotReturnRequestRe
     comment: 'Keyingi hafta olib ketamiz',
   };
 
-/** BE-25 (FE-23 §9): brak — qabuldagi va qaytgan posilkadagi; `returnAct` hozir doim null (OMB-6 — M2). */
+/** BE-25 (FE-23 §9): brak — qabuldagi va qaytgan posilkadagi; `returnAct` — imzo kutayotgan OT-akt (BE-57), yo‘q — null. */
 export const WHOLESALER_STOCK_DEFECTS_EXAMPLE: WholesalerStockDefectsDto = {
   items: [
     {
@@ -252,7 +253,12 @@ export const WHOLESALER_STOCK_DEFECTS_EXAMPLE: WholesalerStockDefectsDto = {
       comment: '2 ta shishaning qopqog‘i singan',
     },
   ],
-  returnAct: null,
+  returnAct: {
+    id: 'OT-000001',
+    number: 'OT-000001',
+    readyAt: '2026-12-18T09:15:00.000Z',
+    quantity: 2,
+  },
 };
 
 /** BE-25 (FE-23 §9): jarayonda — `receiving` hozir doim bo‘sh (ombor sanash jarayonini saqlamaydi). */

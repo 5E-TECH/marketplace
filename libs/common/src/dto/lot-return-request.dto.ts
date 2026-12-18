@@ -5,39 +5,49 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
+  MinLength,
+  ValidateBy,
 } from 'class-validator';
+import { toPlainText } from '../text/plain-text';
 import { IsLeadBigintId } from './lead.dto';
 
 /**
  * BE-25 (FE-23 §9): partiyani qaytarib olish so‘rovi — optovik muddati sabab sotuvdan chiqqan (yoki muddati yaqin)
- * partiyani omborga «qaytarib bering» deydi (`POST /wholesaler/stock/lots/{id}/return-request`). So‘rov faqat yoziladi:
- * qoldiq o‘zgarmaydi, olib ketish kuni, akt va `RETURN_TO_SUPPLIER` harakati — OMB-6 (ega savoli 82, M2). Admin va
- * omborchi so‘rovlarni `GET /admin/inventory/lot-return-requests` da ko‘radi.
+ * partiyani omborga «qaytarib bering» deydi (`POST /wholesaler/stock/lots/{id}/return-request`). So‘rovning o‘zi qoldiqni
+ * o‘zgartirmaydi. BE-57 (OMB-6): admin olib ketish kunini belgilaydi yoki sabab bilan rad etadi; ombor so‘rovni optovikka
+ * topshirish aktiga (OT-…) kiritadi, vakilga topshirilganda qoldiq kamayadi (`RETURN_TO_SUPPLIER`) va so‘rov `DONE`.
+ * Admin va omborchi so‘rovlarni `GET /admin/inventory/lot-return-requests` da ko‘radi.
  */
 export const LOT_RETURN_REQUEST_RPC = {
   /** inventory: optovik so‘rovi — partiya, qoldiq (`GET /wholesaler/stock/lots` hisobi) va ochiq so‘rov tekshiruvi. */
   CREATE: 'inventory.wholesaler.lot-return-request',
   /** inventory: admin ro‘yxati — holat va optovik bo‘yicha, sahifalab. */
   LIST: 'inventory.admin.lot-return-requests',
+  /** inventory (BE-57): admin olib ketish kunini belgilaydi yoki o‘zgartiradi (`REQUESTED`/`SCHEDULED` → `SCHEDULED`). */
+  SCHEDULE: 'inventory.admin.lot-return-request-schedule',
+  /** inventory (BE-57): admin sabab bilan rad etadi (`REQUESTED`/`SCHEDULED` → `REJECTED`). */
+  REJECT: 'inventory.admin.lot-return-request-reject',
 } as const;
 
 /**
- * So‘rov holati. Hozir faqat `REQUESTED` yoziladi; qolganlari — ombor ishlovi (OMB-6, M2) uchun jadvalda oldindan
- * ruxsat etilgan.
+ * So‘rov holati: `REQUESTED` → `SCHEDULED` (admin kun belgiladi yoki ombor aktga kiritdi — BE-57) → `DONE` (akt vakilga
+ * topshirildi). `REQUESTED`/`SCHEDULED` → `REJECTED` (admin, sabab bilan). `CANCELLED` (optovik qaytarib oladi) — hali
+ * yozilmaydi (keyingi ish).
  */
 export enum LotReturnRequestStatus {
   /** Optovik yubordi, ombor hali ko‘rib chiqmagan. */
   REQUESTED = 'REQUESTED',
-  /** Olib ketish kuni kelishilgan (M2). */
+  /** Olib ketish kuni belgilangan (`pickupDate`). */
   SCHEDULED = 'SCHEDULED',
-  /** Tovar optovikka topshirildi (M2). */
+  /** Tovar optovikka topshirildi (OT-akt). */
   DONE = 'DONE',
-  /** Optovik qaytarib oldi (M2). */
+  /** Optovik qaytarib oldi (hali yozilmaydi). */
   CANCELLED = 'CANCELLED',
-  /** Ombor rad etdi (M2). */
+  /** Admin rad etdi (`rejectReason`). */
   REJECTED = 'REJECTED',
 }
 
@@ -47,6 +57,12 @@ export const LOT_RETURN_REQUEST_OPEN_STATUSES: readonly LotReturnRequestStatus[]
 
 /** Optovik izohi — eng ko‘p belgi (FE-23 §9, frontend `maxLength`). */
 export const LOT_RETURN_REQUEST_COMMENT_MAX = 500;
+
+/** Olib ketish kuni: bugundan (Toshkent) shuncha kungacha [taklif]. */
+export const LOT_RETURN_PICKUP_MAX_DAYS = 60;
+/** Rad etish sababi: tozalangandan keyin 3…500 belgi (TC4 «sababsiz — 400»). */
+export const LOT_RETURN_REJECT_REASON_MIN = 3;
+export const LOT_RETURN_REJECT_REASON_MAX = 500;
 
 /** inventory → notification (outbox): optovik partiyani qaytarib olishni so‘radi — admin va superadminga. */
 export const LOT_RETURN_REQUESTED_EVENT = 'inventory.lot.return-requested';
@@ -67,6 +83,51 @@ export interface LotReturnRequestedEvent {
   quantity: number;
   /** ISO 8601. */
   createdAt: string;
+}
+
+/** inventory → notification (outbox, BE-57): admin olib ketish kunini belgiladi — optovik kabinetiga. */
+export const LOT_RETURN_SCHEDULED_EVENT = 'inventory.lot.return-scheduled';
+/** inventory → notification (outbox, BE-57): admin so‘rovni rad etdi — optovik kabinetiga (sabab bilan). */
+export const LOT_RETURN_REJECTED_EVENT = 'inventory.lot.return-rejected';
+
+/** Kun belgilash va rad etish hodisalarining umumiy qismi (xodim ismi kirmaydi). */
+interface LotReturnDecisionEventBase {
+  requestId: string;
+  /** `RR-000001`. */
+  number: string;
+  /** Partiya — postavka qatori ID si. */
+  lotId: string;
+  /** `PS-…`. */
+  lotNumber: string;
+  wholesalerId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+}
+
+export interface LotReturnScheduledEvent extends LotReturnDecisionEventBase {
+  /** `YYYY-MM-DD` (Toshkent kuni). */
+  pickupDate: string;
+  /** Kun avval ham belgilangan edi (o‘zgartirildi). */
+  rescheduled: boolean;
+  /** ISO 8601. */
+  scheduledAt: string;
+}
+
+export interface LotReturnRejectedEvent extends LotReturnDecisionEventBase {
+  reason: string;
+  /** ISO 8601. */
+  rejectedAt: string;
+}
+
+/** `YYYY-MM-DD` va haqiqiy kalendar kuni (`2026-02-30` — yo‘q). */
+export function isCalendarDay(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
 }
 
 const trimToNull = ({ value }: { value: unknown }) =>
@@ -151,6 +212,15 @@ export class WholesalerStockLotReturnRequestDto {
     example: '2026-12-07T09:15:00.000Z',
   })
   createdAt: Date;
+  /** BE-57: olib ketish kuni (admin belgilagan yoki ombor aktga kiritgan kun). */
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: null,
+    description:
+      'Olib ketish kuni (`YYYY-MM-DD`, Toshkent) — `SCHEDULED` da; `REQUESTED` da null',
+  })
+  pickupDate: string | null;
 }
 
 export class AdminLotReturnRequestQueryDto {
@@ -276,6 +346,75 @@ export class AdminLotReturnRequestDto {
     description: 'Identity dan; javob bermasa yoki ism yo‘q — null',
   })
   requestedByName: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '2026-12-20',
+    description:
+      'Olib ketish kuni (Toshkent, `YYYY-MM-DD`); belgilanmagan — null',
+  })
+  pickupDate: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: null,
+    description: 'Rad etish sababi (`REJECTED` da)',
+  })
+  rejectReason: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    format: 'date-time',
+    example: '2026-12-08T10:00:00.000Z',
+    description:
+      'Qaror payti: rad etilgan yoki oxirgi marta kun belgilangan payt; qaror yo‘q — null',
+  })
+  decidedAt: Date | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'OT-000001',
+    description:
+      'So‘rov kiritilgan optovikka topshirish akti (imzo kutayotgan yoki topshirilgan); yo‘q — null',
+  })
+  actId: string | null;
+}
+
+export class AdminLotReturnRequestScheduleDto {
+  @ApiProperty({
+    example: '2026-12-20',
+    description: `Olib ketish kuni (Toshkent): bugundan ${LOT_RETURN_PICKUP_MAX_DAYS} kungacha; boshqasi — 400 \`details[pickupDate]\``,
+  })
+  @IsString({ message: 'pickupDate — YYYY-MM-DD' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'pickupDate — YYYY-MM-DD' })
+  @ValidateBy({
+    name: 'isCalendarDay',
+    validator: {
+      validate: (value) => isCalendarDay(value),
+      defaultMessage: () => 'pickupDate — bunday kun yo‘q',
+    },
+  })
+  pickupDate: string;
+}
+
+export class AdminLotReturnRequestRejectDto {
+  @ApiProperty({
+    example: 'Partiya boshqa optovikka tegishli emas — hujjat yo‘q',
+    minLength: LOT_RETURN_REJECT_REASON_MIN,
+    maxLength: LOT_RETURN_REJECT_REASON_MAX,
+    description:
+      'Majburiy; boshqaruv belgilari va ortiqcha bo‘shliqlar olib tashlanadi, keyin 3…500 belgi',
+  })
+  @Transform(toPlainText)
+  @IsString({ message: 'reason — matn' })
+  @MinLength(LOT_RETURN_REJECT_REASON_MIN, {
+    message: `reason — rad etish sababini yozing (kamida ${LOT_RETURN_REJECT_REASON_MIN} belgi)`,
+  })
+  @MaxLength(LOT_RETURN_REJECT_REASON_MAX, {
+    message: `reason — ${LOT_RETURN_REJECT_REASON_MAX} belgigacha`,
+  })
+  reason: string;
 }
 
 export class AdminLotReturnRequestPageDto {

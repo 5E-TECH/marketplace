@@ -29,6 +29,7 @@ import {
 } from '@app/common';
 import { NotificationChannel } from './entities/notification-delivery.entity';
 import { NotificationService } from './notification.service';
+import { WholesalerContact, wholesalerContact } from './wholesaler-contact';
 
 const money = (n: number) =>
   String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -86,14 +87,6 @@ export function wholesalerChangeReviewedText(
           event.note,
         ),
       };
-}
-
-/** Optovik (`catalog.shop`): telefon va kabinet egasi (BE-30 gacha egasi yo‘q — faqat SMS). */
-interface WholesalerContact {
-  id: string;
-  name: string | null;
-  phone: string | null;
-  ownerUserId: string | null;
 }
 
 /**
@@ -511,28 +504,7 @@ export class CabinetMessagesController {
     }
   }
 
-  private async wholesaler(id: string): Promise<WholesalerContact | null> {
-    try {
-      const shop = await sendRpc<WholesalerContact>(
-        this.catalog,
-        { cmd: 'catalog.shop.get-by-id' },
-        { shopId: String(id) },
-      );
-      return {
-        id: String(shop.id),
-        name: shop.name ?? null,
-        phone: shop.phone ?? null,
-        ownerUserId: shop.ownerUserId == null ? null : String(shop.ownerUserId),
-      };
-    } catch (error) {
-      const status = Number((error as { status?: number })?.status ?? 0);
-      // optovik yo‘q (4xx) — xabar tashlanadi; katalog ishlamasa — xato qaytadi (notification navbatida qayta urinish
-      // yo‘q — hodisa DLQ ga, `ops:rmq-dlq-replay` bilan qaytariladi)
-      if (status >= 400 && status < 500) {
-        this.logger.warn(`Optovik topilmadi (${id})`);
-        return null;
-      }
-      throw error;
-    }
+  private wholesaler(id: string): Promise<WholesalerContact | null> {
+    return wholesalerContact(this.catalog, id, this.logger);
   }
 }

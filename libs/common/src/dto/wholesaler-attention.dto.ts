@@ -6,7 +6,7 @@ import { ApiProperty } from '@nestjs/swagger';
  * FE taklifi `docs/api-taklif/fe-25-admin-optovik.md` §4–§5 bo‘yicha.
  */
 export enum WholesalerAttentionKind {
-  /** Qabulda farq (DISCREPANCY) chiqqan postavka. */
+  /** Qabulda farq (DISCREPANCY) chiqqan postavka: kam/ortiq kelgan yoki hali optovikka topshirilmagan braki bor. */
   SHIPMENT_DEFECT = 'SHIPMENT_DEFECT',
   /** Sotuvdagi mahsulotning sotsa bo‘ladigan qoldig‘i 0. */
   OUT_OF_STOCK = 'OUT_OF_STOCK',
@@ -55,7 +55,11 @@ export class WholesalerAttentionShipmentDefectDto extends WholesalerAttentionBas
   @ApiProperty({ example: 100, description: 'Sanalgan (brak bilan), dona' })
   received: number;
 
-  @ApiProperty({ example: 2, description: 'Brak, dona' })
+  @ApiProperty({
+    example: 2,
+    description:
+      'Optovikka hali topshirilmagan brak, dona (brak − OT-akt bilan topshirilgani). Kam/ortiq yo‘q va 0 bo‘lsa — postavka ro‘yxatda chiqmaydi',
+  })
   defect: number;
 }
 
@@ -109,7 +113,7 @@ export class WholesalerAttentionDefectNotReturnedDto extends WholesalerAttention
   @ApiProperty({
     example: 3,
     description:
-      'Optovikka qaytarilmagan brak, dona. Optovikka qaytarish operatsiyasi hali yo‘q — faqat o‘sadi (ega savoli)',
+      'Optovikka qaytarilmagan brak, dona: brak − optovikka topshirish akti (OT, `HANDED`) bilan qaytarilgani (BE-57)',
   })
   quantity: number;
 

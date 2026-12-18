@@ -17,6 +17,7 @@ import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Stock } from './entities/stock.entity';
 import { StockMovement } from './entities/stock-movement.entity';
 import { blockedByVariant } from './stock-lots';
+import { remainingDefectsByVariant } from './wholesaler-return-readers';
 
 interface VariantInventoryDetails {
   /** BE-16: mahsulot optovigi (qoldiq egasi). */
@@ -138,6 +139,11 @@ export class AdminInventoryQueryService {
         warehouseId,
       ))
         blocked.set(`${warehouseId}:${variantId}`, quantity);
+    // BE-57 (R8): optovikka hali topshirilmagan brak (variant bo‘yicha; ombor bitta — HQ)
+    const defects = await remainingDefectsByVariant(
+      this.stocks.manager,
+      rows.map((row) => String(row.variantId)),
+    );
     const items = rows.map<AdminStockItemDto>((row) => {
       const lotBlocked =
         blocked.get(`${row.warehouseId}:${row.variantId}`) ?? 0;
@@ -155,6 +161,7 @@ export class AdminInventoryQueryService {
         lowStockThreshold: row.lowStockThreshold,
         cell: row.cell ?? null,
         blocked: lotBlocked,
+        defect: defects.get(String(row.variantId)) ?? 0,
       };
     });
     return {

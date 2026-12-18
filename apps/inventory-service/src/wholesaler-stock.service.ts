@@ -30,10 +30,18 @@ import {
   WholesalerStockReservedOrdersDto,
   WholesalerStockRowDto,
   WholesalerStockTotals,
+  wholesalerReturnActNumber,
+  WholesalerReturnLineSource,
 } from '@app/common';
 import { shipmentNumber } from './inbound.service';
 import { blockedByVariant, TODAY_SQL } from './stock-lots';
 import { orderNumber } from './wholesaler-attention.service';
+import { returnedReturnDefectsByVariant } from './wholesaler-return-readers';
+import {
+  handedLotReturnByItemJoin,
+  returnedQtyJoin,
+  WHOLESALER_RETURN_LINE_REF,
+} from './wholesaler-return.queries';
 
 const ID = /^[1-9]\d{0,18}$/;
 
@@ -48,6 +56,8 @@ interface LotLineRow {
   declared: number;
   received: number;
   defective: number;
+  /** BE-57 (R4): shu postavka qatoridan qaytarib olish akti bilan optovikka topshirilgan dona. */
+  lotReturned: number;
   cell: string | null;
   stockLotId: string | null;
   lotQuantity: number | null;
@@ -61,6 +71,8 @@ interface LotLineRow {
   requestQuantity: number | null;
   requestStatus: LotReturnRequestStatus | null;
   requestCreatedAt: Date | null;
+  /** BE-57: so‘rovning olib ketish kuni (`YYYY-MM-DD`). */
+  requestPickupDate: string | null;
 }
 
 interface MovementRow {
@@ -76,13 +88,20 @@ interface MovementRow {
   refType: string | null;
   refId: string | null;
   orderRef: string | null;
+  /** BE-57 (R7): optovikka topshirish — akt qatorining akti (`WHOLESALER_RETURN_LINE`). */
+  actId: string | null;
+  /** BE-57 (R7): akt qatorining postavkasi (qabuldagi brak va qaytarib olish) — partiya `PS-…`. */
+  lotShipmentId: string | null;
 }
 
 /**
- * Ombor turi → FE-23 §9 turi (SQL): tuzatish va hozir yozilmaydigan turlar (`WRITE_OFF`, `OUTBOUND`, `TRANSFER`,
- * `RETURN_TO_SUPPLIER`) ishorasi bo‘yicha — musbat kirim, manfiy hisobdan chiqarish (qator yo‘qolmaydi) [taklif].
+ * Ombor turi → FE-23 §9 turi (SQL): `RETURN_TO_SUPPLIER` (BE-57, optovikka OT-akt bilan topshirildi) — `WRITTEN_OFF`
+ * (frontend «Hisobdan chiqdi»; alohida tur — frontend keyingi ishi) [taklif]; tuzatish va hozir yozilmaydigan turlar
+ * (`WRITE_OFF`, `OUTBOUND`, `TRANSFER`) ishorasi bo‘yicha — musbat kirim, manfiy hisobdan chiqarish (qator yo‘qolmaydi)
+ * [taklif].
  */
 const MOVEMENT_KIND_SQL = `CASE m.type
+    WHEN '${StockMovementType.RETURN_TO_SUPPLIER}' THEN '${WholesalerMovementType.WRITTEN_OFF}'
     WHEN '${StockMovementType.INBOUND}' THEN '${WholesalerMovementType.RECEIVED}'
     WHEN '${StockMovementType.RESERVE}' THEN '${WholesalerMovementType.RESERVED}'
     WHEN '${StockMovementType.RELEASE}' THEN '${WholesalerMovementType.RELEASED}'
@@ -156,12 +175,14 @@ export class WholesalerStockService {
         ],
       ],
     )) as Array<{ variantId: string; type: StockMovementType; qty: number }>;
+    // BE-57 (R8): brak — optovikka OT-akt bilan topshirilgani ayirilgan (kabinet brak ro‘yxati bilan bir hisob)
     const inbound = (await this.dataSource.query(
       `SELECT i.variant_id::text AS "variantId",
               COALESCE(SUM(i.declared_qty) FILTER (WHERE s.status = ANY($3::text[])), 0)::int AS "inTransit",
-              COALESCE(SUM(i.defective_qty), 0)::int AS defective
+              COALESCE(SUM(GREATEST(COALESCE(i.defective_qty, 0) - rt.qty, 0)), 0)::int AS defective
          FROM inventory.inbound_shipment_item i
          JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
+         ${returnedQtyJoin(WholesalerReturnLineSource.INBOUND, 'rt', 'i.id')}
         WHERE s.wholesaler_id = $1 AND i.variant_id = ANY($2::bigint[])
         GROUP BY i.variant_id`,
       [
@@ -170,6 +191,10 @@ export class WholesalerStockService {
         [InboundShipmentStatus.DECLARED, InboundShipmentStatus.IN_TRANSIT],
       ],
     )) as Array<{ variantId: string; inTransit: number; defective: number }>;
+    const returnedToSupplier = await returnedReturnDefectsByVariant(
+      this.dataSource.manager,
+      ids,
+    );
 
     const blocked = new Map<string, number>();
     for (const warehouseId of new Set(stock.map((row) => row.warehouseId)))
@@ -228,7 +253,12 @@ export class WholesalerStockService {
       const receipt = inbound.find((r) => r.variantId === variantId);
       const sold = soldByVariant.get(variantId) ?? 0;
       const returned = moved(variantId, StockMovementType.RETURN);
-      const returnedDefective = moved(variantId, StockMovementType.DEFECT);
+      // saralashdagi brak (DEFECT) − optovikka topshirilgani (R8: harakatlar va `shippedNet` o‘zgarmaydi)
+      const returnedDefective = Math.max(
+        0,
+        moved(variantId, StockMovementType.DEFECT) -
+          (returnedToSupplier.get(variantId) ?? 0),
+      );
       return {
         productId: String(v.productId),
         productName: v.productName,
@@ -302,16 +332,28 @@ export class WholesalerStockService {
    * Partiyalar va har birining qoldig‘i — `lots()` va qaytarib olish so‘rovi (`1..onHand` tekshiruvi) uchun bitta hisob.
    * `limit` siz — mahsulotning hamma qatorlari (muddatsiz qoldiq eng yangi qatordan taqsimlanadi, shuning uchun chegara
    * ichidagi qatorlar qiymati o‘zgarmaydi). `manager` — so‘rov tranzaksiyasi (partiya qulflangan holda).
+   *
+   * BE-57 (R4): muddatsiz qatorning chegarasi = kelgan − brak − shu qatordan qaytarib olish akti bilan topshirilgan
+   * dona. Aks holda yangi qatordan qaytarilgan tovar (omborda kamaygan) taqsimotda eski qatordan ayirilardi. Muddatli
+   * qator aniq (`stock_lot.quantity`). Javobdagi `received`/`defective` o‘zgarmaydi (xom). `pendingLotReturned` —
+   * topshirish tranzaksiyasida shu paytgacha qo‘llangan qaytarib olish qatorlari (postavka qatori → dona): akt hali
+   * `HANDED` emas, lekin ular ham chegaradan ayiriladi (aks holda keyingi qator uchun eski qator kam ko‘rinardi).
    */
   async lotItems(
     manager: EntityManager,
-    input: { wholesalerId: string; productId: string | null; limit?: number },
+    input: {
+      wholesalerId: string;
+      productId: string | null;
+      limit?: number;
+      pendingLotReturned?: ReadonlyMap<string, number>;
+    },
   ): Promise<WholesalerStockLotDto[]> {
     const lines = (await manager.query(
       `SELECT i.id::text, i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId",
               i.product_name AS "productName", i.variant_id::text AS "variantId", i.batch,
               s.received_at AS "receivedAt", i.declared_qty AS declared,
-              COALESCE(i.received_qty, 0) AS received, COALESCE(i.defective_qty, 0) AS defective, i.cell,
+              COALESCE(i.received_qty, 0) AS received, COALESCE(i.defective_qty, 0) AS defective,
+              lr.qty AS "lotReturned", i.cell,
               l.id::text AS "stockLotId", l.quantity AS "lotQuantity",
               to_char(COALESCE(l.expiry_date, i.expiry_date), 'YYYY-MM-DD') AS "expiryDate",
               to_char(COALESCE(l.sellable_until, i.expiry_date - $4::int), 'YYYY-MM-DD') AS "saleUntil",
@@ -319,10 +361,11 @@ export class WholesalerStockService {
               (COALESCE(l.sellable_until, i.expiry_date - $4::int) - ${TODAY_SQL})::int AS "saleDaysLeft",
               l.sellable_until < ${TODAY_SQL} AS blocked,
               r.id::text AS "requestId", r.quantity AS "requestQuantity", r.status AS "requestStatus",
-              r.created_at AS "requestCreatedAt"
+              r.created_at AS "requestCreatedAt", to_char(r.pickup_date, 'YYYY-MM-DD') AS "requestPickupDate"
          FROM inventory.inbound_shipment_item i
          JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
          LEFT JOIN inventory.stock_lot l ON l.shipment_item_id = i.id
+         ${handedLotReturnByItemJoin('lr', 'i.id')}
          -- ochiq so‘rov partiyada bittadan ko‘p emas (qisman UNIQUE indeks) — qator ko‘paymaydi
          LEFT JOIN inventory.lot_return_request r
            ON r.shipment_item_id = i.id AND r.status IN ('${LotReturnRequestStatus.REQUESTED}', '${LotReturnRequestStatus.SCHEDULED}')
@@ -345,7 +388,10 @@ export class WholesalerStockService {
     return lines.map((line) => {
       const accepted = Math.max(
         0,
-        Number(line.received) - Number(line.defective),
+        Number(line.received) -
+          Number(line.defective) -
+          Number(line.lotReturned ?? 0) -
+          (input.pendingLotReturned?.get(line.id) ?? 0),
       );
       let onHand: number;
       if (line.stockLotId) onHand = Math.max(0, Number(line.lotQuantity));
@@ -389,6 +435,7 @@ export class WholesalerStockService {
               quantity: Number(line.requestQuantity),
               status: line.requestStatus!,
               createdAt: line.requestCreatedAt!,
+              pickupDate: line.requestPickupDate,
             }
           : null,
       };
@@ -531,6 +578,8 @@ export class WholesalerStockService {
    *   `SHIPPED`, manba buyurtma L-… (topshirish aktini gateway checkout dan qo‘yadi);
    * - `RETURN` (`RESERVATION` yoki `RETURN_INSPECTION` = buyurtma) → `RETURNED`, manba qaytgan posilka L-…;
    * - `DEFECT` (`RETURN_INSPECTION`) → `DEFECT`, manba L-…, brak akti BA-…;
+   * - `RETURN_TO_SUPPLIER` (`WHOLESALER_RETURN_LINE` = OT-akt qatori, BE-57 R7) → `WRITTEN_OFF`, manba va hujjat
+   *   `HANDOVER` OT-…, partiya — qabuldagi brak va qaytarib olish qatorida PS-… (saralashdagi brakda null);
    * - manfiy tuzatish → `WRITTEN_OFF`, manba `ADJUSTMENT`.
    * Qabuldagi brak harakat yozmaydi — postavka qatoridan (`defective_qty > 0`, vaqt — qabul) `DEFECT` qatori, qoldiq
    * — o‘sha postavka kirimidan keyingi (yaroqlisi bo‘lmasa — undan oldingi oxirgi harakat). Miqdor ishorasi bilan.
@@ -559,7 +608,8 @@ export class WholesalerStockService {
          SELECT x.seq, FALSE AS synthetic, x.at, x.kind, x.variant_id, x.quantity, x."onHand", x.reserved,
                 x."refType", x."refId",
                 COALESCE(r.order_ref,
-                         CASE WHEN x."refType" = '${REF_RETURN_INSPECTION}' THEN x."refId" END) AS "orderRef"
+                         CASE WHEN x."refType" = '${REF_RETURN_INSPECTION}' THEN x."refId" END) AS "orderRef",
+                wl.act_id AS "actId", wi.shipment_id AS "lotShipmentId"
            FROM (
              SELECT m.id AS seq, m.created_at AS at, k.kind, m.variant_id, m.quantity,
                     m.on_hand_after AS "onHand", m.reserved_after AS reserved,
@@ -575,11 +625,16 @@ export class WholesalerStockService {
            ) x
            LEFT JOIN inventory.reservation r
              ON x."refType" = '${REF_RESERVATION}' AND r.id = x."refId"
+           -- BE-57 (R7): optovikka topshirish — akt qatori → OT-akt va partiya (postavka qatori)
+           LEFT JOIN inventory.wholesaler_return_act_line wl
+             ON x."refType" = '${WHOLESALER_RETURN_LINE_REF}' AND wl.id = x."refId"
+           LEFT JOIN inventory.inbound_shipment_item wi ON wi.id = wl.shipment_item_id
        ), receiving AS (
          SELECT i.id AS seq, TRUE AS synthetic, s.received_at AS at, '${WholesalerMovementType.DEFECT}' AS kind,
                 i.variant_id, i.defective_qty AS quantity,
                 COALESCE(b1."onHand", b2."onHand") AS "onHand", COALESCE(b1.reserved, b2.reserved) AS reserved,
-                '${REF_INBOUND_SHIPMENT}'::varchar AS "refType", s.id AS "refId", NULL::bigint AS "orderRef"
+                '${REF_INBOUND_SHIPMENT}'::varchar AS "refType", s.id AS "refId", NULL::bigint AS "orderRef",
+                NULL::bigint AS "actId", NULL::bigint AS "lotShipmentId"
            FROM inventory.inbound_shipment_item i
            JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
            -- qoldiq: o‘sha postavka kirimidan keyingi ...
@@ -612,7 +667,7 @@ export class WholesalerStockService {
           LIMIT $8
        )
        SELECT seq::text, synthetic, at, kind, variant_id::text AS "variantId", quantity, "onHand", reserved,
-              "refType", "refId"::text, "orderRef"::text
+              "refType", "refId"::text, "orderRef"::text, "actId"::text, "lotShipmentId"::text
          FROM (SELECT * FROM moves UNION ALL SELECT * FROM receiving) x
         ORDER BY at DESC, synthetic DESC, seq DESC
         LIMIT $8`,
@@ -689,7 +744,19 @@ function movementView(
         }
       : adjustment;
   let refs: Pick<WholesalerStockMovementDto, 'source' | 'act' | 'lotNumber'>;
-  if (
+  if (row.refType === WHOLESALER_RETURN_LINE_REF && row.actId) {
+    // BE-57 (R7): optovikka topshirish — manba va hujjat OT-akt (kabinet `acts/OT-….pdf` ni yuklaydi) [taklif]
+    const number = wholesalerReturnActNumber(row.actId);
+    refs = {
+      source: {
+        kind: WholesalerMovementSourceKind.HANDOVER,
+        id: number,
+        number,
+      },
+      act: { kind: WholesalerMovementActKind.HANDOVER, id: number, number },
+      lotNumber: row.lotShipmentId ? shipmentNumber(row.lotShipmentId) : null,
+    };
+  } else if (
     shipment &&
     (row.kind === WholesalerMovementType.RECEIVED || row.synthetic)
   ) {

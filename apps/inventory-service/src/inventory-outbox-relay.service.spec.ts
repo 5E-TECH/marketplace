@@ -2,7 +2,12 @@ import { of } from 'rxjs';
 import {
   INBOUND_DISPUTE_ANSWERED_EVENT,
   INBOUND_DISPUTE_OPENED_EVENT,
+  LOT_RETURN_REJECTED_EVENT,
   LOT_RETURN_REQUESTED_EVENT,
+  LOT_RETURN_SCHEDULED_EVENT,
+  WHOLESALER_RETURN_ACT_CANCELLED_EVENT,
+  WHOLESALER_RETURN_ACT_HANDED_EVENT,
+  WHOLESALER_RETURN_ACT_READY_EVENT,
 } from '@app/common';
 import { InventoryOutboxRelayService } from './inventory-outbox-relay.service';
 
@@ -64,10 +69,15 @@ describe('InventoryOutboxRelayService', () => {
     ).rejects.toThrow('notification klienti sozlanmagan');
   });
 
-  it('BE-25 13-tur: qabul aktiga e’tiroz va javobi — notification navbatiga (katalogga emas)', async () => {
+  it('BE-25 13-tur, BE-57: qabul aktiga e’tiroz, so‘rov qarori va optovikka topshirish akti — notification navbatiga (katalogga emas)', async () => {
     for (const eventType of [
       INBOUND_DISPUTE_OPENED_EVENT,
       INBOUND_DISPUTE_ANSWERED_EVENT,
+      LOT_RETURN_SCHEDULED_EVENT,
+      LOT_RETURN_REJECTED_EVENT,
+      WHOLESALER_RETURN_ACT_READY_EVENT,
+      WHOLESALER_RETURN_ACT_HANDED_EVENT,
+      WHOLESALER_RETURN_ACT_CANCELLED_EVENT,
     ]) {
       const event = {
         eventType,

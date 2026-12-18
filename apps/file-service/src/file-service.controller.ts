@@ -9,6 +9,7 @@ import {
   RpcHttpExceptionFilter,
   UploadFileCommand,
   WHOLESALER_CABINET_RPC,
+  WHOLESALER_RETURN_RPC,
 } from '@app/common';
 import { CreativeFileService } from './creative-file.service';
 import { PrivateFileService } from './private-file.service';
@@ -131,6 +132,25 @@ export class FileServiceController {
   @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.REMOVE_FILE })
   removeInboundDisputeFile(@Payload() data: { objectKey: string }) {
     return this.privateFiles.removeInboundDisputeFile(data);
+  }
+
+  /** BE-57 (R13): imzolangan OT-akt skani — yopiq, akt papkasida. */
+  @MessagePattern({ cmd: WHOLESALER_RETURN_RPC.STORE_FILE })
+  storeWholesalerReturnActFile(
+    @Payload()
+    data: {
+      actId: string;
+      fileName: string;
+      base64: string;
+      deadline: number;
+    },
+  ) {
+    return this.privateFiles.storeWholesalerReturnActFile(data);
+  }
+
+  @MessagePattern({ cmd: WHOLESALER_RETURN_RPC.REMOVE_FILE })
+  removeWholesalerReturnActFile(@Payload() data: { objectKey: string }) {
+    return this.privateFiles.removeWholesalerReturnActFile(data);
   }
 
   @MessagePattern({ cmd: AFFILIATE_DOCUMENT_RPC.REMOVE })

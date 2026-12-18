@@ -27,6 +27,8 @@ import {
   signatureMatches,
   StoredInboundDisputeFile,
   StoredReturnPhoto,
+  WHOLESALER_RETURN_ACT_FILE_FOLDER,
+  WHOLESALER_RETURN_ACT_FILE_KEY,
 } from '@app/common';
 
 /** Yopiq yuklamalar papkasi — tasdiqlanmagani 1 kunda o‘chadi (lifecycle — CreativeFileService). */
@@ -197,8 +199,8 @@ export class PrivateFileService {
   }
 
   /**
-   * Yopiq hujjat (faqat `private/wholesaler/…`, `private/affiliate/…`, `private/returns/…` va
-   * `private/inbound-disputes/…`) — base64; gateway imzoni yoki egasini tekshirgandan keyin chaqiradi.
+   * Yopiq hujjat (faqat `private/wholesaler/…`, `private/affiliate/…`, `private/returns/…`,
+   * `private/inbound-disputes/…` va `private/wholesaler-return-acts/…`) — base64; gateway imzoni yoki egasini tekshirgandan keyin chaqiradi.
    */
   async get(input: {
     objectKey: string;
@@ -207,7 +209,8 @@ export class PrivateFileService {
     if (
       !DOCUMENT_KEY.test(objectKey) &&
       !RETURN_PHOTO_KEY.test(objectKey) &&
-      !INBOUND_DISPUTE_FILE_KEY.test(objectKey)
+      !INBOUND_DISPUTE_FILE_KEY.test(objectKey) &&
+      !WHOLESALER_RETURN_ACT_FILE_KEY.test(objectKey)
     )
       throw new BadRequestException('Fayl kaliti noto‘g‘ri');
     const stat = await this.statOrNull(objectKey);
@@ -413,16 +416,69 @@ export class PrivateFileService {
    * 10 MB gacha, nom tozalanadi va kengaytmasi aniqlangan turdan. Kalit postavka papkasida (e’tiroz ID si hali yo‘q).
    * Hamma xato — 400 (413 emas: gateway har fayl xatosini bitta ko‘rinishda beradi).
    */
-  async storeInboundDisputeFile(input: {
+  storeInboundDisputeFile(input: {
     shipmentId: string;
     fileName: string;
     base64: string;
     /** Chaqiruvchi shu vaqtgacha kutadi (epoch ms) — kechikkan yuklama egasiz qolmasin. */
     deadline: number;
   }): Promise<StoredInboundDisputeFile> {
-    const shipmentId = String(input?.shipmentId ?? '');
-    if (!ID.test(shipmentId))
-      throw new BadRequestException('Postavka ID si noto‘g‘ri');
+    return this.storeDocument(
+      INBOUND_DISPUTE_FILE_FOLDER,
+      input?.shipmentId,
+      'Postavka ID si noto‘g‘ri',
+      input,
+    );
+  }
+
+  /** E’tirozga yozilmay qolgan fayl qolmasin. Faqat e’tiroz papkasi. */
+  removeInboundDisputeFile(input: {
+    objectKey: string;
+  }): Promise<{ removed: boolean }> {
+    return this.removeDocument(input?.objectKey, INBOUND_DISPUTE_FILE_KEY);
+  }
+
+  /**
+   * BE-57 (R13): imzolangan OT-akt skani — e’tiroz fayli qoidasi bilan (tur baytlardan, 10 MB, `deadline`), kalit
+   * `private/wholesaler-return-acts/<akt ID>/<uuid>.<ext>`.
+   */
+  storeWholesalerReturnActFile(input: {
+    actId: string;
+    fileName: string;
+    base64: string;
+    deadline: number;
+  }): Promise<StoredInboundDisputeFile> {
+    return this.storeDocument(
+      WHOLESALER_RETURN_ACT_FILE_FOLDER,
+      input?.actId,
+      'Akt ID si noto‘g‘ri',
+      input,
+    );
+  }
+
+  /** Aktga yozilmay qolgan skan qolmasin. Faqat OT-akt papkasi. */
+  removeWholesalerReturnActFile(input: {
+    objectKey: string;
+  }): Promise<{ removed: boolean }> {
+    return this.removeDocument(
+      input?.objectKey,
+      WHOLESALER_RETURN_ACT_FILE_KEY,
+    );
+  }
+
+  /**
+   * Gateway orqali kelgan yopiq hujjat (base64): egasi ID si (papka ichida), bo‘sh — `FILE_REQUIRED`, 10 MB dan katta —
+   * `FILE_TOO_LARGE`, tur bosh baytlardan PDF/JPEG/PNG emas — `FILE_TYPE_INVALID` (hammasi 400); `deadline` dan oldin va
+   * keyin tekshiriladi — kech bo‘lsa yozilgani o‘chiriladi, 503.
+   */
+  private async storeDocument(
+    folder: string,
+    rawOwnerId: unknown,
+    ownerError: string,
+    input: { fileName?: unknown; base64?: unknown; deadline?: unknown },
+  ): Promise<StoredInboundDisputeFile> {
+    const ownerId = String(rawOwnerId ?? '');
+    if (!ID.test(ownerId)) throw new BadRequestException(ownerError);
     const body = Buffer.from(String(input?.base64 ?? ''), 'base64');
     if (!body.length)
       throw new BadRequestException({
@@ -448,7 +504,7 @@ export class PrivateFileService {
     };
     late();
     const fileName = documentName(input?.fileName, EXTENSIONS[contentType]);
-    const objectKey = `${INBOUND_DISPUTE_FILE_FOLDER}/${shipmentId}/${randomUUID()}${EXTENSIONS[contentType]}`;
+    const objectKey = `${folder}/${ownerId}/${randomUUID()}${EXTENSIONS[contentType]}`;
     try {
       await this.client.putObject(this.bucket, objectKey, body, body.length, {
         'Content-Type': contentType,
@@ -467,12 +523,12 @@ export class PrivateFileService {
     return { objectKey, fileName, contentType, size: body.length };
   }
 
-  /** E’tirozga yozilmay qolgan fayl qolmasin. Faqat e’tiroz papkasi. */
-  async removeInboundDisputeFile(input: {
-    objectKey: string;
-  }): Promise<{ removed: boolean }> {
-    const objectKey = String(input?.objectKey ?? '');
-    if (!INBOUND_DISPUTE_FILE_KEY.test(objectKey))
+  private async removeDocument(
+    rawKey: unknown,
+    allowed: RegExp,
+  ): Promise<{ removed: boolean }> {
+    const objectKey = String(rawKey ?? '');
+    if (!allowed.test(objectKey))
       throw new BadRequestException('Fayl kaliti noto‘g‘ri');
     await this.removeQuietly(objectKey);
     return { removed: true };

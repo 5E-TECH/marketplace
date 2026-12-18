@@ -217,6 +217,14 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /warehouse/returns',
     'GET /warehouse/returns/:orderId/defect-act.pdf',
     'POST /warehouse/returns/:orderId/grade',
+    // BE-57 (OMB-6): brak va qaytarib olinadigan partiyani optovikka OT-akt bilan topshirish (kun belgilash va rad
+    // etish — faqat admin, superadmin)
+    'GET /warehouse/wholesaler-returns',
+    'POST /warehouse/wholesaler-returns/acts',
+    'POST /warehouse/wholesaler-returns/acts/:id/handover',
+    'POST /warehouse/wholesaler-returns/acts/:id/cancel',
+    'GET /warehouse/wholesaler-returns/acts/:id/pdf',
+    'POST /warehouse/wholesaler-returns/acts/:id/signed',
     'GET /admin/inventory/movements',
     'GET /admin/inventory/stock',
     'POST /admin/inventory/adjust',
@@ -499,6 +507,27 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
     expect(admin).not.toContain('GET /admin/finance/settlements/bank-file');
     expect(admin).toContain('POST /admin/leads/:id/reopen');
     expect(admin.filter((key) => key.includes(' /admin/shops'))).toEqual([]);
+    // BE-57: vakilga topshirish va imzolangan skan — jismoniy ish (omborchi, superadmin); qaror — admin, superadmin
+    expect(admin).not.toContain(
+      'POST /warehouse/wholesaler-returns/acts/:id/handover',
+    );
+    expect(admin).not.toContain(
+      'POST /warehouse/wholesaler-returns/acts/:id/signed',
+    );
+    expect(admin).toContain('POST /warehouse/wholesaler-returns/acts');
+    expect(admin).toContain(
+      'POST /admin/inventory/lot-return-requests/:id/schedule',
+    );
+    expect(superadmin).toContain(
+      'POST /warehouse/wholesaler-returns/acts/:id/handover',
+    );
+    const warehouse = await reachable(Role.WAREHOUSE);
+    expect(warehouse).not.toContain(
+      'POST /admin/inventory/lot-return-requests/:id/schedule',
+    );
+    expect(warehouse).not.toContain(
+      'POST /admin/inventory/lot-return-requests/:id/reject',
+    );
   });
 
   it('ADMIN va SUPERADMIN ro‘yxati qotirilgan (snapshot): yangi yo‘l yoki rol o‘zgarishi ko‘rib chiqiladi', async () => {

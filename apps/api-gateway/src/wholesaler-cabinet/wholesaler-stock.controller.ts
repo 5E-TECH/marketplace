@@ -60,6 +60,8 @@ import {
   WholesalerStockMovementsDto,
   WholesalerStockMovementsQueryDto,
   WholesalerStockReservedOrdersDto,
+  WholesalerStockReturnActDto,
+  WHOLESALER_RETURN_RPC,
 } from '@app/common';
 import { NAMES_TIMEOUT_MS } from '../admin/inbound-names';
 
@@ -189,7 +191,7 @@ export class WholesalerStockController {
     summary:
       'Hali qaytarilmagan brak — qabulda va qaytgan posilkada (FE-23 §9)',
     description:
-      'Yangisi tepada, 200 tagacha; jami panel `stockTotals.defective` bilan bir xil. `RETURN` qatorida brak akti (`act`, BA-…). `returnAct` — doim null (brakni topshirish akti OT- — OMB-6, M2).',
+      'Yangisi tepada, 200 tagacha; jami panel `stockTotals.defective` bilan bir xil. Son — optovikka OT-akt bilan topshirilgani ayirilgan, 0 lisi chiqmaydi (BE-57). `RETURN` qatorida brak akti (`act`, BA-…). `returnAct` — imzo kutayotgan, brak qatori bor eng eski OT-akt (`quantity` — undagi brak donasi; PDF `/wholesaler/stock/acts/OT-….pdf`), yo‘q — null.',
   })
   @ApiOkResponse({
     type: WholesalerStockDefectsDto,
@@ -201,12 +203,15 @@ export class WholesalerStockController {
   ): Promise<WholesalerStockDefectsDto> {
     const wholesaler = await ownWholesaler(this.catalog, user);
     const { variants } = await this.variants(wholesaler.id);
-    const { items } = await sendRpc<{ items: WholesalerStockDefectDto[] }>(
+    const { items, returnAct } = await sendRpc<{
+      items: WholesalerStockDefectDto[];
+      returnAct?: WholesalerStockReturnActDto | null;
+    }>(
       this.inventory,
       { cmd: WHOLESALER_STOCK_RPC.DEFECTS },
       { wholesalerId: wholesaler.id, variants },
     );
-    return { items, returnAct: null };
+    return { items, returnAct: returnAct ?? null };
   }
 
   @Get('in-progress')
@@ -313,14 +318,15 @@ export class WholesalerStockController {
   @Get('acts/:file')
   @ApiOperation({
     summary:
-      'Akt PDF — brak akti `BA-001284.pdf`, topshirish aktidan ko‘chirma `T-0042.pdf` (FE-23 §9)',
+      'Akt PDF — brak akti `BA-001284.pdf`, topshirish aktidan ko‘chirma `T-0042.pdf`, optovikka topshirish akti `OT-000001.pdf` (FE-23 §9, BE-57)',
     description:
-      'BA- (brak akti, buyurtma bo‘yicha) — faqat shu optovik qatorlari. T- (Elchi’ga topshirish akti) — optovik ko‘chirmasi: faqat shu optovik tovari bor posilkalar va qatorlar (buyurtma L-…, Elchi posilkasi, mahsulot, soni), QR va boshqa optovik tovari yo‘q. `OT-` (brakni topshirish, OMB-6 — M2) — 404.',
+      'BA- (brak akti, buyurtma bo‘yicha) — faqat shu optovik qatorlari. T- (Elchi’ga topshirish akti) — optovik ko‘chirmasi: faqat shu optovik tovari bor posilkalar va qatorlar (buyurtma L-…, Elchi posilkasi, mahsulot, soni), QR va boshqa optovik tovari yo‘q. ' +
+      'OT- (brak va qaytarib olingan partiyani optovikka topshirish akti, OMB-6) — faqat o‘z akti: imzo kutayotgan (vakil chizig‘i bo‘sh) va topshirilgan (TC8); boshqa optovikniki, bekor qilingan yoki yo‘q — 404 (TC5).',
   })
   @ApiProduces('application/pdf')
   @ApiOkResponse({
     description:
-      'PDF fayl: `brak-akti_BA-001284.pdf` yoki `topshirish-akti_T-0042.pdf`',
+      'PDF fayl: `brak-akti_BA-001284.pdf`, `topshirish-akti_T-0042.pdf` yoki `optovikka-topshirish-akti_OT-000001.pdf`',
     content: {
       'application/pdf': { schema: { type: 'string', format: 'binary' } },
     },
@@ -337,6 +343,15 @@ export class WholesalerStockController {
     const wholesaler = await ownWholesaler(this.catalog, user);
     const act = parseStockActFile(file);
     if (!act) throw new NotFoundException('Akt topilmadi');
+    if (act.kind === 'RETURN_TO_SUPPLIER')
+      return labelPdf(
+        res,
+        await sendRpc<LabelDocument>(
+          this.inventory,
+          { cmd: WHOLESALER_RETURN_RPC.ACT_PDF },
+          { id: act.actId, wholesalerId: wholesaler.id },
+        ),
+      );
     if (act.kind === 'HANDOVER')
       return labelPdf(
         res,

@@ -9409,7 +9409,7 @@
     },
     "/api/v1/admin/inventory/lot-return-requests": {
       "get": {
-        "description": "Yangisi tepada, sahifalab (`page`, `limit` ≤ 100). `status`, `wholesalerId` — ixtiyoriy filtr. Hozir so‘rovlar faqat `REQUESTED` bo‘ladi: olib ketish kuni, akt va qoldiqdan chiqarish — OMB-6 (M2). `wholesalerName`, `requestedByName` — katalog va identity dan (javob bermasa null).",
+        "description": "Yangisi tepada, sahifalab (`page`, `limit` ≤ 100). `status`, `wholesalerId` — ixtiyoriy filtr. BE-57: kun belgilash va rad etish — `POST …/lot-return-requests/{id}/schedule|reject` (admin, superadmin); `SCHEDULED` so‘rov OT-aktga kiradi (`/warehouse/wholesaler-returns`), vakilga topshirilgach — `DONE`. `pickupDate`, `rejectReason`, `decidedAt` (kun belgilangan yoki rad etilgan vaqt), `actId` (`OT-…`, imzo kutayotgan yoki topshirilgan akt; yo‘q — null). `wholesalerName`, `requestedByName` — katalog va identity dan (javob bermasa null).",
         "operationId": "AdminInventoryController_lotReturnRequests",
         "parameters": [
           {
@@ -16848,7 +16848,8 @@
                         "id": "RR-000001",
                         "quantity": 60,
                         "status": "REQUESTED",
-                        "createdAt": "2026-12-07T09:15:00.000Z"
+                        "createdAt": "2026-12-07T09:15:00.000Z",
+                        "pickupDate": null
                       }
                     },
                     {
@@ -16964,7 +16965,7 @@
     },
     "/api/v1/wholesaler/stock/defects": {
       "get": {
-        "description": "Yangisi tepada, 200 tagacha; jami panel `stockTotals.defective` bilan bir xil. `RETURN` qatorida brak akti (`act`, BA-…). `returnAct` — doim null (brakni topshirish akti OT- — OMB-6, M2).",
+        "description": "Yangisi tepada, 200 tagacha; jami panel `stockTotals.defective` bilan bir xil. Son — optovikka OT-akt bilan topshirilgani ayirilgan, 0 lisi chiqmaydi (BE-57). `RETURN` qatorida brak akti (`act`, BA-…). `returnAct` — imzo kutayotgan, brak qatori bor eng eski OT-akt (`quantity` — undagi brak donasi; PDF `/wholesaler/stock/acts/OT-….pdf`), yo‘q — null.",
         "operationId": "WholesalerStockController_defects",
         "parameters": [],
         "responses": {
@@ -17007,7 +17008,12 @@
                       "comment": "2 ta shishaning qopqog‘i singan"
                     }
                   ],
-                  "returnAct": null
+                  "returnAct": {
+                    "id": "OT-000001",
+                    "number": "OT-000001",
+                    "readyAt": "2026-12-18T09:15:00.000Z",
+                    "quantity": 2
+                  }
                 }
               }
             }
@@ -17283,7 +17289,7 @@
     },
     "/api/v1/wholesaler/stock/acts/{file}": {
       "get": {
-        "description": "BA- (brak akti, buyurtma bo‘yicha) — faqat shu optovik qatorlari. T- (Elchi’ga topshirish akti) — optovik ko‘chirmasi: faqat shu optovik tovari bor posilkalar va qatorlar (buyurtma L-…, Elchi posilkasi, mahsulot, soni), QR va boshqa optovik tovari yo‘q. `OT-` (brakni topshirish, OMB-6 — M2) — 404.",
+        "description": "BA- (brak akti, buyurtma bo‘yicha) — faqat shu optovik qatorlari. T- (Elchi’ga topshirish akti) — optovik ko‘chirmasi: faqat shu optovik tovari bor posilkalar va qatorlar (buyurtma L-…, Elchi posilkasi, mahsulot, soni), QR va boshqa optovik tovari yo‘q. OT- (brak va qaytarib olingan partiyani optovikka topshirish akti, OMB-6) — faqat o‘z akti: imzo kutayotgan (vakil chizig‘i bo‘sh) va topshirilgan (TC8); boshqa optovikniki, bekor qilingan yoki yo‘q — 404 (TC5).",
         "operationId": "WholesalerStockController_act",
         "parameters": [
           {
@@ -17297,7 +17303,7 @@
         ],
         "responses": {
           "200": {
-            "description": "PDF fayl: `brak-akti_BA-001284.pdf` yoki `topshirish-akti_T-0042.pdf`",
+            "description": "PDF fayl: `brak-akti_BA-001284.pdf`, `topshirish-akti_T-0042.pdf` yoki `optovikka-topshirish-akti_OT-000001.pdf`",
             "content": {
               "application/pdf": {
                 "schema": {
@@ -17316,7 +17322,7 @@
             "bearer": []
           }
         ],
-        "summary": "Akt PDF — brak akti `BA-001284.pdf`, topshirish aktidan ko‘chirma `T-0042.pdf` (FE-23 §9)",
+        "summary": "Akt PDF — brak akti `BA-001284.pdf`, topshirish aktidan ko‘chirma `T-0042.pdf`, optovikka topshirish akti `OT-000001.pdf` (FE-23 §9, BE-57)",
         "tags": [
           "wholesaler"
         ]
@@ -20639,6 +20645,643 @@
         "summary": "Brak akti PDF (har posilka uchun) — optovikka qo‘lda",
         "tags": [
           "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/wholesaler-returns": {
+      "get": {
+        "description": "`ready` — optovik bo‘yicha tayyor qatorlar: qabuldagi brak `RCV-…`, qaytgan tovarni saralashdagi brak `RET-…` va partiyani qaytarib olish so‘rovi `RR-…` (`source: LOT_RETURN` — sotuvdagi partiya, brak emas; `note` da yozilgan) [taklif]. Son — hali aktga kirmagan qolgani; optovik guruhida 200 tagacha, jami 2000 tagacha (`truncated`). `acts` — imzo kutayotgan aktlar (eskisi birinchi, 100 tagacha), `handed` — oxirgi 30 kunda topshirilganlar (50 tagacha). `upcoming` — doim `[]`. `sortingReturns` — saralanmagan qaytgan posilkalar (checkout 1,5 s ichida javob bermasa 0). Xodim ismi — qisqa («Jasur T.»), identity javob bermasa null.",
+        "operationId": "WarehouseWholesalerReturnsController_board",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerReturnBoardDto"
+                },
+                "example": {
+                  "ready": [
+                    {
+                      "wholesalerId": "22",
+                      "wholesalerName": "Vita Opt MChJ",
+                      "lines": [
+                        {
+                          "id": "RET-41",
+                          "source": "RETURN",
+                          "productName": "Kollagen kukuni, 300 g",
+                          "sku": "KOL-300",
+                          "barcode": "4780012345678",
+                          "lot": null,
+                          "basis": "BA-001284",
+                          "basisAt": "2026-12-05T06:40:00.000Z",
+                          "orderId": "1284",
+                          "note": "Qopqog‘i singan",
+                          "quantity": 1,
+                          "pickupDate": null,
+                          "variantId": "930"
+                        }
+                      ]
+                    }
+                  ],
+                  "acts": [
+                    {
+                      "id": "OT-000001",
+                      "number": "OT-000001",
+                      "wholesalerId": "15",
+                      "wholesalerName": "Gadget Trade MChJ",
+                      "status": "AWAITING_SIGNATURE",
+                      "createdAt": "2026-12-18T09:15:00.000Z",
+                      "createdBy": "Jasur T.",
+                      "createdById": "61",
+                      "handedAt": null,
+                      "handedBy": null,
+                      "handedById": null,
+                      "representative": null,
+                      "proxyNo": null,
+                      "objection": null,
+                      "cancelledAt": null,
+                      "totalQuantity": 8,
+                      "defectQuantity": 3,
+                      "lotReturnQuantity": 5,
+                      "signedScan": null,
+                      "lines": [
+                        {
+                          "id": "RR-000007",
+                          "source": "LOT_RETURN",
+                          "productName": "Vitamin D3, 60 kapsula",
+                          "sku": "VIT-D3-60",
+                          "barcode": "VIT-D3-60",
+                          "lot": "PS-000101 · D3-2026-10",
+                          "basis": "RR-000007",
+                          "basisAt": "2026-12-15T08:00:00.000Z",
+                          "orderId": null,
+                          "note": "Qaytarib olish so‘rovi RR-000007 · sotuvdagi partiya, brak emas · olib ketish 20.12.2026",
+                          "quantity": 5,
+                          "pickupDate": "2026-12-20",
+                          "variantId": "912"
+                        },
+                        {
+                          "id": "RCV-348",
+                          "source": "INBOUND",
+                          "productName": "Kollagen kukuni, 300 g",
+                          "sku": "KOL-300",
+                          "barcode": "4780012345678",
+                          "lot": "PS-000098 · P-2026-11",
+                          "basis": "PS-000098",
+                          "basisAt": "2026-12-05T06:40:00.000Z",
+                          "orderId": null,
+                          "note": "3 tasi qadog‘i yirtilgan",
+                          "quantity": 3,
+                          "pickupDate": null,
+                          "variantId": "901"
+                        }
+                      ]
+                    }
+                  ],
+                  "upcoming": [],
+                  "sortingReturns": 4,
+                  "handed": [],
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Boshqa rollar"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Optovikka topshirish sahifasi (OMB-6)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/wholesaler-returns/acts": {
+      "post": {
+        "description": "Tekshiruv tartibi: `lineIds` (1…200, `RCV-`/`RET-`/`RR-`, takrorsiz) va `quantities` (faqat brak qatori, qatorning bir qismi) — 400 `details`; qator yo‘q — 404 «Qator topilmadi: …»; boshqa optovikniki yoki egasi aniqlanmadi, boshqa aktda, qolganidan ko‘p (TC9), partiyada qoldiq yetmaydi yoki buyurtmalarga band (TC6) — 409. `RR-` qatori doim so‘rovdagi butun son bilan; `REQUESTED` so‘rov `SCHEDULED` bo‘ladi (olib ketish — bugun) [taklif]. Qoldiq hali kamaymaydi — vakilga topshirishda. Optovik kabinetiga xabar boradi. Audit `warehouse.wholesaler-return.act.create`.",
+        "operationId": "WarehouseWholesalerReturnsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerReturnActCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerReturnActDto"
+                },
+                "example": {
+                  "id": "OT-000001",
+                  "number": "OT-000001",
+                  "wholesalerId": "15",
+                  "wholesalerName": "Gadget Trade MChJ",
+                  "status": "AWAITING_SIGNATURE",
+                  "createdAt": "2026-12-18T09:15:00.000Z",
+                  "createdBy": "Jasur T.",
+                  "createdById": "61",
+                  "handedAt": null,
+                  "handedBy": null,
+                  "handedById": null,
+                  "representative": null,
+                  "proxyNo": null,
+                  "objection": null,
+                  "cancelledAt": null,
+                  "totalQuantity": 8,
+                  "defectQuantity": 3,
+                  "lotReturnQuantity": 5,
+                  "signedScan": null,
+                  "lines": [
+                    {
+                      "id": "RR-000007",
+                      "source": "LOT_RETURN",
+                      "productName": "Vitamin D3, 60 kapsula",
+                      "sku": "VIT-D3-60",
+                      "barcode": "VIT-D3-60",
+                      "lot": "PS-000101 · D3-2026-10",
+                      "basis": "RR-000007",
+                      "basisAt": "2026-12-15T08:00:00.000Z",
+                      "orderId": null,
+                      "note": "Qaytarib olish so‘rovi RR-000007 · sotuvdagi partiya, brak emas · olib ketish 20.12.2026",
+                      "quantity": 5,
+                      "pickupDate": "2026-12-20",
+                      "variantId": "912"
+                    },
+                    {
+                      "id": "RCV-348",
+                      "source": "INBOUND",
+                      "productName": "Kollagen kukuni, 300 g",
+                      "sku": "KOL-300",
+                      "barcode": "4780012345678",
+                      "lot": "PS-000098 · P-2026-11",
+                      "basis": "PS-000098",
+                      "basisAt": "2026-12-05T06:40:00.000Z",
+                      "orderId": null,
+                      "note": "3 tasi qadog‘i yirtilgan",
+                      "quantity": 3,
+                      "pickupDate": null,
+                      "variantId": "901"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`lineIds`, `quantities` yoki `wholesalerId` noto‘g‘ri"
+          },
+          "403": {
+            "description": "Boshqa rollar"
+          },
+          "404": {
+            "description": "Qator topilmadi"
+          },
+          "409": {
+            "description": "Qator boshqa optovikniki, boshqa aktda, qolganidan ko‘p yoki partiya qoldig‘i yetmaydi / band"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OT-akt tuzish (optovik bo‘yicha)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/wholesaler-returns/acts/{id}/handover": {
+      "post": {
+        "description": "Faqat omborchi va superadmin (admin — 403). Tartib: akt (404) → bekor qilingan (409) → allaqachon topshirilgan — o‘sha akt, harakatsiz (TC3) → skanlar: aktda yo‘q kod — 409 «Aktda yo‘q tovar skanerlandi: …» (`errorCode` `WRONG_ITEM`), son mos emas — 409 (hech narsa o‘zgarmaydi, TC2) → qoldiq: brak qatori — faqat harakat (`RETURN_TO_SUPPLIER`), qaytarib olish qatori — qoldiq va partiya kamayadi, buyurtmalarga band bo‘lsa 409 (TC6), so‘rov `DONE`. Hammasi bitta tranzaksiyada. Skan kodi — shtrix-kod, yo‘q bo‘lsa SKU (bo‘shliqsiz, katta harf). `representative` bo‘sh — 400. Audit `…act.handover` (takrorda `repeated`), rad etilgan skan — `…act.handover-rejected`.",
+        "operationId": "WarehouseWholesalerReturnsController_handover",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "`OT-000001`, `OT-0001` yoki `1`; boshqasi — 404 «Akt topilmadi»",
+            "schema": {
+              "example": "OT-000001",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerReturnActHandoverDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerReturnActDto"
+                },
+                "example": {
+                  "id": "OT-000001",
+                  "number": "OT-000001",
+                  "wholesalerId": "15",
+                  "wholesalerName": "Gadget Trade MChJ",
+                  "status": "HANDED",
+                  "createdAt": "2026-12-18T09:15:00.000Z",
+                  "createdBy": "Jasur T.",
+                  "createdById": "61",
+                  "handedAt": "2026-12-20T07:30:00.000Z",
+                  "handedBy": "Jasur T.",
+                  "handedById": "61",
+                  "representative": "Karimov Akmal",
+                  "proxyNo": "17/12",
+                  "objection": null,
+                  "cancelledAt": null,
+                  "totalQuantity": 8,
+                  "defectQuantity": 3,
+                  "lotReturnQuantity": 5,
+                  "signedScan": null,
+                  "lines": [
+                    {
+                      "id": "RR-000007",
+                      "source": "LOT_RETURN",
+                      "productName": "Vitamin D3, 60 kapsula",
+                      "sku": "VIT-D3-60",
+                      "barcode": "VIT-D3-60",
+                      "lot": "PS-000101 · D3-2026-10",
+                      "basis": "RR-000007",
+                      "basisAt": "2026-12-15T08:00:00.000Z",
+                      "orderId": null,
+                      "note": "Qaytarib olish so‘rovi RR-000007 · sotuvdagi partiya, brak emas · olib ketish 20.12.2026",
+                      "quantity": 5,
+                      "pickupDate": "2026-12-20",
+                      "variantId": "912"
+                    },
+                    {
+                      "id": "RCV-348",
+                      "source": "INBOUND",
+                      "productName": "Kollagen kukuni, 300 g",
+                      "sku": "KOL-300",
+                      "barcode": "4780012345678",
+                      "lot": "PS-000098 · P-2026-11",
+                      "basis": "PS-000098",
+                      "basisAt": "2026-12-05T06:40:00.000Z",
+                      "orderId": null,
+                      "note": "3 tasi qadog‘i yirtilgan",
+                      "quantity": 3,
+                      "pickupDate": null,
+                      "variantId": "901"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`representative` bo‘sh, `scans` noto‘g‘ri"
+          },
+          "403": {
+            "description": "Admin va boshqa rollar"
+          },
+          "404": {
+            "description": "Akt topilmadi"
+          },
+          "409": {
+            "description": "Akt bekor qilingan; skan aktga mos emas; partiya qoldig‘i yetmaydi yoki buyurtmalarga band"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Vakilga topshirish — skanlar bilan (OMB-6)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/wholesaler-returns/acts/{id}/cancel": {
+      "post": {
+        "description": "Qatorlar yana tayyor bo‘ladi (akt tarixda qoladi). Bekor qilingan — o‘sha akt (hodisasiz); topshirilgan — 409. `reason` — ixtiyoriy, 500 belgigacha. Optovik kabinetiga xabar boradi. Audit `…act.cancel`.",
+        "operationId": "WarehouseWholesalerReturnsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "`OT-000001`, `OT-0001` yoki `1`; boshqasi — 404 «Akt topilmadi»",
+            "schema": {
+              "example": "OT-000001",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WholesalerReturnActCancelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerReturnActDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`reason` uzun"
+          },
+          "403": {
+            "description": "Boshqa rollar"
+          },
+          "404": {
+            "description": "Akt topilmadi"
+          },
+          "409": {
+            "description": "Topshirilgan aktni bekor qilib bo‘lmaydi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Imzo kutayotgan aktni bekor qilish [taklif]",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/wholesaler-returns/acts/{id}/pdf": {
+      "get": {
+        "description": "Imzo kutayotgan akt — vakil F.I.Sh. va ishonchnoma bo‘sh chiziq (qo‘lda to‘ldiriladi), topshirilgan — to‘ldirilgan. Bekor qilingan — 404.",
+        "operationId": "WarehouseWholesalerReturnsController_pdf",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "`OT-000001`, `OT-0001` yoki `1`; boshqasi — 404 «Akt topilmadi»",
+            "schema": {
+              "example": "OT-000001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF fayl: `optovikka-topshirish-akti_OT-000001.pdf`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Akt topilmadi yoki bekor qilingan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "OT-akt PDF — «Tovarni optovikka topshirish akti»",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/wholesaler-returns/acts/{id}/signed": {
+      "post": {
+        "description": "Faqat omborchi va superadmin. Tartib: akt (404) → topshirilgan bo‘lsin (409 «Akt hali topshirilmagan») → skan hali yo‘q (409 «Imzolangan akt allaqachon yuklangan» — almashtirilmaydi [taklif]) → fayl: bitta, `file` maydonida, JPG/PNG/PDF (tarkibidan), 10 MB gacha — 400 `details[file]`. Yopiq saqlanadi. Audit `…act.signed`. Bir daqiqada 30 tadan ortiq — 429.",
+        "operationId": "WarehouseWholesalerReturnsController_signed",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "`OT-000001`, `OT-0001` yoki `1`; boshqasi — 404 «Akt topilmadi»",
+            "schema": {
+              "example": "OT-000001",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "JPG, PNG yoki PDF, 10 MB gacha"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerReturnSignedResultDto"
+                },
+                "example": {
+                  "id": "OT-000001",
+                  "signedScan": {
+                    "fileName": "OT-000001-imzoli.pdf",
+                    "contentType": "application/pdf",
+                    "size": 182044,
+                    "uploadedAt": "2026-12-20T07:41:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fayl yo‘q yoki bo‘sh (`FILE_REQUIRED`), 10 MB dan katta (`FILE_TOO_LARGE`), JPG/PNG/PDF emas (`FILE_TYPE_INVALID`), ortiqcha maydon"
+          },
+          "403": {
+            "description": "Admin va boshqa rollar"
+          },
+          "404": {
+            "description": "Akt topilmadi"
+          },
+          "409": {
+            "description": "Akt hali topshirilmagan yoki skan allaqachon yuklangan"
+          },
+          "503": {
+            "description": "So‘rov kech yetib keldi — qayta yuboring"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Imzolangan akt skanini yuklash",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/lot-return-requests/{id}/schedule": {
+      "post": {
+        "description": "`pickupDate` — haqiqiy kun, bugundan (Toshkent) 60 kungacha — aks holda 400 `details[pickupDate]`. So‘rov `REQUESTED` yoki `SCHEDULED` bo‘lsin (boshqasi — 409 «So‘rov holati: …»); kunni o‘zgartirish mumkin (aktga kirgan bo‘lsa ham) [taklif]; o‘sha kun qayta — o‘zgarishsiz, xabarsiz. Optovik kabinetiga xabar boradi. `:id` — ro‘yxatdagi raqamli `id`. Audit `inventory.lot.return-request.schedule`.",
+        "operationId": "AdminLotReturnRequestsController_schedule",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLotReturnRequestScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLotReturnRequestDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`pickupDate` noto‘g‘ri yoki oraliqdan tashqari; ortiqcha maydon"
+          },
+          "403": {
+            "description": "Omborchi va boshqa rollar"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "So‘rov yopilgan (DONE, REJECTED…)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Olib ketish kunini belgilash",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/lot-return-requests/{id}/reject": {
+      "post": {
+        "description": "`reason` majburiy: boshqaruv belgilari olib tashlanadi, 3…500 belgi — aks holda 400 `details[reason]` (TC4). So‘rov `REQUESTED` yoki `SCHEDULED` bo‘lsin (409); imzo kutayotgan OT-aktda bo‘lsa — 409 (avval aktni bekor qiling). Sabab optovik kabinetidagi xabarda ko‘rinadi. Audit `inventory.lot.return-request.reject`.",
+        "operationId": "AdminLotReturnRequestsController_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLotReturnRequestRejectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLotReturnRequestDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sabab yo‘q yoki qisqa / uzun"
+          },
+          "403": {
+            "description": "Omborchi va boshqa rollar"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "So‘rov yopilgan yoki imzo kutayotgan aktda"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qaytarib olish so‘rovini rad etish",
+        "tags": [
+          "admin-inventory"
         ]
       }
     },
@@ -28221,7 +28864,7 @@
           "defect": {
             "type": "number",
             "example": 2,
-            "description": "Brak, dona"
+            "description": "Optovikka hali topshirilmagan brak, dona (brak − OT-akt bilan topshirilgani). Kam/ortiq yo‘q va 0 bo‘lsa — postavka ro‘yxatda chiqmaydi"
           }
         },
         "required": [
@@ -28335,7 +28978,7 @@
           "quantity": {
             "type": "number",
             "example": 3,
-            "description": "Optovikka qaytarilmagan brak, dona. Optovikka qaytarish operatsiyasi hali yo‘q — faqat o‘sadi (ega savoli)"
+            "description": "Optovikka qaytarilmagan brak, dona: brak − optovikka topshirish akti (OT, `HANDED`) bilan qaytarilgani (BE-57)"
           },
           "fromReceiving": {
             "type": "number",
@@ -30634,6 +31277,31 @@
             "nullable": true,
             "example": "Akmal Karimov",
             "description": "Identity dan; javob bermasa yoki ism yo‘q — null"
+          },
+          "pickupDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-20",
+            "description": "Olib ketish kuni (Toshkent, `YYYY-MM-DD`); belgilanmagan — null"
+          },
+          "rejectReason": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Rad etish sababi (`REJECTED` da)"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": "2026-12-08T10:00:00.000Z",
+            "description": "Qaror payti: rad etilgan yoki oxirgi marta kun belgilangan payt; qaror yo‘q — null"
+          },
+          "actId": {
+            "type": "string",
+            "nullable": true,
+            "example": "OT-000001",
+            "description": "So‘rov kiritilgan optovikka topshirish akti (imzo kutayotgan yoki topshirilgan); yo‘q — null"
           }
         },
         "required": [
@@ -30658,7 +31326,11 @@
           "createdAt",
           "updatedAt",
           "requestedBy",
-          "requestedByName"
+          "requestedByName",
+          "pickupDate",
+          "rejectReason",
+          "decidedAt",
+          "actId"
         ]
       },
       "AdminLotReturnRequestPageDto": {
@@ -30951,6 +31623,11 @@
           "blocked": {
             "type": "number",
             "example": 0
+          },
+          "defect": {
+            "type": "number",
+            "example": 2,
+            "description": "Variantning optovikka hali topshirilmagan braki, dona: qabuldagi va qaytgan tovarni saralashdagi brak − OT-akt bilan topshirilgani (`onHand` ga kirmaydi)"
           }
         },
         "required": [
@@ -30971,7 +31648,8 @@
           "available",
           "lowStockThreshold",
           "cell",
-          "blocked"
+          "blocked",
+          "defect"
         ]
       },
       "AdminCatalogWarningDto": {
@@ -38354,13 +39032,20 @@
             "type": "string",
             "format": "date-time",
             "example": "2026-12-07T09:15:00.000Z"
+          },
+          "pickupDate": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Olib ketish kuni (`YYYY-MM-DD`, Toshkent) — `SCHEDULED` da; `REQUESTED` da null"
           }
         },
         "required": [
           "id",
           "quantity",
           "status",
-          "createdAt"
+          "createdAt",
+          "pickupDate"
         ]
       },
       "WholesalerStockLotDto": {
@@ -38687,7 +39372,8 @@
         "properties": {
           "id": {
             "type": "string",
-            "example": "OT-000001"
+            "example": "OT-000001",
+            "description": "`GET /wholesaler/stock/acts/{id}.pdf` ga"
           },
           "number": {
             "type": "string",
@@ -38695,11 +39381,13 @@
           },
           "readyAt": {
             "type": "string",
-            "example": "2026-12-07T09:00:00.000Z"
+            "example": "2026-12-07T09:00:00.000Z",
+            "description": "Akt tuzilgan vaqt (ISO)"
           },
           "quantity": {
             "type": "number",
-            "example": 4
+            "example": 4,
+            "description": "Aktdagi brak donasi (qabul va qaytgan; qaytarib olish so‘rovi qatorlari kirmaydi)"
           }
         },
         "required": [
@@ -38713,7 +39401,7 @@
         "type": "object",
         "properties": {
           "items": {
-            "description": "Yangisi tepada, 200 tagacha. Jami — panel `stockTotals.defective` bilan bir xil (brakni qaytarish operatsiyasi hali yo‘q — ro‘yxat faqat o‘sadi)",
+            "description": "Hali optovikka topshirilmagan brak: yangisi tepada, 200 tagacha; `quantity` — brak − topshirish aktlari (OT, `HANDED`) bilan qaytarilgan, 0 bo‘lgan qator chiqmaydi. Jami — panel `stockTotals.defective` bilan bir xil",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WholesalerStockDefectDto"
@@ -38722,7 +39410,7 @@
           "returnAct": {
             "nullable": true,
             "example": null,
-            "description": "Brakni optovikka topshirish akti (OT-…) — hozir doim null: OMB-6 M2 da (ega savoli 82)",
+            "description": "Brakni optovikka topshirish akti (OT-…) — imzo kutayotgan eng eski akt (brak qatorlari bilan); yo‘q — null",
             "type": "object",
             "allOf": [
               {
@@ -38874,12 +39562,12 @@
           "id": {
             "type": "string",
             "example": "T-0042",
-            "description": "`SHIPMENT` — postavka ID si, `ORDER` va `RETURN` — buyurtma ID si, `HANDOVER` — akt (`T-…`, `act.id` bilan bir xil), `ADJUSTMENT` — harakat ID si"
+            "description": "`SHIPMENT` — postavka ID si, `ORDER` va `RETURN` — buyurtma ID si, `HANDOVER` — akt (`T-…` yoki optovikka topshirish `OT-…`, `act.id` bilan bir xil), `ADJUSTMENT` — harakat ID si"
           },
           "number": {
             "type": "string",
             "example": "T-0042",
-            "description": "Ko‘rinadigan raqam: `PS-…`, `L-…`, `T-…`; ombor tuzatishi — `#<harakat ID si>`"
+            "description": "Ko‘rinadigan raqam: `PS-…`, `L-…`, `T-…`, `OT-…`; ombor tuzatishi — `#<harakat ID si>`"
           }
         },
         "required": [
@@ -38903,7 +39591,7 @@
           "id": {
             "type": "string",
             "example": "T-0042",
-            "description": "`RECEIVING` — postavka ID si (`GET /wholesaler/shipments/{id}/act.pdf`); `DEFECT` (BA-…) va `HANDOVER` (T-…) — `GET /wholesaler/stock/acts/{id}.pdf` ga"
+            "description": "`RECEIVING` — postavka ID si (`GET /wholesaler/shipments/{id}/act.pdf`); `DEFECT` (BA-…) va `HANDOVER` (T-… yoki OT-…) — `GET /wholesaler/stock/acts/{id}.pdf` ga"
           },
           "number": {
             "type": "string",
@@ -38969,7 +39657,7 @@
             "type": "string",
             "nullable": true,
             "example": null,
-            "description": "Partiya (postavka raqami `PS-…`) — faqat kirim va qabuldagi brakda; boshqa harakatda qaysi partiyadan chiqqani yozilmaydi — null"
+            "description": "Partiya (postavka raqami `PS-…`) — kirim, qabuldagi brak va optovikka topshirish (OT: qabuldagi brak yoki qaytarib olingan partiya qatori); boshqa harakatda qaysi partiyadan chiqqani yozilmaydi — null"
           },
           "source": {
             "$ref": "#/components/schemas/WholesalerMovementSourceDto"
@@ -38981,7 +39669,7 @@
               "id": "T-0042",
               "number": "T-0042"
             },
-            "description": "Hujjat: kirim va qabuldagi brak — qabul akti, qaytgan brak — brak akti, Elchi’ga topshirish — topshirish akti; band, band bo‘shashi, qaytish, hisobdan chiqarish — null",
+            "description": "Hujjat: kirim va qabuldagi brak — qabul akti, qaytgan brak — brak akti, Elchi’ga topshirish — topshirish akti (T-…), optovikka topshirish (`WRITTEN_OFF`) — OT-akt; band, band bo‘shashi, qaytish, boshqa hisobdan chiqarish — null",
             "type": "object",
             "allOf": [
               {
@@ -41395,6 +42083,518 @@
           "items",
           "inspectedBy",
           "inspectedAt"
+        ]
+      },
+      "WholesalerReturnLineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "RCV-12",
+            "description": "`RCV-…`, `RET-…` yoki `RR-…`"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "INBOUND",
+              "RETURN",
+              "LOT_RETURN"
+            ]
+          },
+          "productName": {
+            "type": "string",
+            "example": "Vitamin kompleksi"
+          },
+          "sku": {
+            "type": "string",
+            "example": "VIT-60"
+          },
+          "barcode": {
+            "type": "string",
+            "example": "4780012345678",
+            "description": "Skan kodi — shtrix-kod, yo‘q bo‘lsa SKU (bo‘shliqsiz, katta harf); hech qachon null emas"
+          },
+          "lot": {
+            "type": "string",
+            "nullable": true,
+            "example": "PS-000098 · P-2026-11",
+            "description": "Partiya: postavka raqami (+ partiya); qaytgan tovarda null"
+          },
+          "basis": {
+            "type": "string",
+            "example": "PS-000098",
+            "description": "Asos: `PS-…` (qabul), `BA-…` (brak akti) yoki `RR-…`"
+          },
+          "basisAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-18T09:15:00.000Z",
+            "nullable": true
+          },
+          "orderId": {
+            "type": "string",
+            "nullable": true,
+            "example": "1284"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "example": "2 tasi ezilgan"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 3
+          },
+          "pickupDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-20",
+            "description": "Olib ketish kuni (`RR-` qatorida, belgilangan bo‘lsa)"
+          },
+          "variantId": {
+            "type": "string",
+            "example": "901"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "productName",
+          "sku",
+          "barcode",
+          "lot",
+          "basis",
+          "basisAt",
+          "orderId",
+          "note",
+          "quantity",
+          "pickupDate",
+          "variantId"
+        ]
+      },
+      "WholesalerReturnReadyGroupDto": {
+        "type": "object",
+        "properties": {
+          "wholesalerId": {
+            "type": "string",
+            "example": "15"
+          },
+          "wholesalerName": {
+            "type": "string",
+            "example": "Gadget Trade MChJ"
+          },
+          "lines": {
+            "description": "Avval qaytarib olish (olib ketish kuni bo‘yicha), keyin brak (eskisi birinchi); 200 tagacha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnLineDto"
+            }
+          }
+        },
+        "required": [
+          "wholesalerId",
+          "wholesalerName",
+          "lines"
+        ]
+      },
+      "WholesalerReturnSignedScanDto": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "example": "OT-000001-imzoli.pdf"
+          },
+          "contentType": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "size": {
+            "type": "number",
+            "example": 182044
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-18T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "fileName",
+          "contentType",
+          "size",
+          "uploadedAt"
+        ]
+      },
+      "WholesalerReturnActDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "OT-000001",
+            "description": "Yo‘lga shu qo‘yiladi"
+          },
+          "number": {
+            "type": "string",
+            "example": "OT-000001"
+          },
+          "wholesalerId": {
+            "type": "string",
+            "example": "15"
+          },
+          "wholesalerName": {
+            "type": "string",
+            "example": "Gadget Trade MChJ",
+            "description": "Katalogdan; topilmasa `Optovik #<id>`"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AWAITING_SIGNATURE",
+              "HANDED",
+              "CANCELLED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-18T09:15:00.000Z"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "Jasur T.",
+            "description": "Tuzgan xodim (qisqa ism; topilmasa null)"
+          },
+          "createdById": {
+            "type": "string",
+            "example": "61"
+          },
+          "handedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-18T09:15:00.000Z",
+            "nullable": true
+          },
+          "handedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "Jasur T."
+          },
+          "handedById": {
+            "type": "string",
+            "nullable": true,
+            "example": "61"
+          },
+          "representative": {
+            "type": "string",
+            "nullable": true,
+            "example": "Karimov Akmal"
+          },
+          "proxyNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "17/12"
+          },
+          "objection": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-18T09:15:00.000Z",
+            "nullable": true
+          },
+          "totalQuantity": {
+            "type": "number",
+            "example": 8,
+            "description": "Jami dona"
+          },
+          "defectQuantity": {
+            "type": "number",
+            "example": 3,
+            "description": "Brak (RCV + RET)"
+          },
+          "lotReturnQuantity": {
+            "type": "number",
+            "example": 5,
+            "description": "Qaytarib olish (RR)"
+          },
+          "signedScan": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerReturnSignedScanDto"
+              }
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnLineDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "wholesalerId",
+          "wholesalerName",
+          "status",
+          "createdAt",
+          "createdBy",
+          "createdById",
+          "handedAt",
+          "handedBy",
+          "handedById",
+          "representative",
+          "proxyNo",
+          "objection",
+          "cancelledAt",
+          "totalQuantity",
+          "defectQuantity",
+          "lotReturnQuantity",
+          "signedScan",
+          "lines"
+        ]
+      },
+      "WholesalerReturnUpcomingDto": {
+        "type": "object",
+        "properties": {
+          "productName": {
+            "type": "string",
+            "example": "Vitamin kompleksi"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 2
+          },
+          "basis": {
+            "type": "string",
+            "example": "PS-000101"
+          }
+        },
+        "required": [
+          "productName",
+          "quantity",
+          "basis"
+        ]
+      },
+      "WholesalerReturnBoardDto": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "description": "Eng eski asosli optovik birinchi; jami 2000 qatorgacha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnReadyGroupDto"
+            }
+          },
+          "acts": {
+            "description": "Imzo kutayotgan aktlar, eskisi birinchi (100 tagacha)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnActDto"
+            }
+          },
+          "upcoming": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnUpcomingDto"
+            }
+          },
+          "sortingReturns": {
+            "type": "number",
+            "example": 4,
+            "description": "Saralanmagan qaytgan posilkalar (javob bermasa 0)"
+          },
+          "handed": {
+            "description": "Oxirgi 30 kunda topshirilganlar, yangisi birinchi (50 tagacha)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnActDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "example": false,
+            "description": "Chegaraga yetib qisqartirildi"
+          }
+        },
+        "required": [
+          "ready",
+          "acts",
+          "upcoming",
+          "sortingReturns",
+          "handed",
+          "truncated"
+        ]
+      },
+      "WholesalerReturnActQuantityDto": {
+        "type": "object",
+        "properties": {
+          "lineId": {
+            "type": "string",
+            "example": "RCV-12",
+            "description": "Brak qatori (`lineIds` dan)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 2,
+            "minimum": 1,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "lineId",
+          "quantity"
+        ]
+      },
+      "WholesalerReturnActCreateDto": {
+        "type": "object",
+        "properties": {
+          "wholesalerId": {
+            "type": "string",
+            "example": "15",
+            "description": "Optovik (komitent)"
+          },
+          "lineIds": {
+            "example": [
+              "RCV-12",
+              "RET-5",
+              "RR-000007"
+            ],
+            "description": "Tayyor qatorlar (sahifadagi `lines[].id`), 1…200, takrorsiz",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "quantities": {
+            "description": "Ixtiyoriy: brak qatorining bir qismi (berilmasa — qatorning hammasi). Faqat `RCV-`/`RET-` qatorlar; `RR-` — doim so‘rovdagi son",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnActQuantityDto"
+            }
+          }
+        },
+        "required": [
+          "wholesalerId",
+          "lineIds"
+        ]
+      },
+      "WholesalerReturnScanDto": {
+        "type": "object",
+        "properties": {
+          "barcode": {
+            "type": "string",
+            "example": "4780012345678",
+            "description": "Skanerlangan kod (bo‘shliqlar olib tashlanadi, katta harf)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 3,
+            "minimum": 1,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "barcode",
+          "quantity"
+        ]
+      },
+      "WholesalerReturnActHandoverDto": {
+        "type": "object",
+        "properties": {
+          "representative": {
+            "type": "string",
+            "example": "Karimov Akmal",
+            "maxLength": 120,
+            "description": "Optovik vakili F.I.Sh. (boshqaruv belgilari olib tashlanadi)"
+          },
+          "proxyNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "17/12",
+            "maxLength": 60,
+            "description": "Ishonchnoma raqami; bo‘sh — null"
+          },
+          "objection": {
+            "type": "string",
+            "nullable": true,
+            "example": "1 ta qutining burchagi ezilgan",
+            "maxLength": 1000,
+            "description": "Vakil e’tirozi (aktga yoziladi); bo‘sh — null"
+          },
+          "scans": {
+            "description": "Skanlar (kod → dona), 1…1000; aktdagi son bilan aynan mos bo‘lishi shart",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerReturnScanDto"
+            }
+          }
+        },
+        "required": [
+          "representative",
+          "scans"
+        ]
+      },
+      "WholesalerReturnActCancelDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "Vakil kelmadi, akt qayta tuziladi",
+            "maxLength": 500
+          }
+        }
+      },
+      "WholesalerReturnSignedResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "OT-000001"
+          },
+          "signedScan": {
+            "$ref": "#/components/schemas/WholesalerReturnSignedScanDto"
+          }
+        },
+        "required": [
+          "id",
+          "signedScan"
+        ]
+      },
+      "AdminLotReturnRequestScheduleDto": {
+        "type": "object",
+        "properties": {
+          "pickupDate": {
+            "type": "string",
+            "example": "2026-12-20",
+            "description": "Olib ketish kuni (Toshkent): bugundan 60 kungacha; boshqasi — 400 `details[pickupDate]`"
+          }
+        },
+        "required": [
+          "pickupDate"
+        ]
+      },
+      "AdminLotReturnRequestRejectDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Partiya boshqa optovikka tegishli emas — hujjat yo‘q",
+            "minLength": 3,
+            "maxLength": 500,
+            "description": "Majburiy; boshqaruv belgilari va ortiqcha bo‘shliqlar olib tashlanadi, keyin 3…500 belgi"
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "AdminLeadListItemDto": {

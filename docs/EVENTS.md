@@ -34,6 +34,11 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
+| `inventory.lot.return-scheduled` | `LOT_RETURN_SCHEDULED_EVENT` | inventory-service (outbox, BE-57) | notification-service |
+| `inventory.lot.return-rejected` | `LOT_RETURN_REJECTED_EVENT` | inventory-service (outbox, BE-57) | notification-service |
+| `inventory.wholesaler-return.act-ready` | `WHOLESALER_RETURN_ACT_READY_EVENT` | inventory-service (outbox, BE-57) | notification-service |
+| `inventory.wholesaler-return.act-handed` | `WHOLESALER_RETURN_ACT_HANDED_EVENT` | inventory-service (outbox, BE-57) | notification-service |
+| `inventory.wholesaler-return.act-cancelled` | `WHOLESALER_RETURN_ACT_CANCELLED_EVENT` | inventory-service (outbox, BE-57) | notification-service |
 | `inventory.inbound.dispute-opened` | `INBOUND_DISPUTE_OPENED_EVENT` | inventory-service (outbox, BE-25 13-tur) | notification-service |
 | `inventory.inbound.dispute-answered` | `INBOUND_DISPUTE_ANSWERED_EVENT` | inventory-service (outbox, BE-25 13-tur) | notification-service |
 | `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (to‘g‘ridan-to‘g‘ri, best-effort, BE-25 13-tur) | notification-service |
@@ -84,7 +89,7 @@ marta: hodisa takror kelishi mumkin.
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; boshqa nom — `FAILED` |
 | lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed` → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
-| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered` → notification; boshqalari → catalog |
+| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled` → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 
 - checkout va elchi relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat hodisalari tartib bilan
@@ -486,6 +491,55 @@ Outbox, so‘rov bilan bitta tranzaksiyada, agregat `lot_return_request`; relay 
 **Qabul qiluvchi:** notification-service, `CabinetMessagesController.onLotReturnRequested` — admin va superadminlarga
 kabinet xabari (SMS yo‘q), optovik nomi katalogdan (javob bermasa `Optovik #<id>`); bir so‘rovga har qabul qiluvchiga
 bitta (`dedupeKey` = `lot-return-request:<requestId>:user:<userId>`).
+
+### `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`
+
+**Qachon (BE-57, OMB-6):** admin yoki superadmin qaytarib olish so‘roviga qaror qildi —
+`POST /admin/inventory/lot-return-requests/{id}/schedule` (olib ketish kuni; `REQUESTED` yoki `SCHEDULED` →
+`SCHEDULED`) yoki `…/reject` (sabab 3…500 belgi; → `REJECTED`). O‘sha kun qayta belgilansa — o‘zgarish va hodisa yo‘q.
+Ombor `REQUESTED` so‘rovni OT-aktga kiritganda ham u `SCHEDULED` bo‘ladi (kun — bugun), lekin alohida
+`return-scheduled` hodisasi yozilmaydi — kun `act-ready` da.
+
+**Yuboruvchi:** inventory-service, `LotReturnDecisionService.schedule` / `.reject`
+(`apps/inventory-service/src/lot-return-decision.service.ts`) → `recordOutboxEvent` (`inventory.helpers.ts`). Outbox,
+qaror bilan bitta tranzaksiyada, agregat `lot_return_request`; relay `notification_queue_v2` ga.
+
+**Maydonlar** — `LotReturnScheduledEvent` / `LotReturnRejectedEvent` (`libs/common/src/dto/lot-return-request.dto.ts`):
+umumiy `requestId`, `number` (`RR-000007`), `lotId`, `lotNumber` (`PS-…`), `wholesalerId`, `productName`, `sku`,
+`quantity`; kun belgilashda `pickupDate` (`YYYY-MM-DD`, Toshkent), `rescheduled` (kun avval ham bor edi),
+`scheduledAt`; rad etishda `reason` (tozalangan), `rejectedAt`. Xodim ismi kirmaydi.
+
+**Qabul qiluvchi:** notification-service, `WholesalerReturnMessagesController.onLotReturnScheduled` /
+`.onLotReturnRejected` (`apps/notification-service/src/wholesaler-return-messages.controller.ts`) — optovik kabineti
+egasiga (`catalog.shop.get-by-id` → `ownerUserId`; yo‘q yoki 4xx — log, xabarsiz) kabinet xabari, SMS yo‘q [taklif]:
+`lot_return_scheduled` — «Olib ketish kuni belgilandi» (kun o‘zgarsa «… o‘zgardi»): «Vitamin D3 (VIT-D3-60), partiya
+PS-000098, 5 dona — olib ketish kuni 20.12.2026 (RR-000007). Vakilingiz ishonchnoma bilan omborga kelsin.»;
+`lot_return_rejected` — «Qaytarib olish so‘rovi rad etildi»: «… — so‘rov RR-000007 rad etildi, partiya sotuvda qoladi.
+Sabab: …». `dedupeKey` = `lot-return-request:<requestId>:scheduled:<kun>:user:<userId>` /
+`lot-return-request:<requestId>:rejected:user:<userId>`. Katalog ishlamasa — xato (DLQ, `ops:rmq-dlq-replay`).
+
+### `inventory.wholesaler-return.act-ready`, `…act-handed`, `…act-cancelled`
+
+**Qachon (BE-57, OMB-6):** ombor optovik bo‘yicha OT-akt tuzdi (`POST /warehouse/wholesaler-returns/acts`), vakilga
+topshirdi (`…/acts/{id}/handover`, faqat holat `AWAITING_SIGNATURE` → `HANDED` o‘tganda; takroriy chaqiruv —
+hodisasiz) yoki imzo kutayotgan aktni bekor qildi (`…/acts/{id}/cancel`, faqat o‘tishda).
+
+**Yuboruvchi:** inventory-service — `WholesalerReturnService.createAct` / `.cancelAct`
+(`wholesaler-return.service.ts`) va `handOverAct` (`wholesaler-return-handover.ts`) → `recordOutboxEvent`. Outbox,
+o‘zgarish bilan bitta tranzaksiyada, agregat `wholesaler_return_act` (akt ID si); relay `notification_queue_v2` ga.
+
+**Maydonlar** (`libs/common/src/dto/wholesaler-return.dto.ts`): hammasida `actId`, `number` (`OT-000001`),
+`wholesalerId`. `WholesalerReturnActReadyEvent` — `totalQuantity`, `defectQuantity` (RCV + RET), `lotReturnQuantity`
+(RR), `pickupDate` (aktdagi eng erta olib ketish kuni yoki null), `createdAt`; `WholesalerReturnActHandedEvent` — o‘sha
+sonlar, `requestIds` (yopilgan so‘rovlar), `handedAt`; `WholesalerReturnActCancelledEvent` — `cancelledAt`. Xodim,
+vakil va ishonchnoma kirmaydi.
+
+**Qabul qiluvchi:** notification-service, `WholesalerReturnMessagesController.onActReady` / `.onActHanded` /
+`.onActCancelled` — optovik kabineti egasiga kabinet xabari, SMS yo‘q [taklif]: `wholesaler_return_ready` «Topshirish
+akti tayyor» — «OT-000001: 8 dona (brak 3, qaytarib olish 5) topshirishga tayyor, olib ketish kuni 20.12.2026. Vakilingiz
+ishonchnoma bilan omborga kelsin — akt kabinetda (Qoldiq → Brak).»; `wholesaler_return_handed` «Tovar optovikka
+topshirildi»; `wholesaler_return_cancelled` «Topshirish akti bekor qilindi». `dedupeKey` =
+`wholesaler-return:<actId>:ready|handed|cancelled:user:<userId>`. Egasi yo‘q yoki 4xx — log; katalog 5xx — xato (DLQ).
 
 ### `inventory.inbound.dispute-opened`
 

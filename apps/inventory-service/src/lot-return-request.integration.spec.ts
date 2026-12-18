@@ -521,6 +521,11 @@ describeWithPostgres(
         updatedAt: expect.any(Date),
         requestedBy: ACTOR,
         requestedByName: null,
+        // BE-57: qaror va akt maydonlari — hali yo‘q
+        pickupDate: null,
+        rejectReason: null,
+        decidedAt: null,
+        actId: null,
       });
       expect(page.items[0]).toMatchObject({
         status: LotReturnRequestStatus.DONE,

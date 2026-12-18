@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'minio';
-import { INBOUND_DISPUTE_RPC } from '@app/common';
+import { INBOUND_DISPUTE_RPC, WHOLESALER_RETURN_RPC } from '@app/common';
 import { FileServiceController } from './file-service.controller';
 import { FileServiceService } from './file-service.service';
 
@@ -171,5 +171,15 @@ describe('FileServiceController — BE-25 13-tur: e’tiroz fayllari', () => {
     expect(pattern('removeInboundDisputeFile')).toEqual([
       { cmd: INBOUND_DISPUTE_RPC.REMOVE_FILE },
     ]);
+    // BE-57: imzolangan OT-akt skani
+    expect(pattern('storeWholesalerReturnActFile')).toEqual([
+      { cmd: WHOLESALER_RETURN_RPC.STORE_FILE },
+    ]);
+    expect(pattern('removeWholesalerReturnActFile')).toEqual([
+      { cmd: WHOLESALER_RETURN_RPC.REMOVE_FILE },
+    ]);
+    expect(WHOLESALER_RETURN_RPC.STORE_FILE).toBe(
+      'file.wholesaler-return-act.store',
+    );
   });
 });

@@ -18,6 +18,7 @@ import { EmailAdapter } from './adapters/email.adapter';
 import { NOTIFICATION_ADAPTERS } from './adapters/notification-adapter';
 import { SmsAdapter } from './adapters/sms.adapter';
 import { CabinetMessagesController } from './cabinet-messages.controller';
+import { WholesalerReturnMessagesController } from './wholesaler-return-messages.controller';
 import { OtpSmsController } from './otp-sms.controller';
 import { OrderSmsController } from './order-sms.controller';
 import { OrderSmsJournalService } from './order-sms-journal.service';
@@ -92,6 +93,8 @@ const entities = NOTIFICATION_DB.entities;
     NotificationEventsController,
     NotificationAdminController,
     CabinetMessagesController,
+    // BE-57 (OMB-6): optovikka topshirish — kabinet xabarlari
+    WholesalerReturnMessagesController,
     OtpSmsController,
     OrderSmsController,
     SiteOrderSmsController,
