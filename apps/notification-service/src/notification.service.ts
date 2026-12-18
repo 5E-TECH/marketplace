@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThan, LessThanOrEqual, Repository } from 'typeorm';
-import { NotificationsQueryDto } from '@app/common';
+import { NotificationsQueryDto, processOnce } from '@app/common';
 import {
   NOTIFICATION_ADAPTERS,
   NotificationAdapter,
@@ -122,6 +122,58 @@ export class NotificationService {
       ),
     );
     return saved.notification;
+  }
+
+  /**
+   * BE-66: hodisa bo‘yicha bir marta (`processOnce`, `eventId`): `processed_event` belgisi, xabarlar va yetkazish
+   * qatorlari bitta tranzaksiyada — takror hodisa ikkinchi xabar yaratmaydi (null qaytadi). Yuborish commitdan keyin
+   * (`create` kabi kutiladi; provayder xatosida qator RETRY da qoladi va qayta urinish ishi oladi).
+   */
+  async createOnce(
+    event: { consumer: string; eventId: string },
+    inputs: CreateNotificationInput[],
+  ): Promise<Notification[] | null> {
+    const done = await processOnce(
+      this.notifications.manager.connection,
+      {
+        table: 'notification.processed_event',
+        consumer: event.consumer,
+        eventId: event.eventId,
+      },
+      async (manager) => {
+        const saved: Array<{
+          notification: Notification;
+          deliveries: NotificationDelivery[];
+        }> = [];
+        for (const input of inputs) {
+          const notification = await manager.save(
+            manager.create(Notification, {
+              userId: input.recipient.userId ?? null,
+              dedupeKey: input.dedupeKey ?? null,
+              type: input.type,
+              title: input.title,
+              body: input.body,
+              data: input.data ?? {},
+              isRead: false,
+              readAt: null,
+            }),
+          );
+          const pending = this.pendingDeliveries(notification, input.recipient);
+          const deliveries = pending.length ? await manager.save(pending) : [];
+          saved.push({ notification, deliveries });
+        }
+        return saved;
+      },
+    );
+    if (done.duplicate) return null;
+    await Promise.allSettled(
+      done.result.flatMap(({ notification, deliveries }) =>
+        deliveries.map((delivery) =>
+          this.attemptDelivery(delivery, notification),
+        ),
+      ),
+    );
+    return done.result.map(({ notification }) => notification);
   }
 
   /** Xabarning yetkazish qatorlari (bo‘lmasa yaratiladi) va darhol birinchi urinish. */
