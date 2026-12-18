@@ -308,11 +308,18 @@ export class WholesalerStockService {
    *
    * BE-57 (R4): muddatsiz qatorning chegarasi = kelgan − brak − shu qatordan qaytarib olish akti bilan topshirilgan
    * dona. Aks holda yangi qatordan qaytarilgan tovar (omborda kamaygan) taqsimotda eski qatordan ayirilardi. Muddatli
-   * qator aniq (`stock_lot.quantity`). Javobdagi `received`/`defective` o‘zgarmaydi (xom).
+   * qator aniq (`stock_lot.quantity`). Javobdagi `received`/`defective` o‘zgarmaydi (xom). `pendingLotReturned` —
+   * topshirish tranzaksiyasida shu paytgacha qo‘llangan qaytarib olish qatorlari (postavka qatori → dona): akt hali
+   * `HANDED` emas, lekin ular ham chegaradan ayiriladi (aks holda keyingi qator uchun eski qator kam ko‘rinardi).
    */
   async lotItems(
     manager: EntityManager,
-    input: { wholesalerId: string; productId: string | null; limit?: number },
+    input: {
+      wholesalerId: string;
+      productId: string | null;
+      limit?: number;
+      pendingLotReturned?: ReadonlyMap<string, number>;
+    },
   ): Promise<WholesalerStockLotDto[]> {
     const lines = (await manager.query(
       `SELECT i.id::text, i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId",
@@ -356,7 +363,8 @@ export class WholesalerStockService {
         0,
         Number(line.received) -
           Number(line.defective) -
-          Number(line.lotReturned ?? 0),
+          Number(line.lotReturned ?? 0) -
+          (input.pendingLotReturned?.get(line.id) ?? 0),
       );
       let onHand: number;
       if (line.stockLotId) onHand = Math.max(0, Number(line.lotQuantity));

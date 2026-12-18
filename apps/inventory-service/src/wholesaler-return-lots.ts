@@ -87,16 +87,21 @@ export async function lotStockStateOf(
   };
 }
 
-/** Qatorning hozirgi partiya qoldig‘i — partiyalar ro‘yxati hisobi bilan aynan bir xil (o‘sha tranzaksiyada). */
+/**
+ * Qatorning hozirgi partiya qoldig‘i — partiyalar ro‘yxati hisobi bilan aynan bir xil (o‘sha tranzaksiyada).
+ * `pending` — topshirishda shu tranzaksiyada oldin qo‘llangan qaytarib olish qatorlari (postavka qatori → dona).
+ */
 export async function lotLineStockOf(
   manager: EntityManager,
   stock: WholesalerStockService,
   line: LotReturnLine,
+  pending?: ReadonlyMap<string, number>,
 ): Promise<LotLineStock> {
   const item = (
     await stock.lotItems(manager, {
       wholesalerId: line.wholesalerId,
       productId: line.productId,
+      pendingLotReturned: pending,
     })
   ).find((row) => row.id === line.shipmentItemId);
   return {
@@ -128,7 +133,7 @@ export function assertLotLineFits(
 /**
  * Akt tuzishda oldindan tekshiruv (oddiy o‘qish, qoldiq qulfisiz): qatorlar qat’iy tartibda, har biridan keyin holat
  * xayolan kamaytiriladi (keyingi qator bir variantning qolganiga qaraydi). Topshirish (qulf ostida, haqiqiy
- * kamaytirish bilan) — keyingi bosqich, xuddi shu `lotLineStockOf` + `assertLotLineFits` bilan.
+ * kamaytirish bilan) — `wholesaler-return-handover-stock`, xuddi shu `lotLineStockOf` + `assertLotLineFits` bilan.
  */
 export async function assertLotLinesAvailable(
   manager: EntityManager,
