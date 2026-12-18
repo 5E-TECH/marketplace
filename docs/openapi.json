@@ -11636,6 +11636,84 @@
         ]
       }
     },
+    "/api/v1/affiliate/measures": {
+      "get": {
+        "description": "Ogohlantirish, sahifa to‘xtatildi yoki qayta ochildi, haq ushlandi yoki qo‘yib yuborildi, hisob bloklandi — sabab va sahifa kodi bilan. Dalil, admin va hodisa ID si yo‘q. Faqat o‘z choralari.",
+        "operationId": "AffiliateMeasuresController_history",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateMeasuresPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Choralarim: tarix (yangisi oldin)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/measures/overview": {
+      "get": {
+        "description": "Joriy jazo (admin «Sotuvchilar» ro‘yxatidagi bilan bir xil), haqi ushlangan lidlar (kutilgan haq summasi bilan) va har sahifa sifati — firibgarlik qoidasi bilan bir xil ta’rif va davr (7 kun, ≥50 lid, yaroqli ≥60%, tasdiq ≥25%).",
+        "operationId": "AffiliateMeasuresController_overview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateMeasuresOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Choralarim: joriy jazo, ushlangan haq va sahifalar sifati",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
     "/api/v1/affiliate/offers/{productId}/creatives/archive": {
       "get": {
         "description": "Offer kartasidagi kreativlar (`GET /affiliate/offers/:productId` `creatives`) tartib bilan, siqmasdan: `01-video.mp4`, `02-rasm.jpg` [taklif]. Fayl nomi `<slug>-kreativlar.zip` [taklif]. Offer yopiq yoki kreativi yo‘q — 404. Hajm katta bo‘lishi mumkin (video 100 MB gacha, 20 tagacha) — frontend kutish vaqtini shunga qarab qo‘ysin.",
@@ -34183,6 +34261,334 @@
           "lastUsedAt",
           "revokedAt",
           "key"
+        ]
+      },
+      "AffiliateMeasureDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "31"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "WARN",
+              "STOP_STREAM",
+              "RESUME_STREAM",
+              "HOLD_FEE",
+              "RELEASE_FEE",
+              "BLOCK_AFFILIATE"
+            ],
+            "description": "WARN — ogohlantirish, STOP_STREAM — sahifa to‘xtatildi, RESUME_STREAM — qayta ochildi, HOLD_FEE — haq ushlandi, RELEASE_FEE — qo‘yib yuborildi, BLOCK_AFFILIATE — hisob bloklandi"
+          },
+          "streamId": {
+            "type": "string",
+            "example": "9",
+            "nullable": true
+          },
+          "streamCode": {
+            "type": "string",
+            "example": "k7Qm2x",
+            "nullable": true
+          },
+          "leadId": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Haq ushlangan yoki qo‘yib yuborilgan lid"
+          },
+          "reason": {
+            "type": "string",
+            "example": "7 kunda yaroqli lid 55% — chegara 60%"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-11T11:05:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "streamId",
+          "streamCode",
+          "leadId",
+          "reason",
+          "createdAt"
+        ]
+      },
+      "AffiliateMeasuresPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffiliateMeasureDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 4
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "AffiliateSanctionDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "WARNING",
+              "HOLD"
+            ],
+            "description": "HOLD — kamida bitta lid haqi ushlangan; WARNING — oxirgi 30 kunda ogohlantirish"
+          },
+          "since": {
+            "type": "string",
+            "example": "2027-01-11T11:05:00.000Z"
+          }
+        },
+        "required": [
+          "kind",
+          "since"
+        ]
+      },
+      "AffiliateHeldFeeDto": {
+        "type": "object",
+        "properties": {
+          "leadId": {
+            "type": "string",
+            "example": "1242"
+          },
+          "streamCode": {
+            "type": "string",
+            "example": "k7Qm2x",
+            "nullable": true
+          },
+          "amount": {
+            "type": "number",
+            "example": 65000,
+            "nullable": true,
+            "description": "Lid yozuvidagi kutilgan haq, so‘m (aniq summa — moliya jurnalida)"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-12T08:00:00.000Z"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Mijoz raqami sotuvchi raqami bilan bir xil"
+          }
+        },
+        "required": [
+          "leadId",
+          "streamCode",
+          "amount",
+          "since",
+          "reason"
+        ]
+      },
+      "AffiliateHeldFeesDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "example": 2,
+            "description": "Haqi ushlangan lidlar"
+          },
+          "amount": {
+            "type": "number",
+            "example": 130000,
+            "description": "Ushlangan lidlarning kutilgan haqi jami, so‘m"
+          },
+          "items": {
+            "description": "Eng ko‘pi 50 ta, eskisi oldin",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffiliateHeldFeeDto"
+            }
+          }
+        },
+        "required": [
+          "count",
+          "amount",
+          "items"
+        ]
+      },
+      "AffiliateStreamQualityDto": {
+        "type": "object",
+        "properties": {
+          "streamId": {
+            "type": "string",
+            "example": "9"
+          },
+          "code": {
+            "type": "string",
+            "example": "k7Qm2x"
+          },
+          "productId": {
+            "type": "string",
+            "example": "501"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "STOPPED"
+            ]
+          },
+          "stoppedBy": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "FRAUD"
+            ],
+            "nullable": true,
+            "description": "Kim to‘xtatgan: admin («Sahifalar») yoki firibgarlik qarori; faol yoki blok bilan to‘xtagan — null"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-08T00:00:00.000Z",
+            "description": "Sifat davri boshi: 7 kun oldin yoki oxirgi sifat qaroridan keyin (kechrog‘i)"
+          },
+          "leads": {
+            "type": "number",
+            "example": 64,
+            "description": "Natijasi bor lidlar (tekshiruvdagilar kirmaydi)"
+          },
+          "validLeads": {
+            "type": "number",
+            "example": 34,
+            "description": "Lidlar − yaroqsiz − dublikat"
+          },
+          "confirmed": {
+            "type": "number",
+            "example": 7
+          },
+          "validRate": {
+            "type": "number",
+            "example": 53,
+            "nullable": true,
+            "description": "Yaroqli %, butun; lid yo‘q — null"
+          },
+          "confirmRate": {
+            "type": "number",
+            "example": 21,
+            "nullable": true,
+            "description": "Tasdiq % (yaroqlidan), butun; yaroqli yo‘q — null"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "NOT_RATED",
+              "OK",
+              "LOW"
+            ],
+            "description": "NOT_RATED — 50 lidgacha; LOW — yaroqli < 60% yoki tasdiq < 25%; OK"
+          },
+          "warnedAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Shu sahifaga oxirgi ogohlantirish"
+          }
+        },
+        "required": [
+          "streamId",
+          "code",
+          "productId",
+          "status",
+          "stoppedBy",
+          "from",
+          "leads",
+          "validLeads",
+          "confirmed",
+          "validRate",
+          "confirmRate",
+          "quality",
+          "warnedAt"
+        ]
+      },
+      "AffiliateQualityRulesDto": {
+        "type": "object",
+        "properties": {
+          "windowDays": {
+            "type": "number",
+            "example": 7
+          },
+          "minLeads": {
+            "type": "number",
+            "example": 50
+          },
+          "validPercent": {
+            "type": "number",
+            "example": 60
+          },
+          "confirmPercent": {
+            "type": "number",
+            "example": 25
+          }
+        },
+        "required": [
+          "windowDays",
+          "minLeads",
+          "validPercent",
+          "confirmPercent"
+        ]
+      },
+      "AffiliateMeasuresOverviewDto": {
+        "type": "object",
+        "properties": {
+          "sanction": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateSanctionDto"
+              }
+            ]
+          },
+          "heldFees": {
+            "$ref": "#/components/schemas/AffiliateHeldFeesDto"
+          },
+          "streams": {
+            "description": "Sahifalar (o‘chirilmagan, eng ko‘pi 100 ta, yangisi oldin)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffiliateStreamQualityDto"
+            }
+          },
+          "rules": {
+            "$ref": "#/components/schemas/AffiliateQualityRulesDto"
+          }
+        },
+        "required": [
+          "sanction",
+          "heldFees",
+          "streams",
+          "rules"
         ]
       },
       "CreateWithdrawalDto": {

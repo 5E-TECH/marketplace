@@ -54,6 +54,7 @@ import { AdminReturnsController } from './admin/admin-returns.controller';
 import { AdminOrderReturnsController } from './admin/admin-order-returns.controller';
 import { PublicLeadsController } from './leads/public-leads.controller';
 import { AffiliateStreamsController } from './leads/affiliate-streams.controller';
+import { AffiliateMeasuresController } from './leads/affiliate-measures.controller';
 import { AffiliateWithdrawalsController } from './withdrawals/affiliate-withdrawals.controller';
 import { AdminWithdrawalsController } from './withdrawals/admin-withdrawals.controller';
 import { AffiliatePayoutCardController } from './withdrawals/affiliate-payout-card.controller';
@@ -217,6 +218,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminVariantReportController,
     PublicLeadsController,
     AffiliateStreamsController,
+    AffiliateMeasuresController, // BE-66: sotuvchining o‘z choralari
     AffiliateOfferCreativesController, // BE-25 (FE-05): kreativlar ZIP
     // BE-23: pul yechish
     AffiliateWithdrawalsController,

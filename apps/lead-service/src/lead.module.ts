@@ -45,6 +45,8 @@ import { PlatformStatsController } from './platform-stats.controller';
 import { PlatformStatsService } from './platform-stats.service';
 import { AdminSellerController } from './admin-seller.controller';
 import { AdminSellerService } from './admin-seller.service';
+import { AffiliateMeasuresController } from './affiliate-measures.controller';
+import { AffiliateMeasuresService } from './affiliate-measures.service';
 import { OfferService } from './offer.service';
 import { PostbackService } from './postback.service';
 import { StreamService } from './stream.service';
@@ -142,6 +144,7 @@ import { LeadSupervisorService } from './lead-supervisor.service';
   controllers: [
     PlatformStatsController,
     AdminSellerController,
+    AffiliateMeasuresController, // BE-66
     LeadOpsController,
     LeadAddressController,
     LeadOfferController,
@@ -192,6 +195,7 @@ import { LeadSupervisorService } from './lead-supervisor.service';
     LeadStatsService,
     PlatformStatsService,
     AdminSellerService,
+    AffiliateMeasuresService, // BE-66
     LeadOrderService,
     CapiService,
     AffiliateIdentityClient,

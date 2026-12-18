@@ -66,6 +66,7 @@ export * from './dto/lead-operator.dto';
 export * from './dto/lead-upsell.dto';
 export * from './dto/lead-events.dto';
 export * from './dto/lead-fraud.dto';
+export * from './dto/affiliate-measures.dto';
 // BE-55: admin sotuvchilar, sahifalarni to‘xtatish, operatorlar jamoasi
 export * from './dto/admin-stream.dto';
 export * from './dto/admin-seller.dto';

@@ -17,6 +17,7 @@ import {
 } from 'typeorm';
 import {
   AffiliatePostbackEvent,
+  CallbackReminderEvent,
   LEAD_EVENTS,
   LeadConfirmedVia,
   LeadErrorCode,
@@ -476,12 +477,13 @@ export class LeadQueueService {
             aggregateType: 'lead',
             aggregateId: lead.id,
             eventType: LEAD_EVENTS.CALLBACK_REMINDER,
+            // BE-66: notification-service operatorga panel xabari yozadi (lid raqami va vaqt)
             payload: {
               eventId: randomUUID(),
               leadId: lead.id,
-              operatorId: lead.operatorId,
-              callbackAt: lead.nextAttemptAt?.toISOString(),
-            },
+              operatorId: String(lead.operatorId), // so‘rovda IS NOT NULL
+              callbackAt: (lead.nextAttemptAt ?? now).toISOString(),
+            } satisfies CallbackReminderEvent,
           }),
         );
       }
