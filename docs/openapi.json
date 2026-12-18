@@ -1881,6 +1881,11 @@
                         "isBlocked": false,
                         "authVersion": 1,
                         "totpEnabledAt": null,
+                        "team": {
+                          "id": "3",
+                          "supervisorId": "15",
+                          "supervisorName": "Sardor Aliyev"
+                        },
                         "isDeleted": false,
                         "createdAt": "2026-11-20T08:00:00.000Z",
                         "updatedAt": "2026-11-20T08:00:00.000Z"
@@ -2101,6 +2106,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserBlockDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Bloklangan foydalanuvchi; sotuvchi bo‘lsa sahifalari to‘xtaydi",
@@ -2238,6 +2253,874 @@
         "summary": "Xodim 2FA sini nolga tushirish (keyingi kirishda qayta ulaydi)",
         "tags": [
           "admin-users"
+        ]
+      }
+    },
+    "/api/v1/admin/sellers": {
+      "get": {
+        "description": "Qidiruv — ism, telefon raqamlari (kamida 4 ta), ID (U-123 yoki 123) yoki 6 belgili sahifa kodi. Holat ustunligi: BLOCKED > HOLD > WARNING > ACTIVE. Davr — Toshkent kunlari (sukut: bugun va oldingi 29 kun, ko‘pi bilan 92 kun); ko‘rsatkichlar BE-46 AFFILIATE qatori bilan bir xil. Moliya javob bermasa balans va JShShIR null, `unavailable: [\"finance\"]`.",
+        "operationId": "AdminSellersController_list",
+        "parameters": [
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Ism, telefon raqamlari, ID (U-123 yoki 123) yoki sahifa kodi",
+            "schema": {
+              "example": "Bobur",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "WARNING",
+                "HOLD",
+                "BLOCKED"
+              ]
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "description": "Shu mahsulotda sahifasi bor sotuvchilar",
+            "schema": {
+              "example": "501",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); `to` bilan birga",
+            "schema": {
+              "example": "2026-11-19",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); `from` bilan birga",
+            "schema": {
+              "example": "2026-12-18",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSellersPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtr noto‘g‘ri: from va to faqat birga, davr 92 kundan oshmasin (`details` da maydon)"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Lid servisi javob bermadi — filtr qo‘llanmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvchilar: holat, oferta, JShShIR, sahifalar, davr ko‘rsatkichlari va balans",
+        "tags": [
+          "admin-sellers"
+        ]
+      }
+    },
+    "/api/v1/admin/sellers/{id}": {
+      "get": {
+        "description": "Davr ro‘yxatdagi kabi. Balans — sotuvchi kabinetidagi bilan bir xil (`finance.withdrawal.balance`). Javob bermagan manba bloki null, nomi `unavailable` da (balance, streams, withdrawals, measures, blocks, selfEmployed).",
+        "operationId": "AdminSellersController_card",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-11-19",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-18",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSellerCardDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "id yoki davr noto‘g‘ri"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sotuvchi topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvchi kartasi: sahifalar, ko‘rsatkichlar, balans, pul yechish, choralar va blok tarixi",
+        "tags": [
+          "admin-sellers"
+        ]
+      }
+    },
+    "/api/v1/admin/streams": {
+      "get": {
+        "description": "Yangilari oldin, o‘chirilganlar kirmaydi. `stop` — nima sababdan yopiq: ADMIN (to‘xtatgan, sabab), FRAUD (firibgarlik qarori) yoki SELLER_BLOCKED (sotuvchi bloklangan); faol sahifada null.",
+        "operationId": "AdminStreamsController_list",
+        "parameters": [
+          {
+            "name": "affiliateId",
+            "required": false,
+            "in": "query",
+            "description": "Sotuvchi ID si",
+            "schema": {
+              "example": "42",
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "description": "Mahsulot (offer) ID si",
+            "schema": {
+              "example": "501",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "STOPPED"
+              ]
+            }
+          },
+          {
+            "name": "code",
+            "required": false,
+            "in": "query",
+            "description": "Sahifa kodi (aniq)",
+            "schema": {
+              "example": "k7Qm2x",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStreamsPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvchi sahifalari: sotuvchi, mahsulot, holat va kod bo‘yicha",
+        "tags": [
+          "admin-streams"
+        ]
+      }
+    },
+    "/api/v1/admin/streams/{id}/stop": {
+      "post": {
+        "description": "Sabab majburiy (1–500 belgi): firibgarlik markazi choralarida va auditda ko‘rinadi. Sotuvchi blokdan chiqarilsa ham admin to‘xtatgan sahifa yopiq qoladi.",
+        "operationId": "AdminStreamsController_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStreamStopBodyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStreamDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "reason sabab majburiy"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa topilmadi"
+          },
+          "409": {
+            "description": "STREAM_ALREADY_STOPPED — sahifa allaqachon to‘xtatilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sahifani sabab bilan to‘xtatish",
+        "tags": [
+          "admin-streams"
+        ]
+      }
+    },
+    "/api/v1/admin/streams/{id}/resume": {
+      "post": {
+        "description": "Firibgarlik qarori bilan to‘xtatilgan sahifa faqat `overrideFraud: true` bilan ochiladi. Sotuvchi bloklangan yoki o‘chirilgan bo‘lsa — 409.",
+        "operationId": "AdminStreamsController_resume",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminStreamResumeBodyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStreamDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "reason sabab majburiy"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa topilmadi"
+          },
+          "409": {
+            "description": "STREAM_NOT_STOPPED, STREAM_FRAUD_STOPPED (overrideFraud kerak), AFFILIATE_BLOCKED"
+          },
+          "503": {
+            "description": "Identity vaqtincha javob bermadi — sahifa o‘zgarmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "To‘xtatilgan sahifani sabab bilan qayta ochish",
+        "tags": [
+          "admin-streams"
+        ]
+      }
+    },
+    "/api/v1/admin/teams": {
+      "get": {
+        "description": "`supervisor: null` — nazoratchi rolini yo‘qotgan jamoa («Nazoratchisiz jamoa»).",
+        "operationId": "AdminOperatorTeamsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorTeamsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operatorlar jamoalari: nazoratchi va operatorlar",
+        "tags": [
+          "admin-operator-teams"
+        ]
+      },
+      "post": {
+        "operationId": "AdminOperatorTeamsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOperatorTeamDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorTeamDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nazoratchi roli bor faol xodimni tanlang"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Bu nazoratchining jamoasi bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Jamoa yaratish (nazoratchi bilan)",
+        "tags": [
+          "admin-operator-teams"
+        ]
+      }
+    },
+    "/api/v1/admin/teams/{id}": {
+      "patch": {
+        "operationId": "AdminOperatorTeamsController_updateSupervisor",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOperatorTeamDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorTeamDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nazoratchi roli bor faol xodimni tanlang"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Jamoa topilmadi"
+          },
+          "409": {
+            "description": "Bu nazoratchining jamoasi bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Jamoa nazoratchisini almashtirish",
+        "tags": [
+          "admin-operator-teams"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/team": {
+      "patch": {
+        "description": "`teamId` kaliti majburiy; `null` — jamoadan chiqarish.",
+        "operationId": "AdminOperatorTeamsController_setTeam",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetUserTeamDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetUserTeamResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "teamId majburiy; jamoaga faqat operator biriktiriladi; jamoa topilmadi"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operatorni jamoaga biriktirish yoki jamoadan chiqarish",
+        "tags": [
+          "admin-operator-teams"
+        ]
+      }
+    },
+    "/api/v1/supervisor/team": {
+      "get": {
+        "description": "Jamoa yo‘q — `team: null`, `operators: []`.",
+        "operationId": "SupervisorTeamController_team",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorTeamDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening jamoam: operatorlar (holati, oxirgi kirishi, bloki)",
+        "tags": [
+          "supervisor"
+        ]
+      }
+    },
+    "/api/v1/supervisor/metrics": {
+      "get": {
+        "description": "BE-46 shakli; faqat o‘z jamoasi operatorlari (operator formulalari: urinishlar, ishlagan yaroqli, tasdiq). Moliya qismi berilmaydi (null). Jamoa yoki operator yo‘q — nol ko‘rsatkichlar.",
+        "operationId": "SupervisorTeamController_metrics",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-07",
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "DAY",
+              "type": "string",
+              "enum": [
+                "DAY",
+                "OPERATOR"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorMetricsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri yoki groupBy DAY/OPERATOR emas"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Jamoa ma’lumoti olinmadi yoki ko‘rsatkichlar ajratilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Jamoam ko‘rsatkichlari: kun yoki operator kesimida",
+        "tags": [
+          "supervisor"
         ]
       }
     },
@@ -21863,6 +22746,30 @@
           "revenue"
         ]
       },
+      "SupervisorTeamRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "supervisorId": {
+            "type": "string",
+            "nullable": true,
+            "example": "15"
+          },
+          "supervisorName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Sardor Aliyev"
+          }
+        },
+        "required": [
+          "id",
+          "supervisorId",
+          "supervisorName"
+        ]
+      },
       "AdminUserDto": {
         "type": "object",
         "properties": {
@@ -21946,6 +22853,16 @@
             "nullable": true,
             "format": "date-time",
             "description": "2FA ulangan vaqt (BE-26); ulanmagan — null"
+          },
+          "team": {
+            "nullable": true,
+            "description": "BE-55: faqat OPERATOR_LEAD da — operatorlar jamoasi va nazoratchisi; null — jamoasiz",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SupervisorTeamRefDto"
+              }
+            ]
           }
         },
         "required": [
@@ -21982,6 +22899,11 @@
               "SUPERADMIN"
             ],
             "example": "OPERATOR_LEAD"
+          },
+          "teamId": {
+            "type": "string",
+            "nullable": true,
+            "example": "3"
           }
         },
         "required": [
@@ -22044,6 +22966,1794 @@
           "expiresIn",
           "expiresAt",
           "user"
+        ]
+      },
+      "AdminUserBlockDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Aldovli reklama",
+            "maxLength": 500
+          }
+        }
+      },
+      "AdminSellerSanctionDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "WARNING",
+              "HOLD"
+            ]
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-01T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "kind",
+          "since"
+        ]
+      },
+      "AdminSellerBlockDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "by": {
+            "type": "string",
+            "nullable": true,
+            "example": "Akmal Sobirov",
+            "description": "Kim (ism)"
+          },
+          "byId": {
+            "type": "string",
+            "nullable": true,
+            "example": "7"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "Aldovli reklama"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "FRAUD"
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "byId",
+          "reason",
+          "source"
+        ]
+      },
+      "AdminSellerOfferDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "1.1"
+          },
+          "acceptedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-11-02T08:00:00.000Z"
+          },
+          "current": {
+            "type": "boolean",
+            "example": true,
+            "description": "Joriy e’lon qilingan versiyami"
+          }
+        },
+        "required": [
+          "version",
+          "acceptedAt",
+          "current"
+        ]
+      },
+      "AdminSellerPagesDto": {
+        "type": "object",
+        "properties": {
+          "streams": {
+            "type": "number",
+            "example": 3,
+            "description": "Sahifalar (o‘chirilmagan)"
+          },
+          "stoppedStreams": {
+            "type": "number",
+            "example": 1,
+            "description": "Shundan to‘xtatilgan"
+          }
+        },
+        "required": [
+          "streams",
+          "stoppedStreams"
+        ]
+      },
+      "PlatformLeadMetricsRowDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Kun, sotuvchi, operator yoki offer (mahsulot) ID si; jami — TOTAL"
+          },
+          "clicks": {
+            "type": "number",
+            "nullable": true,
+            "description": "Operator kesimida null"
+          },
+          "leads": {
+            "type": "number",
+            "nullable": true
+          },
+          "invalid": {
+            "type": "number",
+            "nullable": true
+          },
+          "duplicates": {
+            "type": "number",
+            "nullable": true,
+            "description": "Dublikat (birlashtirilgan)"
+          },
+          "validLeads": {
+            "type": "number",
+            "nullable": true
+          },
+          "noContact": {
+            "type": "number",
+            "nullable": true,
+            "description": "«Aloqa bo‘lmadi»"
+          },
+          "attempts": {
+            "type": "number",
+            "nullable": true,
+            "description": "Operator kesimida: urinishlar"
+          },
+          "worked": {
+            "type": "number",
+            "nullable": true,
+            "description": "Operator kesimida: ishlagan yaroqli lidlar (tasdiq foizining maxraji); boshqa kesimlarda null (BE-55)"
+          },
+          "confirmed": {
+            "type": "number"
+          },
+          "delivered": {
+            "type": "number",
+            "description": "Kunlik sotuv: mijoz olgan buyurtmalar"
+          },
+          "refused": {
+            "type": "number"
+          },
+          "validLeadRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "(barcha − yaroqsiz − dublikat) / barcha, %"
+          },
+          "approveRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "Tasdiqlangan / yaroqli, % (operatorda — ishlagan yaroqli)"
+          },
+          "saleRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "Olgan / (olgan + rad), %"
+          },
+          "lostLeadRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "«Aloqa bo‘lmadi» / yaroqli, %"
+          },
+          "firstCallMedianMinutes": {
+            "type": "number",
+            "nullable": true,
+            "description": "Birinchi qo‘ng‘iroq, median, daqiqa"
+          },
+          "averageCheck": {
+            "type": "number",
+            "nullable": true,
+            "description": "O‘rtacha chek: tovar narxi (yetkazishsiz), so‘m"
+          },
+          "affiliateIncome": {
+            "type": "number",
+            "nullable": true,
+            "description": "Sotuvchi daromadi, so‘m — ledgerdan (BE-28 bilan bir xil): yetkazilgan kunda +, qaytarilgan kunda −; asosiy sayt sotuvi kirmaydi"
+          },
+          "epc": {
+            "type": "number",
+            "nullable": true,
+            "description": "EPC: daromad / kliklar, so‘m"
+          }
+        },
+        "required": [
+          "key",
+          "clicks",
+          "leads",
+          "invalid",
+          "duplicates",
+          "validLeads",
+          "noContact",
+          "attempts",
+          "worked",
+          "confirmed",
+          "delivered",
+          "refused",
+          "validLeadRate",
+          "approveRate",
+          "saleRate",
+          "lostLeadRate",
+          "firstCallMedianMinutes",
+          "averageCheck",
+          "affiliateIncome",
+          "epc"
+        ]
+      },
+      "AdminSellerBalanceDto": {
+        "type": "object",
+        "properties": {
+          "hold": {
+            "type": "number",
+            "example": 130000,
+            "description": "Ushlab turilgan (HOLD), so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": 1200000,
+            "description": "Mavjud (AVAILABLE), so‘m"
+          },
+          "reserved": {
+            "type": "number",
+            "example": 0,
+            "description": "Ochiq so‘rovlarda band, so‘m"
+          },
+          "withdrawable": {
+            "type": "number",
+            "example": 1200000,
+            "description": "Yechish mumkin"
+          }
+        },
+        "required": [
+          "hold",
+          "available",
+          "reserved",
+          "withdrawable"
+        ]
+      },
+      "AdminSellerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "42"
+          },
+          "name": {
+            "type": "string",
+            "example": "Bobur Yusupov"
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Bobur"
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Yusupov"
+          },
+          "phoneMasked": {
+            "type": "string",
+            "nullable": true,
+            "example": "****2233",
+            "description": "Faqat oxirgi 4 raqam"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "WARNING",
+              "HOLD",
+              "BLOCKED"
+            ]
+          },
+          "statusSince": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Holat qachondan (faolda null)"
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          },
+          "isBlocked": {
+            "type": "boolean",
+            "example": false
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-10-01T08:00:00.000Z"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Oxirgi kirish; null — hali kirmagan"
+          },
+          "sanction": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminSellerSanctionDto"
+              }
+            ]
+          },
+          "block": {
+            "nullable": true,
+            "description": "Faqat bloklanganda",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminSellerBlockDto"
+              }
+            ]
+          },
+          "offer": {
+            "nullable": true,
+            "description": "Oferta: oxirgi qabul qilingan versiya",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminSellerOfferDto"
+              }
+            ]
+          },
+          "selfEmployedStatus": {
+            "type": "string",
+            "enum": [
+              "NOT_SUBMITTED",
+              "PENDING",
+              "VERIFIED",
+              "REJECTED",
+              "REVOKED"
+            ],
+            "nullable": true,
+            "description": "JShShIR (o‘zini o‘zi band qilgan) maqomi; moliya javob bermasa null"
+          },
+          "affiliate": {
+            "$ref": "#/components/schemas/AdminSellerPagesDto"
+          },
+          "stats": {
+            "description": "Davr ko‘rsatkichlari — BE-46 AFFILIATE qatori bilan bir xil (lid, yaroqli %, tasdiq %, sotuv = delivered); daromad va EPC bu yerda null",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformLeadMetricsRowDto"
+              }
+            ]
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "NOT_RATED",
+              "OK",
+              "LOW"
+            ]
+          },
+          "balance": {
+            "nullable": true,
+            "description": "Moliya javob bermasa null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminSellerBalanceDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "firstName",
+          "lastName",
+          "phoneMasked",
+          "status",
+          "statusSince",
+          "isActive",
+          "isBlocked",
+          "createdAt",
+          "lastLoginAt",
+          "sanction",
+          "block",
+          "offer",
+          "selfEmployedStatus",
+          "affiliate",
+          "stats",
+          "quality",
+          "balance"
+        ]
+      },
+      "AdminSellerPeriodDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-11-19",
+            "description": "Toshkent kuni (kiradi)"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-18",
+            "description": "Toshkent kuni (kiradi)"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "AdminSellersPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSellerDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 41
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 3
+          },
+          "period": {
+            "$ref": "#/components/schemas/AdminSellerPeriodDto"
+          },
+          "unavailable": {
+            "example": [],
+            "description": "Javob bermagan manbalar (masalan `finance` — balans va JShShIR null)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages",
+          "period",
+          "unavailable"
+        ]
+      },
+      "AffiliateBalanceDto": {
+        "type": "object",
+        "properties": {
+          "hold": {
+            "type": "number",
+            "example": 130000,
+            "description": "Ushlab turilgan (HOLD), so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": 1200000,
+            "description": "Mavjud (AVAILABLE), so‘m; qaytarishdan keyin manfiy bo‘lishi mumkin"
+          },
+          "reserved": {
+            "type": "number",
+            "example": 0,
+            "description": "Ochiq so‘rovlarda band (So‘raldi va Tasdiqlandi), so‘m"
+          },
+          "withdrawable": {
+            "type": "number",
+            "example": 1200000,
+            "description": "Yechish mumkin: mavjud − band (0 dan kam emas)"
+          },
+          "minAmount": {
+            "type": "number",
+            "example": 50000,
+            "description": "Eng kam so‘rov, so‘m"
+          },
+          "taxPercent": {
+            "type": "number",
+            "example": 1,
+            "description": "Ushlanadigan soliq, %"
+          },
+          "twoApprovalAbove": {
+            "type": "number",
+            "example": 5000000,
+            "description": "Bundan katta so‘rov ikki xodim tasdig‘ini talab qiladi"
+          },
+          "selfEmployed": {
+            "type": "boolean",
+            "example": true
+          },
+          "blockReason": {
+            "type": "string",
+            "enum": [
+              "NOT_SELF_EMPLOYED",
+              "DAILY_LIMIT",
+              "BELOW_MIN"
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "Bo‘sh — so‘rov yuborish mumkin"
+          }
+        },
+        "required": [
+          "hold",
+          "available",
+          "reserved",
+          "withdrawable",
+          "minAmount",
+          "taxPercent",
+          "twoApprovalAbove",
+          "selfEmployed",
+          "blockReason"
+        ]
+      },
+      "AdminStreamStopInfoDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "FRAUD",
+              "SELLER_BLOCKED"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2027-01-11T11:05:00.000Z"
+          },
+          "by": {
+            "type": "string",
+            "nullable": true,
+            "example": "7",
+            "description": "Kim (xodim ID si)"
+          },
+          "byName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Akmal Sobirov"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "Aldovli reklama"
+          }
+        },
+        "required": [
+          "source",
+          "at",
+          "by",
+          "byName",
+          "reason"
+        ]
+      },
+      "AdminStreamDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3301"
+          },
+          "code": {
+            "type": "string",
+            "example": "k7Qm2x"
+          },
+          "link": {
+            "type": "string",
+            "example": "https://[sotuvchi-sahifasi-domeni]/k7Qm2x"
+          },
+          "affiliateId": {
+            "type": "string",
+            "example": "42"
+          },
+          "affiliateName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Bobur Yusupov"
+          },
+          "productId": {
+            "type": "string",
+            "example": "501"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Simsiz quloqchinlar"
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "STANDART",
+              "VIDEO"
+            ]
+          },
+          "salePrice": {
+            "type": "number",
+            "example": 262000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "STOPPED"
+            ]
+          },
+          "stop": {
+            "nullable": true,
+            "description": "Faol sahifada null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminStreamStopInfoDto"
+              }
+            ]
+          },
+          "clicks": {
+            "type": "number",
+            "example": 1240,
+            "description": "Hamma vaqt"
+          },
+          "leads": {
+            "type": "number",
+            "example": 37,
+            "description": "Hamma vaqt"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-11-18T09:12:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "link",
+          "affiliateId",
+          "affiliateName",
+          "productId",
+          "productName",
+          "template",
+          "salePrice",
+          "status",
+          "stop",
+          "clicks",
+          "leads",
+          "createdAt"
+        ]
+      },
+      "WithdrawalApprovalDto": {
+        "type": "object",
+        "properties": {
+          "approvedBy": {
+            "type": "string",
+            "example": "7"
+          },
+          "approvedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-21T09:00:00.000Z"
+          }
+        },
+        "required": [
+          "approvedBy",
+          "approvedAt"
+        ]
+      },
+      "WithdrawalDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "affiliateId": {
+            "type": "string",
+            "example": "42"
+          },
+          "amount": {
+            "type": "number",
+            "example": 1000000,
+            "description": "So‘ralgan summa"
+          },
+          "taxAmount": {
+            "type": "number",
+            "example": 10000,
+            "description": "Ushlanadigan 1% soliq"
+          },
+          "netAmount": {
+            "type": "number",
+            "example": 990000,
+            "description": "Kartaga o‘tkaziladi"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "APPROVED",
+              "PAYING",
+              "PAID",
+              "REJECTED",
+              "FAILED"
+            ],
+            "example": "REQUESTED"
+          },
+          "requiredApprovals": {
+            "type": "number",
+            "example": 1,
+            "description": "Kerakli tasdiqlar soni (1 yoki 2)"
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithdrawalApprovalDto"
+            }
+          },
+          "rejectReason": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-21T08:00:00.000Z"
+          },
+          "paidAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "paidBy": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "payoutMode": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "CARD"
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "BE-32: `CARD` — kartaga provayder orqali yuborilgan; `MANUAL` — moliya qo‘lda «To‘landi»; null — hali to‘lanmagan"
+          },
+          "cardMask": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Yuborilgan karta niqobi (`8600 **** **** 1234`)"
+          },
+          "payoutSentAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Kartaga yuborilgan vaqt"
+          },
+          "failReason": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "`FAILED` sababi (provayder javobi yoki moliya izohi)"
+          },
+          "failedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "autoPayout": {
+            "type": "boolean",
+            "example": false,
+            "description": "BE-32: tasdiqlangan so‘rov kartaga avtomatik yuboriladi (provayder yoqilgan, sotuvchida karta bor) — qo‘lda «To‘landi» yo‘q"
+          },
+          "payoutConflict": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "BE-32: provayder natijasi holatga zid kelgan (moliya tekshiradi) — nima bo‘lgani; faqat moliya ro‘yxatida"
+          }
+        },
+        "required": [
+          "id",
+          "affiliateId",
+          "amount",
+          "taxAmount",
+          "netAmount",
+          "status",
+          "requiredApprovals",
+          "approvals",
+          "rejectReason",
+          "createdAt",
+          "paidAt",
+          "paidBy",
+          "payoutMode",
+          "cardMask",
+          "payoutSentAt",
+          "failReason",
+          "failedAt",
+          "autoPayout",
+          "payoutConflict"
+        ]
+      },
+      "WithdrawalPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithdrawalDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "FraudActionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "31"
+          },
+          "incidentId": {
+            "type": "string",
+            "example": "12",
+            "nullable": true
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "WARN",
+              "STOP_STREAM",
+              "HOLD_FEE",
+              "RELEASE_FEE",
+              "BLOCK_AFFILIATE",
+              "REVOKE_BONUS",
+              "REVIEW_HOLD",
+              "REVIEW_QUEUE",
+              "REVIEW_SPAM",
+              "BLACKLIST",
+              "DISMISS",
+              "RESUME_STREAM"
+            ]
+          },
+          "rule": {
+            "type": "string",
+            "enum": [
+              "QUALITY",
+              "SELF_ORDER",
+              "CUSTOMER_THEFT",
+              "FAKE_CONFIRM",
+              "BLACKLIST",
+              "COURIER_CASH",
+              "MISLEADING_AD",
+              "SPAM_IP"
+            ],
+            "nullable": true
+          },
+          "targetType": {
+            "type": "string",
+            "example": "STREAM",
+            "description": "AFFILIATE, STREAM, LEAD, OPERATOR yoki PHONE"
+          },
+          "target": {
+            "type": "string",
+            "example": "9",
+            "description": "Telefon — niqoblangan (****4567)"
+          },
+          "affiliateId": {
+            "type": "string",
+            "example": "42",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "example": "51 lid, yaroqli 55% (28 / 51) — chegara 60%"
+          },
+          "evidence": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": {}
+          },
+          "actorId": {
+            "type": "string",
+            "example": "7",
+            "nullable": true,
+            "description": "Kim; bo‘sh — tizim"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-11T11:05:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "incidentId",
+          "action",
+          "rule",
+          "targetType",
+          "target",
+          "affiliateId",
+          "reason",
+          "evidence",
+          "actorId",
+          "createdAt"
+        ]
+      },
+      "FraudActionPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FraudActionDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 6
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "AdminSellerBlockEventDto": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "BLOCK",
+              "UNBLOCK"
+            ]
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-01T10:00:00.000Z"
+          },
+          "by": {
+            "type": "string",
+            "nullable": true,
+            "example": "Akmal Sobirov"
+          },
+          "byId": {
+            "type": "string",
+            "nullable": true,
+            "example": "7"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "Aldovli reklama"
+          }
+        },
+        "required": [
+          "action",
+          "at",
+          "by",
+          "byId",
+          "reason"
+        ]
+      },
+      "SelfEmployedInfoDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_SUBMITTED",
+              "PENDING",
+              "VERIFIED",
+              "REJECTED",
+              "REVOKED"
+            ],
+            "example": "PENDING"
+          },
+          "pinflLast4": {
+            "type": "string",
+            "nullable": true,
+            "example": "4018"
+          },
+          "activity": {
+            "type": "string",
+            "nullable": true,
+            "example": "SMM va internet-marketing",
+            "description": "Faoliyat turi (TZ 8, 34-band); yuborilmagan bo‘lsa — null"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2026-11-25T12:05:00.000Z"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": null,
+            "description": "Tasdiqlangan, rad etilgan yoki bekor qilingan vaqt"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Rad yoki bekor qilish sababi (matn)"
+          },
+          "comment": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Tekshiruvchi izohi"
+          },
+          "documentName": {
+            "type": "string",
+            "nullable": true,
+            "example": "maqom-malumotnoma.pdf"
+          }
+        },
+        "required": [
+          "status",
+          "pinflLast4",
+          "activity",
+          "submittedAt",
+          "checkedAt",
+          "reason",
+          "comment",
+          "documentName"
+        ]
+      },
+      "AdminSellerCardDto": {
+        "type": "object",
+        "properties": {
+          "seller": {
+            "$ref": "#/components/schemas/AdminSellerDto"
+          },
+          "period": {
+            "$ref": "#/components/schemas/AdminSellerPeriodDto"
+          },
+          "balance": {
+            "nullable": true,
+            "description": "Ledger balansi (finance.withdrawal.balance) — sotuvchi kabinetidagi bilan bir xil",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateBalanceDto"
+              }
+            ]
+          },
+          "streams": {
+            "description": "Sahifalar (eng ko‘pi 100 ta, yangilari oldin)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminStreamDto"
+            }
+          },
+          "streamsTotal": {
+            "type": "number",
+            "example": 3
+          },
+          "withdrawals": {
+            "nullable": true,
+            "description": "Oxirgi 10 ta pul yechish",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WithdrawalPageDto"
+              }
+            ]
+          },
+          "measures": {
+            "nullable": true,
+            "description": "Choralar: firibgarlik markazi va admin to‘xtatish/qayta ochish (oxirgi 20 ta)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FraudActionPageDto"
+              }
+            ]
+          },
+          "blocks": {
+            "nullable": true,
+            "description": "Bloklash va blokdan chiqarish tarixi (oxirgi 20 ta)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSellerBlockEventDto"
+            }
+          },
+          "selfEmployed": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SelfEmployedInfoDto"
+              }
+            ]
+          },
+          "unavailable": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "seller",
+          "period",
+          "balance",
+          "streams",
+          "streamsTotal",
+          "withdrawals",
+          "measures",
+          "blocks",
+          "selfEmployed",
+          "unavailable"
+        ]
+      },
+      "AdminStreamsPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminStreamDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 2
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "AdminStreamStopBodyDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Aldovli reklama",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "AdminStreamResumeBodyDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Aldovli reklama",
+            "maxLength": 500
+          },
+          "overrideFraud": {
+            "type": "boolean",
+            "example": false,
+            "description": "Firibgarlik qarori bilan to‘xtatilgan sahifani qayta ochishni tasdiqlash (aks holda 409 STREAM_FRAUD_STOPPED)"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "OperatorTeamPersonDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "name": {
+            "type": "string",
+            "example": "Dilnoza Karimova"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "OperatorTeamDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "supervisor": {
+            "nullable": true,
+            "description": "Nazoratchi rolini yo‘qotgan bo‘lsa null — «Nazoratchisiz jamoa»",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorTeamPersonDto"
+              }
+            ]
+          },
+          "operatorCount": {
+            "type": "number",
+            "example": 4
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorTeamPersonDto"
+            }
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-01T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "supervisor",
+          "operatorCount",
+          "operators",
+          "createdAt"
+        ]
+      },
+      "OperatorTeamsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorTeamDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateOperatorTeamDto": {
+        "type": "object",
+        "properties": {
+          "supervisorId": {
+            "type": "string",
+            "example": "15",
+            "description": "Nazoratchi (SUPERVISOR) ID si"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "supervisorId"
+        ]
+      },
+      "UpdateOperatorTeamDto": {
+        "type": "object",
+        "properties": {
+          "supervisorId": {
+            "type": "string",
+            "example": "15",
+            "description": "Nazoratchi (SUPERVISOR) ID si"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "supervisorId"
+        ]
+      },
+      "SetUserTeamDto": {
+        "type": "object",
+        "properties": {
+          "teamId": {
+            "type": "string",
+            "nullable": true,
+            "example": "3",
+            "description": "Jamoa ID si; null — jamoadan chiqarish (kalit majburiy)"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "teamId"
+        ]
+      },
+      "SetUserTeamResultDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "12"
+          },
+          "teamId": {
+            "type": "string",
+            "nullable": true,
+            "example": "3"
+          },
+          "team": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SupervisorTeamRefDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "userId",
+          "teamId",
+          "team"
+        ]
+      },
+      "SupervisorOperatorBlockDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "by": {
+            "type": "string",
+            "nullable": true,
+            "example": "Akmal Sobirov",
+            "description": "Kim (ism)"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "reason"
+        ]
+      },
+      "SupervisorOperatorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "OPERATOR_LEAD"
+            ],
+            "example": "OPERATOR_LEAD"
+          },
+          "name": {
+            "type": "string",
+            "example": "Dilnoza Karimova"
+          },
+          "firstName": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901112233",
+            "description": "Xodimning ish raqami"
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          },
+          "isBlocked": {
+            "type": "boolean",
+            "example": false
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-10-01T08:00:00.000Z"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "null — hali kirmagan"
+          },
+          "block": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SupervisorOperatorBlockDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "name",
+          "firstName",
+          "lastName",
+          "phone",
+          "isActive",
+          "isBlocked",
+          "createdAt",
+          "lastLoginAt",
+          "block"
+        ]
+      },
+      "SupervisorTeamDto": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "nullable": true,
+            "description": "Jamoa yo‘q — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SupervisorTeamRefDto"
+              }
+            ]
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupervisorOperatorDto"
+            }
+          }
+        },
+        "required": [
+          "team",
+          "operators"
+        ]
+      },
+      "SupervisorMetricsRowDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Kun, sotuvchi, operator yoki offer (mahsulot) ID si; jami — TOTAL"
+          },
+          "clicks": {
+            "type": "number",
+            "nullable": true,
+            "description": "Operator kesimida null"
+          },
+          "leads": {
+            "type": "number",
+            "nullable": true
+          },
+          "invalid": {
+            "type": "number",
+            "nullable": true
+          },
+          "duplicates": {
+            "type": "number",
+            "nullable": true,
+            "description": "Dublikat (birlashtirilgan)"
+          },
+          "validLeads": {
+            "type": "number",
+            "nullable": true
+          },
+          "noContact": {
+            "type": "number",
+            "nullable": true,
+            "description": "«Aloqa bo‘lmadi»"
+          },
+          "attempts": {
+            "type": "number",
+            "nullable": true,
+            "description": "Operator kesimida: urinishlar"
+          },
+          "worked": {
+            "type": "number",
+            "nullable": true,
+            "description": "Operator kesimida: ishlagan yaroqli lidlar (tasdiq foizining maxraji); boshqa kesimlarda null (BE-55)"
+          },
+          "confirmed": {
+            "type": "number"
+          },
+          "delivered": {
+            "type": "number",
+            "description": "Kunlik sotuv: mijoz olgan buyurtmalar"
+          },
+          "refused": {
+            "type": "number"
+          },
+          "validLeadRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "(barcha − yaroqsiz − dublikat) / barcha, %"
+          },
+          "approveRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "Tasdiqlangan / yaroqli, % (operatorda — ishlagan yaroqli)"
+          },
+          "saleRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "Olgan / (olgan + rad), %"
+          },
+          "lostLeadRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "«Aloqa bo‘lmadi» / yaroqli, %"
+          },
+          "firstCallMedianMinutes": {
+            "type": "number",
+            "nullable": true,
+            "description": "Birinchi qo‘ng‘iroq, median, daqiqa"
+          },
+          "averageCheck": {
+            "type": "number",
+            "nullable": true,
+            "description": "O‘rtacha chek: tovar narxi (yetkazishsiz), so‘m"
+          },
+          "affiliateIncome": {
+            "type": "number",
+            "nullable": true,
+            "description": "Sotuvchi daromadi, so‘m — ledgerdan (BE-28 bilan bir xil): yetkazilgan kunda +, qaytarilgan kunda −; asosiy sayt sotuvi kirmaydi"
+          },
+          "epc": {
+            "type": "number",
+            "nullable": true,
+            "description": "EPC: daromad / kliklar, so‘m"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Operator ismi (kun kesimida null)"
+          }
+        },
+        "required": [
+          "key",
+          "clicks",
+          "leads",
+          "invalid",
+          "duplicates",
+          "validLeads",
+          "noContact",
+          "attempts",
+          "worked",
+          "confirmed",
+          "delivered",
+          "refused",
+          "validLeadRate",
+          "approveRate",
+          "saleRate",
+          "lostLeadRate",
+          "firstCallMedianMinutes",
+          "averageCheck",
+          "affiliateIncome",
+          "epc",
+          "name"
+        ]
+      },
+      "SupervisorLeadMetricsDto": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupervisorMetricsRowDto"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PlatformLeadMetricsRowDto"
+          }
+        },
+        "required": [
+          "rows",
+          "totals"
+        ]
+      },
+      "PlatformFinanceMetricsRowDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "contributionPerSale": {
+            "type": "number",
+            "nullable": true,
+            "description": "Hissa bitta sotuvdan [taklif]: platforma ulushi / sotuvlar"
+          },
+          "platformShare": {
+            "type": "number",
+            "description": "Platforma ulushi yig‘indisi (yetkazilgan, rad to‘lovi, qaytarish), so‘m"
+          },
+          "reconciliationDiff": {
+            "type": "number",
+            "description": "Sverka farqi: hal qilinmagan MISMATCH, so‘m (Elchi − tizim); qisman o‘tkazma (PARTIAL) kirmaydi — sverka kunining `openDiff` i bilan bir xil"
+          },
+          "withdrawalMedianHours": {
+            "type": "number",
+            "nullable": true,
+            "description": "Pul yechish: so‘rovdan to‘lovgacha, median, soat"
+          }
+        },
+        "required": [
+          "key",
+          "contributionPerSale",
+          "platformShare",
+          "reconciliationDiff",
+          "withdrawalMedianHours"
+        ]
+      },
+      "PlatformFinanceMetricsDto": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformFinanceMetricsRowDto"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PlatformFinanceMetricsRowDto"
+          }
+        },
+        "required": [
+          "rows",
+          "totals"
+        ]
+      },
+      "SupervisorMetricsDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "DAY",
+              "OPERATOR"
+            ]
+          },
+          "leads": {
+            "$ref": "#/components/schemas/SupervisorLeadMetricsDto"
+          },
+          "finance": {
+            "nullable": true,
+            "example": null,
+            "description": "Nazoratchiga moliya ko‘rsatkichi berilmaydi — doim null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformFinanceMetricsDto"
+              }
+            ]
+          },
+          "team": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SupervisorTeamRefDto"
+              }
+            ]
+          },
+          "operators": {
+            "description": "Jamoaning hozirgi operatorlari (ro‘yxat uchun)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorTeamPersonDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "groupBy",
+          "leads",
+          "finance",
+          "team",
+          "operators"
         ]
       },
       "OrderExportFilterDto": {
@@ -26031,6 +28741,11 @@
             "type": "string",
             "minLength": 8,
             "description": "Berilmasa bir martalik vaqtinchalik parol yaratiladi"
+          },
+          "teamId": {
+            "type": "string",
+            "nullable": true,
+            "example": "3"
           }
         },
         "required": [
@@ -30293,72 +33008,6 @@
           "key"
         ]
       },
-      "AffiliateBalanceDto": {
-        "type": "object",
-        "properties": {
-          "hold": {
-            "type": "number",
-            "example": 130000,
-            "description": "Ushlab turilgan (HOLD), so‘m"
-          },
-          "available": {
-            "type": "number",
-            "example": 1200000,
-            "description": "Mavjud (AVAILABLE), so‘m; qaytarishdan keyin manfiy bo‘lishi mumkin"
-          },
-          "reserved": {
-            "type": "number",
-            "example": 0,
-            "description": "Ochiq so‘rovlarda band (So‘raldi va Tasdiqlandi), so‘m"
-          },
-          "withdrawable": {
-            "type": "number",
-            "example": 1200000,
-            "description": "Yechish mumkin: mavjud − band (0 dan kam emas)"
-          },
-          "minAmount": {
-            "type": "number",
-            "example": 50000,
-            "description": "Eng kam so‘rov, so‘m"
-          },
-          "taxPercent": {
-            "type": "number",
-            "example": 1,
-            "description": "Ushlanadigan soliq, %"
-          },
-          "twoApprovalAbove": {
-            "type": "number",
-            "example": 5000000,
-            "description": "Bundan katta so‘rov ikki xodim tasdig‘ini talab qiladi"
-          },
-          "selfEmployed": {
-            "type": "boolean",
-            "example": true
-          },
-          "blockReason": {
-            "type": "string",
-            "enum": [
-              "NOT_SELF_EMPLOYED",
-              "DAILY_LIMIT",
-              "BELOW_MIN"
-            ],
-            "nullable": true,
-            "example": null,
-            "description": "Bo‘sh — so‘rov yuborish mumkin"
-          }
-        },
-        "required": [
-          "hold",
-          "available",
-          "reserved",
-          "withdrawable",
-          "minAmount",
-          "taxPercent",
-          "twoApprovalAbove",
-          "selfEmployed",
-          "blockReason"
-        ]
-      },
       "CreateWithdrawalDto": {
         "type": "object",
         "properties": {
@@ -30370,197 +33019,6 @@
         },
         "required": [
           "amount"
-        ]
-      },
-      "WithdrawalApprovalDto": {
-        "type": "object",
-        "properties": {
-          "approvedBy": {
-            "type": "string",
-            "example": "7"
-          },
-          "approvedAt": {
-            "format": "date-time",
-            "type": "string",
-            "example": "2026-12-21T09:00:00.000Z"
-          }
-        },
-        "required": [
-          "approvedBy",
-          "approvedAt"
-        ]
-      },
-      "WithdrawalDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "12"
-          },
-          "affiliateId": {
-            "type": "string",
-            "example": "42"
-          },
-          "amount": {
-            "type": "number",
-            "example": 1000000,
-            "description": "So‘ralgan summa"
-          },
-          "taxAmount": {
-            "type": "number",
-            "example": 10000,
-            "description": "Ushlanadigan 1% soliq"
-          },
-          "netAmount": {
-            "type": "number",
-            "example": 990000,
-            "description": "Kartaga o‘tkaziladi"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "REQUESTED",
-              "APPROVED",
-              "PAYING",
-              "PAID",
-              "REJECTED",
-              "FAILED"
-            ],
-            "example": "REQUESTED"
-          },
-          "requiredApprovals": {
-            "type": "number",
-            "example": 1,
-            "description": "Kerakli tasdiqlar soni (1 yoki 2)"
-          },
-          "approvals": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/WithdrawalApprovalDto"
-            }
-          },
-          "rejectReason": {
-            "type": "string",
-            "example": null,
-            "nullable": true
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string",
-            "example": "2026-12-21T08:00:00.000Z"
-          },
-          "paidAt": {
-            "format": "date-time",
-            "type": "string",
-            "example": null,
-            "nullable": true
-          },
-          "paidBy": {
-            "type": "string",
-            "example": null,
-            "nullable": true
-          },
-          "payoutMode": {
-            "type": "string",
-            "enum": [
-              "MANUAL",
-              "CARD"
-            ],
-            "nullable": true,
-            "example": null,
-            "description": "BE-32: `CARD` — kartaga provayder orqali yuborilgan; `MANUAL` — moliya qo‘lda «To‘landi»; null — hali to‘lanmagan"
-          },
-          "cardMask": {
-            "type": "string",
-            "example": null,
-            "nullable": true,
-            "description": "Yuborilgan karta niqobi (`8600 **** **** 1234`)"
-          },
-          "payoutSentAt": {
-            "format": "date-time",
-            "type": "string",
-            "example": null,
-            "nullable": true,
-            "description": "Kartaga yuborilgan vaqt"
-          },
-          "failReason": {
-            "type": "string",
-            "example": null,
-            "nullable": true,
-            "description": "`FAILED` sababi (provayder javobi yoki moliya izohi)"
-          },
-          "failedAt": {
-            "format": "date-time",
-            "type": "string",
-            "example": null,
-            "nullable": true
-          },
-          "autoPayout": {
-            "type": "boolean",
-            "example": false,
-            "description": "BE-32: tasdiqlangan so‘rov kartaga avtomatik yuboriladi (provayder yoqilgan, sotuvchida karta bor) — qo‘lda «To‘landi» yo‘q"
-          },
-          "payoutConflict": {
-            "type": "string",
-            "example": null,
-            "nullable": true,
-            "description": "BE-32: provayder natijasi holatga zid kelgan (moliya tekshiradi) — nima bo‘lgani; faqat moliya ro‘yxatida"
-          }
-        },
-        "required": [
-          "id",
-          "affiliateId",
-          "amount",
-          "taxAmount",
-          "netAmount",
-          "status",
-          "requiredApprovals",
-          "approvals",
-          "rejectReason",
-          "createdAt",
-          "paidAt",
-          "paidBy",
-          "payoutMode",
-          "cardMask",
-          "payoutSentAt",
-          "failReason",
-          "failedAt",
-          "autoPayout",
-          "payoutConflict"
-        ]
-      },
-      "WithdrawalPageDto": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/WithdrawalDto"
-            }
-          },
-          "total": {
-            "type": "number",
-            "example": 1
-          },
-          "page": {
-            "type": "number",
-            "example": 1
-          },
-          "limit": {
-            "type": "number",
-            "example": 20
-          },
-          "totalPages": {
-            "type": "number",
-            "example": 1
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "page",
-          "limit",
-          "totalPages"
         ]
       },
       "RejectWithdrawalDto": {
@@ -30744,73 +33202,6 @@
           "version",
           "acceptedAt",
           "current"
-        ]
-      },
-      "SelfEmployedInfoDto": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "NOT_SUBMITTED",
-              "PENDING",
-              "VERIFIED",
-              "REJECTED",
-              "REVOKED"
-            ],
-            "example": "PENDING"
-          },
-          "pinflLast4": {
-            "type": "string",
-            "nullable": true,
-            "example": "4018"
-          },
-          "activity": {
-            "type": "string",
-            "nullable": true,
-            "example": "SMM va internet-marketing",
-            "description": "Faoliyat turi (TZ 8, 34-band); yuborilmagan bo‘lsa — null"
-          },
-          "submittedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "example": "2026-11-25T12:05:00.000Z"
-          },
-          "checkedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "example": null,
-            "description": "Tasdiqlangan, rad etilgan yoki bekor qilingan vaqt"
-          },
-          "reason": {
-            "type": "string",
-            "nullable": true,
-            "example": null,
-            "description": "Rad yoki bekor qilish sababi (matn)"
-          },
-          "comment": {
-            "type": "string",
-            "nullable": true,
-            "example": null,
-            "description": "Tekshiruvchi izohi"
-          },
-          "documentName": {
-            "type": "string",
-            "nullable": true,
-            "example": "maqom-malumotnoma.pdf"
-          }
-        },
-        "required": [
-          "status",
-          "pinflLast4",
-          "activity",
-          "submittedAt",
-          "checkedAt",
-          "reason",
-          "comment",
-          "documentName"
         ]
       },
       "AffiliateProfileDto": {
@@ -34949,118 +37340,6 @@
           "name"
         ]
       },
-      "PlatformLeadMetricsRowDto": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "description": "Kun, sotuvchi, operator yoki offer (mahsulot) ID si; jami — TOTAL"
-          },
-          "clicks": {
-            "type": "number",
-            "nullable": true,
-            "description": "Operator kesimida null"
-          },
-          "leads": {
-            "type": "number",
-            "nullable": true
-          },
-          "invalid": {
-            "type": "number",
-            "nullable": true
-          },
-          "duplicates": {
-            "type": "number",
-            "nullable": true,
-            "description": "Dublikat (birlashtirilgan)"
-          },
-          "validLeads": {
-            "type": "number",
-            "nullable": true
-          },
-          "noContact": {
-            "type": "number",
-            "nullable": true,
-            "description": "«Aloqa bo‘lmadi»"
-          },
-          "attempts": {
-            "type": "number",
-            "nullable": true,
-            "description": "Operator kesimida: urinishlar"
-          },
-          "confirmed": {
-            "type": "number"
-          },
-          "delivered": {
-            "type": "number",
-            "description": "Kunlik sotuv: mijoz olgan buyurtmalar"
-          },
-          "refused": {
-            "type": "number"
-          },
-          "validLeadRate": {
-            "type": "number",
-            "nullable": true,
-            "description": "(barcha − yaroqsiz − dublikat) / barcha, %"
-          },
-          "approveRate": {
-            "type": "number",
-            "nullable": true,
-            "description": "Tasdiqlangan / yaroqli, % (operatorda — ishlagan yaroqli)"
-          },
-          "saleRate": {
-            "type": "number",
-            "nullable": true,
-            "description": "Olgan / (olgan + rad), %"
-          },
-          "lostLeadRate": {
-            "type": "number",
-            "nullable": true,
-            "description": "«Aloqa bo‘lmadi» / yaroqli, %"
-          },
-          "firstCallMedianMinutes": {
-            "type": "number",
-            "nullable": true,
-            "description": "Birinchi qo‘ng‘iroq, median, daqiqa"
-          },
-          "averageCheck": {
-            "type": "number",
-            "nullable": true,
-            "description": "O‘rtacha chek: tovar narxi (yetkazishsiz), so‘m"
-          },
-          "affiliateIncome": {
-            "type": "number",
-            "nullable": true,
-            "description": "Sotuvchi daromadi, so‘m — ledgerdan (BE-28 bilan bir xil): yetkazilgan kunda +, qaytarilgan kunda −; asosiy sayt sotuvi kirmaydi"
-          },
-          "epc": {
-            "type": "number",
-            "nullable": true,
-            "description": "EPC: daromad / kliklar, so‘m"
-          }
-        },
-        "required": [
-          "key",
-          "clicks",
-          "leads",
-          "invalid",
-          "duplicates",
-          "validLeads",
-          "noContact",
-          "attempts",
-          "confirmed",
-          "delivered",
-          "refused",
-          "validLeadRate",
-          "approveRate",
-          "saleRate",
-          "lostLeadRate",
-          "firstCallMedianMinutes",
-          "averageCheck",
-          "affiliateIncome",
-          "epc"
-        ]
-      },
       "PlatformLeadMetricsDto": {
         "type": "object",
         "properties": {
@@ -35072,57 +37351,6 @@
           },
           "totals": {
             "$ref": "#/components/schemas/PlatformLeadMetricsRowDto"
-          }
-        },
-        "required": [
-          "rows",
-          "totals"
-        ]
-      },
-      "PlatformFinanceMetricsRowDto": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "contributionPerSale": {
-            "type": "number",
-            "nullable": true,
-            "description": "Hissa bitta sotuvdan [taklif]: platforma ulushi / sotuvlar"
-          },
-          "platformShare": {
-            "type": "number",
-            "description": "Platforma ulushi yig‘indisi (yetkazilgan, rad to‘lovi, qaytarish), so‘m"
-          },
-          "reconciliationDiff": {
-            "type": "number",
-            "description": "Sverka farqi: hal qilinmagan MISMATCH, so‘m (Elchi − tizim); qisman o‘tkazma (PARTIAL) kirmaydi — sverka kunining `openDiff` i bilan bir xil"
-          },
-          "withdrawalMedianHours": {
-            "type": "number",
-            "nullable": true,
-            "description": "Pul yechish: so‘rovdan to‘lovgacha, median, soat"
-          }
-        },
-        "required": [
-          "key",
-          "contributionPerSale",
-          "platformShare",
-          "reconciliationDiff",
-          "withdrawalMedianHours"
-        ]
-      },
-      "PlatformFinanceMetricsDto": {
-        "type": "object",
-        "properties": {
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlatformFinanceMetricsRowDto"
-            }
-          },
-          "totals": {
-            "$ref": "#/components/schemas/PlatformFinanceMetricsRowDto"
           }
         },
         "required": [
@@ -38841,7 +41069,8 @@
               "REVIEW_QUEUE",
               "REVIEW_SPAM",
               "BLACKLIST",
-              "DISMISS"
+              "DISMISS",
+              "RESUME_STREAM"
             ],
             "nullable": true,
             "description": "Qoidaning keyingi chorasi (tizim taklifi)"
@@ -38922,98 +41151,6 @@
           "totalPages"
         ]
       },
-      "FraudActionDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "31"
-          },
-          "incidentId": {
-            "type": "string",
-            "example": "12",
-            "nullable": true
-          },
-          "action": {
-            "type": "string",
-            "enum": [
-              "WARN",
-              "STOP_STREAM",
-              "HOLD_FEE",
-              "RELEASE_FEE",
-              "BLOCK_AFFILIATE",
-              "REVOKE_BONUS",
-              "REVIEW_HOLD",
-              "REVIEW_QUEUE",
-              "REVIEW_SPAM",
-              "BLACKLIST",
-              "DISMISS"
-            ]
-          },
-          "rule": {
-            "type": "string",
-            "enum": [
-              "QUALITY",
-              "SELF_ORDER",
-              "CUSTOMER_THEFT",
-              "FAKE_CONFIRM",
-              "BLACKLIST",
-              "COURIER_CASH",
-              "MISLEADING_AD",
-              "SPAM_IP"
-            ],
-            "nullable": true
-          },
-          "targetType": {
-            "type": "string",
-            "example": "STREAM",
-            "description": "AFFILIATE, STREAM, LEAD, OPERATOR yoki PHONE"
-          },
-          "target": {
-            "type": "string",
-            "example": "9",
-            "description": "Telefon — niqoblangan (****4567)"
-          },
-          "affiliateId": {
-            "type": "string",
-            "example": "42",
-            "nullable": true
-          },
-          "reason": {
-            "type": "string",
-            "example": "51 lid, yaroqli 55% (28 / 51) — chegara 60%"
-          },
-          "evidence": {
-            "type": "object",
-            "additionalProperties": true,
-            "example": {}
-          },
-          "actorId": {
-            "type": "string",
-            "example": "7",
-            "nullable": true,
-            "description": "Kim; bo‘sh — tizim"
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string",
-            "example": "2027-01-11T11:05:00.000Z"
-          }
-        },
-        "required": [
-          "id",
-          "incidentId",
-          "action",
-          "rule",
-          "targetType",
-          "target",
-          "affiliateId",
-          "reason",
-          "evidence",
-          "actorId",
-          "createdAt"
-        ]
-      },
       "FraudIncidentDetailDto": {
         "type": "object",
         "properties": {
@@ -39091,7 +41228,8 @@
               "REVIEW_QUEUE",
               "REVIEW_SPAM",
               "BLACKLIST",
-              "DISMISS"
+              "DISMISS",
+              "RESUME_STREAM"
             ],
             "nullable": true,
             "description": "Qoidaning keyingi chorasi (tizim taklifi)"
@@ -39208,40 +41346,6 @@
         "required": [
           "action",
           "reason"
-        ]
-      },
-      "FraudActionPageDto": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FraudActionDto"
-            }
-          },
-          "total": {
-            "type": "number",
-            "example": 6
-          },
-          "page": {
-            "type": "number",
-            "example": 1
-          },
-          "limit": {
-            "type": "number",
-            "example": 20
-          },
-          "totalPages": {
-            "type": "number",
-            "example": 1
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "page",
-          "limit",
-          "totalPages"
         ]
       }
     }

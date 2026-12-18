@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
-import { In, IsNull, QueryFailedError, Repository } from 'typeorm';
+import { IsNull, QueryFailedError, Repository } from 'typeorm';
 import {
   AffiliateStreamDto,
   AffiliateStreamsPageDto,
@@ -26,6 +26,7 @@ import {
   hasVideo,
   maxSalePrice,
 } from './offer-math';
+import { StreamCounts, streamCounts } from './stream-counts';
 
 const CODE_ALPHABET =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -97,6 +98,8 @@ export class StreamService {
     if (!stream) throw new NotFoundException('Sahifa bu sotuvchiniki emas');
     const offer = await this.catalog.get(stream.productId);
 
+    // BE-55: faqat o‘zgargan ustunlar yoziladi, holat hech qachon — parallel admin to‘xtatishi ustidan yozilmaydi
+    const changes: Partial<Stream> = {};
     if (patch.salePrice !== undefined) {
       const max = offer ? maxSalePrice(offer) : null;
       if (!offer || offer.approvedPrice === null || max === null)
@@ -107,29 +110,34 @@ export class StreamService {
             `salePrice ${offer.approvedPrice} dan ${max} gacha bo‘lishi kerak`,
           ],
         });
-      stream.salePrice = String(patch.salePrice);
+      changes.salePrice = String(patch.salePrice);
     }
-    if (patch.template != null) stream.template = patch.template;
+    if (patch.template != null) changes.template = patch.template;
     for (const key of ['sub1', 'sub2', 'sub3', 'sub4', 'sub5'] as const)
-      if (patch[key] !== undefined) stream[key] = patch[key] || null;
+      if (patch[key] !== undefined) changes[key] = patch[key] || null;
     if (patch.metaPixelId !== undefined)
-      stream.metaPixelId = patch.metaPixelId || null;
+      changes.metaPixelId = patch.metaPixelId || null;
     if (patch.tiktokPixelId !== undefined)
-      stream.tiktokPixelId = patch.tiktokPixelId || null;
+      changes.tiktokPixelId = patch.tiktokPixelId || null;
     if (patch.postbackUrl !== undefined) {
       if (patch.postbackUrl) await this.assertPostbackUrl(patch.postbackUrl);
-      stream.postbackUrl = patch.postbackUrl || null;
+      changes.postbackUrl = patch.postbackUrl || null;
     }
     if (patch.postbackSecret !== undefined)
-      stream.postbackSecretEnc = patch.postbackSecret
+      changes.postbackSecretEnc = patch.postbackSecret
         ? encryptSecret(patch.postbackSecret, this.secretKey())
         : null;
     if (patch.capiToken !== undefined)
-      stream.capiTokenEnc = patch.capiToken
+      changes.capiTokenEnc = patch.capiToken
         ? encryptSecret(patch.capiToken, this.secretKey())
         : null;
 
-    const saved = await this.streams.save(stream);
+    if (Object.keys(changes).length)
+      await this.streams.update(
+        { id: stream.id, affiliateId, isDeleted: false },
+        changes,
+      );
+    const saved = await this.streams.findOneByOrFail({ id: stream.id });
     const [counts] = await this.counts([saved.id]);
     return this.toDto(saved, offer, counts ?? { clicks: 0, leads: 0 });
   }
@@ -175,10 +183,15 @@ export class StreamService {
     affiliateId: string,
     status: AffiliateStreamStatus,
   ): Promise<{ updated: number }> {
-    // BE-35: firibgarlik sababli to‘xtatilgan sahifa blok olinganda qayta ochilmaydi
+    // BE-35: firibgarlik sababli, BE-55: admin to‘xtatgan sahifa blok olinganda qayta ochilmaydi
     const res = await this.streams.update(
       status === AffiliateStreamStatus.ACTIVE
-        ? { affiliateId, isDeleted: false, fraudStoppedAt: IsNull() }
+        ? {
+            affiliateId,
+            isDeleted: false,
+            fraudStoppedAt: IsNull(),
+            adminStoppedAt: IsNull(),
+          }
         : { affiliateId, isDeleted: false },
       { status },
     );
@@ -196,32 +209,9 @@ export class StreamService {
     return rows.map((row) => row.id);
   }
 
-  private async counts(
-    streamIds: string[],
-  ): Promise<Array<{ clicks: number; leads: number }>> {
-    if (!streamIds.length) return [];
-    const [clickRows, leadRows] = await Promise.all([
-      this.clicks
-        .createQueryBuilder('c')
-        .select('c.stream_id', 'streamId')
-        .addSelect('COUNT(*)::int', 'n')
-        .where({ streamId: In(streamIds) })
-        .groupBy('c.stream_id')
-        .getRawMany<{ streamId: string; n: number }>(),
-      this.leads
-        .createQueryBuilder('l')
-        .select('l.stream_id', 'streamId')
-        .addSelect('COUNT(*)::int', 'n')
-        .where({ streamId: In(streamIds), isDeleted: false })
-        .groupBy('l.stream_id')
-        .getRawMany<{ streamId: string; n: number }>(),
-    ]);
-    const clickBy = new Map(clickRows.map((r) => [String(r.streamId), r.n]));
-    const leadBy = new Map(leadRows.map((r) => [String(r.streamId), r.n]));
-    return streamIds.map((id) => ({
-      clicks: clickBy.get(String(id)) ?? 0,
-      leads: leadBy.get(String(id)) ?? 0,
-    }));
+  /** Hamma vaqtdagi kliklar va lidlar (`streamIds` tartibida); admin sahifalar ro‘yxati ham ishlatadi (BE-55). */
+  counts(streamIds: string[]): Promise<StreamCounts[]> {
+    return streamCounts(this.clicks, this.leads, streamIds);
   }
 
   private toDto(
@@ -256,7 +246,7 @@ export class StreamService {
   }
 
   /** Tayyor havola. Domen EQ-05 da: `LEAD_LANDING_BASE_URL` (masalan https://<domen>). */
-  private link(code: string): string {
+  link(code: string): string {
     const base = (
       this.config.get<string>('LEAD_LANDING_BASE_URL') ?? ''
     ).replace(/\/+$/, '');

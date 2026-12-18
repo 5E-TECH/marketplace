@@ -11,12 +11,19 @@ import {
   Min,
 } from 'class-validator';
 import { Role } from '../enums';
+import { IsLeadBigintId } from './lead.dto';
 
 /** BE-05: SUPERADMIN foydalanuvchi rolini sakkiz roldan biriga almashtiradi (eski SELLER/BUYER — 400). */
 export class UpdateUserRoleDto {
   @ApiProperty({ enum: Role, example: Role.OPERATOR_LEAD })
   @IsEnum(Role)
   role: Role;
+
+  /** BE-55: yangi rol OPERATOR_LEAD bo‘lsa — jamoa (null — jamoasiz); boshqa rolda berilsa 400. */
+  @ApiPropertyOptional({ type: String, nullable: true, example: '3' })
+  @IsOptional()
+  @IsLeadBigintId('teamId')
+  teamId?: string | null;
 }
 
 export class ImpersonatedUserDto {

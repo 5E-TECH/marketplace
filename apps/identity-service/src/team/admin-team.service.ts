@@ -17,6 +17,8 @@ import { randomBytes } from 'crypto';
 import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
+import { assignStaffTeam } from '../operator-team/operator-team-assign';
+import { clearTeamLinks } from '../operator-team/operator-team-links';
 
 const BCRYPT_ROUNDS = 10;
 /** BE-05: jamoa — platforma xodimlari (TZ 3-bo‘lim): operator, nazoratchi, omborchi, moliya, admin, superadmin. */
@@ -67,6 +69,15 @@ export class AdminTeamService {
         after: this.view(saved),
         ip: ip ?? null,
       });
+      // BE-55: operatorni darhol jamoaga (teamId faqat OPERATOR_LEAD ga)
+      await assignStaffTeam(manager, {
+        userId: saved.id,
+        role: dto.role,
+        teamId: dto.teamId,
+        actorId,
+        ip: ip ?? null,
+        reason: 'create',
+      });
       return {
         ...this.view(saved),
         ...(dto.password ? {} : { temporaryPassword: password }),
@@ -101,6 +112,15 @@ export class AdminTeamService {
         after: this.view(saved),
         ip: ip ?? null,
       });
+      // BE-55: operator/nazoratchi bo‘lmay qolsa jamoa bog‘lanishi uziladi
+      await clearTeamLinks(manager, {
+        userId: member.id,
+        newRole: dto.role,
+        deleted: false,
+        actorId,
+        ip: ip ?? null,
+        reason: 'role change',
+      });
       return this.view(saved);
     });
   }
@@ -126,6 +146,14 @@ export class AdminTeamService {
         before,
         after: { id: member.id, removed: true },
         ip: ip ?? null,
+      });
+      await clearTeamLinks(manager, {
+        userId: member.id,
+        newRole: member.role,
+        deleted: true,
+        actorId,
+        ip: ip ?? null,
+        reason: 'delete',
       });
       return { id: member.id, removed: true };
     });

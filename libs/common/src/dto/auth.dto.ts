@@ -7,9 +7,10 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { Role } from '../enums';
+import { SupervisorTeamRefDto } from './operator-team.dto';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const PHONE_MSG = { message: "phone +998XXXXXXXXX formatida bo'lishi kerak" };
@@ -182,13 +183,20 @@ export class AdminUserDto extends AuthUserDto {
     description: '2FA ulangan vaqt (BE-26); ulanmagan — null',
   })
   totpEnabledAt: Date | null;
+  @ApiPropertyOptional({
+    type: () => SupervisorTeamRefDto,
+    nullable: true,
+    description:
+      'BE-55: faqat OPERATOR_LEAD da — operatorlar jamoasi va nazoratchisi; null — jamoasiz',
+  })
+  team?: SupervisorTeamRefDto | null;
 }
 
 /**
  * BE-25 (QA 2026-11-23, 2-tur): `GET /auth/me` va `PATCH /auth/profile` — identity `sanitize(user)` (parol xeshisiz
- * foydalanuvchi qatori; maydonlar admin kartasi bilan bir xil).
+ * foydalanuvchi qatori; maydonlar admin kartasi bilan bir xil). `team` (BE-55) faqat admin ro‘yxati va kartasida.
  */
-export class CurrentUserDto extends AdminUserDto {}
+export class CurrentUserDto extends OmitType(AdminUserDto, ['team'] as const) {}
 
 export class AuthTokensDto {
   @ApiProperty({ type: AuthUserDto })

@@ -14,6 +14,7 @@ import {
 import { ClientProxy } from '@nestjs/microservices';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
@@ -23,6 +24,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
+  AdminUserBlockDto,
   AdminUserDto,
   AdminUsersQueryDto,
   AffiliateStreamStatus,
@@ -73,6 +75,11 @@ export class AdminUsersController {
             isBlocked: false,
             authVersion: 1,
             totpEnabledAt: null,
+            team: {
+              id: '3',
+              supervisorId: '15',
+              supervisorName: 'Sardor Aliyev',
+            },
             isDeleted: false,
             createdAt: '2026-11-20T08:00:00.000Z',
             updatedAt: '2026-11-20T08:00:00.000Z',
@@ -169,6 +176,7 @@ export class AdminUsersController {
   @Roles(Role.ADMIN, Role.SUPERADMIN)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Foydalanuvchini bloklash (o‘zini → 409)' })
+  @ApiBody({ type: AdminUserBlockDto, required: false })
   @ApiCreatedResponse({
     type: AdminUserDto,
     description:
@@ -182,6 +190,8 @@ export class AdminUsersController {
     @CurrentUser() admin: JwtUser,
     @Param('id') id: string,
     @Ip() ip: string,
+    // BE-55: ixtiyoriy sabab (FE-15) — auditda `meta.reason`, sotuvchi kartasining blok tarixida ko‘rinadi
+    @Body() dto?: AdminUserBlockDto,
   ) {
     const res = await sendRpc(
       this.identity,
@@ -189,7 +199,7 @@ export class AdminUsersController {
       { actorId: admin.sub, userId: id, blocked: true },
     );
     // audit sahifalardan oldin: lead-service xato bersa ham blok auditda qoladi
-    this.audit(admin.sub, 'user.block', 'User', id, ip);
+    this.audit(admin.sub, 'user.block', 'User', id, ip, dto?.reason);
     // BE-27 (BE-11 TC11): bloklangan sotuvchining hamma sahifasi to‘xtaydi — lid qabul qilinmaydi
     await this.affiliateStreams(res, AffiliateStreamStatus.STOPPED);
     return res;
@@ -266,18 +276,20 @@ export class AdminUsersController {
     return res;
   }
 
-  /** C1.31 — audit sink'ga best-effort yozadi (xatoda amalни buzmaydi). */
+  /** C1.31 — audit sink'ga best-effort yozadi (xatoda amalни buzmaydi). BE-55: sabab bo‘lsa `meta.reason`. */
   private audit(
     actorId: string,
     action: string,
     entityType: string,
     entityId: string,
     ip?: string,
+    reason?: string,
   ): void {
+    const meta = reason ? { reason, ip: ip ?? null } : { ip: ip ?? null };
     void sendRpc(
       this.identity,
       { cmd: 'identity.audit.log' },
-      { actorId, action, entityType, entityId, meta: { ip: ip ?? null } },
+      { actorId, action, entityType, entityId, meta },
     ).catch(() => undefined);
   }
 }

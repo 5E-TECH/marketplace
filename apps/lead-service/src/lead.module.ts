@@ -43,9 +43,14 @@ import { LeadStatsController } from './lead-stats.controller';
 import { LeadStatsService } from './lead-stats.service';
 import { PlatformStatsController } from './platform-stats.controller';
 import { PlatformStatsService } from './platform-stats.service';
+import { AdminSellerController } from './admin-seller.controller';
+import { AdminSellerService } from './admin-seller.service';
 import { OfferService } from './offer.service';
 import { PostbackService } from './postback.service';
 import { StreamService } from './stream.service';
+import { AdminStreamController } from './admin-stream.controller';
+import { AdminStreamListService } from './admin-stream-list.service';
+import { AdminStreamService } from './admin-stream.service';
 import { VariantReportController } from './variant-report.controller';
 import { VariantReportService } from './variant-report.service';
 import { AffiliateIdentityClient } from './affiliate-identity.client';
@@ -136,9 +141,11 @@ import { LeadSupervisorService } from './lead-supervisor.service';
   ],
   controllers: [
     PlatformStatsController,
+    AdminSellerController,
     LeadOpsController,
     LeadAddressController,
     LeadOfferController,
+    AdminStreamController,
     LeadIntakeController,
     VariantReportController,
     LeadQueueController,
@@ -156,6 +163,8 @@ import { LeadSupervisorService } from './lead-supervisor.service';
     OfferService,
     VariantReportService,
     StreamService,
+    AdminStreamService,
+    AdminStreamListService,
     LandingService,
     LeadIntakeService,
     SiteOrderService,
@@ -182,6 +191,7 @@ import { LeadSupervisorService } from './lead-supervisor.service';
     },
     LeadStatsService,
     PlatformStatsService,
+    AdminSellerService,
     LeadOrderService,
     CapiService,
     AffiliateIdentityClient,

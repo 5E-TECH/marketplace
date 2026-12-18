@@ -239,6 +239,7 @@ describeWithPostgres(
         validLeads: 9,
         noContact: 1,
         attempts: null,
+        worked: null,
         confirmed: 4,
         delivered: 3,
         refused: 1,

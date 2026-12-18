@@ -181,6 +181,27 @@ export const envValidationSchema = Joi.object({
     .uri({ scheme: ['https', 'http'] })
     .allow('')
     .optional(),
+  // BE-55 (SF-03): admin sahifani to'xtatgan yoki qayta ochganda landing (Storefront) keshini yangilash so'rovi
+  // (gateway). URL bo'sh — so'rov yuborilmaydi, landing ISR bilan 2×60 s ichida o'zi yangilanadi. prod'da faqat https.
+  LANDING_REVALIDATE_URL: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string()
+      .uri({ scheme: ['https'] })
+      .allow('')
+      .optional(),
+    otherwise: Joi.string()
+      .uri({ scheme: ['https', 'http'] })
+      .allow('')
+      .optional(),
+  }),
+  // `x-revalidate-secret` sarlavhasi; URL berilsa majburiy (aks holda landing so'rovni rad etadi)
+  LANDING_REVALIDATE_SECRET: Joi.string()
+    .min(32)
+    .when('LANDING_REVALIDATE_URL', {
+      is: Joi.string().uri().required(),
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(''),
+    }),
   TELEGRAM_BOT_TOKEN: Joi.string().optional(),
 
   // C4.2 — xaridor posilka yetkazilgandan keyin necha kun ichida qaytarish

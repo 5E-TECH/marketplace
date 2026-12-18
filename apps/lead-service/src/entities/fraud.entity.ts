@@ -73,6 +73,7 @@ export class FraudIncident {
 @Entity('fraud_action')
 @Index('idx_lead_fraud_action_created', ['createdAt'])
 @Index('idx_lead_fraud_action_target', ['targetType', 'targetId'])
+@Index('idx_lead_fraud_action_affiliate', ['affiliateId', 'createdAt'])
 export class FraudAction {
   @PrimaryGeneratedColumn({ type: 'bigint' }) id: string;
 

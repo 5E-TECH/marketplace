@@ -198,6 +198,8 @@ export enum FraudActionType {
   BLACKLIST = 'BLACKLIST',
   /** «Asossiz» — hodisa chorasiz yopildi. */
   DISMISS = 'DISMISS',
+  /** Admin to‘xtatilgan sahifani sabab bilan qayta ochdi (BE-55; qaror emas — FRAUD_DECISIONS da yo‘q). */
+  RESUME_STREAM = 'RESUME_STREAM',
 }
 
 /** Admin qarori bilan qo‘llanadigan choralar. */

@@ -25,6 +25,19 @@ export interface PlatformAffiliateIncomeQuery {
   to: string;
   groupBy: 'DAY' | 'AFFILIATE' | 'OFFER';
 }
+/**
+ * `lead.stats.platform` yuklamasi. BE-55 filtrlari (ixtiyoriy): `affiliateIds` — faqat DAY/AFFILIATE/OFFER, daromad
+ * hisoblanmaydi (null); `operatorIds` — faqat OPERATOR/DAY (kun kesimi operator formulalari bilan). Bo‘sh massiv —
+ * «hech kim», hech qachon «hamma». `income: 'skip'` — moliya so‘ralmaydi, daromad va EPC null.
+ */
+export interface PlatformLeadStatsQuery {
+  from: string;
+  to: string;
+  groupBy?: PlatformMetricsGroupBy;
+  affiliateIds?: string[];
+  operatorIds?: string[];
+  income?: 'include' | 'skip';
+}
 export interface PlatformAffiliateIncomeResult {
   /** Guruh kaliti → summa (so‘m); `total` — davr jami. */
   rows: Array<{ key: string; amount: number }>;
@@ -80,6 +93,13 @@ export class PlatformLeadMetricsRowDto {
     description: 'Operator kesimida: urinishlar',
   })
   attempts: number | null;
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    description:
+      'Operator kesimida: ishlagan yaroqli lidlar (tasdiq foizining maxraji); boshqa kesimlarda null (BE-55)',
+  })
+  worked: number | null;
   @ApiProperty() confirmed: number;
   @ApiProperty({ description: 'Kunlik sotuv: mijoz olgan buyurtmalar' })
   delivered: number;

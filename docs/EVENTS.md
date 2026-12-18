@@ -343,9 +343,11 @@ Outbox, agregat `fraud`; lead relay orqali `finance_queue_v2` ga.
 ### `fraud.measure.applied`
 
 **Qachon:** admin sotuvchiga chora qo‘lladi: ogohlantirish, sahifani to‘xtatish yoki bloklash. Sotuvchiga xabar
-borishi kerak.
+borishi kerak. BE-55: admin sahifani firibgarlik hodisasisiz, «Sahifalar» ro‘yxatidan to‘xtatganda ham
+(`incidentId: null`, `action: STOP_STREAM`); qayta ochishda hodisa chiqmaydi.
 
-**Yuboruvchi:** lead-service, `FraudService.measure` (`apps/lead-service/src/fraud.service.ts`). Outbox, agregat
+**Yuboruvchi:** lead-service, `FraudService.measure` (`apps/lead-service/src/fraud.service.ts`) va
+`AdminStreamService.stop` (`apps/lead-service/src/admin-stream.service.ts`, agregat ID — sahifa ID si). Outbox, agregat
 `fraud`; lead relay orqali `notification_queue_v2` ga.
 
 **Maydonlar** — `FraudMeasureEvent` (`libs/common/src/dto/lead-events.dto.ts`): `eventId`, `incidentId` (string \|

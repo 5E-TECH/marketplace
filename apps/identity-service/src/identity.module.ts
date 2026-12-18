@@ -35,6 +35,11 @@ import { BroadcastRecipientsController } from './broadcast/broadcast-recipients.
 import { BroadcastRecipientsService } from './broadcast/broadcast-recipients.service';
 import { AccountChangeController } from './account-change/account-change.controller';
 import { AccountChangeService } from './account-change/account-change.service';
+import { OperatorTeamController } from './operator-team/operator-team.controller';
+import { OperatorTeamService } from './operator-team/operator-team.service';
+import { OperatorTeamQueryService } from './operator-team/operator-team-query.service';
+import { AffiliateAdminListController } from './affiliate-admin/affiliate-admin-list.controller';
+import { AffiliateAdminListService } from './affiliate-admin/affiliate-admin-list.service';
 
 const entities = IDENTITY_DB.entities;
 
@@ -77,6 +82,8 @@ const entities = IDENTITY_DB.entities;
     AdminUserAccessController,
     BroadcastRecipientsController,
     AccountChangeController,
+    OperatorTeamController,
+    AffiliateAdminListController,
   ],
   providers: [
     AuthService,
@@ -91,6 +98,9 @@ const entities = IDENTITY_DB.entities;
     AdminUserAccessService,
     BroadcastRecipientsService,
     AccountChangeService,
+    OperatorTeamService,
+    OperatorTeamQueryService,
+    AffiliateAdminListService,
   ],
 })
 export class IdentityModule {}
