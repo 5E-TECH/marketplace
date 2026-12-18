@@ -25,6 +25,7 @@ import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
 import { WholesalerReturnController } from './wholesaler-return.controller';
+import { WholesalerReturnDocumentsService } from './wholesaler-return-documents.service';
 import { WholesalerReturnService } from './wholesaler-return.service';
 import {
   WholesalerAttentionController,
@@ -99,6 +100,7 @@ const entities = INVENTORY_DB.entities;
     InboundDisputeService,
     WholesalerAttentionService,
     WholesalerReturnService,
+    WholesalerReturnDocumentsService,
     InventoryService,
     ReservationSweeperService,
     OutboxService,
