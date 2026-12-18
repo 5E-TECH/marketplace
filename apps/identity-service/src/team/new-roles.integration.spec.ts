@@ -8,6 +8,7 @@ import { IDENTITY_DB } from '../database';
 import { User } from '../entities/user.entity';
 import { AuthSession } from '../entities/auth-session.entity';
 import { AuthResult, AuthService } from '../auth/auth.service';
+import { AuthController } from '../auth/auth.controller';
 import { AdminUserAccessService } from '../admin-user-access/admin-user-access.service';
 import { AdminTeamService } from './admin-team.service';
 import { NewRoles1795996800000 } from '../migrations/1795996800000-new-roles';
@@ -20,7 +21,8 @@ const IDENTITY_SCHEMA_TEST_LOCK = 2_304_003;
 /**
  * BE-05 haqiqiy PostgreSQL da (hamma identity migratsiyasi): xodim rollari jamoa bo‘limida yaratiladi va login
  * bo‘ladi (TC1), tokenda do‘kon yo‘q (TC3), eski rol yaratilmaydi (TC4), ochiq ro‘yxat faqat sotuvchi (TC5),
- * bloklangan foydalanuvchi tokeni shu zahoti bekor (authVersion).
+ * bloklangan foydalanuvchi tokeni shu zahoti bekor (authVersion), blokda refresh sessiyalari ham yopiladi
+ * (QA 2026-12-16).
  */
 describeWithPostgres('BE-05 yangi rollar (PostgreSQL)', () => {
   let schemaLock: Client | undefined;
@@ -29,6 +31,7 @@ describeWithPostgres('BE-05 yangi rollar (PostgreSQL)', () => {
   let team: AdminTeamService;
   let access: AdminUserAccessService;
   let superadminId: string;
+  let fraudAdminId: string;
   let oldRowsError: Error | null = null;
   let shopIdAfterAbort = 0;
   const jwt = new JwtService({ secret: 'be05-integration' });
@@ -108,6 +111,17 @@ describeWithPostgres('BE-05 yangi rollar (PostgreSQL)', () => {
       }),
     );
     superadminId = String(owner.id);
+    // firibgarlik markazi faqat admin uchun (`admin-fraud.controller.ts`)
+    const fraudAdmin = await ds.getRepository(User).save(
+      ds.getRepository(User).create({
+        name: 'Admin',
+        phone: '+998900000002',
+        passwordHash: 'x',
+        role: Role.ADMIN,
+        isActive: true,
+      }),
+    );
+    fraudAdminId = String(fraudAdmin.id);
   });
 
   afterAll(async () => {
@@ -214,5 +228,98 @@ describeWithPostgres('BE-05 yangi rollar (PostgreSQL)', () => {
     await expect(
       auth.login({ phone: '+998900000101', password: 'Secret123' }),
     ).rejects.toMatchObject({ status: 401 });
+  });
+
+  /** Foydalanuvchining yopilmagan refresh sessiyalari soni. */
+  const openSessions = async (userId: string) =>
+    Number(
+      (
+        (await ds.query(
+          `SELECT count(*)::int AS n FROM identity.auth_session WHERE user_id = $1 AND revoked_at IS NULL`,
+          [userId],
+        )) as Array<{ n: number }>
+      )[0].n,
+    );
+
+  /**
+   * QA 2026-12-16 yo‘li: sotuvchi kiradi, refresh saqlanadi → bloklanadi (shu refresh bilan so‘rov yo‘q) → blokdan
+   * chiqariladi → eski refresh bilan `auth.refresh` — 401. Ikkala blok ham gateway’dan bitta RPC
+   * (`identity.user.set-blocked`) bilan keladi: «Foydalanuvchilar» bo‘limi (`admin/users/:id/block`) va firibgarlik
+   * markazidagi BLOCK_AFFILIATE (`admin-fraud.controller.ts`: `{ actorId, userId: affiliateId, blocked: true }`).
+   * Blokdan chiqarish ikkala holda ham `admin/users/:id/unblock`.
+   */
+  it.each([
+    [
+      '«Foydalanuvchilar» bo‘limi (superadmin)',
+      '+998900000301',
+      () => superadminId,
+    ],
+    ['firibgarlik markazi (admin)', '+998900000302', () => fraudAdminId],
+  ])(
+    'blok → blokdan chiqarish → blokda ishlatilmagan eski refresh — 401: %s',
+    async (_path, phone, actor) => {
+      const rpc = new AuthController(auth);
+      const registered = await auth.register({
+        name: 'Sotuvchi',
+        phone,
+        password: 'Secret123',
+      });
+      const userId = String(registered.user.id);
+      // ikkinchi qurilma — blok paytida refresh qilinmaydi (o‘g‘irlangan token ham shunday)
+      const other = (await auth.login({
+        phone,
+        password: 'Secret123',
+      })) as AuthResult;
+      expect(await openSessions(userId)).toBe(2);
+
+      await expect(
+        rpc.setBlocked({ actorId: actor(), userId, blocked: true }),
+      ).resolves.toMatchObject({ isBlocked: true });
+      expect(await openSessions(userId)).toBe(0);
+
+      await expect(
+        rpc.setBlocked({ actorId: actor(), userId, blocked: false }),
+      ).resolves.toMatchObject({ isBlocked: false });
+      for (const token of [registered.refreshToken, other.refreshToken])
+        await expect(auth.refresh(token)).rejects.toMatchObject({
+          status: 401,
+        });
+      expect(await openSessions(userId)).toBe(0);
+
+      // blokdan keyin yangi kirish va uning refreshi odatdagidek ishlaydi
+      const fresh = (await auth.login({
+        phone,
+        password: 'Secret123',
+      })) as AuthResult;
+      const renewed = await auth.refresh(fresh.refreshToken);
+      expect(jwt.decode(renewed.accessToken)).toMatchObject({
+        sub: userId,
+        role: Role.AFFILIATE,
+      });
+      await expect(auth.refresh(fresh.refreshToken)).rejects.toMatchObject({
+        status: 401,
+      }); // rotation
+    },
+  );
+
+  it('refresh tokendagi authVersion eskirgan bo‘lsa — 401, sessiya yopilmay qolgan bo‘lsa ham', async () => {
+    const phone = '+998900000303';
+    const registered = await auth.register({
+      name: 'Sotuvchi',
+      phone,
+      password: 'Secret123',
+    });
+    const userId = String(registered.user.id);
+    // sessiyani yopmasdan authVersion oshiriladi (poyga: blokdan oldin o‘qilgan foydalanuvchi bilan ochilgan sessiya)
+    await ds.query(
+      `UPDATE identity.users SET auth_version = auth_version + 1 WHERE id = $1`,
+      [userId],
+    );
+    expect(await openSessions(userId)).toBe(1);
+
+    await expect(auth.refresh(registered.refreshToken)).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(await openSessions(userId)).toBe(0); // eski sessiya ham yopildi
   });
 });

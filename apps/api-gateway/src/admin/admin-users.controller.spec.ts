@@ -1,5 +1,8 @@
+import { BadRequestException } from '@nestjs/common';
+import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { of } from 'rxjs';
 import { Role, ROLES_KEY } from '@app/common';
+import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { AdminUsersController } from './admin-users.controller';
 
 function makeController(send: jest.Mock, leadSend = jest.fn(() => of({}))) {
@@ -16,6 +19,32 @@ describe('AdminUsersController (C1.29)', () => {
         Reflect.getMetadata(ROLES_KEY, AdminUsersController.prototype[m]),
       ).toEqual([Role.ADMIN, Role.SUPERADMIN]);
     }
+  });
+
+  it('BE-05: har `admin/users/:id` yo‘lida ID — ParseLeadIdPipe (raqam bo‘lmagan ID 400, 500 emas)', () => {
+    for (const method of [
+      'get',
+      'updateRole',
+      'impersonate',
+      'block',
+      'unblock',
+      'resetTwoFactor',
+    ] as const) {
+      const args = Reflect.getMetadata(
+        ROUTE_ARGS_METADATA,
+        AdminUsersController,
+        method,
+      ) as Record<string, { data?: string; pipes?: unknown[] }>;
+      expect([
+        method,
+        Object.values(args).find((arg) => arg.data === 'id')?.pipes,
+      ]).toEqual([method, [ParseLeadIdPipe]]);
+    }
+    for (const bad of ['None', 'abc', '0', '-1', '1.5', '99999999999999999999'])
+      expect(() => new ParseLeadIdPipe().transform(bad)).toThrow(
+        BadRequestException,
+      );
+    expect(new ParseLeadIdPipe().transform('42')).toBe('42');
   });
 
   it('C6.5: role va impersonate faqat SUPERADMIN uchun', () => {

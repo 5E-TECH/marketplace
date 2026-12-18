@@ -38,11 +38,13 @@ import {
   sendRpc,
   UpdateUserRoleDto,
 } from '@app/common';
+import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 
 /**
  * C1.29 — Admin foydalanuvchilar boshqaruvi. Global JwtAuthGuard + RolesGuard,
  * shu bois faqat `@Roles(ADMIN, SUPERADMIN)`. block/unblock'da amalni bajaruvchi
  * admin id'si (`actorId`) uzatiladi — identity o'zini-bloklashni rad etadi (409).
+ * BE-05: `:id` — musbat BIGINT (`ParseLeadIdPipe`): raqam bo‘lmagan ID 400, bazaga yetib 500 bermaydi.
  */
 @ApiTags('admin-users')
 @Controller()
@@ -109,7 +111,7 @@ export class AdminUsersController {
   @ApiOkResponse({ type: AdminUserDto })
   @ApiConflictResponse({ description: 'Foydalanuvchi topilmadi' })
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
-  get(@Param('id') id: string) {
+  get(@Param('id', ParseLeadIdPipe) id: string) {
     return sendRpc(
       this.identity,
       { cmd: 'identity.user.admin-get' },
@@ -140,7 +142,7 @@ export class AdminUsersController {
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
   updateRole(
     @CurrentUser() admin: JwtUser,
-    @Param('id') id: string,
+    @Param('id', ParseLeadIdPipe) id: string,
     @Body() dto: UpdateUserRoleDto,
     @Ip() ip: string,
   ) {
@@ -162,7 +164,7 @@ export class AdminUsersController {
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
   impersonate(
     @CurrentUser() admin: JwtUser,
-    @Param('id') id: string,
+    @Param('id', ParseLeadIdPipe) id: string,
     @Ip() ip: string,
   ) {
     return sendRpc(
@@ -188,7 +190,7 @@ export class AdminUsersController {
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
   async block(
     @CurrentUser() admin: JwtUser,
-    @Param('id') id: string,
+    @Param('id', ParseLeadIdPipe) id: string,
     @Ip() ip: string,
     // BE-55: ixtiyoriy sabab (FE-15) — auditda `meta.reason`, sotuvchi kartasining blok tarixida ko‘rinadi
     @Body() dto?: AdminUserBlockDto,
@@ -214,7 +216,7 @@ export class AdminUsersController {
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
   async unblock(
     @CurrentUser() admin: JwtUser,
-    @Param('id') id: string,
+    @Param('id', ParseLeadIdPipe) id: string,
     @Ip() ip: string,
   ) {
     const res = await sendRpc(
@@ -264,7 +266,7 @@ export class AdminUsersController {
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
   async resetTwoFactor(
     @CurrentUser() admin: JwtUser,
-    @Param('id') id: string,
+    @Param('id', ParseLeadIdPipe) id: string,
     @Ip() ip: string,
   ) {
     const res = await sendRpc(

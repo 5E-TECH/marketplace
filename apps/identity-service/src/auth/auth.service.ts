@@ -296,30 +296,49 @@ export class AuthService {
    * C1.29 — admin foydalanuvchini bloklaydi/blokdan chiqaradi. O'zini bloklab
    * bo'lmaydi (409). Bloklangan user login qila olmaydi (auth.login 401). Har
    * amal audit sifatida log'ga yoziladi.
+   *
+   * BE-05 (QA 2026-12-16): blokda hamma refresh sessiyasi ham yopiladi — `authVersion` bilan bitta tranzaksiyada
+   * (`updateRole` kabi). Aks holda blok paytida ishlatilmagan refresh token (boshqa qurilma yoki o‘g‘irlangan)
+   * blokdan chiqarilgach yangi sessiya ochardi. Firibgarlik markazidagi blok ham shu RPC dan o‘tadi.
+   * Bloklanmagan foydalanuvchini «blokdan chiqarish» hech narsani o‘zgartirmaydi: `authVersion` oshsa, `refresh`
+   * endi uni tekshirgani uchun faol foydalanuvchi bekorga tizimdan chiqib ketardi.
    */
   async setBlocked(actorId: string, userId: string, blocked: boolean) {
     if (blocked && String(actorId) === String(userId)) {
       throw BusinessException.conflict("O'zingizni bloklay olmaysiz");
     }
-    const user = await this.users.findOne({
-      where: { id: String(userId), isDeleted: false },
-    });
-    if (!user) throw BusinessException.conflict('Foydalanuvchi topilmadi');
-    // BE-05: admin va superadmin hisobini faqat superadmin bloklaydi (jamoani ham faqat u boshqaradi)
-    if (user.role === Role.ADMIN || user.role === Role.SUPERADMIN) {
-      const actor = await this.users.findOne({
-        where: { id: String(actorId), isDeleted: false },
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const users = manager.getRepository(User);
+      const user = await users.findOne({
+        where: { id: String(userId), isDeleted: false },
+        lock: { mode: 'pessimistic_write' },
       });
-      if (actor?.role !== Role.SUPERADMIN) {
-        throw new ForbiddenException(
-          'Admin yoki superadmin hisobini faqat superadmin bloklaydi',
-        );
+      if (!user) throw BusinessException.conflict('Foydalanuvchi topilmadi');
+      // BE-05: admin va superadmin hisobini faqat superadmin bloklaydi (jamoani ham faqat u boshqaradi)
+      if (user.role === Role.ADMIN || user.role === Role.SUPERADMIN) {
+        const actor = await users.findOne({
+          where: { id: String(actorId), isDeleted: false },
+        });
+        if (actor?.role !== Role.SUPERADMIN) {
+          throw new ForbiddenException(
+            'Admin yoki superadmin hisobini faqat superadmin bloklaydi',
+          );
+        }
       }
-    }
+      if (!blocked && !user.isBlocked) return user;
 
-    user.isBlocked = blocked;
-    user.authVersion = (user.authVersion ?? 1) + 1;
-    const saved = await this.users.save(user);
+      user.isBlocked = blocked;
+      user.authVersion = (user.authVersion ?? 1) + 1;
+      const row = await users.save(user);
+      if (blocked)
+        await manager
+          .getRepository(AuthSession)
+          .update(
+            { userId: user.id, revokedAt: IsNull() },
+            { revokedAt: new Date() },
+          );
+      return row;
+    });
     // Audit: kim kimni qachon (structured log).
     this.logger.log(
       `admin ${actorId} ${blocked ? 'blocked' : 'unblocked'} user ${userId}`,
@@ -338,7 +357,13 @@ export class AuthService {
   async refresh(refreshToken: string) {
     if (!refreshToken)
       throw new UnauthorizedException('Refresh token topilmadi');
-    let payload: { sub: string; jti: string; role: Role; mfa?: boolean };
+    let payload: {
+      sub: string;
+      jti: string;
+      role: Role;
+      authVersion?: number;
+      mfa?: boolean;
+    };
     try {
       payload = await this.jwt.verifyAsync(refreshToken, {
         secret: this.config.get<string>('JWT_REFRESH_SECRET'),
@@ -364,6 +389,10 @@ export class AuthService {
     });
     if (!user || !user.isActive || user.isBlocked)
       throw new UnauthorizedException('Hisob faol emas');
+    // BE-05 (QA 2026-12-16): blok, rol, parol, telefon yoki 2FA almashgach (`authVersion` +1) eski refresh token
+    // yangi sessiya ochmaydi — sessiyasi biror sababdan yopilmay qolgan bo‘lsa ham (access token bilan bir qoida)
+    if ((user.authVersion ?? 1) !== Number(payload.authVersion))
+      throw new UnauthorizedException('Sessiya bekor qilingan');
     // BE-26: 2FA yoqilgan bo‘lsa — 2FA siz ochilgan (eski yoki bayroqdan oldingi) xodim sessiyasi yangilanmaydi
     if (this.twoFactor.required(user) && payload.mfa !== true)
       throw new UnauthorizedException('2FA kerak — qayta kiring');

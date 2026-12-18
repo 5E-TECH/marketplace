@@ -7,6 +7,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { of } from 'rxjs';
 import { Role } from '@app/common';
+import { AuthSession } from '../entities/auth-session.entity';
 import { AuthResult, AuthService } from './auth.service';
 
 // C0.4: register hash, login JWT(sub,role), noto'g'ri parol 401, dublikat phone 409, soxta token 401
@@ -85,7 +86,11 @@ describe('AuthService (C0.4)', () => {
     };
     managerQuery = jest.fn();
     transaction = jest.fn(async (callback: (manager: any) => unknown) =>
-      callback({ query: managerQuery }),
+      callback({
+        query: managerQuery,
+        getRepository: (entity: unknown) =>
+          entity === AuthSession ? sessions : users,
+      }),
     );
     notificationEmit = jest.fn(() => of(undefined));
     service = new AuthService(
@@ -296,6 +301,31 @@ describe('AuthService (C0.4)', () => {
       password: 'Secret123',
     });
     expect(res.accessToken).toBeDefined();
+  });
+
+  it('BE-05 (QA 2026-12-16): blok hamma refresh sessiyasini yopadi; bloklanmaganni «blokdan chiqarish» — o‘zgarishsiz', async () => {
+    const reg: any = await service.register({
+      name: 'A',
+      phone: '+998901110020',
+      password: 'Secret123',
+    });
+    await service.login({ phone: '+998901110020', password: 'Secret123' });
+    const user = saveSpy.mock.calls
+      .map((call) => call[0])
+      .find((u) => u.id === reg.user.id);
+    const version = user.authVersion ?? 1;
+
+    // faol foydalanuvchi: authVersion oshmaydi, sessiyalari ochiq qoladi (aks holda refresh endi 401 berardi)
+    await service.setBlocked('999', reg.user.id, false);
+    expect(user.authVersion ?? 1).toBe(version);
+    expect(sessionStore.every((s) => s.revokedAt === null)).toBe(true);
+
+    await expect(
+      service.setBlocked('999', reg.user.id, true),
+    ).resolves.toMatchObject({ isBlocked: true, authVersion: version + 1 });
+    expect(transaction).toHaveBeenCalled();
+    expect(sessionStore).toHaveLength(2);
+    expect(sessionStore.every((s) => s.revokedAt instanceof Date)).toBe(true);
   });
 
   it('C1.29 TC4: admin o‘zini bloklay olmaydi -> 409', async () => {
