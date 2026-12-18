@@ -180,6 +180,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /operator/stats',
     'GET /supervisor/red-list',
     'GET /supervisor/transfers',
+    // BE-55 (AC3): o‘z jamoasi va faqat o‘z operatorlari ko‘rsatkichlari (admin emas — faqat nazoratchi)
+    'GET /supervisor/metrics',
+    'GET /supervisor/team',
     'PATCH /operator/leads/:id/address',
     'POST /operator/leads/:id/quote',
     'POST /operator/leads/:id/result',
