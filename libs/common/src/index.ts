@@ -86,6 +86,8 @@ export * from './dto/settlement-response.dto';
 // BE-25 (FE-25): optoviklar «Diqqat talab qiladi» va aktlar ro‘yxati
 export * from './dto/wholesaler-attention.dto';
 export * from './dto/finance-reconciliation.dto';
+// BE-62: moliya hisoblari va Elchi hisobi
+export * from './dto/finance-accounts.dto';
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
 export * from './dto/elchi-check.dto';

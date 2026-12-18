@@ -40,6 +40,10 @@ import { LedgerService } from './ledger/ledger.service';
 import { LedgerQueryService } from './ledger/ledger-query.service';
 import { BalanceCheckService } from './ledger/balance-check.service';
 import { CodDailyCheckService } from './ledger/cod-daily-check.service';
+// BE-62: moliya hisoblari va Elchi hisobi (faqat o‘qish)
+import { FinanceAccountsController } from './ledger/finance-accounts.controller';
+import { FinanceAccountsService } from './ledger/finance-accounts.service';
+import { ElchiAccountService } from './ledger/elchi-account.service';
 
 const entities = FINANCE_DB.entities;
 
@@ -118,6 +122,7 @@ import { PayoutService } from './payout/payout.service';
     SettlementResponseController,
     FinanceSettingsController,
     PayoutController,
+    FinanceAccountsController, // BE-62
   ],
   providers: [
     FinanceService,
@@ -140,6 +145,9 @@ import { PayoutService } from './payout/payout.service';
     FinanceSettingsService,
     PayoutProvider,
     PayoutService,
+    // BE-62
+    FinanceAccountsService,
+    ElchiAccountService,
   ],
 })
 export class FinanceModule {}
