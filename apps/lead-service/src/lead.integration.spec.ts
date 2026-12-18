@@ -2139,7 +2139,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
       expect(row.affiliateName).toBe(`#${a.affiliateId}`);
     });
 
-    it('TC4: karta shu telefondagi oldingi lidni holati bilan ko‘rsatadi; lid yo‘q → 404', async () => {
+    it('TC4: karta shu telefondagi oldingi lidni holati, buyurtma ID si va buyurtma holati bilan ko‘rsatadi (admin va operator); lid yo‘q → 404', async () => {
       const stream = await newStream();
       const prev = await db.getRepository(Lead).save(
         landingLead(stream.id, {
@@ -2149,20 +2149,70 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
           productId: '501',
         }),
       );
+      // buyurtmasi bor oldingi lid: holat haqiqiy `order.status.changed` ishlovchisidan (BE-28), oxirgisi — REFUSED
+      const ordered = await db.getRepository(Lead).save(
+        landingLead(stream.id, {
+          phoneE164: '+998902220000',
+          status: LeadStatus.CONFIRMED,
+          confirmedAt: new Date(),
+          confirmedBy: '41',
+          productId: '501',
+        }),
+      );
+      const orders = new LeadOrderService(db);
+      const sent = Date.now() - 60_000;
+      await orders.onOrderStatusChanged(
+        orderEvent({
+          eventId: 'be42-tc4-transit',
+          orderId: '9120',
+          leadId: ordered.id,
+          status: LeadOrderStatus.IN_TRANSIT,
+          occurredAt: new Date(sent).toISOString(),
+        }),
+      );
+      await orders.onOrderStatusChanged(
+        orderEvent({
+          eventId: 'be42-tc4-refused',
+          orderId: '9120',
+          leadId: ordered.id,
+          status: LeadOrderStatus.REFUSED,
+          previousStatus: LeadOrderStatus.IN_TRANSIT,
+          occurredAt: new Date(sent + 1000).toISOString(),
+        }),
+      );
+      // joriy lid operator 41 da bron — operator kartasi ham ochiladi
       const cur = await db.getRepository(Lead).save(
         landingLead(stream.id, {
           phoneE164: '+998902220000',
           productId: '502',
+          status: LeadStatus.BOOKED,
+          operatorId: '41',
+          bookedUntil: new Date(Date.now() + 10 * 60_000),
         }),
       );
-      const card = await admin().card(cur.id);
-      expect(card.previousLeads).toEqual([
+      const previous = [
+        expect.objectContaining({
+          id: ordered.id,
+          productName: 'Simsiz quloqchinlar',
+          status: LeadStatus.CONFIRMED,
+          orderId: '9120',
+          orderStatus: LeadOrderStatus.REFUSED,
+          rejectReason: null,
+        }),
         expect.objectContaining({
           id: prev.id,
           status: LeadStatus.REJECTED,
           rejectReason: 'TOO_EXPENSIVE',
+          orderId: null,
+          orderStatus: null,
         }),
-      ]);
+      ];
+      // GET /admin/leads/{id} (lead.admin.card)
+      expect((await admin().card(cur.id)).previousLeads).toEqual(previous);
+      // GET /operator/leads/{id} (lead.card.get)
+      expect(
+        (await cardService().forOperator('41', cur.id)).previousLeads,
+      ).toEqual(previous);
       await expect(admin().card('999999')).rejects.toBeInstanceOf(
         NotFoundException,
       );
