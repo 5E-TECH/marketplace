@@ -503,7 +503,8 @@ export class LeadCardService {
       productName: names.get(r.productId) ?? '',
       status: r.status,
       orderId: r.orderId,
-      orderStatus: null,
+      // BE-42 TC4 (OPR-2): buyurtmaning oxirgi holati — `order.status.changed` dan (BE-28)
+      orderStatus: r.orderStatus,
       rejectReason: r.rejectReason,
     }));
   }

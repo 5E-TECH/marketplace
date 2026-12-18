@@ -21,6 +21,7 @@ import {
   LeadStatus,
   trimLeadText,
 } from './lead.dto';
+import { LeadOrderStatus } from './order-events.dto';
 
 // Lid-sotuv: operator ish joyi, nazoratchi va admin lidlar ro‘yxati (BE-25 shartnomasi).
 // Real kod: BE-13 (navbat, natija), BE-38 (manzil), BE-42 (ro‘yxat, mijoz tarixi), BE-28 (statistika).
@@ -310,11 +311,23 @@ export class LeadPreviousDto {
   @ApiProperty({ enum: LeadStatus, example: LeadStatus.REJECTED })
   status: LeadStatus;
 
-  @ApiProperty({ example: null, nullable: true, type: String })
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'Oldingi lid buyurtmasi ID si (checkout); buyurtma bo‘lmasa bo‘sh',
+  })
   orderId: string | null;
 
-  @ApiProperty({ example: null, nullable: true, type: String })
-  orderStatus: string | null;
+  @ApiProperty({
+    enum: LeadOrderStatus,
+    example: null,
+    nullable: true,
+    description:
+      'Buyurtmaning oxirgi holati (`order.status.changed`, BE-28); buyurtma bo‘lmasa yoki hali hodisa kelmagan bo‘lsa bo‘sh (OPR-2)',
+  })
+  orderStatus: LeadOrderStatus | null;
 
   @ApiProperty({
     enum: LeadRejectReason,
