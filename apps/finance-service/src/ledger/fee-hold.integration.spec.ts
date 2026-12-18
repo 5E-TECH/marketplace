@@ -13,6 +13,7 @@ import { AddRemittanceResolution1796860800000 } from '../migrations/179686080000
 import { CreateSettlementResponse1796947200000 } from '../migrations/1796947200000-create-settlement-response';
 import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
 import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
+import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
@@ -124,6 +125,7 @@ describePostgres('BE-35 sotuvchi haqini ushlash (PostgreSQL)', () => {
         CreateSettlementResponse1796947200000,
         CreateReturnPending1799193600000,
         CreateOrderFact1799280000000,
+        AddDeliveryRoundingLineKind1799452800000,
       ],
       migrationsRun: true,
       synchronize: false,

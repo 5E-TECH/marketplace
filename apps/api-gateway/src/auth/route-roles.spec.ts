@@ -539,6 +539,17 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
     expect(superadmin).toContain(
       'POST /warehouse/wholesaler-returns/acts/:id/handover',
     );
+    // BE-48 (TC3): lid qoidalari — admin ko‘radi; o‘zgartirish va bekor qilish — faqat superadmin
+    expect(admin).toContain('GET /admin/settings/leads');
+    expect(admin).not.toContain('PUT /admin/settings/leads/:key');
+    expect(admin).not.toContain('POST /admin/settings/leads/:key/cancel');
+    expect(superadmin).toEqual(
+      expect.arrayContaining([
+        'GET /admin/settings/leads',
+        'PUT /admin/settings/leads/:key',
+        'POST /admin/settings/leads/:key/cancel',
+      ]),
+    );
     const warehouse = await reachable(Role.WAREHOUSE);
     expect(warehouse).not.toContain(
       'POST /admin/inventory/lot-return-requests/:id/schedule',

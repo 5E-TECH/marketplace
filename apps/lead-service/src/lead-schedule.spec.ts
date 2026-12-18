@@ -17,10 +17,10 @@ describe('Navbat jadvali (BE-13; TZ 5-bo‘lim 1–3-qoidalar)', () => {
   it('qiymatlar TZ bilan bir xil', () => {
     expect(QUEUE_RULES).toMatchObject({
       retryMinutes: [15, 60, 180],
-      nextDayHour: 10,
+      nextDayMinute: 10 * 60,
       maxAttempts: 6,
-      windowStartHour: 9,
-      windowEndHour: 21,
+      windowStartMinute: 9 * 60,
+      windowEndMinute: 21 * 60,
       callbackGraceMinutes: 15,
       bookingMinutes: 10,
       maxNewBookings: 5,

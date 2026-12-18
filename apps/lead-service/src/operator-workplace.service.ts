@@ -25,6 +25,11 @@ import {
 } from './lead-schedule';
 import { validDay } from './lead-stats.service';
 import { CallService } from './telephony/call.service';
+import { DEFAULT_RULE_TIMELINE, LeadRuleTimeline } from './lead-rule-settings';
+import {
+  leadRuleTimeline,
+  LeadRuleSettingsService,
+} from './lead-rule-settings.service';
 
 /** Mahsulot 8-bo‘limi: BAD — «Dori vositasi emas» yozuvi (product.dto `isBad` izohi, BE-07). */
 export const BAD_WARNING = 'Dori vositasi emas';
@@ -43,6 +48,8 @@ export class OperatorWorkplaceService {
     private readonly catalog: CatalogOfferClient,
     @Optional() private readonly config?: ConfigService,
     @Optional() private readonly calls?: CallService,
+    // BE-48: 3-qoida oynasi superadmin sozlamasidan (urinish paytidagisi)
+    @Optional() private readonly rules?: LeadRuleSettingsService,
   ) {}
 
   /** «Mahsulot ma’lumoti» — faqat shu operatordagi (bron yoki rejalashtirilgan) lid; aks holda 404 (lid kartasi kabi). */
@@ -116,6 +123,7 @@ export class OperatorWorkplaceService {
     const names = new Map(offers.map((o) => [o.productId, o.name]));
     // BE-15 (TEL-3): davomiylik va yozuv holati
     const calls = await this.calls?.forAttempts(rows.map((r) => r.callId));
+    const timeline = await leadRuleTimeline(this.rules);
     return {
       items: rows.map((r) => ({
         at: new Date(r.at).toISOString(),
@@ -125,7 +133,7 @@ export class OperatorWorkplaceService {
         outcome: r.outcome,
         comment: r.comment,
         rejectReason: rejectReasonOf(r),
-        nextAttemptAt: nextAttemptOf(r),
+        nextAttemptAt: nextAttemptOf(r, timeline),
         durationSeconds: calls?.get(r.callId ?? '')?.durationSeconds ?? null,
         call: r.callId ? (calls?.get(r.callId) ?? null) : null,
       })),
@@ -163,12 +171,18 @@ interface AttemptRow {
  * mijoz aytgan vaqt, qo‘ng‘iroq oynasiga surilgan holda. Boshqa holatda — null.
  */
 export function nextAttemptOf(
-  r: Pick<AttemptRow, 'callbackAt' | 'latest' | 'status' | 'nextAttemptAt'>,
+  r: Pick<AttemptRow, 'callbackAt' | 'latest' | 'status' | 'nextAttemptAt'> &
+    Partial<Pick<AttemptRow, 'at'>>,
+  timeline: LeadRuleTimeline = DEFAULT_RULE_TIMELINE,
 ): string | null {
   if (r.latest && r.status === LeadStatus.CALLBACK && r.nextAttemptAt)
     return new Date(r.nextAttemptAt).toISOString();
   if (r.callbackAt)
-    return clampToCallWindow(new Date(r.callbackAt)).toISOString();
+    // urinish paytidagi oyna bilan (BE-48: sozlama keyin o‘zgargan bo‘lsa ham)
+    return clampToCallWindow(
+      new Date(r.callbackAt),
+      timeline.at(r.at ? new Date(r.at) : new Date()),
+    ).toISOString();
   return null;
 }
 

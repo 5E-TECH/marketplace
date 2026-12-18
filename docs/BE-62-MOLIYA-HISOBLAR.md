@@ -168,7 +168,8 @@ buyurtma fakti yo‘q — `gap: null` (`unknownCount`). Ledger yozuvlari o‘zga
 ## Ega savollari
 
 1. **Q78:** Elchi tarifidagi farq (1 000 so‘m/posilka, 2 dona — 12 000, FREE — 3 000) qaysi hisobga yozilsin —
-   PLATFORM_SERVICE, ELCHI yoki yangi qator? `olingan ≥ kutilgan = MATCHED` qoidasi «COD − tarif» dan kam to‘lovni
+   PLATFORM_SERVICE, ELCHI yoki yangi qator? *BE-54 dan beri TZ 2.5-7 bo‘yicha PLATFORM_SERVICE ga `DELIVERY_ROUNDING`
+   qatori bilan yoziladi (`docs/BE-54-YETKAZISH-YAXLITLASH.md`); ega javobi hali kutilmoqda.* `olingan ≥ kutilgan = MATCHED` qoidasi «COD − tarif» dan kam to‘lovni
    ham belgilashi kerakmi (`projectionMismatchCount`)? BE-62 ikkalasini faqat ko‘rsatadi.
 2. **Hisob-kitobdan keyin qaytarish:** ORDER_REVERSAL `ELCHI_SETTLEMENT` ni ham bekor qilsinmi yoki Elchi qaytaradimi?
 3. **CANCELLED lid haqi:** HOLD AFFILIATE qatorlari platformaga o‘tsinmi yoki HOLD da qolsinmi?

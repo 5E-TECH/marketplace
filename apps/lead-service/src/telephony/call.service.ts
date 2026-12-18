@@ -25,6 +25,7 @@ import {
   LeadAttemptCallDto,
   LeadCallDto,
   LeadOutcome,
+  LeadRuleSettingKey,
   LeadStatus,
   OperatorActivityDto,
   OperatorActivityKind,
@@ -40,7 +41,11 @@ import {
   SetOperatorPhoneDto,
 } from '@app/common';
 import { Call, Lead, OperatorPhone } from '../entities';
-import { QUEUE_RULES, tashkentDayStart } from '../lead-schedule';
+import { tashkentDayStart } from '../lead-schedule';
+import {
+  leadRuleTimeline,
+  LeadRuleSettingsService,
+} from '../lead-rule-settings.service';
 import { UserNamesClient } from '../user-names.client';
 import {
   TelephonyProvider,
@@ -130,7 +135,21 @@ export class CallService {
     private readonly provider: TelephonyProvider,
     private readonly config: ConfigService,
     @Optional() private readonly names?: UserNamesClient,
+    // BE-48: bron muddati sozlamadan — bron boshlanishi o‘sha paytdagi qiymat bilan tiklanadi
+    @Optional() private readonly rules?: LeadRuleSettingsService,
   ) {}
+
+  /**
+   * Bron boshlanishi: `booked_until − booking_minutes`, daqiqa — bron qilingan paytdagi sozlama (BE-48: keyin
+   * o‘zgargan bo‘lsa ham eski bron o‘z muddati bilan, TC1).
+   */
+  private async bookingStart(bookedUntil: Date): Promise<Date> {
+    return (await leadRuleTimeline(this.rules)).startOf(
+      LeadRuleSettingKey.BOOKING_MINUTES,
+      bookedUntil,
+      60_000,
+    );
+  }
 
   /** Operatorda «Qo‘ng‘iroq» tugmasi ishlaydimi: provayder ulangan va operatorga telefon biriktirilgan. */
   async enabledFor(
@@ -425,9 +444,7 @@ export class CallService {
     operatorId: string,
   ): Promise<Call[]> {
     const since = lead.bookedUntil
-      ? new Date(
-          lead.bookedUntil.getTime() - QUEUE_RULES.bookingMinutes * 60_000,
-        )
+      ? await this.bookingStart(lead.bookedUntil)
       : new Date(0);
     return manager
       .getRepository(Call)
@@ -489,6 +506,10 @@ export class CallService {
     operatorIds: string[],
   ): Promise<Map<string, OperatorActivityDto> | null> {
     if (!this.provider.isConfigured()) return null;
+    // bron boshlanishi `bookingStart` bilan bir xil: har oraliqning bron daqiqasi (BE-48), sukutsiz oraliq yo‘q
+    const segments = (await leadRuleTimeline(this.rules)).segments(
+      LeadRuleSettingKey.BOOKING_MINUTES,
+    );
     const rows = (await this.db.query(
       `SELECT DISTINCT ON (c.operator_id) c.operator_id::text AS "operatorId", c.lead_id::text AS "leadId", c.status,
               c.requested_at AS "requestedAt", c.answered_at AS "answeredAt", c.ended_at AS "endedAt",
@@ -499,9 +520,18 @@ export class CallService {
           AND ((${ACTIVE_CALL_OF('c')})
                OR (c.ended_at IS NOT NULL AND c.attempt_id IS NULL AND l.status = 'BOOKED'
                    AND l.operator_id = c.operator_id
-                   AND c.requested_at >= l.booked_until - make_interval(mins => $2::int)))
+                   AND c.requested_at >= (
+                     SELECT min(l.booked_until - make_interval(mins => s.m))
+                       FROM unnest($2::timestamptz[], $3::timestamptz[], $4::int[]) AS s(f, t, m)
+                      WHERE (s.f IS NULL OR l.booked_until - make_interval(mins => s.m) >= s.f)
+                        AND (s.t IS NULL OR l.booked_until - make_interval(mins => s.m) < s.t))))
         ORDER BY c.operator_id, active DESC, c.id DESC`,
-      [operatorIds, QUEUE_RULES.bookingMinutes],
+      [
+        operatorIds,
+        segments.map((x) => x.from),
+        segments.map((x) => x.to),
+        segments.map((x) => x.value),
+      ],
     )) as Array<{
       operatorId: string;
       leadId: string;

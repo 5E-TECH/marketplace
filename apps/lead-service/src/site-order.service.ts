@@ -142,6 +142,8 @@ export class SiteOrderService {
       }
     const now = new Date();
 
+    // 2-qoida aloqa oynasi — ariza paytida kuchga kirgan sozlama (BE-48)
+    const contactDays = await this.intake.contactWindowDays(now);
     return this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
       const history = manager.getRepository(LeadHistory);
@@ -282,7 +284,7 @@ export class SiteOrderService {
         // SMS: havola muddati tugaguncha navbatda ko‘rinmaydi, keyin operatorga (TC7)
         const queueAt = smsExpiresAt ?? now;
         submission.nextAttemptAt = queueAt;
-        submission.expiresAt = contactDeadline(queueAt);
+        submission.expiresAt = contactDeadline(queueAt, contactDays);
         resultLead = await leads.save(submission);
         await history.save(
           history.create({
@@ -331,7 +333,7 @@ export class SiteOrderService {
           root.reviewReason = heldForReview ? LeadReviewReason.IP_RATE : null;
           root.attempts = 0;
           root.nextAttemptAt = now;
-          root.expiresAt = contactDeadline(now);
+          root.expiresAt = contactDeadline(now, contactDays);
           root.operatorId = null;
           root.bookedUntil = null;
           await leads.save(root);

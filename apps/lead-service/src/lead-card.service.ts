@@ -39,6 +39,10 @@ import {
 } from './entities';
 import { LEAD_RULES } from './lead-rules';
 import { reminderHorizon } from './lead-schedule';
+import {
+  leadRuleTimeline,
+  LeadRuleSettingsService,
+} from './lead-rule-settings.service';
 import { CallService } from './telephony/call.service';
 import { UserNamesClient } from './user-names.client';
 
@@ -84,6 +88,8 @@ export class LeadCardService {
     @Inject(RmqClient.INTEGRATION) private readonly integration: ClientProxy,
     @Optional() private readonly names?: UserNamesClient,
     @Optional() private readonly calls?: CallService,
+    // BE-48: 8-qoida eslatma vaqti superadmin sozlamasidan
+    @Optional() private readonly rules?: LeadRuleSettingsService,
   ) {}
 
   /** Operator faqat o‘zidagi (bron yoki rejalashtirilgan) lidni ko‘radi; aks holda 404. */
@@ -131,7 +137,11 @@ export class LeadCardService {
         }>)
       : [];
     const last = new Map(lastAttempts.map((a) => [a.leadId, a]));
-    const horizon = reminderHorizon(new Date());
+    const now = new Date();
+    const horizon = reminderHorizon(
+      now,
+      (await leadRuleTimeline(this.rules)).at(now),
+    );
     return rows.map((r) => {
       const callbackAt =
         r.status === LeadStatus.CALLBACK || r.bookedFromCallback
