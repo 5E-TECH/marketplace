@@ -1,14 +1,11 @@
 import {
   BadRequestException,
   ConflictException,
-  Inject,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ClientProxy } from '@nestjs/microservices';
 import { InjectRepository } from '@nestjs/typeorm';
-import { firstValueFrom } from 'rxjs';
 import { LessThanOrEqual, Repository } from 'typeorm';
 import {
   calculatePrice,
@@ -29,7 +26,7 @@ import {
   pricingModes,
   PricingParams,
   recommendedAffiliateFee,
-  RmqClient,
+  recordOutboxEvent,
 } from '@app/common';
 import { Product } from './entities/product.entity';
 import {
@@ -74,6 +71,9 @@ export interface OfferPricing {
  * BE-09: narx kalkulyatori xizmati (TZ 2-bo‘lim, 6.13). Hisob — `@app/common` `price-calculator` (sof funksiyalar);
  * bu yerda sozlamalar darajasi, Elchi tarifi, narx qarori va offer maydonlari.
  */
+/** BE-09 (NRX-6): to‘q sariq narx tasdiqlandi — superadminga (notification-service). */
+export const PRICE_ORANGE_EVENT = 'price.decision.orange';
+
 @Injectable()
 export class PricingService {
   private readonly logger = new Logger(PricingService.name);
@@ -86,8 +86,6 @@ export class PricingService {
     private readonly tariffs: Repository<ElchiTariffEntity>,
     @InjectRepository(PriceDecision)
     private readonly decisions: Repository<PriceDecision>,
-    @Inject(RmqClient.NOTIFICATION)
-    private readonly notifications: ClientProxy,
   ) {}
 
   async context(now = new Date()): Promise<PricingContext> {
@@ -240,6 +238,23 @@ export class PricingService {
             price: dto.price,
           },
         );
+        // BE-68: superadminga xabar qaror bilan bitta tranzaksiyada outboxga — rollback bo‘lsa xabar ham yo‘q,
+        // navbat yoki notification-service ishlamasa relay keyin yuboradi (TC4)
+        if (evaluation.status === PriceStatus.ORANGE)
+          await recordOutboxEvent(m, 'catalog', {
+            aggregateType: 'product',
+            aggregateId: String(product.id),
+            eventType: PRICE_ORANGE_EVENT,
+            payload: {
+              eventId: `price-decision:${saved.id}`,
+              productId: String(product.id),
+              productName: product.name,
+              price: saved.price,
+              recommended: saved.recommended,
+              reason: saved.reason,
+              decidedBy: saved.decidedBy,
+            },
+          });
         // shu tranzaksiyada qayta o‘qiladi: qator qulfi bizda — javobda boshqa parallel qaror bo‘lmaydi
         const after = await m
           .getRepository(Product)
@@ -248,8 +263,6 @@ export class PricingService {
       },
     );
 
-    if (evaluation.status === PriceStatus.ORANGE)
-      await this.emitOrange(product, decision);
     // o‘sha `ctx` bilan — javob `decision.calculation` ga mos (tarif so‘rov paytida o‘zgarsa ham)
     return {
       decision: this.decisionView(decision),
@@ -898,24 +911,5 @@ export class PricingService {
       decidedBy: String(row.decidedBy),
       createdAt: row.createdAt,
     };
-  }
-
-  private async emitOrange(product: Product, decision: PriceDecision) {
-    try {
-      await firstValueFrom(
-        this.notifications.emit('price.decision.orange', {
-          productId: String(product.id),
-          productName: product.name,
-          price: decision.price,
-          recommended: decision.recommended,
-          reason: decision.reason,
-          decidedBy: decision.decidedBy,
-        }),
-      );
-    } catch (error) {
-      this.logger.warn(
-        `To‘q sariq narx xabari yuborilmadi (${product.id}): ${(error as Error).message}`,
-      );
-    }
   }
 }
