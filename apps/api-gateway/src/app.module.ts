@@ -21,6 +21,11 @@ import { StorefrontController } from './storefront/storefront.controller';
 import { NotificationsController } from './notifications/notifications.controller';
 import { AdminDashboardController } from './admin/admin-dashboard.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
+import { AdminSellersController } from './admin/admin-sellers.controller';
+import { AdminStreamsController } from './leads/admin-streams.controller';
+import { AdminOperatorTeamsController } from './admin/admin-operator-teams.controller';
+import { SupervisorTeamController } from './leads/supervisor-team.controller';
+import { LandingRevalidateService } from './leads/landing-revalidate.service';
 import { AdminOrdersController } from './admin/admin-orders.controller';
 import { PaymentsController } from './payments/payments.controller';
 import { SupportController } from './support/support.controller';
@@ -182,6 +187,11 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     NotificationsController,
     AdminDashboardController,
     AdminUsersController,
+    // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
+    AdminSellersController,
+    AdminStreamsController,
+    AdminOperatorTeamsController,
+    SupervisorTeamController,
     AdminOrdersController,
     PaymentsController,
     SupportController,
@@ -260,6 +270,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     RecordingLinkService, // BE-15: qo‘ng‘iroq yozuviga imzolangan havola
     WholesalerAttentionService, // BE-25 (FE-25): optoviklar «Diqqat talab qiladi» va aktlar
     CreativeArchiveService, // BE-25 (FE-05): kreativlar ZIP — MinIO dan o‘qish
+    LandingRevalidateService, // BE-55 (SF-03): sahifa holati o‘zgarsa landing keshini yangilash
     // Tartib muhim: avval rate limit (429) — tokensiz toshqin ham to'siladi,
     // keyin JWT (401), keyin rol (403).
     { provide: APP_GUARD, useClass: ThrottlerGuard },
