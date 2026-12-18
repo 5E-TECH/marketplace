@@ -13562,6 +13562,505 @@
         ]
       }
     },
+    "/api/v1/admin/finance/accounts": {
+      "get": {
+        "description": "Har tur bo‘yicha jami — doim 7 qator `FinanceAccountType` tartibida (hisobi yo‘q turda nollar). `hold`, `available`, `balance` (= hold + available) — hisob keshidan; `reversed` — qaytarish bilan bekor qilingan asl yozuvlar, asl ishorasi bilan; balansga kirmaydi («qaytarish bilan bekor qilingan daromad») [taklif]. `feeHeld` — sotuvchi hisobida lid to‘lovi ushlangan (HELD/CANCELLED) HOLD yozuvlar — bo‘shamaydi. COD_CLEARING — mijoz puli kliringi, texnik hisob (`technical: true`) [taklif]: usiz Σ balans 0 bo‘lmaydi. `totals.zeroSum` — jonli: Σ balans = 0 va Σ reversed = 0. `check` — oxirgi kechki (03:00) MOL-1 tekshiruvi, hali bo‘lmagan bo‘lsa null; `stale` — 26 soatdan eski [taklif]. `nightlyDiff` — shu tekshiruvdagi farq: ro‘yxatda bo‘lmagan eski hisobda 0, tekshiruv bo‘lmasa yoki hisob undan keyin ochilgan bo‘lsa null. `owners` — faqat type=WHOLESALER yoki AFFILIATE bilan: egalar sahifasi, balans kamayishi bo‘yicha [taklif]; `ownerId` — aniq filtr, noma’lum ega — `total: 0`. Ega ismi yo‘q — frontend o‘zi topadi [taklif]. FE havolasi `/finance/accounts?sotuvchi=42` → `?type=AFFILIATE&ownerId=42`, qator bosilsa — `accounts/{type}/{ownerId}/entries`.",
+        "operationId": "AdminFinanceAccountsController_accounts",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Sahifa (1 dan)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Sahifadagi qatorlar soni",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Hisob turi; WHOLESALER yoki AFFILIATE bo‘lsa javobda egalar sahifasi (`owners`) ham keladi",
+            "schema": {
+              "example": "AFFILIATE",
+              "type": "string",
+              "enum": [
+                "PLATFORM_SERVICE",
+                "CALL_CENTER",
+                "WHOLESALER",
+                "AFFILIATE",
+                "ELCHI",
+                "TAX",
+                "COD_CLEARING"
+              ]
+            }
+          },
+          {
+            "name": "ownerId",
+            "required": false,
+            "in": "query",
+            "description": "Optovik yoki sotuvchi ID si (aniq); faqat type=WHOLESALER yoki AFFILIATE bilan — aks holda 400 «ownerId faqat WHOLESALER yoki AFFILIATE bilan»",
+            "schema": {
+              "example": "42",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceAccountsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`type` noto‘g‘ri; `ownerId` raqam emas yoki WHOLESALER/AFFILIATE siz («ownerId faqat WHOLESALER yoki AFFILIATE bilan»); `page`/`limit` chegaradan tashqari; noma’lum parametr"
+          },
+          "403": {
+            "description": "FINANCE va SUPERADMIN dan boshqa rol (ADMIN ham) — «Bu amal uchun ruxsat yetarli emas»"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: birozdan so‘ng qayta urinib ko‘ring"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Moliya hisoblari: turlar bo‘yicha jami, egalar sahifasi va oxirgi kechki tekshiruv",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/accounts/{type}/{ownerId}/entries": {
+      "get": {
+        "description": "Yo‘l: optovik/sotuvchi hisobida `ownerId` — ega ID si (raqam), tizim hisobida — «-» [taklif] (masalan `accounts/AFFILIATE/42/entries`, `accounts/ELCHI/-/entries`); javobda tizim hisobining `ownerId` si null. `verification` — jonli MOL-1: butun hisob bo‘yicha (filtrlarsiz), yozuvlar bilan bir snapshotda — Σ HOLD = hold, Σ AVAILABLE = available, Σ REVERSED (ko‘zgu yozuvlar bilan) = 0, Σ hammasi = balans; `diff` > 0 — kesh siljigan. Yozuvlar: yaratilgan vaqt kamayishi, keyin ID. Filtrlar: `state`, `journalKind`, `from`/`to` — yozuv yaratilgan Toshkent kuni, kiradi [taklif: ishlov vaqti — indeks bo‘yicha]; `search` — aniq: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID manbasi (`withdrawal:15`, `settlement:7`). `total` — filtrlangan yozuvlar soni. Ko‘zgu yozuv (qaytarish) — asl summaning teskarisi, `reversesEntryId` bilan. `orderNumber`/`leadId` jurnalda bo‘lmasa — o‘sha buyurtmaning boshqa jurnallaridan. `feeHoldStatus` — faqat AFFILIATE: lid to‘lovi ushlangan — HOLD yozuv bo‘shamaydi. Hali yozuvi yo‘q ega — 200: nollar, `accountId: null`, bo‘sh sahifa, `verification.ok: true` [taklif].",
+        "operationId": "AdminFinanceAccountsController_entries",
+        "parameters": [
+          {
+            "name": "type",
+            "required": true,
+            "in": "path",
+            "description": "Hisob turi",
+            "schema": {
+              "enum": [
+                "PLATFORM_SERVICE",
+                "CALL_CENTER",
+                "WHOLESALER",
+                "AFFILIATE",
+                "ELCHI",
+                "TAX",
+                "COD_CLEARING"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "ownerId",
+            "required": true,
+            "in": "path",
+            "description": "WHOLESALER/AFFILIATE — ega ID si (1–19 raqam); boshqa turlar (tizim hisobi) — «-» [taklif]",
+            "schema": {
+              "example": "42",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Sahifa (1 dan)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Sahifadagi qatorlar soni",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "Yozuv holati",
+            "schema": {
+              "example": "HOLD",
+              "type": "string",
+              "enum": [
+                "HOLD",
+                "AVAILABLE",
+                "REVERSED"
+              ]
+            }
+          },
+          {
+            "name": "journalKind",
+            "required": false,
+            "in": "query",
+            "description": "Jurnal turi",
+            "schema": {
+              "example": "ORDER_DELIVERED",
+              "type": "string",
+              "enum": [
+                "ORDER_DELIVERED",
+                "ORDER_REFUSED",
+                "ORDER_REVERSAL",
+                "ELCHI_SETTLEMENT",
+                "WITHDRAWAL_PAID",
+                "WHOLESALER_PAID"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Yozuv yaratilgan Toshkent kuni, kiradi [taklif: ishlov vaqti — indeks bo‘yicha]; 2000-01-01 dan oldin emas, from ≤ to",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Yozuv yaratilgan Toshkent kuni, kiradi",
+            "schema": {
+              "example": "2027-01-17",
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Aniq qidiruv: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID manbasi (`withdrawal:15`, `settlement:7`)",
+            "schema": {
+              "example": "L-1183",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceAccountEntryPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "«Hisob turi noto‘g‘ri»; `ownerId` tizim hisobi uchun «-» emas yoki optovik/sotuvchi uchun raqam emas; `from`/`to` YYYY-MM-DD emas yoki `from > to`; `state`/`journalKind` noto‘g‘ri; `search` 64 belgidan uzun; noma’lum parametr"
+          },
+          "403": {
+            "description": "FINANCE va SUPERADMIN dan boshqa rol (ADMIN ham) — «Bu amal uchun ruxsat yetarli emas»"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: birozdan so‘ng qayta urinib ko‘ring"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hisob yozuvlari va jonli MOL-1 tekshiruvi",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/elchi-account": {
+      "get": {
+        "description": "`awaiting` — «Elchi’dan kutilayotgan»: yetkazilgan, puli to‘liq kelmagan, qaytarilmagan posilkalar qoldig‘i (kutilgan − o‘tkazilgan), hamma yoshda — sverka qoidasi bilan bir xil. Yosh — bugun (Toshkent) − yakunlangan kun; guruhlar 0–2 / 3–7 / 8+ kun [taklif] (kartadagi «7+» 3–7 bilan ustma-ust). `late` = D3_7 + D8_PLUS — aynan `GET …/reconciliation/late`. `notYetDue` — bugun yakunlangan, Elchi qatori hali yo‘q (sverka kuni — ertaga, hali sverkada yo‘q). `ledger` — ko‘prik: ledger tomoni (−COD_CLEARING HOLD − ELCHI HIDDEN_DELIVERY HOLD) sverka qismlari bilan; `unexplained` doim 0 bo‘lishi kerak (0 emas — kesh siljishi yoki taxta anomaliyasi). Ochiq farq (MISMATCH) va hal qilinganlar HOLD da qoladi — yopish pul harakati emas. `balance` — ELCHI hisobi: + — platforma Elchi’ga qarz (yashirin yetkazish, rad to‘lovi — Elchi hali ushlamagan). `transfers` — o‘tkazma kunlari (`reconciliation/days` bilan bir xil, yangisi birinchi): `from`..`to` oynasi, default — oxirgi 30 kun [taklif], 366 kundan oshmasin.",
+        "operationId": "AdminFinanceAccountsController_elchiAccount",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "O‘tkazmalar oynasi boshi (Toshkent kuni, kiradi); default — to − 29 kun [taklif]; davr 366 kundan oshmasin",
+            "schema": {
+              "example": "2026-12-19",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "O‘tkazmalar oynasi oxiri (Toshkent kuni, kiradi); default — bugun",
+            "schema": {
+              "example": "2027-01-17",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElchiAccountDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` YYYY-MM-DD emas, `from > to` yoki davr 366 kundan oshgan; noma’lum parametr"
+          },
+          "403": {
+            "description": "FINANCE va SUPERADMIN dan boshqa rol (ADMIN ham) — «Bu amal uchun ruxsat yetarli emas»"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Elchi hisobi: Elchi’dan kutilayotgan pul (yosh guruhlari), ledger ko‘prigi, ELCHI balansi, o‘tkazmalar",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/elchi-account/parcels": {
+      "get": {
+        "description": "Qatorlar — `elchi-account` dagi `awaiting` posilkalari (qoldiq > 0). Holat: NOT_REPORTED — Elchi hali xabar bermagan, PENDING — o‘tkazma qatori bor, puli kelmagan, PARTIAL — ochiq qisman o‘tkazma. `ageDays` — yosh (≥ 0), `sverkaDay` — sverkadagi kun (havola uchun), `lateDays` — sverkadagi kechikish (kechikmagan bo‘lsa null). Qidiruv — buyurtma ID si, raqami yoki trek (aniq, sverkadagi kabi). Alohida yo‘l: sahifa almashganda jami qayta hisoblanmaydi.",
+        "operationId": "AdminFinanceAccountsController_elchiParcels",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Sahifa (1 dan)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Sahifadagi qatorlar soni",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "bucket",
+            "required": false,
+            "in": "query",
+            "description": "Yosh guruhi: D0_2 — 0–2 kun, D3_7 — 3–7 kun, D8_PLUS — 8 kun va ko‘p",
+            "schema": {
+              "example": "D3_7",
+              "type": "string",
+              "enum": [
+                "D0_2",
+                "D3_7",
+                "D8_PLUS"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Buyurtma ID si, raqami yoki trek (aniq, sverkadagi kabi)",
+            "schema": {
+              "example": "L-1183",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElchiParcelPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bucket` noto‘g‘ri (D0_2, D3_7, D8_PLUS); `search` 64 belgidan uzun; sahifa juda katta; noma’lum parametr"
+          },
+          "403": {
+            "description": "FINANCE va SUPERADMIN dan boshqa rol (ADMIN ham) — «Bu amal uchun ruxsat yetarli emas»"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: birozdan so‘ng qayta urinib ko‘ring"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Elchi’dan puli kelmagan posilkalar: yosh guruhi bo‘yicha, eskisi birinchi [taklif]",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/elchi-account/tariff-gaps": {
+      "get": {
+        "description": "Elchi tovar pulidan ushlagani (tarif − ko‘rinadigan yetkazish) ledgerdagi yashirin yetkazishdan (HIDDEN_DELIVERY) farq qilsa — qator; `gap` > 0 — hech qaysi hisobga yozilmagan naqd pul. MATCHED — o‘tkazma keldi (`actualGap` = olingan − kutilgan), OPEN — hali kelmagan (`projectedGap` — taxminiy). Qaytarilgan buyurtma faqat puli kelgan bo‘lsa. `projectionMismatchCount` — MATCHED da haqiqiy farq taxminiydan farqli («olingan ≥ kutilgan» qoidasi kamomadni yashiradi). Tarif yoki buyurtma fakti yo‘q — `gap: null` (`unknownCount`). Ortiqcha summa hech qaysi hisobga yozilmaydi — faqat ko‘rsatiladi; qayerga yozish ega qarori. Ledger yozuvlari o‘zgarmaydi. Oyna — yetkazilgan Toshkent kuni: default oxirgi 30 kun [taklif], 366 kundan oshmasin; yangisi birinchi.",
+        "operationId": "AdminFinanceAccountsController_elchiTariffGaps",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Sahifa (1 dan)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Sahifadagi qatorlar soni",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Yetkazilgan Toshkent kuni, kiradi; default — to − 29 kun [taklif]; davr 366 kundan oshmasin",
+            "schema": {
+              "example": "2026-12-19",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Yetkazilgan Toshkent kuni, kiradi; default — bugun",
+            "schema": {
+              "example": "2027-01-17",
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "MATCHED — o‘tkazma keldi, OPEN — hali kelmagan",
+            "schema": {
+              "example": "OPEN",
+              "type": "string",
+              "enum": [
+                "MATCHED",
+                "OPEN"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Buyurtma ID si yoki raqami (aniq)",
+            "schema": {
+              "example": "L-1184",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElchiTariffGapPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` YYYY-MM-DD emas, `from > to` yoki davr 366 kundan oshgan; `state` noto‘g‘ri; `search` 64 belgidan uzun; noma’lum parametr"
+          },
+          "403": {
+            "description": "FINANCE va SUPERADMIN dan boshqa rol (ADMIN ham) — «Bu amal uchun ruxsat yetarli emas»"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — so‘rov muddatdan (8 s) oshdi: davrni qisqartirib qayta urinib ko‘ring"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Q78: Elchi tarifi va ledger yashirin yetkazish farqi (faqat ko‘rsatiladi) [taklif]",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
     "/api/v1/wholesaler/settlements": {
       "get": {
         "operationId": "WholesalerSettlementsController_list",
@@ -32992,6 +33491,1463 @@
         },
         "required": [
           "comment"
+        ]
+      },
+      "FinanceAccountTypeTotalDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "PLATFORM_SERVICE",
+              "CALL_CENTER",
+              "WHOLESALER",
+              "AFFILIATE",
+              "ELCHI",
+              "TAX",
+              "COD_CLEARING"
+            ],
+            "example": "WHOLESALER"
+          },
+          "ownerScoped": {
+            "type": "boolean",
+            "example": true,
+            "description": "Egasi bor tur (WHOLESALER, AFFILIATE): hisoblar ega bo‘yicha — `owners` sahifasi; qolganlari — bitta tizim hisobi"
+          },
+          "technical": {
+            "type": "boolean",
+            "example": false,
+            "description": "Texnik hisob — faqat COD_CLEARING («Mijoz puli (kliring)») [taklif]; FE uni alohida ko‘rsatishi yoki yashirishi mumkin"
+          },
+          "accountId": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Tizim hisobi ID si; egasi bor turda yoki hisob hali yaratilmagan bo‘lsa null"
+          },
+          "accountCount": {
+            "type": "number",
+            "example": 1,
+            "description": "Shu turdagi hisoblar soni"
+          },
+          "hold": {
+            "type": "number",
+            "example": 140000,
+            "description": "HOLD qoldig‘i (kesh `hold_balance` yig‘indisi), so‘m; + — hisob egasiga tegishli, − — undan qarz"
+          },
+          "available": {
+            "type": "number",
+            "example": 0,
+            "description": "AVAILABLE qoldig‘i (kesh), so‘m"
+          },
+          "balance": {
+            "type": "number",
+            "example": 140000,
+            "description": "Balans = hold + available, so‘m"
+          },
+          "reversed": {
+            "type": "number",
+            "example": 0,
+            "description": "Qaytarish bilan bekor qilingan asl yozuvlar (REVERSED) yig‘indisi, asl ishorasi bilan (= −Σ ko‘zgu yozuvlar), so‘m; `balance` ga kirmaydi — ma’lumot uchun"
+          },
+          "feeHeld": {
+            "type": "number",
+            "example": 0,
+            "description": "Lid haqi ushlab turilgan (fee_hold HELD/CANCELLED) sotuvchi HOLD yozuvlari, so‘m — `hold` ning bir qismi, ochilmasligi mumkin; AFFILIATE dan boshqa turlarda 0"
+          },
+          "nightlyDiff": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "description": "Oxirgi kechki tekshiruvda shu tur hisoblari farqlari yig‘indisi, so‘m; tekshiruv hali bo‘lmagan bo‘lsa null"
+          }
+        },
+        "required": [
+          "type",
+          "ownerScoped",
+          "technical",
+          "accountId",
+          "accountCount",
+          "hold",
+          "available",
+          "balance",
+          "reversed",
+          "feeHeld",
+          "nightlyDiff"
+        ]
+      },
+      "FinanceAccountTotalsDto": {
+        "type": "object",
+        "properties": {
+          "hold": {
+            "type": "number",
+            "example": 65000,
+            "description": "Σ HOLD (hamma hisoblar), so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": -65000,
+            "description": "Σ AVAILABLE (hamma hisoblar), so‘m"
+          },
+          "balance": {
+            "type": "number",
+            "example": 0,
+            "description": "Σ balans (hamma hisoblar), so‘m — har jurnal yig‘indisi 0, shuning uchun 0"
+          },
+          "reversed": {
+            "type": "number",
+            "example": 0,
+            "description": "Σ reversed (hamma hisoblar), so‘m — 0 bo‘lishi kerak"
+          },
+          "zeroSum": {
+            "type": "boolean",
+            "example": true,
+            "description": "Jonli tekshiruv: Σ balance = 0 va Σ reversed = 0; false — keshda siljish bor"
+          }
+        },
+        "required": [
+          "hold",
+          "available",
+          "balance",
+          "reversed",
+          "zeroSum"
+        ]
+      },
+      "FinanceAccountDiffDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "example": "3"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PLATFORM_SERVICE",
+              "CALL_CENTER",
+              "WHOLESALER",
+              "AFFILIATE",
+              "ELCHI",
+              "TAX",
+              "COD_CLEARING"
+            ],
+            "example": "CALL_CENTER"
+          },
+          "ownerId": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Optovik yoki sotuvchi ID si; tizim hisobida null"
+          },
+          "hold": {
+            "type": "number",
+            "example": 5,
+            "description": "Kesh HOLD qoldig‘i, so‘m"
+          },
+          "holdSum": {
+            "type": "number",
+            "example": 0,
+            "description": "Σ HOLD yozuvlar, so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": 24000,
+            "description": "Kesh AVAILABLE qoldig‘i, so‘m"
+          },
+          "availableSum": {
+            "type": "number",
+            "example": 24000,
+            "description": "Σ AVAILABLE yozuvlar, so‘m"
+          },
+          "reversedSum": {
+            "type": "number",
+            "example": 0,
+            "description": "Σ REVERSED yozuvlar (asl + ko‘zgu), so‘m — 0 bo‘lishi kerak"
+          },
+          "diff": {
+            "type": "number",
+            "example": 5,
+            "description": "|hold − holdSum| + |available − availableSum| + |reversedSum|, so‘m"
+          }
+        },
+        "required": [
+          "accountId",
+          "type",
+          "ownerId",
+          "hold",
+          "holdSum",
+          "available",
+          "availableSum",
+          "reversedSum",
+          "diff"
+        ]
+      },
+      "FinanceBalanceCheckDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12",
+            "description": "Tekshiruv ID si"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-16T22:00:00.000Z"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2027-01-16T22:00:03.000Z"
+          },
+          "ok": {
+            "type": "boolean",
+            "example": true,
+            "description": "Farq yo‘q: hisob keshi = yozuvlar yig‘indisi, har jurnal 0, yetkazildi jurnalida sotuv summasi mos"
+          },
+          "diffAbsTotal": {
+            "type": "number",
+            "example": 0,
+            "description": "Umumiy mutlaq farq, so‘m (hisoblar, jurnallar va sotuv summasi farqlari)"
+          },
+          "stale": {
+            "type": "boolean",
+            "example": false,
+            "description": "Eskirgan: tekshiruv tugaganiga 26 soatdan oshgan [taklif] — kechki tekshiruv ishlamay qolgan bo‘lishi mumkin"
+          },
+          "accountDiffCount": {
+            "type": "number",
+            "example": 0,
+            "description": "Farqi bor hisoblar soni"
+          },
+          "accountDiffs": {
+            "description": "Farqi bor hisoblar — ko‘pi bilan 100 ta, farq kamayishi tartibida",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceAccountDiffDto"
+            }
+          },
+          "unbalancedJournalCount": {
+            "type": "number",
+            "example": 0,
+            "description": "Yig‘indisi 0 bo‘lmagan jurnallar soni — hisob farqisiz `ok: false` ni izohlaydi"
+          },
+          "grossMismatchCount": {
+            "type": "number",
+            "example": 0,
+            "description": "Yetkazildi jurnalida sotuv summasi qatorlar yig‘indisiga mos kelmaganlar soni"
+          },
+          "openRemittanceCount": {
+            "type": "number",
+            "example": 3,
+            "description": "Tekshiruv paytida yopilmagan Elchi o‘tkazma qatorlari — faqat ma’lumot, `ok` ga ta’sir qilmaydi"
+          }
+        },
+        "required": [
+          "id",
+          "startedAt",
+          "finishedAt",
+          "ok",
+          "diffAbsTotal",
+          "stale",
+          "accountDiffCount",
+          "accountDiffs",
+          "unbalancedJournalCount",
+          "grossMismatchCount",
+          "openRemittanceCount"
+        ]
+      },
+      "FinanceAccountDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "nullable": true,
+            "example": "7",
+            "description": "Hisob ID si; hisob hali yaratilmagan bo‘lsa (yozuvi yo‘q ega) null [taklif: 200, nollar]"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PLATFORM_SERVICE",
+              "CALL_CENTER",
+              "WHOLESALER",
+              "AFFILIATE",
+              "ELCHI",
+              "TAX",
+              "COD_CLEARING"
+            ],
+            "example": "AFFILIATE"
+          },
+          "ownerId": {
+            "type": "string",
+            "nullable": true,
+            "example": "42",
+            "description": "Optovik yoki sotuvchi ID si; tizim hisobida null"
+          },
+          "hold": {
+            "type": "number",
+            "example": 65000,
+            "description": "HOLD qoldig‘i (kesh), so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": 65000,
+            "description": "AVAILABLE qoldig‘i (kesh), so‘m"
+          },
+          "balance": {
+            "type": "number",
+            "example": 130000,
+            "description": "Balans = hold + available, so‘m"
+          },
+          "reversed": {
+            "type": "number",
+            "example": 65000,
+            "description": "Qaytarish bilan bekor qilingan asl yozuvlar yig‘indisi, asl ishorasi bilan, so‘m; `balance` ga kirmaydi"
+          },
+          "feeHeld": {
+            "type": "number",
+            "example": 65000,
+            "description": "Lid haqi ushlab turilgan (fee_hold HELD/CANCELLED) HOLD yozuvlari, so‘m; AFFILIATE dan boshqa turlarda 0"
+          },
+          "nightlyDiff": {
+            "type": "number",
+            "nullable": true,
+            "example": 0,
+            "description": "Oxirgi kechki tekshiruvdagi farq, so‘m: ro‘yxatda bo‘lsa — farqi; ro‘yxatda yo‘q va hisob tekshiruvdan oldin yaratilgan — 0; tekshiruv yo‘q yoki hisob undan yangi — null"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2027-01-12T10:00:01.000Z",
+            "description": "Hisob yaratilgan vaqt (birinchi yozuvi bilan); hisob yo‘q — null"
+          }
+        },
+        "required": [
+          "accountId",
+          "type",
+          "ownerId",
+          "hold",
+          "available",
+          "balance",
+          "reversed",
+          "feeHeld",
+          "nightlyDiff",
+          "createdAt"
+        ]
+      },
+      "FinanceAccountPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceAccountDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "FinanceAccountsDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-17T06:00:00.000Z"
+          },
+          "types": {
+            "description": "Har tur bo‘yicha jami — doim 7 qator, `FinanceAccountType` tartibida; hisobi yo‘q turda nollar",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceAccountTypeTotalDto"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/FinanceAccountTotalsDto"
+          },
+          "check": {
+            "nullable": true,
+            "description": "Oxirgi kechki balans tekshiruvi; hali bo‘lmagan bo‘lsa null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FinanceBalanceCheckDto"
+              }
+            ]
+          },
+          "owners": {
+            "nullable": true,
+            "description": "Egalar sahifasi — faqat type=WHOLESALER yoki AFFILIATE so‘ralganda; aks holda null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FinanceAccountPageDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "generatedAt",
+          "types",
+          "totals",
+          "check",
+          "owners"
+        ]
+      },
+      "FinanceAccountVerificationDto": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "number",
+            "example": 4,
+            "description": "Hisobdagi hamma yozuvlar soni (filtrlarsiz)"
+          },
+          "holdSum": {
+            "type": "number",
+            "example": 65000,
+            "description": "Σ HOLD yozuvlar, so‘m — `account.hold` ga teng bo‘lishi kerak"
+          },
+          "availableSum": {
+            "type": "number",
+            "example": 65000,
+            "description": "Σ AVAILABLE yozuvlar, so‘m — `account.available` ga teng bo‘lishi kerak"
+          },
+          "reversedSum": {
+            "type": "number",
+            "example": 0,
+            "description": "Σ REVERSED yozuvlar (asl + ko‘zgu), so‘m — 0 bo‘lishi kerak"
+          },
+          "entriesSum": {
+            "type": "number",
+            "example": 130000,
+            "description": "Σ hamma yozuvlar, so‘m — `account.balance` ga teng bo‘lishi kerak"
+          },
+          "diff": {
+            "type": "number",
+            "example": 0,
+            "description": "|hold − holdSum| + |available − availableSum| + |reversedSum|, so‘m"
+          },
+          "ok": {
+            "type": "boolean",
+            "example": true,
+            "description": "diff = 0"
+          }
+        },
+        "required": [
+          "entries",
+          "holdSum",
+          "availableSum",
+          "reversedSum",
+          "entriesSum",
+          "diff",
+          "ok"
+        ]
+      },
+      "FinanceAccountEntryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "17",
+            "description": "Yozuv ID si"
+          },
+          "journalId": {
+            "type": "string",
+            "example": "5"
+          },
+          "journalKind": {
+            "type": "string",
+            "enum": [
+              "ORDER_DELIVERED",
+              "ORDER_REFUSED",
+              "ORDER_REVERSAL",
+              "ELCHI_SETTLEMENT",
+              "WITHDRAWAL_PAID",
+              "WHOLESALER_PAID"
+            ],
+            "example": "ORDER_DELIVERED"
+          },
+          "lineKind": {
+            "type": "string",
+            "enum": [
+              "WHOLESALER_BASE",
+              "AFFILIATE_FEE",
+              "AFFILIATE_MARKUP",
+              "CALL_CENTER_FEE",
+              "PLATFORM_SERVICE",
+              "PLATFORM_MARKUP",
+              "HIDDEN_DELIVERY",
+              "REFUSAL_FEE",
+              "COD_RECEIVABLE",
+              "ELCHI_KEPT",
+              "WITHDRAWAL",
+              "WITHDRAWAL_TAX",
+              "WITHDRAWAL_NET",
+              "WHOLESALER_PAYOUT"
+            ],
+            "example": "AFFILIATE_FEE"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "HOLD",
+              "AVAILABLE",
+              "REVERSED"
+            ],
+            "example": "AVAILABLE"
+          },
+          "amount": {
+            "type": "number",
+            "example": 65000,
+            "description": "Summa ishorasi bilan, so‘m: + — hisob egasiga, − — undan; ko‘zgu (qaytarish) yozuvi — aslining minusi"
+          },
+          "itemSeq": {
+            "type": "number",
+            "example": 0,
+            "description": "Buyurtmadagi tovar qatori tartibi (0 dan); buyurtmaga bir marta yoziladigan qatorlarda 0"
+          },
+          "productId": {
+            "type": "string",
+            "nullable": true,
+            "example": "88"
+          },
+          "quantity": {
+            "type": "number",
+            "nullable": true,
+            "example": 1,
+            "description": "Tovar soni; COD, to‘lov va ko‘zgu yozuvlarida null"
+          },
+          "orderId": {
+            "type": "string",
+            "nullable": true,
+            "example": "501",
+            "description": "Buyurtma ID si; pul yechish va optovik o‘tkazmasida null"
+          },
+          "orderNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "L-1183",
+            "description": "Buyurtma raqami; jurnalda bo‘lmasa — shu buyurtmaning boshqa jurnallaridan; pul yechish va optovik o‘tkazmasida null"
+          },
+          "leadId": {
+            "type": "string",
+            "nullable": true,
+            "example": "9001",
+            "description": "Lid ID si; jurnalda bo‘lmasa — shu buyurtmaning boshqa jurnallaridan; pul yechish va optovik o‘tkazmasida null"
+          },
+          "referenceId": {
+            "type": "string",
+            "example": "501",
+            "description": "Jurnal manbasi: buyurtma ID si, qaytarish so‘rovi ID si, `withdrawal:<id>` yoki `settlement:<id>`"
+          },
+          "reversesEntryId": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Ko‘zgu yozuvida — bekor qilingan asl yozuv ID si"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-12T10:00:00.000Z",
+            "description": "Jurnalning biznes vaqti (yetkazildi, rad etildi, qaytarildi; hisob-kitob va to‘lovlarda — yozilgan vaqt)"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-12T10:00:01.000Z",
+            "description": "Yozuv yaratilgan vaqt (kun filtri shu bo‘yicha)"
+          },
+          "availableAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": "2027-01-16T06:00:00.000Z",
+            "description": "HOLD → AVAILABLE o‘tgan vaqt"
+          },
+          "reversedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": null,
+            "description": "Qaytarish bilan bekor qilingan vaqt"
+          },
+          "feeHoldStatus": {
+            "type": "string",
+            "enum": [
+              "HELD",
+              "CANCELLED"
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "Faqat AFFILIATE: lid haqi ushlab turilgan (fee_hold HELD/CANCELLED) — HOLD nega ochilmasligini izohlaydi; aks holda null"
+          }
+        },
+        "required": [
+          "id",
+          "journalId",
+          "journalKind",
+          "lineKind",
+          "state",
+          "amount",
+          "itemSeq",
+          "productId",
+          "quantity",
+          "orderId",
+          "orderNumber",
+          "leadId",
+          "referenceId",
+          "reversesEntryId",
+          "occurredAt",
+          "createdAt",
+          "availableAt",
+          "reversedAt",
+          "feeHoldStatus"
+        ]
+      },
+      "FinanceAccountEntryPageDto": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/FinanceAccountDto"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/FinanceAccountVerificationDto"
+          },
+          "items": {
+            "description": "Yozuvlar: yaratilgan vaqt kamayishi, keyin ID bo‘yicha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceAccountEntryDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 4,
+            "description": "Filtrlangan yozuvlar soni"
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "account",
+          "verification",
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "ElchiAgeBucketDto": {
+        "type": "object",
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "D0_2",
+              "D3_7",
+              "D8_PLUS"
+            ],
+            "example": "D3_7"
+          },
+          "minDays": {
+            "type": "number",
+            "example": 3,
+            "description": "Eng kam yosh, kun (kiradi)"
+          },
+          "maxDays": {
+            "type": "number",
+            "nullable": true,
+            "example": 7,
+            "description": "Eng ko‘p yosh, kun (kiradi); oxirgi guruhda null"
+          },
+          "late": {
+            "type": "boolean",
+            "example": true,
+            "description": "Kechikkan guruh (yetkazilganiga 2 kundan oshgan) — `late` ga kiradi"
+          },
+          "count": {
+            "type": "number",
+            "example": 3,
+            "description": "Posilkalar soni"
+          },
+          "amount": {
+            "type": "number",
+            "example": 653000,
+            "description": "Qoldiq (kutilgan − o‘tkazilgan), so‘m"
+          }
+        },
+        "required": [
+          "bucket",
+          "minDays",
+          "maxDays",
+          "late",
+          "count",
+          "amount"
+        ]
+      },
+      "ElchiMoneyCountDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "example": 1,
+            "description": "Posilkalar (buyurtmalar) soni"
+          },
+          "amount": {
+            "type": "number",
+            "example": 251000,
+            "description": "Summa, so‘m"
+          }
+        },
+        "required": [
+          "count",
+          "amount"
+        ]
+      },
+      "ElchiAwaitingDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "example": 5,
+            "description": "Puli to‘liq kelmagan posilkalar"
+          },
+          "amount": {
+            "type": "number",
+            "example": 1155000,
+            "description": "Σ qoldiq (kutilgan − o‘tkazilgan), hamma yoshdagi posilkalar, so‘m"
+          },
+          "buckets": {
+            "description": "Yosh guruhlari — doim 3 ta: D0_2, D3_7, D8_PLUS [taklif]",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiAgeBucketDto"
+            }
+          },
+          "late": {
+            "description": "Kechikkanlar = D3_7 + D8_PLUS — `GET …/reconciliation/late` bilan aynan bir xil",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LateSummaryDto"
+              }
+            ]
+          },
+          "notYetDue": {
+            "description": "Bugun yakunlangan, Elchi hali xabar bermagan posilkalar: sverka kuni ertaga, sverkada hali yo‘q (D0_2 ga kiradi)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiMoneyCountDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "count",
+          "amount",
+          "buckets",
+          "late",
+          "notYetDue"
+        ]
+      },
+      "ElchiStuckDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "example": 1,
+            "description": "Posilkalar (buyurtmalar) soni"
+          },
+          "expected": {
+            "type": "number",
+            "example": 251000,
+            "description": "Σ kutilgan o‘tkazma (tizim hisobi), so‘m"
+          },
+          "paid": {
+            "type": "number",
+            "example": 200000,
+            "description": "Σ Elchi o‘tkazgani, so‘m"
+          }
+        },
+        "required": [
+          "count",
+          "expected",
+          "paid"
+        ]
+      },
+      "ElchiLedgerBridgeDto": {
+        "type": "object",
+        "properties": {
+          "codHold": {
+            "type": "number",
+            "example": 1768000,
+            "description": "Mijoz puli HOLD da: −COD_CLEARING.hold, so‘m"
+          },
+          "hiddenDeliveryHold": {
+            "type": "number",
+            "example": 11000,
+            "description": "ELCHI hisobidagi HIDDEN_DELIVERY HOLD yozuvlari, so‘m"
+          },
+          "expected": {
+            "type": "number",
+            "example": 1757000,
+            "description": "Ledger bo‘yicha Elchi’dan kutilgan: codHold − hiddenDeliveryHold, so‘m"
+          },
+          "orders": {
+            "type": "number",
+            "example": 7,
+            "description": "Nomzod buyurtmalar (yetkazilgan, puli ochilmagan, qaytarilmagan)"
+          },
+          "outstanding": {
+            "type": "number",
+            "example": 1155000,
+            "description": "Elchi’dan kutilayotgan qoldiq = `awaiting.amount`, so‘m"
+          },
+          "partialPaid": {
+            "description": "Ochiq qisman/kutilmoqda qatorlarida allaqachon kelgan pul (puli hali HOLD da)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiMoneyCountDto"
+              }
+            ]
+          },
+          "mismatch": {
+            "description": "Ochiq farq (MISMATCH) — puli HOLD da qoladi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiStuckDto"
+              }
+            ]
+          },
+          "resolved": {
+            "description": "Hal qilingan farq — hal qilish pul ko‘chirmaydi, HOLD da qoladi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiStuckDto"
+              }
+            ]
+          },
+          "other": {
+            "description": "Boshqa holatlar — doim 0 bo‘lishi kerak (diagnostika)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiMoneyCountDto"
+              }
+            ]
+          },
+          "unexplained": {
+            "type": "number",
+            "example": 0,
+            "description": "expected − (outstanding + partialPaid.amount + mismatch.expected + resolved.expected + other.amount), so‘m — 0 bo‘lishi SHART; 0 emas — kesh siljishi yoki sverka anomaliyasi"
+          }
+        },
+        "required": [
+          "codHold",
+          "hiddenDeliveryHold",
+          "expected",
+          "orders",
+          "outstanding",
+          "partialPaid",
+          "mismatch",
+          "resolved",
+          "other",
+          "unexplained"
+        ]
+      },
+      "ElchiBalanceLineDto": {
+        "type": "object",
+        "properties": {
+          "lineKind": {
+            "type": "string",
+            "enum": [
+              "WHOLESALER_BASE",
+              "AFFILIATE_FEE",
+              "AFFILIATE_MARKUP",
+              "CALL_CENTER_FEE",
+              "PLATFORM_SERVICE",
+              "PLATFORM_MARKUP",
+              "HIDDEN_DELIVERY",
+              "REFUSAL_FEE",
+              "COD_RECEIVABLE",
+              "ELCHI_KEPT",
+              "WITHDRAWAL",
+              "WITHDRAWAL_TAX",
+              "WITHDRAWAL_NET",
+              "WHOLESALER_PAYOUT"
+            ],
+            "example": "HIDDEN_DELIVERY",
+            "description": "HIDDEN_DELIVERY, REFUSAL_FEE yoki ELCHI_KEPT"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "HOLD",
+              "AVAILABLE",
+              "REVERSED"
+            ],
+            "example": "HOLD"
+          },
+          "orders": {
+            "type": "number",
+            "example": 1,
+            "description": "Buyurtmalar (turli jurnallar) soni"
+          },
+          "amount": {
+            "type": "number",
+            "example": 11000,
+            "description": "Σ summa, so‘m"
+          }
+        },
+        "required": [
+          "lineKind",
+          "state",
+          "orders",
+          "amount"
+        ]
+      },
+      "ElchiBalanceDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "nullable": true,
+            "example": "5",
+            "description": "ELCHI hisobi ID si; hisob hali yaratilmagan bo‘lsa null"
+          },
+          "hold": {
+            "type": "number",
+            "example": 31000,
+            "description": "HOLD qoldig‘i (kesh), so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": 0,
+            "description": "AVAILABLE qoldig‘i (kesh), so‘m"
+          },
+          "reversed": {
+            "type": "number",
+            "example": 0,
+            "description": "Qaytarish bilan bekor qilingan asl yozuvlar, asl ishorasi bilan, so‘m; `balance` ga kirmaydi"
+          },
+          "balance": {
+            "type": "number",
+            "example": 31000,
+            "description": "Balans = hold + available, so‘m"
+          },
+          "lines": {
+            "description": "Qator turi va holati bo‘yicha (ko‘zgu yozuvlari kirmaydi)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiBalanceLineDto"
+            }
+          },
+          "ok": {
+            "type": "boolean",
+            "example": true,
+            "description": "Σ HOLD qatorlar = hold, Σ AVAILABLE qatorlar = available, Σ REVERSED (ko‘zgu bilan) = 0"
+          }
+        },
+        "required": [
+          "accountId",
+          "hold",
+          "available",
+          "reversed",
+          "balance",
+          "lines",
+          "ok"
+        ]
+      },
+      "ElchiTransfersDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-19",
+            "description": "Toshkent kuni (kiradi)"
+          },
+          "to": {
+            "type": "string",
+            "example": "2027-01-17",
+            "description": "Toshkent kuni (kiradi)"
+          },
+          "days": {
+            "description": "Sverka kunlari (`GET …/reconciliation/days` bilan bir xil), eng yangisi birinchi",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemittanceDayDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "days"
+        ]
+      },
+      "ElchiAccountDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-17T06:00:00.000Z"
+          },
+          "today": {
+            "type": "string",
+            "example": "2027-01-17",
+            "description": "Toshkent bugungi kuni"
+          },
+          "awaiting": {
+            "description": "Elchi’dan kutilayotgan pul (asosiy ko‘rsatkich, sverka bilan bir xil)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiAwaitingDto"
+              }
+            ]
+          },
+          "ledger": {
+            "$ref": "#/components/schemas/ElchiLedgerBridgeDto"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/ElchiBalanceDto"
+          },
+          "transfers": {
+            "$ref": "#/components/schemas/ElchiTransfersDto"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "today",
+          "awaiting",
+          "ledger",
+          "balance",
+          "transfers"
+        ]
+      },
+      "ElchiParcelDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "501"
+          },
+          "orderNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "L-1183"
+          },
+          "shipmentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "55102"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Simsiz quloqchin +1",
+            "description": "Posilka tavsifi: birinchi tovar, ko‘p qatorlida « +N»; fakt yo‘q bo‘lsa null"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "enum": [
+              "CENTER",
+              "DOOR"
+            ],
+            "nullable": true,
+            "example": "CENTER",
+            "description": "Yetkazish: markazgacha yoki eshikkacha; noma’lum — null"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_REPORTED",
+              "PENDING",
+              "PARTIAL"
+            ],
+            "example": "NOT_REPORTED"
+          },
+          "remittanceItemId": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Sverkadagi o‘tkazma qatori ID si; Elchi hali xabar bermagan bo‘lsa null"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-12T10:00:00.000Z",
+            "description": "Yetkazilgan vaqt (tizimga yozilgan)"
+          },
+          "finishedOn": {
+            "type": "string",
+            "example": "2027-01-12",
+            "description": "Yetkazilgan Toshkent kuni"
+          },
+          "ageDays": {
+            "type": "number",
+            "example": 5,
+            "description": "Yosh: bugun − yetkazilgan kun (Toshkent kalendar kuni, ≥ 0)"
+          },
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "D0_2",
+              "D3_7",
+              "D8_PLUS"
+            ],
+            "example": "D3_7"
+          },
+          "sverkaDay": {
+            "type": "string",
+            "example": "2027-01-13",
+            "description": "Sverkadagi kun (havola uchun): o‘tkazma qatori bor — uning oxirgi kuni, yo‘q — yetkazilgan kun + 1"
+          },
+          "lateDays": {
+            "type": "number",
+            "nullable": true,
+            "example": 5,
+            "description": "Kechikkan bo‘lsa — sverkadagi `lateDays` (≥ 3); aks holda null"
+          },
+          "expectedAmount": {
+            "type": "number",
+            "example": 251000,
+            "description": "Kutilgan o‘tkazma, so‘m"
+          },
+          "paidAmount": {
+            "type": "number",
+            "example": 0,
+            "description": "Elchi o‘tkazgani, so‘m; xabar bermagan bo‘lsa 0"
+          },
+          "remaining": {
+            "type": "number",
+            "example": 251000,
+            "description": "Qoldiq (kutilgan − o‘tkazilgan), so‘m; doim > 0"
+          },
+          "systemCollected": {
+            "type": "number",
+            "nullable": true,
+            "example": 291000,
+            "description": "Tizim: yig‘ilishi kerak (COD); fakt yo‘q — null"
+          },
+          "systemElchiFee": {
+            "type": "number",
+            "nullable": true,
+            "example": 40000,
+            "description": "Tizim: Elchi haqi (buyurtmaga muhrlangan tarif); fakt yo‘q — null"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "shipmentId",
+          "productName",
+          "deliveryMode",
+          "state",
+          "remittanceItemId",
+          "finishedAt",
+          "finishedOn",
+          "ageDays",
+          "bucket",
+          "sverkaDay",
+          "lateDays",
+          "expectedAmount",
+          "paidAmount",
+          "remaining",
+          "systemCollected",
+          "systemElchiFee"
+        ]
+      },
+      "ElchiParcelPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiParcelDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 3
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "ElchiTariffGapSummaryDto": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "number",
+            "example": 2,
+            "description": "Farqi bor buyurtmalar (filtrlarsiz)"
+          },
+          "gapAmount": {
+            "type": "number",
+            "example": 2000,
+            "description": "Σ gap, so‘m"
+          },
+          "matched": {
+            "description": "O‘tkazma kelgan (haqiqiy farq)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiMoneyCountDto"
+              }
+            ]
+          },
+          "open": {
+            "description": "O‘tkazma hali kelmagan (taxminiy farq)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiMoneyCountDto"
+              }
+            ]
+          },
+          "unknownCount": {
+            "type": "number",
+            "example": 0,
+            "description": "Farqni hisoblab bo‘lmaydi (fakt yoki tarif yo‘q, gap null)"
+          },
+          "projectionMismatchCount": {
+            "type": "number",
+            "example": 0,
+            "description": "MATCHED, lekin haqiqiy farq taxminiydan boshqa: «kelgan ≥ kutilgan» qoidasi kamomadni yashirishi mumkin"
+          }
+        },
+        "required": [
+          "orders",
+          "gapAmount",
+          "matched",
+          "open",
+          "unknownCount",
+          "projectionMismatchCount"
+        ]
+      },
+      "ElchiTariffGapDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "502"
+          },
+          "orderNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "L-1184"
+          },
+          "shipmentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "55103"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Simsiz quloqchin",
+            "description": "Posilka tavsifi; fakt yo‘q bo‘lsa null"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "MATCHED",
+              "OPEN"
+            ],
+            "example": "OPEN"
+          },
+          "returned": {
+            "type": "boolean",
+            "example": false,
+            "description": "Qaytarilgan (puli kelgani uchun ro‘yxatda qoladi)"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-12T10:00:00.000Z",
+            "description": "Yetkazilgan vaqt"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "example": null,
+            "description": "O‘tkazma kelgan vaqt (birinchi mos qator); OPEN da null"
+          },
+          "gross": {
+            "type": "number",
+            "example": 262000,
+            "description": "Sotuv summasi (gross), so‘m"
+          },
+          "ledgerHidden": {
+            "type": "number",
+            "example": 11000,
+            "description": "Ledger: yetkazildi jurnalidagi Σ HIDDEN_DELIVERY, so‘m"
+          },
+          "codAmount": {
+            "type": "number",
+            "nullable": true,
+            "example": 292000,
+            "description": "Mijozdan olinadigan COD, so‘m; fakt yo‘q — null"
+          },
+          "elchiTariff": {
+            "type": "number",
+            "nullable": true,
+            "example": 40000,
+            "description": "Elchi tarifi (buyurtmaga muhrlangan), so‘m; noma’lum — null"
+          },
+          "visibleDelivery": {
+            "type": "number",
+            "nullable": true,
+            "example": 30000,
+            "description": "Mijozga ko‘rinadigan yetkazish = COD − gross, so‘m"
+          },
+          "elchiKeptFromGoods": {
+            "type": "number",
+            "nullable": true,
+            "example": 10000,
+            "description": "Elchi tovar pulidan ushlaydi = tarif − ko‘rinadigan yetkazish, so‘m"
+          },
+          "projectedGap": {
+            "type": "number",
+            "nullable": true,
+            "example": 1000,
+            "description": "Taxminiy farq = ledgerHidden − elchiKeptFromGoods, so‘m"
+          },
+          "actualGap": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "description": "Haqiqiy farq = mos (MATCHED) o‘tkazma qatoridagi diff (kelgan − kutilgan), so‘m; o‘tkazma kelmagan — null"
+          },
+          "gap": {
+            "type": "number",
+            "nullable": true,
+            "example": 1000,
+            "description": "Farq: MATCHED da actualGap, aks holda projectedGap; > 0 — hech qaysi hisobga yozilmagan naqd. Ortiqcha summa hech qaysi hisobga yozilmaydi — faqat ko‘rsatiladi; qayerga yozish ega qarori"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "shipmentId",
+          "productName",
+          "state",
+          "returned",
+          "finishedAt",
+          "receivedAt",
+          "gross",
+          "ledgerHidden",
+          "codAmount",
+          "elchiTariff",
+          "visibleDelivery",
+          "elchiKeptFromGoods",
+          "projectedGap",
+          "actualGap",
+          "gap"
+        ]
+      },
+      "ElchiTariffGapPageDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-19",
+            "description": "Toshkent kuni (kiradi)"
+          },
+          "to": {
+            "type": "string",
+            "example": "2027-01-17",
+            "description": "Toshkent kuni (kiradi)"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ElchiTariffGapSummaryDto"
+          },
+          "items": {
+            "description": "Yetkazilgan vaqt kamayishi bo‘yicha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiTariffGapDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 2,
+            "description": "Filtrlangan qatorlar soni"
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "summary",
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
         ]
       },
       "WholesalerProfileDto": {
