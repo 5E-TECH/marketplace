@@ -131,7 +131,9 @@ describeWithPostgres('BE-55 admin sahifalar ro‘yxati (PostgreSQL)', () => {
     const both = await f.mkStream('bth001');
     const blocked = await f.mkStream('blk001', '43');
     await f.stop(byAdmin.id, 'Aldovli reklama');
-    await f.fraudStop(byFraud.id, 'Tasdiqlar soxta');
+    await f.fraudStop(byFraud.id, 'Birinchi qaror');
+    await f.resume(byFraud.id, true);
+    await f.fraudStop(byFraud.id, 'Tasdiqlar soxta'); // oxirgi qaror ko‘rinadi
     await f.fraudStop(both.id, 'Birinchi qaror');
     await f.stop(both.id, 'Admin tekshiruvi');
     await f

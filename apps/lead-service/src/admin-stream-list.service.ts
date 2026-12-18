@@ -128,12 +128,12 @@ export class AdminStreamListService {
   ): Promise<Map<string, FraudStop>> {
     if (!streamIds.length) return new Map();
     const rows = (await m.query(
-      `SELECT DISTINCT ON (target_id) target_id AS "streamId", incident_id::text AS "incidentId",
-              actor_id::text AS "by", reason
-         FROM lead.fraud_action
-        WHERE target_type = 'STREAM' AND target_id = ANY($1::text[]) AND action = $2
-          AND incident_id IS NOT NULL
-        ORDER BY target_id, id DESC`,
+      `SELECT DISTINCT ON (a.target_id) a.target_id AS "streamId", a.incident_id::text AS "incidentId",
+              a.actor_id::text AS "by", a.reason
+         FROM lead.fraud_action a
+        WHERE a.target_type = 'STREAM' AND a.target_id = ANY($1::text[]) AND a.action = $2
+          AND a.incident_id IS NOT NULL
+        ORDER BY a.target_id, a.id DESC`,
       [streamIds.map(String), FraudActionType.STOP_STREAM],
     )) as Array<FraudStop & { streamId: string }>;
     return new Map(
