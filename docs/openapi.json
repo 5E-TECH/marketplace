@@ -27199,7 +27199,7 @@
           },
           "platformShare": {
             "type": "number",
-            "description": "Platforma ulushi yig‘indisi (yetkazilgan, rad to‘lovi, qaytarish), so‘m"
+            "description": "Platforma ulushi yig‘indisi (yetkazilgan, rad to‘lovi, qaytarish, Elchi o‘tkazmasidagi yetkazish yaxlitlash qoldig‘i), so‘m"
           },
           "reconciliationDiff": {
             "type": "number",
@@ -38929,6 +38929,7 @@
               "REFUSAL_FEE",
               "COD_RECEIVABLE",
               "ELCHI_KEPT",
+              "DELIVERY_ROUNDING",
               "WITHDRAWAL",
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
@@ -39330,6 +39331,7 @@
               "REFUSAL_FEE",
               "COD_RECEIVABLE",
               "ELCHI_KEPT",
+              "DELIVERY_ROUNDING",
               "WITHDRAWAL",
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
