@@ -13,6 +13,7 @@ import {
 } from './entities/notification-delivery.entity';
 import { Notification } from './entities/notification.entity';
 import { NotificationRecipient } from './notification.events';
+import { SMS_QUIET_TYPES, smsQuietUntil } from './sms-quiet-hours';
 
 const EVENT_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 
@@ -41,6 +42,8 @@ export const EVENT_CONSUMERS = {
   WITHDRAWAL_CONFLICT: 'notification.withdrawal-conflict',
   SETTLEMENT_PAID: 'notification.settlement-paid',
   VERIFICATION_CODE: 'notification.verification-code',
+  // BE-87: ommaviy xabar — har sotuvchiga `broadcast:<xabar id>:<sotuvchi id>` bo‘yicha bir marta
+  BROADCAST: 'notification.broadcast',
 } as const;
 
 interface CreateNotificationInput {
@@ -59,6 +62,8 @@ export class NotificationService {
   private readonly maxAttempts = 5;
   /** Kechikkan xabar (masalan bir haftalik "yangi buyurtma") chalkashtiradi. */
   private readonly maxDeliveryAgeMs = 24 * 60 * 60 * 1000;
+  /** Joriy vaqt — BE-87 SMS tinch oynasi uchun (testda almashtiriladi). */
+  clock: () => Date = () => new Date();
 
   constructor(
     @InjectRepository(Notification)
@@ -393,6 +398,21 @@ export class NotificationService {
     delivery: NotificationDelivery,
     notification: Notification,
   ): Promise<void> {
+    // BE-87 (8-bo‘lim): ommaviy SMS 18:00–09:00 (Toshkent) da ketmaydi — 09:00 ga suriladi, urinish sanalmaydi.
+    // Birinchi urinishda ham, qayta urinishda ham (kunduzgi xato SMS kechasi qayta ketmasin).
+    if (
+      delivery.channel === NotificationChannel.SMS &&
+      SMS_QUIET_TYPES.has(notification.type)
+    ) {
+      const until = smsQuietUntil(this.clock());
+      if (until) {
+        await this.deliveries.update(delivery.id, {
+          status: DeliveryStatus.PENDING,
+          nextRetryAt: until,
+        });
+        return;
+      }
+    }
     const adapter = this.adapters.find(
       (item) => item.channel === delivery.channel,
     );
