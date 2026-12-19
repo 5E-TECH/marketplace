@@ -687,6 +687,8 @@ export class AuthController {
   @Patch('profile')
   @ApiOperation({
     summary: 'Joriy foydalanuvchi o‘z profili yoki parolini yangilashi',
+    description:
+      'BE-90 (OPR-10): `language` (uz | ru) — operator keyingi lid kartasida shu tildagi offer skriptini oladi',
   })
   @ApiOkResponse({
     description: 'Yangilangan profil (parol xeshi qaytmaydi)',

@@ -36,7 +36,9 @@ import {
   Roles,
   RmqClient,
   sendRpc,
+  UpdateUserLanguageDto,
   UpdateUserRoleDto,
+  UserLanguage,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 
@@ -77,6 +79,7 @@ export class AdminUsersController {
             isBlocked: false,
             authVersion: 1,
             totpEnabledAt: null,
+            language: 'uz',
             team: {
               id: '3',
               supervisorId: '15',
@@ -150,6 +153,47 @@ export class AdminUsersController {
       this.identity,
       { cmd: 'identity.user.role.update' },
       { actorId: admin.sub, userId: id, dto, ip },
+    );
+  }
+
+  /**
+   * BE-90 (OPR-10): operator profil tilini admin ham almashtiradi (operator o‘zi — `PATCH /auth/profile`). Keyingi lid
+   * kartasidagi offer skripti shu tilda. Audit: `user.language.update` (eski va yangi til).
+   */
+  @Patch('admin/users/:id/language')
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Foydalanuvchi profil tilini almashtirish (uz | ru)',
+  })
+  @ApiOkResponse({
+    description: 'Yangilangan foydalanuvchi (qisqa ko‘rinish) va tili',
+    schema: {
+      example: {
+        id: '42',
+        name: 'Dilnoza',
+        phone: '+998901112233',
+        email: null,
+        role: 'OPERATOR_LEAD',
+        isActive: true,
+        isBlocked: false,
+        createdAt: '2026-11-20T08:00:00.000Z',
+        updatedAt: '2026-12-19T09:00:00.000Z',
+        language: UserLanguage.RU,
+      },
+    },
+  })
+  @ApiForbiddenResponse({ type: AuthErrorResponseDto })
+  updateLanguage(
+    @CurrentUser() admin: JwtUser,
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Body() dto: UpdateUserLanguageDto,
+    @Ip() ip: string,
+  ) {
+    return sendRpc(
+      this.identity,
+      { cmd: 'identity.user.language.update' },
+      { actorId: admin.sub, userId: id, language: dto.language, ip },
     );
   }
 

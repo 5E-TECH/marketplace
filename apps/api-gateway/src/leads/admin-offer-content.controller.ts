@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Inject, Param, Put } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
@@ -41,9 +42,15 @@ export class AdminOfferContentController {
   @ApiOperation({
     summary: 'Offer matnlarini saqlash',
     description:
-      'Suhbat skripti operator lid kartasida, afzalliklar va «qutida» sotuvchi sahifasida ko‘rinadi. Bo‘sh qatorlar tashlanadi.',
+      'Suhbat skripti operator lid kartasida, afzalliklar va «qutida» sotuvchi sahifasida ko‘rinadi. Bo‘sh qatorlar tashlanadi. ' +
+      'BE-90 (OPR-10): `callScript` — o‘zbekcha, `callScriptRu` — ruscha (berilmasa o‘zgarmaydi); operator profil tilidagi ' +
+      'skriptni oladi, rus skripti bo‘sh bo‘lsa — o‘zbekcha.',
   })
   @ApiOkResponse({ type: OfferContentDto })
+  @ApiBadRequestResponse({
+    description:
+      '`OFFER_SCRIPTS_REQUIRED=on` va offer faol (sotuvchilarga ochiq) — o‘zbek yoki rus skripti bo‘sh (OPR-10)',
+  })
   update(
     @CurrentUser('sub') actorId: string,
     @Param('productId', ParseLeadIdPipe) productId: string,
