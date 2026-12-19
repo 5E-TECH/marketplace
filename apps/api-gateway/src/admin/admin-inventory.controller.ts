@@ -48,6 +48,8 @@ import {
   AdminStockMovementsQueryDto,
   AdminStockPageDto,
   AdminStockQueryDto,
+  AdminStaleLotPageDto,
+  AdminStaleLotsQueryDto,
   AuthErrorResponseDto,
   CurrentUser,
   DeclareInboundDto,
@@ -70,6 +72,9 @@ import {
   RmqClient,
   sendRpc,
   SignedLinkDto,
+  STALE_LOT_DAYS,
+  STALE_LOTS_RPC,
+  StaleLotsNotifyResultDto,
 } from '@app/common';
 
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
@@ -88,6 +93,7 @@ import {
   withLotNames,
   withReturnRequestNames,
   withShipmentNames,
+  withStaleLotNames,
 } from './inbound-names';
 
 /** inventory `stockResult`: amal, HQ qoldiq qatori va undan keyingi qoldiq (takror kalit — o‘sha javob). */
@@ -390,6 +396,64 @@ export class AdminInventoryController {
         page.items,
       ),
     };
+  }
+
+  /** BE-98 (OMB-8): 90 kundan beri sotilmagan partiyalar — hamma optovik, filtr va sahifa bilan. */
+  @Get('stale-lots')
+  @ApiOperation({
+    summary: `${STALE_LOT_DAYS} kundan beri sotilmagan tovar (OMB-8)`,
+    description:
+      `Optovik kabinetidagi \`GET /wholesaler/stock/stale-lots\` bilan bir hisob, hamma optovik: sotuvdagi qoldiqli partiya, sotuvsiz kunlar ≥ ${STALE_LOT_DAYS} (bugun − max(qabul kuni, SKU ning oxirgi sotuvi), Toshkent kuni) [taklif]. ` +
+      'Eng uzoq sotilmagani tepada, sahifalab (`page`, `limit` ≤ 100). `wholesalerId`, `productId` — ixtiyoriy filtr. `returnRequest` — optovikning ochiq qaytarib olish so‘rovi (`GET …/lot-return-requests` da), `notifiedAt` — partiya kirgan oxirgi haftalik xabar. `wholesalerName` — katalogdan (javob bermasa null).',
+  })
+  @ApiOkResponse({ type: AdminStaleLotPageDto })
+  @ApiBadRequestResponse({
+    description: '`wholesalerId`, `productId`, `page` yoki `limit` noto‘g‘ri',
+  })
+  async staleLots(
+    @Query() query: AdminStaleLotsQueryDto,
+  ): Promise<AdminStaleLotPageDto> {
+    const page = await sendRpc<AdminStaleLotPageDto>(
+      this.inventory,
+      { cmd: STALE_LOTS_RPC.ADMIN_LIST },
+      {
+        wholesalerId: query.wholesalerId ?? null,
+        productId: query.productId ?? null,
+        page: query.page,
+        limit: query.limit,
+      },
+    );
+    return {
+      ...page,
+      items: await withStaleLotNames(this.catalog, page.items),
+    };
+  }
+
+  /** BE-98 (OMB-8): haftalik xabarni hozir ishga tushirish — cron (dushanba 09:00) bilan bir xil ish. */
+  @Post('stale-lots/notify')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Sotilmagan tovar haftalik xabarini hozir yuborish',
+    description:
+      'Har dushanba 09:00 (Toshkent) avtomatik ishlaydigan ish [taklif]: har optovikka shu haftaning sotilmayotgan partiyalari ro‘yxati (kabinet xabari `lot_stale_weekly`; ochiq qaytarib olish so‘rovi bor partiya kirmaydi). ' +
+      'Optovikka haftasiga bitta xabar: shu hafta xabar olgan optovik qayta olmaydi — takroriy chaqiriq `wholesalers: 0`. Boshqa nusxa (cron) ishlayotgan bo‘lsa — `ran: false`. Admin va superadmin (omborchi — 403). Audit `inventory.stale-lots.notify`.',
+  })
+  @ApiOkResponse({ type: StaleLotsNotifyResultDto })
+  @ApiForbiddenResponse({ description: 'Omborchi va boshqa rollar' })
+  async notifyStaleLots(
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<StaleLotsNotifyResultDto> {
+    const result = await sendRpc<StaleLotsNotifyResultDto>(
+      this.inventory,
+      { cmd: STALE_LOTS_RPC.NOTIFY },
+      {},
+    );
+    this.audit(user.sub, 'inventory.stale-lots.notify', result.weekStart, ip, {
+      ...result,
+    });
+    return result;
   }
 
   /**
