@@ -25,4 +25,22 @@ export class AffiliateApiKey extends BaseEntity {
 
   @Column({ name: 'last_used_at', type: 'timestamptz', nullable: true })
   lastUsedAt: Date | null;
+
+  /** Sotuvchi bergan nom, masalan «Asosiy landing» (FE-28 §6). */
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  name: string | null;
+
+  /** Kalitning oxirgi 4 belgisi — ro‘yxatda «••••hJ2s» (FE-28 §6); eski kalitlarda bo‘sh. */
+  @Column({ name: 'key_last4', type: 'varchar', length: 4, nullable: true })
+  keyLast4: string | null;
+
+  /** 429 sanog‘i shu Toshkent kuni uchun (FE-28 §6). */
+  @Column({ name: 'throttled_day', type: 'date', nullable: true })
+  throttledDay: string | null;
+
+  @Column({ name: 'throttled_count', type: 'int', default: 0 })
+  throttledCount: number;
+
+  @Column({ name: 'last_throttled_at', type: 'timestamptz', nullable: true })
+  lastThrottledAt: Date | null;
 }

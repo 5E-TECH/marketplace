@@ -79,6 +79,7 @@ import { StreamService } from './stream.service';
 import { CreateOfferContent1794873600000 } from './migrations/1794873600000-create-offer-content';
 import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-review';
 import { CreateLeadTables1794787200000 } from './migrations/1794787200000-create-lead-tables';
+import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -144,6 +145,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         AdminStreamStop1799539200000,
         BlacklistRelease1800000006400, // BE-64
         OfferScriptRu1800000010090, // BE-90: offer_content.call_script_ru
+        PostbackTestDetail1800000010310, // BE-25 / FE-28
       ],
       synchronize: false,
       logging: false,
@@ -2238,7 +2240,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
       const calls: Array<{ url: string; headers: Record<string, string> }> = [];
       svc.sender = async (url, headers) => {
         calls.push({ url, headers });
-        return codes.shift() ?? 500;
+        return { status: codes.shift() ?? 500, body: null };
       };
       return { svc, calls };
     };
