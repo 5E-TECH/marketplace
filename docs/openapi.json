@@ -21172,13 +21172,13 @@
             "bearer": []
           }
         ],
-        "summary": "Upsell bonusi sozlamasi (BE-45)",
+        "summary": "Operator bonusi sozlamasi: upsell (BE-45) va sotuv (BE-51)",
         "tags": [
           "admin-operator-bonus"
         ]
       },
       "put": {
-        "description": "Yangi summa keyin yetkazilgan buyurtmalarga qo‘llanadi; avval yozilgan bonuslar o‘z summasi bilan qoladi. Izoh majburiy (BE-27, ADM-6). Audit: `operator-bonus.settings` (`entityType=OperatorBonusSetting`) — eski va yangi summa, izoh.",
+        "description": "`upsellBonus` va `saleBonus` dan kamida bittasi; yuborilmagani o‘zgarmaydi. Yangi summa keyin yetkazilgan buyurtmalarga qo‘llanadi; avval yozilgan bonuslar o‘z summasi bilan qoladi. Izoh majburiy (BE-27, ADM-6). Audit: `operator-bonus.settings` (`entityType=OperatorBonusSetting`) — yuborilgan har summa uchun bitta yozuv: `field` (`upsellBonus` yoki `saleBonus`), eski va yangi summa, izoh.",
         "operationId": "AdminOperatorBonusController_update",
         "parameters": [],
         "requestBody": {
@@ -21203,7 +21203,7 @@
             }
           },
           "400": {
-            "description": "Summa noto‘g‘ri yoki izoh yo‘q"
+            "description": "Summa noto‘g‘ri, ikkala summa ham yo‘q yoki izoh yo‘q"
           }
         },
         "security": [
@@ -21211,7 +21211,7 @@
             "bearer": []
           }
         ],
-        "summary": "Upsell bonusi summasini o‘zgartirish (BE-45)",
+        "summary": "Upsell (BE-45) va sotuv (BE-51) bonusi summasini o‘zgartirish",
         "tags": [
           "admin-operator-bonus"
         ]
@@ -26877,6 +26877,100 @@
         "summary": "Sifatim: yaroqli %, tasdiq %, ogohlantirishlar va oxirgi choralar",
         "tags": [
           "affiliate"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/operator-bonuses": {
+      "get": {
+        "description": "Shu oyda (Toshkent vaqti) bonusi yozilgan yoki bekor qilingan har operator: sotuv soni va sotuv bonusi (14-qoida, tasdiqlagan operatorga), upsell bonusi (BE-45), bekor qilinganlar (qaytarish yoki firibgarlik qarori) va jami. Bonus mijoz buyurtmani birinchi marta olgan oyda yoziladi; bekor qilish — bekor qilingan oyda ayiriladi, shuning uchun tugagan oy hisoboti keyin o‘zgarmaydi (`closed: true`). Manfiy jami — keyingi to‘lovdan ushlanadi.",
+        "operationId": "AdminOperatorBonusReportController_report",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy, `YYYY-MM` (Toshkent vaqti bo‘yicha 1-kun 00:00 dan keyingi oyning 1-kuni 00:00 gacha)",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorBonusReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`month` — YYYY-MM emas"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Oylik operator bonuslari hisoboti (BE-51)",
+        "tags": [
+          "admin-finance-operator-bonuses"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/operator-bonuses/csv": {
+      "get": {
+        "description": "Qatorlar JSON dagi `items` bilan bir xil, oxirida «Jami». Yuklab olish auditga yoziladi: `finance.operator-bonus.export` (`entityType=OperatorBonusReport`, `entityId` — oy); audit yozilmasa fayl berilmaydi.",
+        "operationId": "AdminOperatorBonusReportController_csv",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy, `YYYY-MM` (Toshkent vaqti bo‘yicha 1-kun 00:00 dan keyingi oyning 1-kuni 00:00 gacha)",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV fayl: `operator-bonus_<YYYY-MM>.csv`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`month` — YYYY-MM emas"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi (fayl berilmaydi)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Xuddi shu hisobot CSV da (UTF-8 BOM, «;») — ish haqi uchun",
+        "tags": [
+          "admin-finance-operator-bonuses"
         ]
       }
     }
@@ -48689,6 +48783,86 @@
           "operators"
         ]
       },
+      "OperatorBonusKind": {
+        "type": "string",
+        "enum": [
+          "SALE",
+          "UPSELL"
+        ]
+      },
+      "OperatorBonusCancelReason": {
+        "type": "string",
+        "enum": [
+          "RETURNED",
+          "FRAUD"
+        ],
+        "description": "`RETURNED` — mijoz olgan buyurtma qaytarildi; `FRAUD` — firibgarlik markazida admin qarori"
+      },
+      "OperatorBonusCancellationDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorBonusKind"
+              }
+            ]
+          },
+          "leadId": {
+            "type": "string",
+            "example": "4512"
+          },
+          "orderId": {
+            "type": "string",
+            "example": "90123",
+            "nullable": true
+          },
+          "amount": {
+            "type": "number",
+            "example": 5000
+          },
+          "confirmedAt": {
+            "type": "string",
+            "example": "2026-12-03T07:10:00.000Z",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "string",
+            "example": "2026-12-20T09:00:00.000Z"
+          },
+          "reason": {
+            "description": "`RETURNED` — mijoz olgan buyurtma qaytarildi; `FRAUD` — firibgarlik markazida admin qarori",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorBonusCancelReason"
+              }
+            ]
+          },
+          "rule": {
+            "type": "string",
+            "example": "FAKE_CONFIRM",
+            "nullable": true,
+            "description": "`FRAUD` da — hodisa qoidasi (masalan `FAKE_CONFIRM`), aks holda bo‘sh"
+          },
+          "decidedBy": {
+            "type": "string",
+            "example": "Nodira Karimova",
+            "nullable": true,
+            "description": "Qaror qilgan admin ismi (`FRAUD`); qaytarishda — bo‘sh (tizim)"
+          }
+        },
+        "required": [
+          "kind",
+          "leadId",
+          "orderId",
+          "amount",
+          "confirmedAt",
+          "cancelledAt",
+          "reason",
+          "rule",
+          "decidedBy"
+        ]
+      },
       "OperatorStatsDto": {
         "type": "object",
         "properties": {
@@ -48737,7 +48911,29 @@
           "upsellBonusCancelled": {
             "type": "number",
             "example": 0,
-            "description": "Shu davrda qaytarish sababli bekor qilingan bonuslar, so‘m (`upsellBonus` dan ayirilgan)"
+            "description": "Shu davrda bekor qilingan upsell bonuslari, so‘m (`upsellBonus` dan ayirilgan): qaytarish sababli yoki BE-51 dan firibgarlik qarori (REVOKE_BONUS) bilan"
+          },
+          "salesBonus": {
+            "type": "number",
+            "example": 15000,
+            "description": "BE-51 (14-qoida): sotuv bonusi, so‘m — shu davrda mijoz olgan, shu operator tasdiqlagan (`lead.confirmed_by`, lid avval boshqa operatorda bo‘lgan bo‘lsa ham) buyurtmalar uchun yozilganlar (bir buyurtmaga bitta, summa sozlamadan) minus shu davrda bekor qilinganlar (qaytarish yoki firibgarlik qarori). O‘tgan davr keyin o‘zgarmaydi; manfiy bo‘lishi mumkin. Oylik hisobot (`GET /admin/finance/operator-bonuses`) bilan bir xil hisob"
+          },
+          "salesBonusCount": {
+            "type": "number",
+            "example": 3,
+            "description": "Shu davrda sotuv bonusi yozilgan buyurtmalar soni minus bekor qilinganlari"
+          },
+          "salesBonusCancelled": {
+            "type": "number",
+            "example": 0,
+            "description": "Shu davrda bekor qilingan sotuv bonuslari, so‘m (`salesBonus` dan ayirilgan)"
+          },
+          "bonusCancellations": {
+            "description": "BE-51: shu davrda bekor qilingan bonuslar (ikkala tur, yangisi birinchi, ko‘pi bilan 100) — «Bonus qaytarib olindi» oynasi: buyurtma, tasdiq vaqti, sabab, kim qaror qildi, summa",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorBonusCancellationDto"
+            }
           }
         },
         "required": [
@@ -48749,7 +48945,11 @@
           "upsellRate",
           "upsellBonus",
           "upsellBonusCount",
-          "upsellBonusCancelled"
+          "upsellBonusCancelled",
+          "salesBonus",
+          "salesBonusCount",
+          "salesBonusCancelled",
+          "bonusCancellations"
         ]
       },
       "OperatorBonusSettingsDto": {
@@ -48758,6 +48958,11 @@
           "upsellBonus": {
             "type": "number",
             "example": 10000
+          },
+          "saleBonus": {
+            "type": "number",
+            "example": 5000,
+            "description": "BE-51: sotuv bonusi, so‘m (14-qoida); 0 — hisoblanmaydi"
           },
           "updatedBy": {
             "type": "string",
@@ -48772,6 +48977,7 @@
         },
         "required": [
           "upsellBonus",
+          "saleBonus",
           "updatedBy",
           "updatedAt"
         ]
@@ -48783,7 +48989,13 @@
             "type": "number",
             "example": 10000,
             "minimum": 0,
-            "description": "Har qo‘shilgan boshqa tovar uchun operatorga bonus, so‘m; 0 — bonus hisoblanmaydi. Mijoz tovarni olganda, shu paytdagi summa bilan yoziladi (keyin o‘zgartirilsa eski bonuslar o‘zgarmaydi). Ish haqi bilan to‘lanadi (TZ 2.5)"
+            "description": "Har qo‘shilgan boshqa tovar uchun operatorga bonus, so‘m; 0 — bonus hisoblanmaydi. Mijoz tovarni olganda, shu paytdagi summa bilan yoziladi (keyin o‘zgartirilsa eski bonuslar o‘zgarmaydi). Ish haqi bilan to‘lanadi (TZ 2.5). `saleBonus` yuborilmasa — majburiy"
+          },
+          "saleBonus": {
+            "type": "number",
+            "example": 5000,
+            "minimum": 0,
+            "description": "BE-51 (14-qoida): buyurtmani tasdiqlagan operatorga sotuv bonusi, so‘m; 0 — hisoblanmaydi [taklif: TZ summa bermaydi, sukut 0]. Mijoz buyurtmani birinchi marta olganda, shu paytdagi summa bilan yoziladi; rad etilgan buyurtmada yo‘q, yetkazilgandan keyin qaytarilsa — bekor"
           },
           "comment": {
             "type": "string",
@@ -48792,7 +49004,6 @@
           }
         },
         "required": [
-          "upsellBonus",
           "comment"
         ]
       },
@@ -51741,7 +51952,8 @@
               "BLOCK_AFFILIATE",
               "REVOKE_BONUS",
               "DISMISS"
-            ]
+            ],
+            "description": "BE-51: `REVOKE_BONUS` operator bonuslarini (sotuv va upsell) haqiqatan bekor qiladi: lid hodisasida — shu lidning bonuslari; operator hodisasida (FAKE_CONFIRM) — dalildagi davrda (`evidence.from`–`evidence.to`; qo‘lda ochilganda — hodisadan `fake_confirm_window_days` oldin — qarorgacha) tasdiqlangan buyurtmalari bonuslari. Hali yozilmagani (yetkazilmagan) keyin ham yozilmaydi. Bekor qilish qaror oyida ayiriladi; choralar tarixida (`evidence.bonuses`) va lid tarixida ko‘rinadi"
           },
           "reason": {
             "type": "string",
@@ -54390,6 +54602,156 @@
           "heldFees",
           "measures",
           "measuresTotal"
+        ]
+      },
+      "OperatorBonusReportRowDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "61",
+            "nullable": true
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Dilnoza Karimova",
+            "nullable": true,
+            "description": "Identity javob bermasa — `#ID`; jami qatorida bo‘sh"
+          },
+          "sales": {
+            "type": "number",
+            "example": 3,
+            "description": "Sotuv soni: shu oyda birinchi marta yetkazilgan (mijoz olgan) va shu operator tasdiqlagan buyurtmalar — yozilgan sotuv bonuslari soni"
+          },
+          "salesBonusEarned": {
+            "type": "number",
+            "example": 15000,
+            "description": "Shu oyda yozilgan sotuv bonuslari, so‘m (har biri yozilgan paytdagi sozlama summasi bilan)"
+          },
+          "upsells": {
+            "type": "number",
+            "example": 2,
+            "description": "Shu oyda yozilgan upsell bonuslari soni (qo‘shilgan tovarlar, BE-45)"
+          },
+          "upsellBonusEarned": {
+            "type": "number",
+            "example": 20000,
+            "description": "Shu oyda yozilgan upsell bonuslari, so‘m"
+          },
+          "cancelledCount": {
+            "type": "number",
+            "example": 1,
+            "description": "Shu oyda bekor qilingan bonuslar soni (ikkala tur): yetkazilgandan keyin qaytarilgan buyurtma yoki firibgarlik qarori. Bonus qaysi oyda yozilganidan qat’i nazar — bekor qilingan oyda ayiriladi"
+          },
+          "cancelled": {
+            "type": "number",
+            "example": 5000,
+            "description": "Shu oyda bekor qilinganlar, so‘m (`cancelledReturned + cancelledFraud`)"
+          },
+          "cancelledReturned": {
+            "type": "number",
+            "example": 5000,
+            "description": "Shundan qaytarish sababli, so‘m"
+          },
+          "cancelledFraud": {
+            "type": "number",
+            "example": 0,
+            "description": "Shundan firibgarlik qarori (REVOKE_BONUS) bilan, so‘m"
+          },
+          "salesBonus": {
+            "type": "number",
+            "example": 10000,
+            "description": "Sof sotuv bonusi, so‘m: shu oyda yozilgan minus shu oyda bekor qilingan sotuv bonuslari — operatorning `GET /operator/stats` (shu oy davri) `salesBonus` qiymati bilan bir xil. Manfiy bo‘lishi mumkin"
+          },
+          "upsellBonus": {
+            "type": "number",
+            "example": 20000,
+            "description": "Sof upsell bonusi, so‘m — `GET /operator/stats` `upsellBonus` bilan bir xil"
+          },
+          "total": {
+            "type": "number",
+            "example": 30000,
+            "description": "Ish haqiga qo‘shiladigan jami, so‘m: `salesBonus + upsellBonus` (manfiy — keyingi to‘lovdan ushlanadi)"
+          }
+        },
+        "required": [
+          "operatorId",
+          "operatorName",
+          "sales",
+          "salesBonusEarned",
+          "upsells",
+          "upsellBonusEarned",
+          "cancelledCount",
+          "cancelled",
+          "cancelledReturned",
+          "cancelledFraud",
+          "salesBonus",
+          "upsellBonus",
+          "total"
+        ]
+      },
+      "OperatorBonusReportDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "from": {
+            "type": "string",
+            "example": "2026-12-01",
+            "description": "Birinchi kun (Toshkent)"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-31",
+            "description": "Oxirgi kun (Toshkent)"
+          },
+          "closed": {
+            "type": "boolean",
+            "example": true,
+            "description": "Oy tugaganmi: `false` — joriy (yoki kelajak) oy, raqamlar hali o‘zgaradi. Tugagan oy keyin o‘zgarmaydi: qaytarish va firibgarlik qarori o‘z oyida ayiriladi"
+          },
+          "generatedAt": {
+            "type": "string",
+            "example": "2027-01-02T05:00:00.000Z"
+          },
+          "saleBonusSetting": {
+            "type": "number",
+            "example": 5000,
+            "description": "Hozirgi sotuv bonusi sozlamasi, so‘m (ma’lumot uchun)"
+          },
+          "upsellBonusSetting": {
+            "type": "number",
+            "example": 10000,
+            "description": "Hozirgi upsell bonusi sozlamasi, so‘m (ma’lumot uchun)"
+          },
+          "items": {
+            "description": "Shu oyda bonusi yozilgan yoki bekor qilingan operatorlar, ID bo‘yicha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorBonusReportRowDto"
+            }
+          },
+          "totals": {
+            "description": "Jami (operatorId va operatorName — bo‘sh)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorBonusReportRowDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "month",
+          "from",
+          "to",
+          "closed",
+          "generatedAt",
+          "saleBonusSetting",
+          "upsellBonusSetting",
+          "items",
+          "totals"
         ]
       }
     }
