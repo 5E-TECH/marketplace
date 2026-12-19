@@ -627,7 +627,7 @@ dateTo` filtrlari va pagination.
 catalogdagi joriy profil va tariflar bilan Elchi marketni idempotent qayta
 provision qiladi; natija auditga yoziladi, xatolar retry cron orqali tiklanadi.
 
-### 8.11 Broadcast / bildirishnoma ✅ C6.8
+### 8.11 Broadcast / bildirishnoma ✅ C6.8, BE-87
 **Shablonlar · ADMIN / SUPERADMIN.** Avtomatik xabarlar (ro‘yxatdan o‘tish,
 do‘kon tasdiqlandi/rad etildi, mahsulot yashirildi, buyurtma yaratildi/bekor
 qilindi/puli qaytarildi) matni. Standart matn kodda, tahrirlangani bazada;
@@ -639,19 +639,28 @@ tahrir **keyingi xabardan** ishlatiladi.
   `variables` dagi `{nomi}` o‘zgaruvchilari, boshqasi `400`; noma’lum key `404`.
 - **`POST /admin/notifications/templates/:key/reset`** — standart matnga qaytarish.
 
-**Ommaviy xabar · faqat SUPERADMIN** (ADMIN → `403`).
-Auditoriya `all | sellers | buyers` (`all` — xaridor, sotuvchi, operator;
-adminlar kirmaydi; faqat faol, bloklanmagan, o‘chirilmagan). In-app har doim,
-`channels: ["sms","email"]` ixtiyoriy (SMS pulli — sukut bo‘yicha yo‘q).
-- **`POST /admin/broadcast/preview`** — `{ audience, channels?, title, body }` →
-  `{ ..., recipientsCount, previewToken }`. Hech narsa yuborilmaydi.
+**Ommaviy xabar · faqat SUPERADMIN** (ADMIN → `403`). BE-87 (ADM-7) dan — faqat sotuvchilar (AFFILIATE)
+segmentiga; `audience` so‘rovda yo‘q (javobda yangi xabar uchun doim `sellers`). Batafsil —
+`docs/BE-87-OMMAVIY-XABAR.md`.
+- **Segment** `segment?: { activeDays?, categoryId?, quality?, registeredFrom?, registeredTo? }` — VA bilan; bo‘sh —
+  hamma faol, bloklanmagan, o‘chirilmagan sotuvchi. `activeDays` 1..90 — oxirgi N×24 soatda lidi bor; `categoryId` —
+  shu kategoriya (va ichki kategoriyalari) offeriga o‘chirilmagan sahifasi bor; `quality` `OK|LOW|NOT_RATED` — admin
+  «Sotuvchilar» dagi sifat (oxirgi 30 kun); `registeredFrom/To` — Toshkent kuni (kiradi).
+- **Offer** `offerId?` — sotuvchilarga ochiq offer (aks holda `400`); kabinet xabari `data`:
+  `{ broadcastId, offerId, offerName, action: "CREATE_STREAM" }` — FE «Sahifa yaratish» →
+  `POST /affiliate/streams { offerId }`. Offersiz — `{ broadcastId }`. Mijoz ma’lumoti yo‘q.
+- **Kanallar** — kabinet xabari doim; `channels: ["sms","email"]` ixtiyoriy (SMS pulli). SMS 18:00–09:00 (Toshkent)
+  da yuborilmaydi — ertasi 09:00 ga suriladi (kabinet xabari darhol). Telegram — BE-84 dan keyin.
+- **`POST /admin/broadcast/preview`** — `{ segment?, offerId?, channels?, title, body }` →
+  `{ segment, offer, channels, title, body, recipientsCount, previewToken, smsDeferredUntil, smsAvailable }`. Hech
+  narsa yuborilmaydi.
 - **`POST /admin/broadcast`** — preview bilan bir xil tana + `previewToken` →
-  `202 { id, status: "QUEUED", recipientsCount, ... }`. Xabar yoki qabul
-  qiluvchilar soni preview’dan keyin o‘zgargan bo‘lsa `409`. Bir xil token
-  ikkinchi marta yubormaydi (`idempotent: true`). Yuborish fonda, 50 tadan;
+  `202 { id, status: "QUEUED", segment, offer, recipientsCount, ... }`. Tokensiz/noto‘g‘ri shakl — `400`; xabar,
+  segment, offer yoki segmentdagi sotuvchilar soni preview’dan keyin o‘zgargan bo‘lsa `409`. Bir xil token
+  ikkinchi marta yubormaydi (`idempotent: true`); bir xabar bir sotuvchiga bir marta. Yuborish fonda, 50 tadan;
   uzilsa to‘xtagan joyidan davom etadi (5 ketma-ket xatodan keyin `FAILED`).
 - **`GET /admin/broadcasts` · ADMIN / SUPERADMIN** — tarix: `status`
-  (`QUEUED|SENDING|DONE|FAILED`), `recipientsCount`, `sentCount`, `lastError`.
+  (`QUEUED|SENDING|DONE|FAILED`), `segment`, `offer`, `recipientsCount`, `sentCount`, `lastError`.
 Shablon tahriri va yuborish auditga yoziladi.
 
 ### 8.12 Kontent / bannerlar ✅ C6.9

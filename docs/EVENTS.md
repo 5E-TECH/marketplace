@@ -139,6 +139,11 @@ faqat belgi (`NotificationService.claimEvent`, consumer `notification.verificati
   qiluvchilar `processOnce` (`notification.lot-blocked`; BE-58 — `notification.lot-blocked.wholesaler`). Qayta
   yuborilgan hodisaning `eventId` si yangi — optovik xabarini partiya bo‘yicha `dedupeKey` ushlaydi. Yangi
   `inventory.lot.expiry-warning` (BE-58) — istisno emas, outbox orqali.
+- BE-87 ommaviy xabar (ADM-7) — servislararo hodisa emas: admin `POST /admin/broadcast` → notification-service RPC,
+  qabul qiluvchilar notification-service ning o‘z bazasida (`broadcast_recipient`), segment catalog/lead/identity dan
+  RPC bilan olinadi. Outbox kerak emas; har sotuvchiga xabar baribir `processOnce` bilan — consumer
+  `notification.broadcast`, `eventId` = `broadcast:<xabar id>:<sotuvchi id>` (uzilgan bo‘lak qayta ishlansa ikkinchi
+  xabar yo‘q). Batafsil — `docs/BE-87-OMMAVIY-XABAR.md`.
 - Eski marketplace hodisalari (`payment.paid`, `shop.approved`, `order.created`, `return.status-changed`,
   `product.hidden`, `catalog.product.changed` va boshqalar) — lid-sotuvga tegishli emas, bu hujjatga kirmaydi.
 
