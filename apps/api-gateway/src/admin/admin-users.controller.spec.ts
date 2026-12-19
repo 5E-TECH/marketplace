@@ -1,7 +1,15 @@
 import { BadRequestException } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
 import { of } from 'rxjs';
-import { Role, ROLES_KEY } from '@app/common';
+import {
+  Role,
+  ROLES_KEY,
+  UpdateProfileDto,
+  UpdateUserLanguageDto,
+  UserLanguage,
+} from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { AdminUsersController } from './admin-users.controller';
 
@@ -14,7 +22,13 @@ function makeController(send: jest.Mock, leadSend = jest.fn(() => of({}))) {
 
 describe('AdminUsersController (C1.29)', () => {
   it('TC5: barcha admin route faqat ADMIN/SUPERADMIN (@Roles)', () => {
-    for (const m of ['list', 'get', 'block', 'unblock'] as const) {
+    for (const m of [
+      'list',
+      'get',
+      'block',
+      'unblock',
+      'updateLanguage', // BE-90
+    ] as const) {
       expect(
         Reflect.getMetadata(ROLES_KEY, AdminUsersController.prototype[m]),
       ).toEqual([Role.ADMIN, Role.SUPERADMIN]);
@@ -29,6 +43,7 @@ describe('AdminUsersController (C1.29)', () => {
       'block',
       'unblock',
       'resetTwoFactor',
+      'updateLanguage',
     ] as const) {
       const args = Reflect.getMetadata(
         ROUTE_ARGS_METADATA,
@@ -78,6 +93,36 @@ describe('AdminUsersController (C1.29)', () => {
       { cmd: 'identity.user.impersonate' },
       { actorId: '1', userId: '9', ip: '1.2.3.4' },
     );
+  });
+
+  it('BE-90 (OPR-10): profil tilini admin almashtiradi — identity ga actorId, userId, til va IP', async () => {
+    const send = jest.fn(() => of({ id: '9', language: 'ru' }));
+    const ctrl = makeController(send);
+    await expect(
+      ctrl.updateLanguage(
+        { sub: '1' } as never,
+        '9',
+        { language: UserLanguage.RU },
+        '10.0.0.5',
+      ),
+    ).resolves.toEqual({ id: '9', language: 'ru' });
+    expect(send).toHaveBeenCalledWith(
+      { cmd: 'identity.user.language.update' },
+      { actorId: '1', userId: '9', language: 'ru', ip: '10.0.0.5' },
+    );
+  });
+
+  it('BE-90: til faqat uz | ru — admin va o‘z profil DTO lari (boshqa qiymat 400)', () => {
+    const errors = (cls: new () => object, body: object) =>
+      validateSync(plainToInstance(cls, body)).map((e) => e.property);
+    expect(errors(UpdateUserLanguageDto, { language: 'ru' })).toEqual([]);
+    expect(errors(UpdateUserLanguageDto, { language: 'en' })).toEqual([
+      'language',
+    ]);
+    expect(errors(UpdateUserLanguageDto, {})).toEqual(['language']);
+    expect(errors(UpdateProfileDto, { language: 'uz' })).toEqual([]);
+    expect(errors(UpdateProfileDto, {})).toEqual([]);
+    expect(errors(UpdateProfileDto, { language: 'RU' })).toEqual(['language']);
   });
 
   it('TC1: list -> identity.user.admin-list ga query uzatiladi', async () => {

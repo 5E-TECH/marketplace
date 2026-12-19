@@ -52,6 +52,7 @@ import { LeadUpsell1799366400000 } from './migrations/1799366400000-lead-upsell'
 import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-bonus';
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
 import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
+import { OfferScriptRu1800000010090 } from './migrations/1800000010090-offer-script-ru';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 /** lead.integration.spec.ts dagi bilan bir xil: lead sxemasini DROP/CREATE qiladigan spec’lar ketma-ket. */
@@ -158,6 +159,7 @@ describeWithPostgres('BE-35 nazoratchi va firibgarlik (PostgreSQL)', () => {
         OperatorBonus1799452800000,
         AdminStreamStop1799539200000,
         BlacklistRelease1800000006400, // BE-64
+        OfferScriptRu1800000010090, // BE-90: offer_content.call_script_ru
       ],
       synchronize: false,
       logging: false,

@@ -105,21 +105,27 @@ describe('AuthService (C0.4)', () => {
 
   it('BE-25: ismlar ID bo‘yicha — takroriy va noto‘g‘ri ID tashlanadi, telefon chiqmaydi', async () => {
     const find = jest.fn(async () => [
-      { id: '3', name: ' Nodira K. ', role: Role.ADMIN },
-      { id: '5', name: null, role: Role.WAREHOUSE },
+      { id: '3', name: ' Nodira K. ', role: Role.ADMIN, language: 'uz' },
+      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru' },
     ]);
     (service as any).users.find = find;
+    // BE-90: profil tili ham (lid kartasidagi skript tili)
     await expect(
       service.userNames(['3', '3', '5', 'x', '0', '99999999999999999999']),
     ).resolves.toEqual([
-      { id: '3', name: 'Nodira K.', role: Role.ADMIN },
-      { id: '5', name: null, role: Role.WAREHOUSE },
+      { id: '3', name: 'Nodira K.', role: Role.ADMIN, language: 'uz' },
+      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru' },
     ]);
     const [options] = find.mock.calls[0] as unknown as [
       { where: { id: { value: string[] } }; select: Record<string, boolean> },
     ];
     expect(options.where.id.value).toEqual(['3', '5']);
-    expect(options.select).toEqual({ id: true, name: true, role: true });
+    expect(options.select).toEqual({
+      id: true,
+      name: true,
+      role: true,
+      language: true,
+    });
     await expect(service.userNames([])).resolves.toEqual([]);
     expect(find).toHaveBeenCalledTimes(1);
   });
