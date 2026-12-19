@@ -28,6 +28,9 @@ import {
 } from '@nestjs/swagger';
 import {
   CartDto,
+  CatalogOrderSnapshotMany,
+  CheckoutDeliveryDestination,
+  LEAD_ORDER_RPC,
   Public,
   RmqClient,
   sendRpc,
@@ -37,8 +40,10 @@ import {
   SiteOrderCreatedDto,
   SiteOrderDto,
   StorefrontBannerDto,
+  StorefrontCartDeliveryDto,
   StorefrontCartDto,
   StorefrontCartItemDto,
+  StorefrontCartQueryDto,
   StorefrontProductDetailsDto,
   StorefrontProductsPageDto,
   StorefrontProductsQueryDto,
@@ -108,16 +113,24 @@ export class StorefrontController {
 
   @Get('cart')
   @ApiHeader(SESSION_HEADER)
+  @ApiOperation({
+    summary: 'Mehmon savati',
+    description:
+      'BE-131: `delivery` va `grandTotal` — butun posilka yetkazishi va «Jami» (buyurtma, operator kartasi va SMS bilan ' +
+      'bir xil hisob); yetkazish turi — `whereDeliver` (sukut CENTER). Savatni qaytaradigan hamma yo‘l shunday.',
+  })
   @ApiOkResponse({ type: StorefrontCartDto })
   async cart(
     @Headers('x-session-id') sessionId?: string,
+    @Query() query: StorefrontCartQueryDto = {},
   ): Promise<StorefrontCartDto> {
-    return toPublicCart(
+    return this.publicCart(
       await sendRpc<CartDto>(
         this.checkout,
         { cmd: 'cart.get' },
         { owner: owner(sessionId) },
       ),
+      query,
     );
   }
 
@@ -133,8 +146,9 @@ export class StorefrontController {
   async addItem(
     @Body() item: StorefrontCartItemDto,
     @Headers('x-session-id') sessionId?: string,
+    @Query() query: StorefrontCartQueryDto = {},
   ): Promise<StorefrontCartDto> {
-    return toPublicCart(
+    return this.publicCart(
       await sendRpc<CartDto>(
         this.checkout,
         { cmd: 'cart.item.add' },
@@ -143,6 +157,7 @@ export class StorefrontController {
           dto: { productId: item.productId, quantity: item.quantity },
         },
       ),
+      query,
     );
   }
 
@@ -153,13 +168,15 @@ export class StorefrontController {
     @Param('id', ParseLeadIdPipe) itemId: string,
     @Body() dto: UpdateStorefrontCartItemDto,
     @Headers('x-session-id') sessionId?: string,
+    @Query() query: StorefrontCartQueryDto = {},
   ): Promise<StorefrontCartDto> {
-    return toPublicCart(
+    return this.publicCart(
       await sendRpc<CartDto>(
         this.checkout,
         { cmd: 'cart.item.update' },
         { owner: owner(sessionId), itemId, quantity: dto.quantity },
       ),
+      query,
     );
   }
 
@@ -169,13 +186,15 @@ export class StorefrontController {
   async removeItem(
     @Param('id', ParseLeadIdPipe) itemId: string,
     @Headers('x-session-id') sessionId?: string,
+    @Query() query: StorefrontCartQueryDto = {},
   ): Promise<StorefrontCartDto> {
-    return toPublicCart(
+    return this.publicCart(
       await sendRpc<CartDto>(
         this.checkout,
         { cmd: 'cart.item.remove' },
         { owner: owner(sessionId), itemId },
       ),
+      query,
     );
   }
 
@@ -185,13 +204,15 @@ export class StorefrontController {
   @ApiOkResponse({ type: StorefrontCartDto })
   async clearCart(
     @Headers('x-session-id') sessionId?: string,
+    @Query() query: StorefrontCartQueryDto = {},
   ): Promise<StorefrontCartDto> {
-    return toPublicCart(
+    return this.publicCart(
       await sendRpc<CartDto>(
         this.checkout,
         { cmd: 'cart.clear' },
         { owner: owner(sessionId) },
       ),
+      query,
     );
   }
 
@@ -256,6 +277,52 @@ export class StorefrontController {
     return created;
   }
 
+  /**
+   * BE-131: ochiq savat va butun posilka yetkazishi. Yetkazish — buyurtma (checkout), operator kartasi va SMS chaqiradigan
+   * o‘sha katalog hisobi (`catalog.order.snapshot-many` → `PricingService.combinedDelivery`); gatewayda formula yo‘q.
+   * Katalog javob bermasa savat baribir qaytadi — yetkazishsiz (`delivery: null`).
+   */
+  private async publicCart(
+    cart: CartDto,
+    query: StorefrontCartQueryDto,
+  ): Promise<StorefrontCartDto> {
+    const view = toPublicCart(cart);
+    if (!view.items.length)
+      return { ...view, weightGrams: 0, delivery: null, grandTotal: null };
+    const whereDeliver =
+      query?.whereDeliver ?? CheckoutDeliveryDestination.CENTER;
+    let parcel: Pick<StorefrontCartDto, 'weightGrams' | 'delivery'>;
+    try {
+      parcel = parcelOf(
+        await sendRpc<CatalogOrderSnapshotMany>(
+          this.catalog,
+          { cmd: LEAD_ORDER_RPC.CATALOG_SNAPSHOT_MANY },
+          {
+            items: view.items.map(({ productId, quantity }) => ({
+              productId,
+              quantity,
+            })),
+            whereDeliver,
+          },
+        ),
+        view.items,
+        whereDeliver,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Savat yetkazishi hisoblanmadi: ${(error as Error)?.message ?? error}`,
+      );
+      parcel = { weightGrams: null, delivery: null };
+    }
+    return {
+      ...view,
+      ...parcel,
+      grandTotal: parcel.delivery
+        ? view.totalAmount + parcel.delivery.fee
+        : null,
+    };
+  }
+
   @Post('orders/confirm')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(200)
@@ -285,8 +352,48 @@ function owner(sessionId: string | undefined): { sessionId: string } {
   return { sessionId: id };
 }
 
+/**
+ * BE-131: katalog javobidan posilka maydonlari. Og‘irlik — qatorlar og‘irligi × miqdor (operator kartasi `parcelPrice`
+ * bilan bir xil); biror mahsulot topilmasa — og‘irlik ham, yetkazish ham null.
+ */
+function parcelOf(
+  snapshot: CatalogOrderSnapshotMany | null,
+  items: Array<{ quantity: number }>,
+  whereDeliver: CheckoutDeliveryDestination,
+): Pick<StorefrontCartDto, 'weightGrams' | 'delivery'> {
+  const lines = snapshot?.items ?? [];
+  const weightGrams =
+    lines.length === items.length && lines.every(Boolean)
+      ? lines.reduce(
+          (sum, line, index) => sum + line!.weightGrams * items[index].quantity,
+          0,
+        )
+      : null;
+  const parcel = snapshot?.delivery;
+  if (!parcel) return { weightGrams, delivery: null };
+  const other =
+    whereDeliver === CheckoutDeliveryDestination.ADDRESS
+      ? CheckoutDeliveryDestination.CENTER
+      : CheckoutDeliveryDestination.ADDRESS;
+  const delivery: StorefrontCartDeliveryDto = {
+    whereDeliver,
+    fee: parcel.shown,
+    mode: parcel.mode as StorefrontCartDeliveryDto['mode'],
+    options:
+      parcel.shownOther == null
+        ? null
+        : ({
+            [whereDeliver]: parcel.shown,
+            [other]: parcel.shownOther,
+          } as Record<CheckoutDeliveryDestination, number>),
+  };
+  return { weightGrams, delivery };
+}
+
 /** Savat javobi ochiq shaklda: optovik, variant va egasi maydonlarisiz (TC3). */
-function toPublicCart(cart: CartDto): StorefrontCartDto {
+function toPublicCart(
+  cart: CartDto,
+): Pick<StorefrontCartDto, 'items' | 'totalAmount' | 'totalQuantity'> {
   return {
     items: (cart?.items ?? []).map((item) => ({
       id: String(item.id),
