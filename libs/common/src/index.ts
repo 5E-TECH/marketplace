@@ -178,6 +178,8 @@ export * from './dto/wholesaler-orders.dto';
 // BE-09: narx kalkulyatori (sof hisob)
 export * from './pricing';
 export * from './dto/pricing.dto';
+// BE-100: bazaviy narxni o‘zgartirish so‘rovi (OPT-6)
+export * from './dto/base-price-change.dto';
 export * from './dto/order-sms.dto';
 export * from './dto/return-photo.dto';
 // PDF: Unicode shrift (kirill, ʻ/ʼ) — hamma PDF generatorlar
