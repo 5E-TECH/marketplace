@@ -142,4 +142,76 @@ describe('BE-66 LeadMessagesController', () => {
       ],
     );
   });
+
+  describe('BE-65 fraud.fee.overdue', () => {
+    const overdue = {
+      eventId: 'ov-1',
+      mode: 'REMIND',
+      maxDays: 30,
+      holds: [
+        {
+          leadId: '1277',
+          affiliateId: '42',
+          incidentId: '7',
+          heldAt: '2026-11-01T00:00:00.000Z',
+          days: 31,
+        },
+      ],
+      at: '2026-12-02T00:00:00.000Z',
+    } as const;
+    const admins = (byRole: Record<string, Array<{ id: string }>>) => {
+      const notifications = {
+        createOnce: jest.fn(
+          async (_event: unknown, _inputs: Array<Record<string, unknown>>) => [
+            { id: '1' },
+          ],
+        ),
+      };
+      const identity = {
+        send: jest.fn((_pattern: unknown, data: { role: string }) =>
+          of(byRole[data.role] ?? []),
+        ),
+      };
+      const controller = new LeadMessagesController(
+        notifications as never,
+        new ConfigService({}),
+        identity as never,
+      );
+      return { controller, notifications, identity };
+    };
+
+    it('har faol admin va superadminga bitta panel xabari (takror ID — bir marta), eventId bo‘yicha bir marta', async () => {
+      const { controller, notifications, identity } = admins({
+        ADMIN: [{ id: '3' }, { id: '5' }],
+        SUPERADMIN: [{ id: '1' }, { id: '5' }],
+      });
+      await controller.onFeeOverdue(overdue as never);
+      expect(identity.send).toHaveBeenCalledWith(
+        { cmd: 'identity.user.active-by-role' },
+        { role: 'SUPERADMIN' },
+      );
+      const [event, inputs] = notifications.createOnce.mock.calls[0];
+      expect(event).toEqual({
+        consumer: LEAD_MESSAGE_CONSUMERS.FEE_OVERDUE,
+        eventId: 'ov-1',
+      });
+      expect(
+        inputs.map((i) => (i.recipient as { userId: string }).userId),
+      ).toEqual(['3', '5', '1']);
+      expect(inputs[0]).toMatchObject({
+        recipient: { userId: '3', channels: [] },
+        type: 'fraud_fee_overdue',
+        title: 'Ushlangan haq muddati o‘tdi',
+        data: { mode: 'REMIND', maxDays: 30, leadIds: ['1277'] },
+      });
+    });
+
+    it('noto‘g‘ri hodisa yoki faol admin yo‘q — xabar yaratilmaydi', async () => {
+      const { controller, notifications, identity } = admins({});
+      await controller.onFeeOverdue({ ...overdue, eventId: '' } as never);
+      expect(identity.send).not.toHaveBeenCalled();
+      await controller.onFeeOverdue(overdue as never);
+      expect(notifications.createOnce).not.toHaveBeenCalled();
+    });
+  });
 });
