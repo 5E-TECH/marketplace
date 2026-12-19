@@ -50214,18 +50214,18 @@
             "example": "2027-01-08T07:12:00.000Z"
           },
           "note": {
-            "type": "object",
+            "type": "string",
             "example": "DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266",
             "nullable": true
           },
           "leadId": {
-            "type": "object",
+            "type": "string",
             "example": "9120",
             "nullable": true,
             "description": "Qayta so‘rov — yangi ariza (lid) ID si"
           },
           "actorId": {
-            "type": "object",
+            "type": "string",
             "example": "41",
             "nullable": true,
             "description": "Belgini qo‘ygan xodim"
@@ -50247,20 +50247,23 @@
             "example": "Aziza Karimova"
           },
           "phoneMasked": {
-            "type": "object",
+            "type": "string",
+            "nullable": true,
             "example": "****4567",
             "description": "Ro‘yxatda telefon niqoblangan (ega qarori 2026-11-23)"
           },
           "regionSoato": {
-            "type": "object",
+            "type": "string",
+            "nullable": true,
             "example": "1726"
           },
           "districtSoato": {
-            "type": "object",
+            "type": "string",
+            "nullable": true,
             "example": "1726266"
           },
           "addressLine": {
-            "type": "object",
+            "type": "string",
             "example": "Navoiy ko‘chasi 12-uy",
             "nullable": true,
             "description": "Faqat «Manzil noto‘g‘ri» qatorida [taklif]; boshqa sabablarda null (to‘liq ma’lumot — buyurtma kartasida)"
@@ -50344,7 +50347,8 @@
             "$ref": "#/components/schemas/ProblemOrderCustomerDto"
           },
           "leadId": {
-            "type": "object",
+            "type": "string",
+            "nullable": true,
             "example": "5001"
           },
           "source": {
@@ -50357,7 +50361,7 @@
             ]
           },
           "confirmedById": {
-            "type": "object",
+            "type": "string",
             "example": "41",
             "nullable": true,
             "description": "Tasdiqlagan operator"
@@ -50513,7 +50517,7 @@
             "example": "Nodira S."
           },
           "resolvedRole": {
-            "type": "object",
+            "type": "string",
             "example": "SUPERVISOR",
             "nullable": true
           },
@@ -50551,18 +50555,18 @@
             "example": "2027-01-08T07:12:00.000Z"
           },
           "note": {
-            "type": "object",
+            "type": "string",
             "example": "DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266",
             "nullable": true
           },
           "leadId": {
-            "type": "object",
+            "type": "string",
             "example": "9120",
             "nullable": true,
             "description": "Qayta so‘rov — yangi ariza (lid) ID si"
           },
           "actorId": {
-            "type": "object",
+            "type": "string",
             "example": "41",
             "nullable": true,
             "description": "Belgini qo‘ygan xodim"
@@ -50576,7 +50580,7 @@
             ]
           },
           "actorName": {
-            "type": "object",
+            "type": "string",
             "example": "Nodira S.",
             "nullable": true,
             "description": "Belgini qo‘ygan xodim ismi"
