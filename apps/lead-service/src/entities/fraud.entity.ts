@@ -66,6 +66,10 @@ export class FraudIncident {
   closedBy: string | null;
 }
 
+/** Chora nishoni. BE-67: CREATIVE — mijoz shikoyati bo‘yicha o‘chirilgan kreativ. */
+export type FraudTargetType =
+  'AFFILIATE' | 'STREAM' | 'LEAD' | 'OPERATOR' | 'PHONE' | 'IP' | 'CREATIVE';
+
 /**
  * Choralar tarixi (TZ 7: «Har qaror sababi va dalili bilan jurnalga yoziladi»). Faqat qo‘shiladi: o‘zgartirish va
  * o‘chirish triggerda taqiqlangan. `actor_id` bo‘sh — tizim.
@@ -86,7 +90,7 @@ export class FraudAction {
   rule: FraudRule | null;
 
   @Column({ name: 'target_type', type: 'varchar', length: 12 })
-  targetType: 'AFFILIATE' | 'STREAM' | 'LEAD' | 'OPERATOR' | 'PHONE' | 'IP';
+  targetType: FraudTargetType;
 
   @Column({ name: 'target_id', type: 'varchar', length: 64 })
   targetId: string;

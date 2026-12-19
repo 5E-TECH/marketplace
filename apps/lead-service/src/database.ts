@@ -15,6 +15,7 @@ import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
 import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
 import { LeadRuleSetting1800000004800 } from './migrations/1800000004800-lead-rule-setting';
+import { CustomerComplaint1800000006700 } from './migrations/1800000006700-customer-complaint';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -41,5 +42,6 @@ export const LEAD_DB: DatabaseDefinition = {
     AdminStreamStop1799539200000,
     BlacklistRelease1800000006400,
     LeadRuleSetting1800000004800, // BE-48
+    CustomerComplaint1800000006700, // BE-67
   ],
 };
