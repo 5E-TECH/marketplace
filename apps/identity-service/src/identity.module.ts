@@ -44,6 +44,10 @@ import { AffiliateAdminListController } from './affiliate-admin/affiliate-admin-
 import { AffiliateAdminListService } from './affiliate-admin/affiliate-admin-list.service';
 // BE-68: SMS kod hodisasi outbox orqali
 import { IdentityOutboxRelayService } from './identity-outbox-relay.service';
+// BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
+import { UserSecurityController } from './user-security/user-security.controller';
+import { UserSecurityService } from './user-security/user-security.service';
+import { LoginAttemptRetentionService } from './user-security/login-attempts';
 
 const entities = IDENTITY_DB.entities;
 
@@ -90,6 +94,7 @@ const entities = IDENTITY_DB.entities;
     AccountChangeController,
     OperatorTeamController,
     AffiliateAdminListController,
+    UserSecurityController, // BE-25 (FE-15 §6, §7)
   ],
   providers: [
     AuthService,
@@ -110,6 +115,9 @@ const entities = IDENTITY_DB.entities;
     // BE-68
     OutboxService,
     IdentityOutboxRelayService,
+    // BE-25 (FE-15 §6, §7)
+    UserSecurityService,
+    LoginAttemptRetentionService,
   ],
 })
 export class IdentityModule {}

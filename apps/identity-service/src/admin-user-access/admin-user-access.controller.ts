@@ -73,12 +73,15 @@ export class AdminUserAccessController {
       userId: string;
       role: Role;
       authVersion?: number;
+      /** BE-25 (FE-15 §7): tokendagi sessiya (qurilma) ID si. */
+      sid?: string;
     },
   ) {
     return this.access.authorizeToken(
       String(data.userId),
       data.role,
       data.authVersion,
+      data.sid,
     );
   }
 }

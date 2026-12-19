@@ -30,6 +30,8 @@ import {
   UserNameRow,
   VerifyPhoneDto,
   ErrorCode,
+  LoginMethod,
+  LoginOutcome,
 } from '@app/common';
 import { User } from '../entities/user.entity';
 import { AuthSession } from '../entities/auth-session.entity';
@@ -40,6 +42,9 @@ import {
   recordVerificationCode,
   sendVerificationCodeNow,
 } from '../verification-code-outbox';
+import { normalizeClient } from '../user-security/client-info';
+import { recordLoginAttempt } from '../user-security/login-attempts';
+import { withBlockInfo } from '../user-security/user-block-info';
 
 const BCRYPT_ROUNDS = 10;
 
@@ -111,21 +116,37 @@ export class AuthService {
     );
   }
 
-  async login(dto: LoginDto) {
+  /**
+   * BE-25 (FE-15 §7): `client` — gateway uzatgan qurilma (IP, User-Agent): sessiyaga va kirishlar jurnaliga yoziladi.
+   * Jurnalga faqat mavjud foydalanuvchi urinishi tushadi; 2FA bosqichi (challenge) — yozilmaydi, natija 2FA kodida.
+   */
+  async login(dto: LoginDto & { client?: unknown }) {
     const user = await this.users.findOne({
       where: { phone: dto.phone, isDeleted: false },
     });
     // Bir xil xabar — foydalanuvchi mavjudligini oshkor qilmaslik uchun
-    if (!user || !(await bcrypt.compare(dto.password, user.passwordHash))) {
+    if (!user) throw new UnauthorizedException('Telefon yoki parol xato');
+    const attempt = (outcome: LoginOutcome) =>
+      recordLoginAttempt(this.dataSource, {
+        userId: user.id,
+        outcome,
+        method: LoginMethod.PASSWORD,
+        client: dto.client,
+      });
+    if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
+      await attempt(LoginOutcome.WRONG_PASSWORD);
       throw new UnauthorizedException('Telefon yoki parol xato');
     }
     // C1.29 — bloklangan foydalanuvchi tizimga kira olmaydi.
     if (user.isBlocked) {
+      await attempt(LoginOutcome.BLOCKED);
       throw new UnauthorizedException('Hisobingiz bloklangan');
     }
     // BE-26: admin va moliya — sessiya o‘rniga 2FA bosqichi (bayroq yoqilganda)
     if (this.twoFactor.required(user)) return this.twoFactor.challenge(user);
-    return this.buildAuthResult(user);
+    const result = await this.buildAuthResult(user, { client: dto.client });
+    await attempt(LoginOutcome.SUCCESS);
+    return result;
   }
 
   async getById(userId: string) {
@@ -239,7 +260,11 @@ export class AuthService {
     const [rows, total] = await qb.getManyAndCount();
     const items = rows.map((u) => this.sanitize(u));
     return {
-      items: await withOperatorTeams(this.dataSource, items), // BE-55: team
+      // BE-55: team; BE-25 (FE-15 §5): block — oxirgi `user.block` auditidan (vaqt, kim, sabab)
+      items: await withBlockInfo(
+        this.dataSource,
+        await withOperatorTeams(this.dataSource, items),
+      ),
       total,
       page,
       limit,
@@ -254,7 +279,8 @@ export class AuthService {
     });
     if (!user) throw BusinessException.conflict('Foydalanuvchi topilmadi');
     const item = this.sanitize(user);
-    return (await withOperatorTeams(this.dataSource, [item]))[0]; // BE-55
+    const [withTeam] = await withOperatorTeams(this.dataSource, [item]); // BE-55
+    return (await withBlockInfo(this.dataSource, [withTeam]))[0]; // BE-25 (FE-15 §5)
   }
 
   /** Admin profil/user ma'lumotlarini, zarur bo'lsa eski parolsiz yangilaydi. */
@@ -366,7 +392,8 @@ export class AuthService {
     return null;
   }
 
-  async refresh(refreshToken: string) {
+  /** BE-25 (FE-15 §7): yangi qator shu qurilma oilasida (`family_id`, kirgan payt), IP va User-Agent yangilanadi. */
+  async refresh(refreshToken: string, client?: unknown) {
     if (!refreshToken)
       throw new UnauthorizedException('Refresh token topilmadi');
     let payload: {
@@ -408,7 +435,18 @@ export class AuthService {
     // BE-26: 2FA yoqilgan bo‘lsa — 2FA siz ochilgan (eski yoki bayroqdan oldingi) xodim sessiyasi yangilanmaydi
     if (this.twoFactor.required(user) && payload.mfa !== true)
       throw new UnauthorizedException('2FA kerak — qayta kiring');
-    return this.buildAuthResult(user, { mfa: payload.mfa === true });
+    const now = normalizeClient(client);
+    return this.buildAuthResult(user, {
+      mfa: payload.mfa === true,
+      client: {
+        ip: now.ip ?? session.ip ?? null,
+        userAgent: now.userAgent ?? session.userAgent ?? null,
+      },
+      family: {
+        id: session.familyId ?? session.id,
+        startedAt: session.startedAt ?? session.createdAt,
+      },
+    });
   }
 
   async createVerificationCode(
@@ -597,19 +635,31 @@ export class AuthService {
 
   /** BE-06: SMS kod bilan kirish va ro‘yxat ham shu sessiyani ochadi (`AffiliateAuthService`); BE-26: 2FA tasdig‘idan
    * keyin ham (`TwoFactorService`). */
-  async buildAuthResult(user: User, opts: { mfa?: boolean } = {}) {
+  async buildAuthResult(
+    user: User,
+    opts: {
+      mfa?: boolean;
+      /** BE-25 (FE-15 §7): qurilma (IP, User-Agent) — admin kartasidagi «Faol sessiyalar». */
+      client?: unknown;
+      /** Refresh: shu qurilmaning oilasi va kirgan payti; yo‘q — yangi kirish (yangi oila). */
+      family?: { id: string; startedAt: Date };
+    } = {},
+  ) {
+    const sessionId = randomUUID();
+    const familyId = opts.family?.id ?? sessionId;
     // BE-05: tokenda do‘kon (shopId) yo‘q — sotuvchi, optovik va xodim o‘z ID si (`sub`) bo‘yicha.
     // BE-26: `mfa` — sessiya 2FA dan o‘tib ochilgan; refresh shu belgini olib yuradi.
+    // BE-25 (FE-15 §7): `sid` — qurilma (oila) ID si: admin shu sessiyani tugatsa access token ham darhol 401.
     const payload = {
       sub: user.id,
       role: user.role,
       authVersion: user.authVersion ?? 1,
+      sid: familyId,
       ...(opts.mfa ? { mfa: true } : {}),
     };
     const accessToken = this.jwt.sign(payload, {
       expiresIn: this.config.get<string>('JWT_EXPIRES_IN', '1h') as any,
     });
-    const sessionId = randomUUID();
     const refreshToken = this.jwt.sign(
       { ...payload, jti: sessionId },
       {
@@ -628,6 +678,10 @@ export class AuthService {
         tokenHash: this.hashToken(refreshToken),
         expiresAt: new Date(decoded.exp * 1000),
         revokedAt: null,
+        familyId,
+        startedAt: opts.family?.startedAt ?? new Date(),
+        ...normalizeClient(opts.client),
+        endedAt: null,
       }),
     );
     return { user: this.sanitize(user), accessToken, refreshToken };

@@ -1,6 +1,7 @@
 import { Controller, HttpStatus, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  AuthClientInfo,
   BusinessException,
   CreateSupportTicketDto,
   ErrorCode,
@@ -37,8 +38,9 @@ export class AuthController {
     );
   }
 
+  /** BE-25 (FE-15 §7): `client` (IP, User-Agent) — gateway qo‘shadi; eski gateway yubormasa ham ishlaydi. */
   @MessagePattern({ cmd: 'auth.login' })
-  login(@Payload() dto: LoginDto) {
+  login(@Payload() dto: LoginDto & { client?: AuthClientInfo }) {
     return this.authService.login(dto);
   }
 
@@ -47,9 +49,9 @@ export class AuthController {
     return this.authService.createGuestCustomer();
   }
   @MessagePattern({ cmd: 'auth.refresh' }) refresh(
-    @Payload() d: { refreshToken: string },
+    @Payload() d: { refreshToken: string; client?: AuthClientInfo },
   ) {
-    return this.authService.refresh(d.refreshToken);
+    return this.authService.refresh(d.refreshToken, d.client);
   }
   @MessagePattern({ cmd: 'auth.forgot-password' }) forgot(
     @Payload() d: ForgotPasswordDto,

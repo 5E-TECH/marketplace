@@ -1,6 +1,6 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
-import { RpcHttpExceptionFilter } from '@app/common';
+import { AuthClientInfo, RpcHttpExceptionFilter } from '@app/common';
 import { TwoFactorService } from './two-factor.service';
 
 /** BE-26: xodim 2FA (TOTP) — gateway `auth/2fa/*`, `admin/users/:id/2fa/reset`. */
@@ -14,11 +14,20 @@ export class TwoFactorController {
     return this.svc.setup(String(data?.challengeToken ?? ''));
   }
 
+  /** BE-25 (FE-15 §7): `client` (IP, User-Agent) — sessiya va kirishlar jurnali uchun, gateway qo‘shadi. */
   @MessagePattern({ cmd: 'auth.2fa.enable' })
-  enable(@Payload() data: { challengeToken: string; code: string }) {
+  enable(
+    @Payload()
+    data: {
+      challengeToken: string;
+      code: string;
+      client?: AuthClientInfo;
+    },
+  ) {
     return this.svc.enable(
       String(data?.challengeToken ?? ''),
       String(data?.code ?? ''),
+      data?.client,
     );
   }
 
@@ -29,12 +38,14 @@ export class TwoFactorController {
       challengeToken: string;
       code?: string;
       recoveryCode?: string;
+      client?: AuthClientInfo;
     },
   ) {
     return this.svc.verify(
       String(data?.challengeToken ?? ''),
       data?.code,
       data?.recoveryCode,
+      data?.client,
     );
   }
 
