@@ -24,6 +24,8 @@ import { StaleLotsMessagesController } from './stale-lots-messages.controller';
 import { LeadMessagesController } from './lead-messages.controller';
 // BE-100: bazaviy narx so‘rovi qarori — optovik va sotuvchilarga
 import { BasePriceMessagesController } from './base-price-messages.controller';
+// BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga
+import { ProblemOrdersMessagesController } from './problem-orders-messages.controller';
 import { OtpSmsController } from './otp-sms.controller';
 import { OrderSmsController } from './order-sms.controller';
 import { OrderSmsJournalService } from './order-sms-journal.service';
@@ -109,6 +111,8 @@ const entities = NOTIFICATION_DB.entities;
     LeadMessagesController,
     // BE-100 (OPT-6): bazaviy narx so‘rovi qarori — optovik kabineti va offer sotuvchilari
     BasePriceMessagesController,
+    // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi paneli, kuniga bir marta
+    ProblemOrdersMessagesController,
     OtpSmsController,
     OrderSmsController,
     SiteOrderSmsController,

@@ -53,6 +53,7 @@ describe('NotificationTemplateService (C6.8)', () => {
       'lot_blocked_wholesaler', // BE-58
       'lot_expiry_warning', // BE-58
       'lot_stale_weekly', // BE-98
+      'problem_orders_daily', // BE-96
       'price_orange', // BE-09
     ]);
     expect(list.find((row) => row.key === 'shop_approved')).toMatchObject({

@@ -30,6 +30,7 @@ import { CatalogOfferClient } from './catalog-offer.client';
 import { Lead, LeadHistory, LeadItem } from './entities';
 import { LeadAddressService } from './lead-address.service';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
+import { recordOrderReasked } from './order-reasked';
 import {
   HONEYPOT_LEAD_ID,
   LeadIntakeService,
@@ -376,6 +377,8 @@ export class SiteOrderService {
           expiresAt: smsExpiresAt!,
         });
       await this.intake.markBlacklisted(manager, dto.phone, target);
+      // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
+      await recordOrderReasked(manager, dto.phone, resultLead, now);
       return {
         leadId: resultLead.id,
         confirmMode: sms ? SiteConfirmMode.SMS : SiteConfirmMode.CALL,

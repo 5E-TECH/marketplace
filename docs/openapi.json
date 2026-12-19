@@ -25179,6 +25179,303 @@
           "admin-products"
         ]
       }
+    },
+    "/api/v1/supervisor/problem-orders": {
+      "get": {
+        "description": "Tab — `reason` (berilmasa hammasi); har qator — buyurtma × sabab, eng eski muammo tepada. `counts` — tablar soni. «3 kundan ortiq» — shu holatda to‘liq kunlar > 3 (4 × 24 soatdan keyin); Yopildi, Bekor qilindi, Qaytib keldi kirmaydi. Manzil va qayta so‘rov — faqat yetkazilmagan buyurtmada. Hal qilingani qayta chiqmaydi: «3 kundan ortiq» — holat o‘zgarmasa keyingi 3 kun, boshqalar — yangi signal kelmaguncha. Nazoratchiga har kuni 08:00 (Toshkent) panel xabari.",
+        "operationId": "SupervisorProblemOrdersController_list",
+        "parameters": [
+          {
+            "name": "reason",
+            "required": false,
+            "in": "query",
+            "description": "Sabab tabi; berilmasa — hammasi",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "STALE_STATUS",
+                "ADDRESS_INVALID",
+                "CUSTOMER_REASKED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOrdersPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "reason, page yoki limit noto‘g‘ri"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Muammoli buyurtmalar: 3 kundan ortiq bir holatda, manzil noto‘g‘ri, mijoz qayta so‘ragan",
+        "tags": [
+          "supervisor"
+        ]
+      }
+    },
+    "/api/v1/supervisor/problem-orders/{orderId}/history": {
+      "get": {
+        "operationId": "SupervisorProblemOrdersController_history",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOrderHistoryDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lid buyurtmasi topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Buyurtmaning muammo tarixi: «Hal qilindi» (kim, qachon, izoh) va signallar",
+        "tags": [
+          "supervisor"
+        ]
+      }
+    },
+    "/api/v1/supervisor/problem-orders/{orderId}/resolve": {
+      "post": {
+        "description": "Izoh majburiy (3–1000 belgi). Tarixga kim, qachon, izoh va o‘sha paytdagi holat yoziladi; audit jurnalida ham.",
+        "operationId": "SupervisorProblemOrdersController_resolve",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveProblemOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOrderResolutionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Izoh yo‘q yoki sabab noto‘g‘ri"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lid buyurtmasi topilmadi"
+          },
+          "409": {
+            "description": "errorCode INVALID_STATE — buyurtma bu sabab bo‘yicha ro‘yxatda emas (allaqachon hal qilingan)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "«Hal qilindi» — sabab va izoh bilan",
+        "tags": [
+          "supervisor"
+        ]
+      }
+    },
+    "/api/v1/operator/orders/{id}/address-problem": {
+      "post": {
+        "operationId": "OperatorOrderAddressController_flag",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressProblemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressProblemResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Izoh yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Buyurtma topilmadi yoki boshqa operatorniki"
+          },
+          "409": {
+            "description": "errorCode INVALID_STATE — buyurtma yetkazilgan, rad etilgan yoki yopilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "«Manzil noto‘g‘ri» belgisi (izoh bilan) — nazoratchi ro‘yxatiga",
+        "tags": [
+          "operator"
+        ]
+      }
     }
   },
   "info": {
@@ -50586,6 +50883,535 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "ProblemOrderSignalDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "STATUS_HISTORY",
+              "ELCHI",
+              "OPERATOR",
+              "LEAD"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "example": "2027-01-08T07:12:00.000Z"
+          },
+          "note": {
+            "type": "string",
+            "example": "DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266",
+            "nullable": true
+          },
+          "leadId": {
+            "type": "string",
+            "example": "9120",
+            "nullable": true,
+            "description": "Qayta so‘rov — yangi ariza (lid) ID si"
+          },
+          "actorId": {
+            "type": "string",
+            "example": "41",
+            "nullable": true,
+            "description": "Belgini qo‘ygan xodim"
+          }
+        },
+        "required": [
+          "source",
+          "at",
+          "note",
+          "leadId",
+          "actorId"
+        ]
+      },
+      "ProblemOrderCustomerDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Aziza Karimova"
+          },
+          "phoneMasked": {
+            "type": "string",
+            "nullable": true,
+            "example": "****4567",
+            "description": "Ro‘yxatda telefon niqoblangan (ega qarori 2026-11-23)"
+          },
+          "regionSoato": {
+            "type": "string",
+            "nullable": true,
+            "example": "1726"
+          },
+          "districtSoato": {
+            "type": "string",
+            "nullable": true,
+            "example": "1726266"
+          },
+          "addressLine": {
+            "type": "string",
+            "example": "Navoiy ko‘chasi 12-uy",
+            "nullable": true,
+            "description": "Faqat «Manzil noto‘g‘ri» qatorida [taklif]; boshqa sabablarda null (to‘liq ma’lumot — buyurtma kartasida)"
+          }
+        },
+        "required": [
+          "name",
+          "phoneMasked",
+          "regionSoato",
+          "districtSoato",
+          "addressLine"
+        ]
+      },
+      "ProblemOrderDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1183"
+          },
+          "orderNumber": {
+            "type": "string",
+            "example": "L-1183"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "STALE_STATUS",
+              "ADDRESS_INVALID",
+              "CUSTOMER_REASKED"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "PICKING",
+              "PACKED",
+              "HANDED_TO_ELCHI",
+              "IN_TRANSIT",
+              "DELIVERED",
+              "REMITTED",
+              "RETURN_REQUESTED",
+              "SETTLED",
+              "REFUSED",
+              "RETURNING",
+              "RETURNED_GRADED",
+              "CANCELLED"
+            ],
+            "description": "Hozirgi holat"
+          },
+          "statusSince": {
+            "type": "string",
+            "example": "2027-01-04T09:00:00.000Z",
+            "description": "Shu holatga o‘tgan vaqt (holat jurnalidagi oxirgi qabul qilingan o‘tish; yo‘q bo‘lsa — yaratilgan vaqt)"
+          },
+          "daysInStatus": {
+            "type": "number",
+            "example": 4,
+            "description": "Shu holatda to‘liq kunlar"
+          },
+          "problemSince": {
+            "type": "string",
+            "example": "2027-01-04T09:00:00.000Z",
+            "description": "Muammo boshlangan vaqt: «3 kundan ortiq» — holat (yoki oxirgi «Hal qilindi») vaqti; boshqalar — hal qilinmagan birinchi signal"
+          },
+          "signal": {
+            "description": "Manba: «3 kundan ortiq» — STATUS_HISTORY; boshqalar — hal qilinmagan oxirgi signal",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProblemOrderSignalDto"
+              }
+            ]
+          },
+          "signalCount": {
+            "type": "number",
+            "example": 1,
+            "description": "Oxirgi «Hal qilindi» dan keyingi signallar soni"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/ProblemOrderCustomerDto"
+          },
+          "leadId": {
+            "type": "string",
+            "nullable": true,
+            "example": "5001"
+          },
+          "source": {
+            "type": "string",
+            "example": "LANDING",
+            "enum": [
+              "LANDING",
+              "SITE",
+              "API"
+            ]
+          },
+          "confirmedById": {
+            "type": "string",
+            "example": "41",
+            "nullable": true,
+            "description": "Tasdiqlagan operator"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2027-01-02T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "reason",
+          "status",
+          "statusSince",
+          "daysInStatus",
+          "problemSince",
+          "signal",
+          "signalCount",
+          "customer",
+          "leadId",
+          "source",
+          "confirmedById",
+          "createdAt"
+        ]
+      },
+      "ProblemOrderCountsDto": {
+        "type": "object",
+        "properties": {
+          "STALE_STATUS": {
+            "type": "number",
+            "example": 3
+          },
+          "ADDRESS_INVALID": {
+            "type": "number",
+            "example": 1
+          },
+          "CUSTOMER_REASKED": {
+            "type": "number",
+            "example": 2
+          },
+          "orders": {
+            "type": "number",
+            "example": 5,
+            "description": "Muammoli buyurtmalar (bir nechta sababli buyurtma bir marta)"
+          }
+        },
+        "required": [
+          "STALE_STATUS",
+          "ADDRESS_INVALID",
+          "CUSTOMER_REASKED",
+          "orders"
+        ]
+      },
+      "ProblemOrdersPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemOrderDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 6,
+            "description": "Tanlangan tabdagi qatorlar"
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          },
+          "counts": {
+            "description": "Tablar soni",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProblemOrderCountsDto"
+              }
+            ]
+          },
+          "asOf": {
+            "type": "string",
+            "example": "2027-01-08T03:00:00.000Z",
+            "description": "Ro‘yxat hisoblangan vaqt"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages",
+          "counts",
+          "asOf"
+        ]
+      },
+      "ProblemOrderResolutionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "orderId": {
+            "type": "string",
+            "example": "1183"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "STALE_STATUS",
+              "ADDRESS_INVALID",
+              "CUSTOMER_REASKED"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "example": "Mijozga qo‘ng‘iroq qilindi"
+          },
+          "orderStatus": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "PICKING",
+              "PACKED",
+              "HANDED_TO_ELCHI",
+              "IN_TRANSIT",
+              "DELIVERED",
+              "REMITTED",
+              "RETURN_REQUESTED",
+              "SETTLED",
+              "REFUSED",
+              "RETURNING",
+              "RETURNED_GRADED",
+              "CANCELLED"
+            ],
+            "description": "Hal qilingandagi holat"
+          },
+          "resolvedBy": {
+            "type": "string",
+            "example": "9"
+          },
+          "resolvedByName": {
+            "type": "string",
+            "example": "Nodira S."
+          },
+          "resolvedRole": {
+            "type": "string",
+            "example": "SUPERVISOR",
+            "nullable": true
+          },
+          "resolvedAt": {
+            "type": "string",
+            "example": "2027-01-08T06:30:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "orderId",
+          "reason",
+          "note",
+          "orderStatus",
+          "resolvedBy",
+          "resolvedByName",
+          "resolvedRole",
+          "resolvedAt"
+        ]
+      },
+      "ProblemOrderSignalRowDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "STATUS_HISTORY",
+              "ELCHI",
+              "OPERATOR",
+              "LEAD"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "example": "2027-01-08T07:12:00.000Z"
+          },
+          "note": {
+            "type": "string",
+            "example": "DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266",
+            "nullable": true
+          },
+          "leadId": {
+            "type": "string",
+            "example": "9120",
+            "nullable": true,
+            "description": "Qayta so‘rov — yangi ariza (lid) ID si"
+          },
+          "actorId": {
+            "type": "string",
+            "example": "41",
+            "nullable": true,
+            "description": "Belgini qo‘ygan xodim"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "STALE_STATUS",
+              "ADDRESS_INVALID",
+              "CUSTOMER_REASKED"
+            ]
+          },
+          "actorName": {
+            "type": "string",
+            "example": "Nodira S.",
+            "nullable": true,
+            "description": "Belgini qo‘ygan xodim ismi"
+          }
+        },
+        "required": [
+          "source",
+          "at",
+          "note",
+          "leadId",
+          "actorId",
+          "reason",
+          "actorName"
+        ]
+      },
+      "ProblemOrderHistoryDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1183"
+          },
+          "orderNumber": {
+            "type": "string",
+            "example": "L-1183"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "PICKING",
+              "PACKED",
+              "HANDED_TO_ELCHI",
+              "IN_TRANSIT",
+              "DELIVERED",
+              "REMITTED",
+              "RETURN_REQUESTED",
+              "SETTLED",
+              "REFUSED",
+              "RETURNING",
+              "RETURNED_GRADED",
+              "CANCELLED"
+            ]
+          },
+          "resolutions": {
+            "description": "«Hal qilindi» tarixi (kim, qachon, izoh) — yangisi tepada",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemOrderResolutionDto"
+            }
+          },
+          "signals": {
+            "description": "Manzil va qayta so‘rov signallari — yangisi tepada",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemOrderSignalRowDto"
+            }
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "status",
+          "resolutions",
+          "signals"
+        ]
+      },
+      "ResolveProblemOrderDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "STALE_STATUS",
+              "ADDRESS_INVALID",
+              "CUSTOMER_REASKED"
+            ],
+            "description": "Qaysi sabab hal qilindi"
+          },
+          "note": {
+            "type": "string",
+            "example": "Mijozga qo‘ng‘iroq qilindi, Elchi kuryeri ertaga olib boradi",
+            "minLength": 3,
+            "maxLength": 1000,
+            "description": "Izoh: 3–1000 belgi"
+          }
+        },
+        "required": [
+          "reason",
+          "note"
+        ]
+      },
+      "AddressProblemDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Mijoz boshqa tumanda yashaydi, manzilni o‘zgartirish kerak",
+            "minLength": 3,
+            "maxLength": 1000,
+            "description": "Izoh: 3–1000 belgi"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "AddressProblemResultDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1183"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "STALE_STATUS",
+              "ADDRESS_INVALID",
+              "CUSTOMER_REASKED"
+            ],
+            "example": "ADDRESS_INVALID"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "STATUS_HISTORY",
+              "ELCHI",
+              "OPERATOR",
+              "LEAD"
+            ],
+            "example": "OPERATOR"
+          },
+          "at": {
+            "type": "string",
+            "example": "2027-01-08T06:30:00.000Z"
+          }
+        },
+        "required": [
+          "orderId",
+          "reason",
+          "source",
+          "at"
         ]
       }
     }

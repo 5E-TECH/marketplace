@@ -23,6 +23,8 @@ export const LEAD_EVENTS = {
   FRAUD_MEASURE: 'fraud.measure.applied',
   /** lead-service → notification-service: saytdan buyurtmani SMS havola bilan tasdiqlash (BE-34). */
   SITE_CONFIRM_SMS: 'lead.site.confirm-sms',
+  /** lead-service → checkout-service: ochiq buyurtmasi bor raqamdan yangi ariza — «Mijoz qayta so‘ragan» (BE-96). */
+  ORDER_REASKED: 'lead.order.reasked',
 } as const;
 
 /** BE-34: lidni kim tasdiqladi — operator qo‘ng‘iroqda yoki mijoz SMS havola orqali (faqat asosiy sayt lidi). */

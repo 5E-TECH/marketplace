@@ -9,6 +9,7 @@ import {
   OutboxEvent,
   OutboxPermanentError,
   OutboxService,
+  PROBLEM_ORDERS_DAILY_EVENT,
   RmqClient,
 } from '@app/common';
 
@@ -117,7 +118,11 @@ export class CheckoutOutboxRelayService {
     // BE-44: yetkazilgandan keyin qaytarish — moliya teskari yozuvlari (BE-22)
     if (eventType === ORDER_EVENTS.RETURNED) return [this.finance];
     // BE-68: Elchi yetkazilgan sotuvni bekor qildi — moliya va nazoratchiga (notification-service)
-    if (eventType === ELCHI_STATUS_CONFLICT_EVENT) {
+    // BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga panel xabari
+    if (
+      eventType === ELCHI_STATUS_CONFLICT_EVENT ||
+      eventType === PROBLEM_ORDERS_DAILY_EVENT
+    ) {
       // klient yo‘q bo‘lsa — vaqtinchalik xato: hodisa PENDING da qoladi (yo‘qolmaydi)
       if (!this.notification)
         throw new Error('notification klienti sozlanmagan');
