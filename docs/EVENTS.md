@@ -5,7 +5,8 @@ qiladi. Hamma ma’lumot `dev` dagi koddan olingan (2026-11-23, `211f6c4`; PR 12
 `dev` `4a7b767` (PR 165) dan, 2026-11-27. BE-68 (2026-12-19): notification-service ga ketadigan hodisalar outbox orqali
 va har birida `eventId` — «Outbox» bo‘limi va «Istisnolar». BE-58 (2026-12-19): partiya muddati — optovik kabinetiga
 (`inventory.lot.blocked` ning ikkinchi qabul qiluvchisi, yangi `inventory.lot.expiry-warning`). BE-100 (2026-12-19):
-bazaviy narx so‘rovi qarori — `catalog.base-price.reviewed` (outbox). Yo‘llar repo ildizidan.
+bazaviy narx so‘rovi qarori — `catalog.base-price.reviewed` (outbox). BE-98 (2026-12-19): 90 kun sotilmagan
+partiyalar — `inventory.lot.stale-weekly` (outbox, haftalik). Yo‘llar repo ildizidan.
 
 Bu yerda faqat **hodisalar** bor: yuboruvchi `emit` qiladi, qabul qiluvchida `@EventPattern` turadi, javob kutilmaydi.
 So‘rov-javob chaqiriqlari (`send` → `@MessagePattern`, masalan `catalog.pricing.*`, `checkout.warehouse.*`) hodisa
@@ -31,6 +32,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `finance.cod.settled` | — (satr) | 1-versiya: checkout (eski marketplace); 2-versiya: checkout `ElchiLeadWebhookService` (outbox, BE-21) | finance-service |
 | `inventory.lot.blocked` | `LOT_BLOCKED_EVENT` | inventory-service (to‘g‘ridan-to‘g‘ri, `eventId` bilan — istisno, BE-68) | notification-service (admin; BE-58 dan partiya egasi optovik kabineti ham) |
 | `inventory.lot.expiry-warning` | `LOT_EXPIRY_WARNING_EVENT` | inventory-service (kunlik va qabulda, outbox, BE-58) | notification-service (optovik kabineti) |
+| `inventory.lot.stale-weekly` | `STALE_LOTS_WEEKLY_EVENT` | inventory-service (haftalik, outbox, BE-98) | notification-service (optovik kabineti) |
 | `price.decision.orange` | `PRICE_ORANGE_EVENT` | catalog-service (outbox, BE-68) | notification-service |
 | `elchi.status.conflict` | `ELCHI_STATUS_CONFLICT_EVENT` | checkout-service (outbox, BE-21 → BE-68) | notification-service |
 | `finance.cod.reconciliation.mismatch` | `COD_RECONCILIATION_MISMATCH_EVENT` | finance-service (outbox, BE-21 → BE-68) | notification-service |
@@ -98,7 +100,7 @@ marta: hodisa takror kelishi mumkin.
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); boshqa nom — `FAILED` |
 | lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed` → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
-| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58) → notification; boshqalari → catalog |
+| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98) → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
 | identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed` → notification; boshqa nom — `FAILED` |
@@ -120,7 +122,8 @@ bilan bitta tranzaksiyada yoziladi. Ba’zilari holat bo‘yicha takrorga chidam
 `1800000006800-<servis>-outbox`, jadval checkout va inventory dagi bilan bir xil). Hodisa xom SQL bilan yoziladi —
 `recordOutboxEvent(manager, '<sxema>', …)` (`libs/common/src/outbox/outbox-sql.ts`), biznes tranzaksiyasi ichida:
 rollback bo‘lsa hodisa ham yo‘q. Payloadda `eventId` bo‘lmasa — yangi UUID qo‘shiladi; aniq hodisalarda barqaror ID
-(`price-decision:<qaror ID>`, `wholesaler-change:<so‘rov ID>:requested|reviewed`, `phone-change:<so‘rov ID>`).
+(`price-decision:<qaror ID>`, `wholesaler-change:<so‘rov ID>:requested|reviewed`, `phone-change:<so‘rov ID>`,
+`stale-lots:<optovik>:<hafta dushanbasi>` — BE-98).
 Foydalanuvchi kutadigan xabarlar (SMS kod, rekvizit/bank so‘rovi, raqam almashgani) commitdan keyin darhol ham
 yuboriladi — `publishOutboxEventSoon` (qator relay bilan bir xil qulf bilan olinadi, ikki marta ketmaydi); navbat
 javob bermasa (3–5 s) so‘rov xatosiz qaytadi, qator `PENDING` da qoladi va relay yuboradi.
@@ -546,6 +549,47 @@ katalog ishlamasa — xato (qayta urinish, keyin DLQ).
 Ikkala optovik xabarining `data` si: `lotId` (kabinet partiyasi), `stockLotId`, `lotNumber`, `productId`, `expiryDate`,
 `sellableUntil`, `quantity` (ogohlantirishda `daysLeft` ham) va `returnRequest {label: 'Qaytarib olishni so‘rash',
 method: 'POST', path: '/wholesaler/stock/lots/<lotId>/return-request'}` — BE-25/BE-57 dagi qaytarib olish so‘rovi.
+
+### `inventory.lot.stale-weekly`
+
+**Qachon:** har dushanba 09:00 (Toshkent) [taklif], bir nusxada (`runAsLeader`, qulf `inventory-stale-lots-weekly`);
+admin `POST /admin/inventory/stale-lots/notify` bilan ham (o‘sha qulf ostida). Har optovikka — uning 90 kundan beri
+sotilmagan partiyalari (BE-98, TZ 6.6 OMB-8): `RECEIVED`/`DISCREPANCY` postavka qatori, sotuvda (`ON_SALE`) va qoldig‘i
+bor, `bugun − max(qabul kuni, SKU ning oxirgi COMMIT kuni) ≥ 90` (Toshkent kuni) [taklif]. Ochiq qaytarib olish so‘rovi
+(`REQUESTED`/`SCHEDULED`) bor partiya kirmaydi. Optovikka haftasiga bitta: shu hafta xabar olgan optovik qayta
+tanlanmaydi (takroriy ishga tushirish ikkinchi xabar bermaydi).
+
+**Yuboruvchi:** inventory-service, `recordStaleLotsWeekly` (`apps/inventory-service/src/stale-lots.service.ts`; ish —
+`StaleLotsService.notifyNow`). **Outbox** (BE-68 tartibi): optovik bo‘yicha alohida tranzaksiya — `stale_lot_notice`
+qatorlari (partiya + hafta, UNIQUE; migratsiya `1800000009800-stale-lot-notice`) va hodisa birga, agregat `wholesaler`;
+`InventoryOutboxRelayService` `notification_queue_v2` ga yuboradi. Rollback bo‘lsa belgi ham yo‘q — keyingi ishga
+tushishda qayta tanlanadi.
+
+**Maydonlar** — `StaleLotsWeeklyEvent` (`libs/common/src/dto/stale-lots.dto.ts`):
+
+| Maydon | Tur | Izoh |
+|---|---|---|
+| `eventId` | string | `stale-lots:<wholesalerId>:<weekStart>` — barqaror, optovikka haftasiga bitta |
+| `wholesalerId` | string | Partiyalar egasi optovik |
+| `weekStart` | string | Hafta dushanbasi `YYYY-MM-DD` (Toshkent) |
+| `staleDays` | number | 90 (`STALE_LOT_DAYS`) |
+| `lotCount`, `quantity` | number | Xabardagi jami partiya va dona |
+| `lots[]` | array | Eng uzoq sotilmagani avval, ko‘pi bilan 50 ta (`STALE_LOTS_EVENT_LINES`) |
+| `lots[].lotId` | string | Kabinet partiyasi — postavka qatori ID si (`return-request` yo‘li) |
+| `lots[].lotNumber` | string | Postavka raqami `PS-…` |
+| `lots[].productId`, `productName`, `sku` | string | Tovar |
+| `lots[].batch` | string \| null | Seriya |
+| `lots[].onHand` | number | Partiya qoldig‘i |
+| `lots[].receivedOn`, `lastSaleOn` | string, string \| null | `YYYY-MM-DD`; SKU sotilmagan — `lastSaleOn` null |
+| `lots[].daysWithoutSale` | number | Sotuvsiz kunlar (≥ 90) |
+
+**Qabul qiluvchi:** notification-service, `StaleLotsMessagesController.onStaleLotsWeekly`
+(`apps/notification-service/src/stale-lots-messages.controller.ts`) — optovik kabineti egasiga bitta xabar
+(`lot_stale_weekly`, shablon, faqat kabinet); `processOnce` (consumer `notification.lot-stale-weekly`) va `dedupeKey`
+`stale-lots:<optovik>:<hafta>:user:<egasi>`. `data`: `weekStart`, `staleDays`, `lotCount`, `quantity`, `listPath`
+(`/wholesaler/stock/stale-lots`) va `lots[]` (`lotId`, `lotNumber`, `productId`, `onHand`, `daysWithoutSale`,
+`lastSaleOn`, `returnRequest {label, method: 'POST', path: '/wholesaler/stock/lots/<lotId>/return-request'}`). Egasi
+yo‘q, optovik topilmadi yoki hodisa buzilgan — xabar yo‘q (log); katalog ishlamasa — xato (qayta urinish, keyin DLQ).
 
 ### `price.decision.orange`
 
