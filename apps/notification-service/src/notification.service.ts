@@ -41,6 +41,9 @@ export const EVENT_CONSUMERS = {
   WITHDRAWAL_CONFLICT: 'notification.withdrawal-conflict',
   SETTLEMENT_PAID: 'notification.settlement-paid',
   VERIFICATION_CODE: 'notification.verification-code',
+  // BE-100: `catalog.base-price.reviewed` — optovikka va (narx o‘zgarsa) sotuvchilarga, har biri o‘z belgisi bilan
+  BASE_PRICE_WHOLESALER: 'notification.base-price-reviewed.wholesaler',
+  BASE_PRICE_SELLERS: 'notification.base-price-reviewed.sellers',
 } as const;
 
 interface CreateNotificationInput {

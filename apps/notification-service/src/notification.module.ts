@@ -21,6 +21,8 @@ import { CabinetMessagesController } from './cabinet-messages.controller';
 import { WholesalerReturnMessagesController } from './wholesaler-return-messages.controller';
 import { LotExpiryMessagesController } from './lot-expiry-messages.controller';
 import { LeadMessagesController } from './lead-messages.controller';
+// BE-100: bazaviy narx so‘rovi qarori — optovik va sotuvchilarga
+import { BasePriceMessagesController } from './base-price-messages.controller';
 import { OtpSmsController } from './otp-sms.controller';
 import { OrderSmsController } from './order-sms.controller';
 import { OrderSmsJournalService } from './order-sms-journal.service';
@@ -101,6 +103,8 @@ const entities = NOTIFICATION_DB.entities;
     LotExpiryMessagesController,
     // BE-66: fraud.measure.applied (sotuvchi kabineti) va lead.callback.reminder (operator paneli)
     LeadMessagesController,
+    // BE-100 (OPT-6): bazaviy narx so‘rovi qarori — optovik kabineti va offer sotuvchilari
+    BasePriceMessagesController,
     OtpSmsController,
     OrderSmsController,
     SiteOrderSmsController,
