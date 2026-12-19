@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ClientProxy } from '@nestjs/microservices';
@@ -34,6 +35,7 @@ import { Shop } from './entities/shop.entity';
 import { ProductVariant } from './entities/product-variant.entity';
 import { hasContract } from './wholesaler.service';
 import { ModerationRulesService } from './moderation-rules.service';
+import { OfferScriptsGate } from './offer-scripts.gate';
 
 /** Foydalanuvchi ID si (bigint); boshqasi — null (tizim yoki noma’lum). */
 const USER_ID = /^[1-9]\d{0,18}$/;
@@ -93,6 +95,8 @@ export class ProductService {
     private readonly notifications: ClientProxy,
     // BE-64: tasdiqdagi tekshiruv ro‘yxati
     private readonly rules: ModerationRulesService,
+    // BE-90 (OPR-10): faollashtirishda o‘zbek va rus skripti (bayroq yoqilganda)
+    @Optional() private readonly offerScripts?: OfferScriptsGate,
   ) {}
 
   async create(ownerUserId: string, dto: CreateProductDto): Promise<Product> {
@@ -412,6 +416,8 @@ export class ProductService {
         throw new ConflictException(
           'Optovik STIR i kiritilmagan — CPA ni yoqib bo‘lmaydi (fiskal chek)',
         );
+      // BE-90 (OPR-10): sotuvdagi mahsulotda CPA yoqilsa — offer faollashadi
+      if (cpaTurnedOn) await this.offerScripts?.assertReady(product.id);
     }
     const saved = await this.save(product);
     await this.publish(saved);
@@ -464,6 +470,8 @@ export class ProductService {
       throw new ConflictException(
         'Optovik STIR i kiritilmagan — CPA mahsulotini tasdiqlab bo‘lmaydi (fiskal chek)',
       );
+    // BE-90 (OPR-10): CPA mahsulot tasdiqlansa — offer faollashadi
+    if (product.cpaEnabled) await this.offerScripts?.assertReady(product.id);
     // BE-64: boshqa shartlardan keyin — admin avval mahsulotning o‘zidagi kamchilikni ko‘radi
     const check = await this.rules.assertChecklist(product, checklist);
     product.status = ProductStatus.ACTIVE;
