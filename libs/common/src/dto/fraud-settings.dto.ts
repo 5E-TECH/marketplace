@@ -46,6 +46,10 @@ export enum FraudSettingKey {
   SPAM_IP_MAX_LEADS = 'spam_ip_max_leads',
   /** Bir IP oralig‘i, daqiqa (BE-12: 10). */
   SPAM_IP_WINDOW_MINUTES = 'spam_ip_window_minutes',
+  /** BE-53 (LID-5): bir qurilmadan (`deviceId`) shuncha arizadan ortig‘i — tekshiruvga [taklif: IP bilan bir xil, 5]. */
+  SPAM_DEVICE_MAX_LEADS = 'spam_device_max_leads',
+  /** BE-53: bir qurilma oralig‘i, daqiqa [taklif: 10]. */
+  SPAM_DEVICE_WINDOW_MINUTES = 'spam_device_window_minutes',
   /** Qora ro‘yxat: bir raqam shuncha marta rad etgan (TZ 7: 2). */
   BLACKLIST_REJECTIONS = 'blacklist_rejections',
   /** Soxta tasdiq: operator tasdiqlagan buyurtmalar davri, kun [taklif: 30]. */
