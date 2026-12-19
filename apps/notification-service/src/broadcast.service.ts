@@ -1,46 +1,48 @@
 import {
   BadRequestException,
   ConflictException,
-  Inject,
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { ClientProxy } from '@nestjs/microservices';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash } from 'node:crypto';
 import {
-  BroadcastAudience,
+  BROADCAST_CHANNELS,
   BroadcastChannel,
   BroadcastDto,
   BroadcastPreviewDto,
   BroadcastPreviewResultDto,
   BroadcastSendDto,
   BroadcastsQueryDto,
-  RmqClient,
-  sendRpc,
+  isLeadBigintId,
   runAsLeader,
+  SellerSegmentDto,
 } from '@app/common';
 import { In, LessThan, QueryFailedError, Repository } from 'typeorm';
 import { Broadcast } from './entities/broadcast.entity';
 import { NotificationChannel } from './entities/notification-delivery.entity';
-import { NotificationService } from './notification.service';
+import { EVENT_CONSUMERS, NotificationService } from './notification.service';
+import { SellerSegmentService } from './seller-segment.service';
+import { smsQuietUntil } from './sms-quiet-hours';
 
-interface RecipientsPage {
-  items: Array<{ id: string; phone: string; email: string | null }>;
-  nextAfterId: string | null;
+interface BroadcastMessage {
+  segment: SellerSegmentDto;
+  offerId: string | null;
+  channels: BroadcastChannel[];
+  title: string;
+  body: string;
 }
-
-type BroadcastMessage = Pick<
-  BroadcastPreviewDto,
-  'audience' | 'title' | 'body'
-> & { channels: BroadcastChannel[] };
 
 /** Bir bo'lakda yuboriladigan foydalanuvchilar — kursor shu qadamda saqlanadi. */
 export const BROADCAST_BATCH = 50;
 /** Shu vaqt yangilanmagan SENDING — servis to'xtagan deb qayta olinadi. */
 export const BROADCAST_STALE_MS = 2 * 60_000;
 export const BROADCAST_MAX_ATTEMPTS = 5;
+/** BE-87: kabinet xabaridagi amal — FE «Sahifa yaratish» tugmasini chiqaradi (`POST /affiliate/streams { offerId }`). */
+export const BROADCAST_OFFER_ACTION = 'CREATE_STREAM';
+/** Qabul qiluvchilar bitta INSERT da shuncha tadan yoziladi. */
+const RECIPIENT_INSERT_CHUNK = 5_000;
 
 const CHANNELS: Record<BroadcastChannel, NotificationChannel> = {
   sms: NotificationChannel.SMS,
@@ -51,12 +53,18 @@ const CHANNELS: Record<BroadcastChannel, NotificationChannel> = {
  * C6.8 — ommaviy xabar. Kuchli qurol: xato yuborilsa qaytarib bo'lmaydi.
  * Shuning uchun:
  *  - yuborish faqat `preview` bergan token bilan — token xabar matni,
- *    kanallar, auditoriya va qabul qiluvchilar sonidan hisoblanadi; biror
- *    narsa o'zgarsa 409, admin qayta ko'rib chiqadi;
+ *    kanallar, segment, offer va qabul qiluvchilar sonidan hisoblanadi;
+ *    biror narsa o'zgarsa 409, admin qayta ko'rib chiqadi;
  *  - token noyob — ikki marta bosish ikki marta yubormaydi;
  *  - yuborish fonda, bo'lak-bo'lak, kursor bilan: servis qayta ishga tushsa
  *    yoki identity vaqtincha javob bermasa, xabar boshidan emas, to'xtagan
  *    joyidan davom etadi (foydalanuvchiga takror bormaydi).
+ *
+ * BE-87 (ADM-7): auditoriya — sotuvchilar (AFFILIATE) segmenti (`SellerSegmentService`). Qabul qiluvchilar yuborish
+ * bosilganda `broadcast_recipient` ga yoziladi (segment keyin o‘zgarsa ham aynan ko‘rib chiqilganlarga). Har sotuvchiga
+ * xabar `processOnce` bilan `broadcast:<xabar id>:<sotuvchi id>` bo‘yicha bir marta (`EVENT_CONSUMERS.BROADCAST`):
+ * uzilgan bo‘lak qayta ishlansa ikkinchi xabar yaratilmaydi. SMS 18:00–09:00 (Toshkent) da 09:00 ga suriladi
+ * (`sms-quiet-hours.ts`), kabinet xabari darhol. Xabar ma’lumotida faqat xabar va offer — mijoz ma’lumoti yo‘q.
  */
 @Injectable()
 export class BroadcastService {
@@ -67,16 +75,30 @@ export class BroadcastService {
     @InjectRepository(Broadcast)
     private readonly broadcasts: Repository<Broadcast>,
     private readonly notifications: NotificationService,
-    @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
+    private readonly segments: SellerSegmentService,
   ) {}
 
   async preview(dto: BroadcastPreviewDto): Promise<BroadcastPreviewResultDto> {
     const message = this.normalize(dto);
-    const recipientsCount = await this.count(message.audience);
+    const [offer, ids] = await Promise.all([
+      this.segments.offer(message.offerId),
+      this.segments.resolve(message.segment),
+    ]);
+    const sms = message.channels.includes('sms');
     return {
-      ...message,
-      recipientsCount,
-      previewToken: this.token(message, recipientsCount),
+      segment: message.segment,
+      offer,
+      channels: message.channels,
+      title: message.title,
+      body: message.body,
+      recipientsCount: ids.length,
+      previewToken: this.token(message, ids.length),
+      smsDeferredUntil: sms
+        ? (smsQuietUntil(this.notifications.clock())?.toISOString() ?? null)
+        : null,
+      smsAvailable: this.notifications.channelConfigured(
+        NotificationChannel.SMS,
+      ),
     };
   }
 
@@ -84,39 +106,62 @@ export class BroadcastService {
     dto: BroadcastSendDto,
     actorId?: string | null,
   ): Promise<BroadcastDto> {
-    const existing = await this.broadcasts.findOneBy({
-      previewToken: dto.previewToken,
-    });
+    const previewToken = String(dto?.previewToken ?? '');
+    // Mikroservisda ValidationPipe yo‘q: ko‘rib chiqilmagan (tokensiz) xabar — 400
+    if (!/^[a-f0-9]{64}$/.test(previewToken))
+      throw new BadRequestException(
+        'previewToken majburiy — avval xabarni ko‘rib chiqing (preview)',
+      );
+    const existing = await this.broadcasts.findOneBy({ previewToken });
     if (existing) return { ...this.toDto(existing), idempotent: true };
 
     const message = this.normalize(dto);
-    const recipientsCount = await this.count(message.audience);
-    if (this.token(message, recipientsCount) !== dto.previewToken) {
+    const [offer, ids] = await Promise.all([
+      this.segments.offer(message.offerId),
+      this.segments.resolve(message.segment),
+    ]);
+    const recipientsCount = ids.length;
+    if (this.token(message, recipientsCount) !== previewToken) {
       throw new ConflictException(
         'Xabar yoki qabul qiluvchilar soni ko‘rib chiqilgandan keyin o‘zgardi — qayta ko‘rib chiqing',
       );
     }
     if (recipientsCount === 0) {
-      throw new BadRequestException('Tanlangan guruhda qabul qiluvchi yo‘q');
+      throw new BadRequestException('Tanlangan segmentda sotuvchi yo‘q');
     }
 
     let saved: Broadcast;
     try {
-      saved = await this.broadcasts.save(
-        this.broadcasts.create({
-          ...message,
-          recipientsCount,
-          previewToken: dto.previewToken,
-          status: 'QUEUED',
-          createdBy: actorId ? String(actorId) : null,
-        }),
-      );
+      saved = await this.broadcasts.manager.transaction(async (manager) => {
+        const row = await manager.save(
+          manager.create(Broadcast, {
+            audience: 'sellers',
+            segment: message.segment,
+            offerId: offer?.id ?? null,
+            offerName: offer?.name ?? null,
+            channels: message.channels,
+            title: message.title,
+            body: message.body,
+            recipientsCount,
+            previewToken,
+            status: 'QUEUED',
+            createdBy: actorId ? String(actorId) : null,
+          }),
+        );
+        for (let i = 0; i < ids.length; i += RECIPIENT_INSERT_CHUNK)
+          await manager.query(
+            `INSERT INTO notification.broadcast_recipient (broadcast_id, user_id)
+             SELECT $1, unnest($2::bigint[])`,
+            [row.id, ids.slice(i, i + RECIPIENT_INSERT_CHUNK)],
+          );
+        return row;
+      });
     } catch (error) {
       // Parallel ikkinchi so'rov bir xil token bilan — birinchisini qaytaramiz.
       const raced =
         error instanceof QueryFailedError &&
         (error as QueryFailedError & { code?: string }).code === '23505'
-          ? await this.broadcasts.findOneBy({ previewToken: dto.previewToken })
+          ? await this.broadcasts.findOneBy({ previewToken })
           : null;
       if (raced) return { ...this.toDto(raced), idempotent: true };
       throw error;
@@ -197,42 +242,67 @@ export class BroadcastService {
 
   private async run(id: string): Promise<void> {
     const broadcast = await this.broadcasts.findOneByOrFail({ id });
+    if (!broadcast.segment) {
+      // BE-87 dan oldingi `all/sellers/buyers` xabari — qabul qiluvchilar ro‘yxati yo‘q, davom ettirilmaydi
+      await this.broadcasts.update(id, {
+        status: 'FAILED',
+        finishedAt: new Date(),
+        lastError:
+          'Eski auditoriyali xabar (BE-87 dan oldin) — segment bilan qayta yuboring',
+      });
+      return;
+    }
     let cursor = broadcast.cursor;
     const channels = broadcast.channels.map((channel) => CHANNELS[channel]);
+    const data = this.messageData(broadcast);
     try {
       for (;;) {
-        const page = await sendRpc<RecipientsPage>(
-          this.identity,
-          { cmd: 'identity.broadcast.recipients' },
-          {
-            audience: broadcast.audience,
-            afterId: cursor,
-            limit: BROADCAST_BATCH,
-          },
-        );
-        for (const recipient of page.items) {
-          await this.notifications.create({
-            recipient: {
-              userId: recipient.id,
-              phone: recipient.phone,
-              email: recipient.email,
-              channels,
+        const rows = (await this.broadcasts.query(
+          `SELECT user_id::text AS id FROM notification.broadcast_recipient
+            WHERE broadcast_id = $1 AND ($2::bigint IS NULL OR user_id > $2::bigint)
+            ORDER BY user_id LIMIT $3`,
+          [id, cursor, BROADCAST_BATCH],
+        )) as Array<{ id: string }>;
+        if (!rows.length) break;
+        const ids = rows.map((row) => row.id);
+        // Shu orada bloklangan, o‘chirilgan yoki nofaol bo‘lgan sotuvchiga yuborilmaydi
+        const contacts = await this.segments.contacts(ids);
+        let sent = 0;
+        for (const userId of ids) {
+          const contact = contacts.get(userId);
+          if (!contact) continue;
+          // Takror (uzilgan bo‘lak qayta ishlansa) — null, lekin xabar oldingi urinishda yaratilgan: sanaladi
+          await this.notifications.createOnce(
+            {
+              consumer: EVENT_CONSUMERS.BROADCAST,
+              eventId: `broadcast:${id}:${userId}`,
             },
-            type: 'broadcast',
-            title: broadcast.title,
-            body: broadcast.body,
-            data: { broadcastId: id },
-          });
+            [
+              {
+                recipient: {
+                  userId,
+                  phone: contact.phone,
+                  email: contact.email,
+                  channels,
+                },
+                type: 'broadcast',
+                title: broadcast.title,
+                body: broadcast.body,
+                data,
+              },
+            ],
+          );
+          sent++;
         }
-        if (page.items.length) cursor = page.items[page.items.length - 1].id;
+        cursor = ids[ids.length - 1];
         // Har bo'lakdan keyin kursor va hisob — uzilsa shu joydan davom etadi.
         await this.broadcasts.update(id, {
           cursor,
-          sentCount: () => `sent_count + ${page.items.length}`,
+          sentCount: () => `sent_count + ${sent}`,
           attempts: 0,
           lastError: null,
         });
-        if (!page.nextAfterId) break;
+        if (rows.length < BROADCAST_BATCH) break;
       }
       await this.broadcasts.update(id, {
         status: 'DONE',
@@ -256,23 +326,49 @@ export class BroadcastService {
     }
   }
 
-  private async count(audience: BroadcastAudience): Promise<number> {
-    const { count } = await sendRpc<{ count: number }>(
-      this.identity,
-      { cmd: 'identity.broadcast.count' },
-      { audience },
-    );
-    return Number(count);
+  /**
+   * Kabinet xabari ma’lumoti: xabar va (bo‘lsa) offer — FE «Sahifa yaratish» ni chiqaradi. Mijoz ma’lumoti
+   * (telefon, manzil, lid) bu yerga yozilmaydi.
+   */
+  private messageData(broadcast: Broadcast): Record<string, unknown> {
+    return broadcast.offerId
+      ? {
+          broadcastId: String(broadcast.id),
+          offerId: String(broadcast.offerId),
+          offerName: broadcast.offerName,
+          action: BROADCAST_OFFER_ACTION,
+        }
+      : { broadcastId: String(broadcast.id) };
   }
 
   private normalize(dto: BroadcastPreviewDto): BroadcastMessage {
-    const title = dto.title.trim();
-    const body = dto.body.trim();
+    const title = String(dto?.title ?? '').trim();
+    const body = String(dto?.body ?? '').trim();
     if (!title || !body)
       throw new BadRequestException('Sarlavha va matn bo‘sh bo‘lmasin');
+    if (title.length > 255 || body.length > 2000)
+      throw new BadRequestException(
+        'Sarlavha 255, matn 2000 belgidan oshmasin',
+      );
+    const channels = [...new Set(dto.channels ?? [])].sort();
+    if (
+      !channels.every((channel) =>
+        (BROADCAST_CHANNELS as readonly string[]).includes(channel),
+      )
+    )
+      throw new BadRequestException(
+        `Kanal ${BROADCAST_CHANNELS.join(', ')} dan biri bo‘lsin`,
+      );
+    const offerId =
+      dto.offerId === undefined || dto.offerId === null || dto.offerId === ''
+        ? null
+        : String(dto.offerId);
+    if (offerId !== null && !isLeadBigintId(offerId))
+      throw new BadRequestException('offerId musbat son bo‘lsin');
     return {
-      audience: dto.audience,
-      channels: [...new Set(dto.channels ?? [])].sort(),
+      segment: this.segments.normalize(dto.segment),
+      offerId,
+      channels,
       title,
       body,
     };
@@ -283,7 +379,9 @@ export class BroadcastService {
     return createHash('sha256')
       .update(
         JSON.stringify([
-          message.audience,
+          'BE-87',
+          message.segment,
+          message.offerId,
           message.channels,
           message.title,
           message.body,
@@ -297,6 +395,10 @@ export class BroadcastService {
     return {
       id: String(row.id),
       audience: row.audience,
+      segment: row.segment ?? null,
+      offer: row.offerId
+        ? { id: String(row.offerId), name: row.offerName ?? '' }
+        : null,
       channels: row.channels ?? [],
       title: row.title,
       body: row.body,
