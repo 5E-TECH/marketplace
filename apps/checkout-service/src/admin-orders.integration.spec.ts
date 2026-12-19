@@ -303,6 +303,12 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
   });
 
   it('migratsiyalar qaytariladi va qayta o‘tadi', async () => {
+    await db.undoLastMigration(); // muammoli buyurtmalar (BE-96)
+    expect(
+      await db.query(
+        `SELECT 1 FROM information_schema.tables WHERE table_schema = 'checkout' AND table_name IN ('order_problem_signal', 'problem_order_resolution', 'problem_order_run')`,
+      ),
+    ).toEqual([]);
     await db.undoLastMigration(); // buyurtma qatori mahsulot indeksi (BE-25, FE-23 §7)
     expect(
       await db.query(

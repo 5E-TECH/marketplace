@@ -150,6 +150,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /operator/orders',
     'GET /operator/orders/:id',
     'POST /operator/orders/:id/cancel',
+    // BE-96: o‘zi tasdiqlagan buyurtmaga «Manzil noto‘g‘ri» belgisi (nazoratchi ro‘yxatiga)
+    'POST /operator/orders/:id/address-problem',
     'PUT /operator/state',
     // BE-44: mijoz qo‘ng‘iroq qilsa — qaytarish so‘rovini kiritadi
     'POST /admin/orders/:id/returns',
@@ -187,6 +189,12 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     // BE-55 (AC3): o‘z jamoasi va faqat o‘z operatorlari ko‘rsatkichlari (admin emas — faqat nazoratchi)
     'GET /supervisor/metrics',
     'GET /supervisor/team',
+    // BE-96 (BUY-7): muammoli buyurtmalar — ro‘yxat, tarix, «Hal qilindi» (admin va superadmin ham — snapshotda);
+    // «Manzil noto‘g‘ri» belgisi
+    'GET /supervisor/problem-orders',
+    'GET /supervisor/problem-orders/:orderId/history',
+    'POST /supervisor/problem-orders/:orderId/resolve',
+    'POST /operator/orders/:id/address-problem',
     'PATCH /operator/leads/:id/address',
     'POST /operator/leads/:id/quote',
     'POST /operator/leads/:id/result',
