@@ -1,13 +1,22 @@
-import { LeadReviewReason, LeadStatus } from '@app/common';
 import {
+  LeadOrderStatus,
+  LeadReviewReason,
+  LeadStatus,
+  PROBLEM_ORDER_RULES,
+} from '@app/common';
+import {
+  afterOrderNote,
   deviceWindowStart,
   duplicateDecision,
+  FINISHED_ORDER_STATUSES,
   isHoneypotFilled,
+  isOrderFinished,
   LEAD_RULES,
   leadDeviceId,
   phoneOperatorAllowed,
   rateReview,
   rateReviewNote,
+  repeatLeadNote,
 } from './lead-rules';
 
 const now = new Date('2026-12-10T10:00:00.000Z');
@@ -29,6 +38,7 @@ describe('Lid qoidalari (BE-12; TZ 5-bo‘lim)', () => {
       deviceWindowMinutes: 10,
       deviceMaxLeads: 5,
       blacklistRejections: 2,
+      finishedOrderNewLead: true,
     });
   });
 
@@ -62,6 +72,142 @@ describe('Lid qoidalari (BE-12; TZ 5-bo‘lim)', () => {
     expect(
       duplicateDecision(prev(LeadStatus.REJECTED, daysAgo(3)), now),
     ).toEqual({ kind: 'NEW' });
+  });
+
+  describe('BE-50: buyurtmasi yakunlangan liddan keyingi ariza (9-qoida, EQ-04 [taklif])', () => {
+    const confirmed = (
+      orderStatus: LeadOrderStatus | null,
+      orderId: string | null = '9001',
+    ) => ({
+      id: '7001',
+      status: LeadStatus.CONFIRMED,
+      rejectedAt: null,
+      orderId,
+      orderStatus,
+    });
+
+    it('yakunlangan holatlar: yetkazildi va keyingilari, rad va qaytish, bekor — BE-96 ochiq ro‘yxatining aynan to‘ldiruvchisi', () => {
+      expect([...FINISHED_ORDER_STATUSES].sort()).toEqual(
+        [
+          LeadOrderStatus.DELIVERED,
+          LeadOrderStatus.REMITTED,
+          LeadOrderStatus.RETURN_REQUESTED,
+          LeadOrderStatus.SETTLED,
+          LeadOrderStatus.REFUSED,
+          LeadOrderStatus.RETURNING,
+          LeadOrderStatus.RETURNED_GRADED,
+          LeadOrderStatus.CANCELLED,
+        ].sort(),
+      );
+      for (const status of Object.values(LeadOrderStatus))
+        expect([status, isOrderFinished(status)]).toEqual([
+          status,
+          !PROBLEM_ORDER_RULES.signalOpen.includes(status),
+        ]);
+      expect(isOrderFinished(null)).toBe(false);
+      expect(isOrderFinished(undefined)).toBe(false);
+    });
+
+    it('TC1: avvalgi lid buyurtmasi «Yetkazildi», 10 kundan keyin ariza → yangi lid, avvalgi lidga havola', () => {
+      expect(
+        duplicateDecision(confirmed(LeadOrderStatus.DELIVERED), now),
+      ).toEqual({
+        kind: 'NEW',
+        afterOrder: {
+          leadId: '7001',
+          orderId: '9001',
+          orderStatus: LeadOrderStatus.DELIVERED,
+        },
+      });
+    });
+
+    it('TC2: avvalgi buyurtma «Yo‘lda» (va boshqa ochiq holatlar) → avvalgi lidga qo‘shiladi', () => {
+      for (const status of PROBLEM_ORDER_RULES.signalOpen)
+        expect(duplicateDecision(confirmed(status), now)).toEqual({
+          kind: 'MERGE',
+          rootId: '7001',
+        });
+      // holat hodisasi hali kelmagan yoki buyurtma hali yaratilmagan — ochiq deb olinadi (BE-96 bilan bir xil)
+      expect(duplicateDecision(confirmed(null), now)).toEqual({
+        kind: 'MERGE',
+        rootId: '7001',
+      });
+      expect(duplicateDecision(confirmed(null, null), now)).toEqual({
+        kind: 'MERGE',
+        rootId: '7001',
+      });
+    });
+
+    it('TC3: bekor qilingan buyurtma → yangi lid; rad etilgan va qaytgan posilka ham', () => {
+      for (const status of [
+        LeadOrderStatus.CANCELLED,
+        LeadOrderStatus.REFUSED,
+        LeadOrderStatus.RETURNING,
+        LeadOrderStatus.RETURNED_GRADED,
+        LeadOrderStatus.REMITTED,
+        LeadOrderStatus.RETURN_REQUESTED,
+        LeadOrderStatus.SETTLED,
+      ])
+        expect(duplicateDecision(confirmed(status), now)).toMatchObject({
+          kind: 'NEW',
+          afterOrder: { leadId: '7001', orderStatus: status },
+        });
+    });
+
+    it('sozlama o‘chiq (`finished_order_new_lead` = 0) → eski tartib: qo‘shiladi', () => {
+      expect(
+        duplicateDecision(confirmed(LeadOrderStatus.DELIVERED), now, {
+          finishedOrderNewLead: false,
+        }),
+      ).toEqual({ kind: 'MERGE', rootId: '7001' });
+    });
+
+    it('faqat «Tasdiqlangan» lidga: boshqa holatdagi lidda buyurtma holati qarorni o‘zgartirmaydi', () => {
+      for (const status of [
+        LeadStatus.NEW,
+        LeadStatus.BOOKED,
+        LeadStatus.CALLBACK,
+      ])
+        expect(
+          duplicateDecision(
+            {
+              ...confirmed(LeadOrderStatus.DELIVERED),
+              status,
+            },
+            now,
+          ),
+        ).toEqual({ kind: 'MERGE', rootId: '7001' });
+      // «Rad etildi» — 10-qoida (3 kun), havolasiz
+      expect(
+        duplicateDecision(
+          {
+            ...confirmed(LeadOrderStatus.CANCELLED),
+            status: LeadStatus.REJECTED,
+            rejectedAt: daysAgo(5),
+          },
+          now,
+        ),
+      ).toEqual({ kind: 'NEW' });
+    });
+
+    it('lid tarixi izohlari: holat nomi o‘zbekcha, havola ikkala tomonda', () => {
+      const link = {
+        leadId: '7001',
+        orderId: '9001',
+        orderStatus: LeadOrderStatus.DELIVERED,
+      };
+      expect(afterOrderNote(link)).toBe(
+        'Avvalgi lid #7001 buyurtmasi yakunlangan (Yetkazildi) — yangi ariza yangi lid (9-qoida)',
+      );
+      expect(
+        repeatLeadNote(
+          { ...link, orderStatus: LeadOrderStatus.CANCELLED },
+          '7002',
+        ),
+      ).toBe(
+        'Mijoz yana ariza qoldirdi — yangi lid #7002 ochildi: buyurtma yakunlangan (Bekor qilindi), 9-qoida',
+      );
+    });
   });
 
   it('yashirin maydon: bo‘sh satr — odam, boshqa qiymat — bot', () => {

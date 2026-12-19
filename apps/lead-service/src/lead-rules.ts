@@ -1,5 +1,6 @@
 import {
   LEAD_DEVICE_ID_PATTERN,
+  LeadOrderStatus,
   LeadReviewReason,
   LeadStatus,
 } from '@app/common';
@@ -24,16 +25,70 @@ export const LEAD_RULES = {
   deviceMaxLeads: 5,
   /** 7-bo‘lim «Ketma-ket rad etuvchi mijoz»: bir raqam 2 marta rad etgan → qora ro‘yxat. */
   blacklistRejections: 2,
+  /**
+   * BE-50 (9-qoida, EQ-04 [taklif]): buyurtmasi yakunlangan tasdiqlangan liddan keyingi ariza — yangi lid. Sozlama
+   * `finished_order_new_lead` (BE-48 lid qoidalari) — 0 bo‘lsa eski tartib (avvalgi lidga qo‘shiladi).
+   */
+  finishedOrderNewLead: true,
 } as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * BE-50: yakunlangan buyurtma holatlari va ularning nomi (checkout «Buyurtmalar» ekranidagi bilan bir xil).
+ * - Yetkazildi va keyingi holatlar (mijoz posilkani oldi): `DELIVERED`, `REMITTED`, `RETURN_REQUESTED`, `SETTLED`;
+ * - mijoz posilkani olmadi va qaytish: `REFUSED`, `RETURNING`, `RETURNED_GRADED`;
+ * - bekor qilindi: `CANCELLED`.
+ * Qolganlari — ochiq (`CONFIRMED`, `PICKING`, `PACKED`, `HANDED_TO_ELCHI`, `IN_TRANSIT`): BE-96 «Mijoz qayta so‘ragan»
+ * (`PROBLEM_ORDER_RULES.signalOpen`) bilan aynan to‘ldiruvchi — har ariza yo yangi lid (operator), yo nazoratchi
+ * signali bilan qoladi.
+ */
+export const FINISHED_ORDER_LABELS: Readonly<
+  Partial<Record<LeadOrderStatus, string>>
+> = Object.freeze({
+  [LeadOrderStatus.DELIVERED]: 'Yetkazildi',
+  [LeadOrderStatus.REMITTED]: 'Pul o‘tkazildi',
+  [LeadOrderStatus.RETURN_REQUESTED]: 'Qaytarish so‘raldi',
+  [LeadOrderStatus.SETTLED]: 'Yopildi',
+  [LeadOrderStatus.REFUSED]: 'Rad etildi',
+  [LeadOrderStatus.RETURNING]: 'Qaytmoqda',
+  [LeadOrderStatus.RETURNED_GRADED]: 'Qaytib keldi',
+  [LeadOrderStatus.CANCELLED]: 'Bekor qilindi',
+});
+
+export const FINISHED_ORDER_STATUSES = Object.freeze(
+  Object.keys(FINISHED_ORDER_LABELS) as LeadOrderStatus[],
+);
+
+/** Buyurtma yakunlanganmi; holati hali kelmagan (null) — yangi buyurtma, ochiq (BE-96 bilan bir xil). */
+export const isOrderFinished = (
+  status: LeadOrderStatus | null | undefined,
+): status is LeadOrderStatus =>
+  !!status && FINISHED_ORDER_STATUSES.includes(status);
+
+/** BE-50: yangi lid ochilishiga sabab bo‘lgan avvalgi lid va uning yakunlangan buyurtmasi (lid tarixidagi havola). */
+export interface FinishedOrderLink {
+  leadId: string;
+  orderId: string | null;
+  orderStatus: LeadOrderStatus;
+}
+
 export type DuplicateDecision =
-  | { kind: 'NEW' }
+  /** `afterOrder` — BE-50: avvalgi lid buyurtmasi yakunlangani uchun yangi lid (lid tarixida havola). */
+  | { kind: 'NEW'; afterOrder?: FinishedOrderLink }
   /** Yangi ariza avvalgisiga qo‘shiladi (MERGED qator), lid birinchi sotuvchida qoladi. */
   | { kind: 'MERGE'; rootId: string }
   /** Avvalgi lid qayta ochiladi va yangi ariza unga qo‘shiladi (10-qoida). */
   | { kind: 'REOPEN_AND_MERGE'; rootId: string };
+
+/** `duplicateDecision` uchun avvalgi lid: holati, rad vaqti (10-qoida) va buyurtmasi (BE-50). */
+export interface PreviousLeadState {
+  id: string;
+  status: LeadStatus;
+  rejectedAt: Date | null;
+  orderId?: string | null;
+  orderStatus?: LeadOrderStatus | null;
+}
 
 /**
  * `previous` — shu raqam va mahsulotdagi 30 kun ichidagi eng so‘nggi asosiy lid (birlashtirilmagan).
@@ -41,11 +96,16 @@ export type DuplicateDecision =
  * - «Rad etildi»: 3 kun ichida — qo‘shiladi (qayta ochishni faqat admin qiladi), keyin — yangi lid yangi sotuvchiga (9, 10-qoidalar);
  * - «Aloqa bo‘lmadi» → avtomatik qayta ochiladi (10-qoida);
  * - «Yaroqsiz» → qayta ochiladi [taklif: qoidalarda yo‘q; ariza yo‘qolmasligi uchun, EQ-04 da so‘raladi];
- * - qolgan holatlar (yangi, bron, qayta qo‘ng‘iroq, tasdiqlangan) → qo‘shiladi (9-qoida).
+ * - «Tasdiqlangan», buyurtmasi yakunlangan (yetkazildi, rad etildi, bekor qilindi) → yangi lid yangi sotuvchiga
+ *   (BE-50, EQ-04 [taklif]; `finishedOrderNewLead` o‘chiq bo‘lsa — qo‘shiladi);
+ * - qolgan holatlar (yangi, bron, qayta qo‘ng‘iroq, buyurtmasi ochiq tasdiqlangan) → qo‘shiladi (9-qoida).
  */
 export function duplicateDecision(
-  previous: { id: string; status: LeadStatus; rejectedAt: Date | null } | null,
+  previous: PreviousLeadState | null,
   now: Date,
+  options: { finishedOrderNewLead: boolean } = {
+    finishedOrderNewLead: LEAD_RULES.finishedOrderNewLead,
+  },
 ): DuplicateDecision {
   if (!previous) return { kind: 'NEW' };
   switch (previous.status) {
@@ -58,9 +118,34 @@ export function duplicateDecision(
     case LeadStatus.NO_CONTACT:
     case LeadStatus.INVALID:
       return { kind: 'REOPEN_AND_MERGE', rootId: previous.id };
+    case LeadStatus.CONFIRMED:
+      return options.finishedOrderNewLead &&
+        isOrderFinished(previous.orderStatus)
+        ? {
+            kind: 'NEW',
+            afterOrder: {
+              leadId: previous.id,
+              orderId: previous.orderId ?? null,
+              orderStatus: previous.orderStatus,
+            },
+          }
+        : { kind: 'MERGE', rootId: previous.id };
     default:
       return { kind: 'MERGE', rootId: previous.id };
   }
+}
+
+/** BE-50: yangi lid tarixidagi izoh — qaysi avvalgi lid va buyurtma holati. */
+export function afterOrderNote(link: FinishedOrderLink): string {
+  return `Avvalgi lid #${link.leadId} buyurtmasi yakunlangan (${FINISHED_ORDER_LABELS[link.orderStatus]}) — yangi ariza yangi lid (9-qoida)`;
+}
+
+/** BE-50: avvalgi lid tarixidagi izoh — qaysi yangi lid ochildi. */
+export function repeatLeadNote(
+  link: FinishedOrderLink,
+  newLeadId: string,
+): string {
+  return `Mijoz yana ariza qoldirdi — yangi lid #${newLeadId} ochildi: buyurtma yakunlangan (${FINISHED_ORDER_LABELS[link.orderStatus]}), 9-qoida`;
 }
 
 export const duplicateWindowStart = (now: Date) =>

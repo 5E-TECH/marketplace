@@ -13,14 +13,19 @@ const U = LeadRuleSettingUnit;
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
 
-/** Kuchga kirgan qoidalar: navbat (1–6, 8-qoidalar) va aloqa oynasi kuni (2-qoida). */
+/**
+ * Kuchga kirgan qoidalar: navbat (1–6, 8-qoidalar), aloqa oynasi kuni (2-qoida) va 9-qoidaning yakunlangan buyurtma
+ * tarmog‘i (BE-50).
+ */
 export interface LeadRules extends QueueRules {
   contactWindowDays: number;
+  finishedOrderNewLead: boolean;
 }
 
 export const DEFAULT_LEAD_RULES: Readonly<LeadRules> = Object.freeze({
   ...QUEUE_RULES,
   contactWindowDays: LEAD_RULES.contactWindowDays,
+  finishedOrderNewLead: LEAD_RULES.finishedOrderNewLead,
 });
 
 export interface LeadRuleSettingDef {
@@ -136,6 +141,15 @@ export const LEAD_RULE_SETTINGS: readonly LeadRuleSettingDef[] = Object.freeze([
     max: 120,
     defaultValue: QUEUE_RULES.reminderMinutes,
   },
+  {
+    // BE-50 (EQ-04 [taklif]): 1 — yakunlangan buyurtmadan keyingi ariza yangi lid; 0 — avvalgi lidga qo‘shiladi
+    key: K.FINISHED_ORDER_NEW_LEAD,
+    rule: 9,
+    unit: U.FLAG,
+    min: 0,
+    max: 1,
+    defaultValue: LEAD_RULES.finishedOrderNewLead ? 1 : 0,
+  },
 ]);
 
 const DEFS = new Map(LEAD_RULE_SETTINGS.map((def) => [def.key, def]));
@@ -146,6 +160,7 @@ const UNIT_LABEL: Record<LeadRuleSettingUnit, string> = {
   [U.DAYS]: 'kun',
   [U.COUNT]: 'ta',
   [U.MINUTE_OF_DAY]: 'kun boshidan daqiqa',
+  [U.FLAG]: '(0 — o‘chiq, 1 — yoqiq)',
 };
 
 /** Maydon xatosi: xabar kalit nomi bilan boshlanadi — gateway `details[].field` ga kalit tushadi (TC5). */
@@ -168,7 +183,13 @@ export function checkSettingValue(
   def: LeadRuleSettingDef,
   raw: unknown,
 ): number {
-  const value = Number(raw);
+  // faqat son yoki sonli matn: null, '' va true `Number` da 0/1 bo‘lib o‘tib ketmasin (BE-50: 0 — qoidani o‘chiradi;
+  // BE-65 `checkFraudSettingValue` bilan bir xil)
+  const value =
+    typeof raw === 'number' ||
+    (typeof raw === 'string' && /^-?\d{1,9}$/.test(raw.trim()))
+      ? Number(raw)
+      : NaN;
   if (!Number.isSafeInteger(value) || value < def.min || value > def.max)
     throw fieldError(
       def.key,
@@ -262,6 +283,7 @@ export class LeadRuleTimeline {
       bookingMinutes: v(K.BOOKING_MINUTES),
       maxNewBookings: v(K.MAX_NEW_BOOKINGS),
       reminderMinutes: v(K.REMINDER_MINUTES),
+      finishedOrderNewLead: v(K.FINISHED_ORDER_NEW_LEAD) === 1,
     };
   }
 
