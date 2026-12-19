@@ -542,6 +542,43 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
     });
   });
 
+  it('BE-100 TC1 (NRX-10): bazaviy narx 140 000 → 150 000 tasdiqlandi — yangi lid buyurtmasi yangi narxda, avvalgisi eski narxda', async () => {
+    // catalog nusxasi BE-100 tasdig‘idan keyin (`base-price-request.integration.spec`): bazaviy — yangi, mijoz narxi
+    // o‘zgarmagan, platforma xizmati 10 000 ga kam
+    offer = { ...baseOffer(), basePrice: 150_000, platformService: 15_000 };
+    await orders.onLeadConfirmed(confirmed({ leadId: '5100' }));
+    const itemOf = async (leadId: string) =>
+      (
+        (await checkoutDs.query(
+          `SELECT i.base_price::int AS "basePrice", i.approved_price::int AS "approvedPrice",
+                  i.unit_price::int AS "salePrice"
+             FROM checkout.sales_order_item i
+             JOIN checkout.sales_order_seller s ON s.id = i.sales_order_seller_id
+             JOIN checkout.sales_order o ON o.id = s.sales_order_id
+            WHERE o.lead_id = $1`,
+          [leadId],
+        )) as Array<Record<string, number>>
+      )[0];
+    await expect(itemOf('5100')).resolves.toEqual({
+      basePrice: 150_000,
+      approvedPrice: 251_000,
+      salePrice: 276_000,
+    });
+    await expect(itemOf('5001')).resolves.toEqual({
+      basePrice: 140_000,
+      approvedPrice: 251_000,
+      salePrice: 276_000,
+    });
+    const fresh = await orderOfLead('5100');
+    const [created] = await outboxOf('order.status.changed', String(fresh.id));
+    expect(
+      (created.payload as unknown as OrderStatusChangedEvent).items[0],
+    ).toMatchObject({
+      basePrice: 150_000,
+      split: { platformService: 15_000 },
+    });
+  });
+
   it('TC6: takroriy hodisa (va shu lidga yangi hodisa) → ikkinchi buyurtma yo‘q', async () => {
     const event = confirmed({ leadId: '5002' });
     await orders.onLeadConfirmed(event);
