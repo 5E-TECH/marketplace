@@ -2360,6 +2360,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTwoFactorResetDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "",
@@ -2397,6 +2407,349 @@
           }
         ],
         "summary": "Xodim 2FA sini nolga tushirish (keyingi kirishda qayta ulaydi)",
+        "tags": [
+          "admin-users"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/sessions": {
+      "get": {
+        "operationId": "AdminUserSecurityController_sessions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminUserSessionDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Foydalanuvchi topilmadi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Foydalanuvchining faol sessiyalari (qurilma, IP, kirgan payt, oxirgi faollik; yangisi tepada)",
+        "tags": [
+          "admin-users"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminUserSecurityController_endAllSessions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserSessionsEndedDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O‘z sessiyalari («Mening profilim»da) yoki admin/superadmin (faqat superadmin)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Foydalanuvchi topilmadi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hamma sessiyani tugatish — authVersion+1, hamma qurilma keyingi so‘rovda chiqadi",
+        "tags": [
+          "admin-users"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/sessions/{sessionId}": {
+      "delete": {
+        "operationId": "AdminUserSecurityController_endSession",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserSessionEndedDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O‘z sessiyasi («Mening profilim»da) yoki admin/superadmin sessiyasi (faqat superadmin)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Foydalanuvchi yoki faol sessiya topilmadi (allaqachon tugagan ham)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bitta sessiyani tugatish — o‘sha qurilma keyingi so‘rovda chiqadi, boshqalari ishlayveradi",
+        "tags": [
+          "admin-users"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/logins": {
+      "get": {
+        "operationId": "AdminUserSecurityController_logins",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 5,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminUserLoginDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Foydalanuvchi topilmadi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kirishlar tarixi — oxirgi `limit` ta (sukut 5, ko‘pi bilan 50; 90 kun saqlanadi)",
+        "tags": [
+          "admin-users"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/password/reset": {
+      "post": {
+        "operationId": "AdminUserSecurityController_resetPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasswordResetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPasswordResetResultDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O‘z paroli («Mening profilim»da) yoki admin/superadmin paroli (faqat superadmin)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Foydalanuvchi topilmadi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sotuvchi yoki optovik — SMS kod bilan kiradi, parol tiklanmaydi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Parolni tiklash — vaqtinchalik parol; eski parol darhol ishlamaydi, hamma sessiya tugaydi (authVersion+1)",
         "tags": [
           "admin-users"
         ]
@@ -27201,6 +27554,33 @@
           "supervisorName"
         ]
       },
+      "AdminUserBlockInfoDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Audit yozuvi topilmasa (eski blok) — null"
+          },
+          "by": {
+            "type": "string",
+            "nullable": true,
+            "example": "Nodira Karimova",
+            "description": "Kim blokladi (ism)"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "Aldovli reklama"
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "reason"
+        ]
+      },
       "AdminUserDto": {
         "type": "object",
         "properties": {
@@ -27301,6 +27681,16 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/SupervisorTeamRefDto"
+              }
+            ]
+          },
+          "block": {
+            "nullable": true,
+            "description": "BE-25 (FE-15 §5): bloklangan bo‘lsa — oxirgi `user.block` audit yozuvi (vaqt, kim, sabab); bloklanmagan — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminUserBlockInfoDto"
               }
             ]
           }
@@ -27434,6 +27824,182 @@
             "maxLength": 500
           }
         }
+      },
+      "AdminTwoFactorResetDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Telefon yo‘qolgan — xodim bilan qo‘ng‘iroqda tekshirildi",
+            "maxLength": 500
+          }
+        }
+      },
+      "AdminUserSessionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "9b1f0c2e-6d4a-4c8e-9f3b-2a7d5e1c4b60",
+            "description": "Sessiya (qurilma) ID si — refresh almashganda o‘zgarmaydi; `DELETE …/sessions/{id}` shu bilan"
+          },
+          "browser": {
+            "type": "string",
+            "example": "Chrome",
+            "description": "User-Agent dan; aniqlanmasa — bo‘sh qator"
+          },
+          "os": {
+            "type": "string",
+            "example": "Windows",
+            "description": "User-Agent dan; aniqlanmasa — bo‘sh qator"
+          },
+          "ip": {
+            "type": "string",
+            "example": "203.0.113.31",
+            "description": "Oxirgi kirish yoki yangilanish IP si; noma’lum — bo‘sh qator"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-19T06:10:00.000Z",
+            "description": "Kirgan payt (parol yoki kod bilan)"
+          },
+          "lastSeenAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-19T09:40:00.000Z",
+            "description": "Oxirgi faollik — oxirgi token yangilanishi (access token muddati aniqligida, sukut 1 soat)"
+          },
+          "current": {
+            "type": "boolean",
+            "example": false,
+            "description": "So‘rayotgan adminning o‘z joriy sessiyasi («shu qurilma»)"
+          }
+        },
+        "required": [
+          "id",
+          "browser",
+          "os",
+          "ip",
+          "createdAt",
+          "lastSeenAt",
+          "current"
+        ]
+      },
+      "AdminUserSessionEndedDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "9b1f0c2e-6d4a-4c8e-9f3b-2a7d5e1c4b60"
+          },
+          "revoked": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "id",
+          "revoked"
+        ]
+      },
+      "AdminUserSessionsEndedDto": {
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "revoked"
+        ]
+      },
+      "AdminUserLoginDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-19T06:10:00.000Z"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "WRONG_PASSWORD",
+              "WRONG_CODE",
+              "BLOCKED"
+            ],
+            "example": "SUCCESS"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PASSWORD",
+              "PASSWORD_CODE",
+              "RECOVERY_CODE",
+              "SMS"
+            ],
+            "example": "PASSWORD_CODE"
+          },
+          "browser": {
+            "type": "string",
+            "example": "Chrome"
+          },
+          "os": {
+            "type": "string",
+            "example": "Windows"
+          },
+          "ip": {
+            "type": "string",
+            "example": "203.0.113.31"
+          }
+        },
+        "required": [
+          "at",
+          "outcome",
+          "method",
+          "browser",
+          "os",
+          "ip"
+        ]
+      },
+      "AdminPasswordResetDto": {
+        "type": "object",
+        "properties": {
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "SMS",
+              "SHOW"
+            ],
+            "description": "SMS — vaqtinchalik parol SMS bilan (SMS kanali ulanmagan bo‘lsa parol javobda qaytadi, `smsSent: false`); SHOW — adminga bir marta ko‘rsatiladi"
+          }
+        },
+        "required": [
+          "delivery"
+        ]
+      },
+      "AdminPasswordResetResultDto": {
+        "type": "object",
+        "properties": {
+          "temporaryPassword": {
+            "type": "string",
+            "nullable": true,
+            "example": "q3Vd7mPz1Xk9aB2c",
+            "description": "Vaqtinchalik parol — faqat shu javobda (bazada xeshi). SMS bilan yuborilgan bo‘lsa — null"
+          },
+          "smsSent": {
+            "type": "boolean",
+            "example": false,
+            "description": "true — parol SMS bilan ketdi (ekranda ko‘rsatilmaydi). Hozir har doim false: parol SMS kanali yo‘q (EQ-03)"
+          }
+        },
+        "required": [
+          "temporaryPassword",
+          "smsSent"
+        ]
       },
       "AdminSellerSanctionDto": {
         "type": "object",
