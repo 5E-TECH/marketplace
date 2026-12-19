@@ -7,11 +7,57 @@ import {
   WHOLESALER_SALES_STATUSES,
   WholesalerOpenReturn,
   WholesalerProductOrdersResult,
+  WholesalerAnalyticsOrdersResult,
+  wholesalerAnalyticsOrdersInput,
   WholesalerProductReturnOrdersResult,
   wholesalerReturnsInput,
   wholesalerSalesInput,
 } from '@app/common';
 import { leadOrderNumber } from './lead-order-status.service';
+
+/**
+ * Optovik kogortasi va natijasi — mahsulot kartasi «Sotuv» (BE-25) va optovik tahlili (BE-99) bitta SQL bilan.
+ * $1 — optovik, $2 — mahsulotlar (bigint[]), $3…$4 — davr (Toshkent kunlari), $5 — yetkazilgan, $6 — rad, $7 — qaytish
+ * yo‘li, $8 — omborda, $9 — yo‘lda, $10 — bekor holatlari, $11 — `REFUSED`.
+ */
+const COHORT_OUTCOME = `WITH cohort AS (
+   SELECT DISTINCT o.id, o.status, o.region_soato, o.created_at
+     FROM checkout.sales_order_item i
+     JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+     JOIN checkout.sales_order o ON o.id = p.sales_order_id
+    WHERE i.product_id = ANY($2::bigint[])
+      AND COALESCE(i.wholesaler_id, p.shop_id) = $1::bigint
+      AND o.source IS NOT NULL
+      AND o.created_at >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
+      AND o.created_at < ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'
+ ), outcome AS MATERIALIZED (
+   -- bir marta: jurnal faqat qaytish yo‘lidagi buyurtmaga o‘qiladi
+   SELECT c.status, c.region_soato, c.created_at,
+          c.status = ANY($7::text[]) AND EXISTS (
+            SELECT 1 FROM checkout.order_status_history h
+             WHERE h.order_id = c.id AND h.accepted AND h.to_status = $11
+          ) AS "refusedReturn"
+     FROM cohort c
+ )`;
+
+/** Natija guruhlari (`WHOLESALER_SALES_STATUSES`): beshta guruh yig‘indisi `orders`. */
+const OUTCOME_COUNTS = `COUNT(*)::int AS orders,
+       COUNT(*) FILTER (WHERE status = ANY($5::text[])
+                           OR (status = ANY($7::text[]) AND NOT "refusedReturn"))::int AS delivered,
+       COUNT(*) FILTER (WHERE status = ANY($6::text[])
+                           OR (status = ANY($7::text[]) AND "refusedReturn"))::int AS refused,
+       COUNT(*) FILTER (WHERE status = ANY($8::text[]))::int AS warehouse,
+       COUNT(*) FILTER (WHERE status = ANY($9::text[]))::int AS transit,
+       COUNT(*) FILTER (WHERE status = ANY($10::text[]))::int AS cancelled`;
+
+interface OutcomeCounts {
+  orders: number;
+  delivered: number;
+  refused: number;
+  warehouse: number;
+  transit: number;
+  cancelled: number;
+}
 
 /**
  * BE-25 (FE-23 §7): optovik mahsulot kartasi «Sotuv» — davr kogortasi va «Qaytganlar» — qaytish yo‘lidagi buyurtmalar
@@ -29,61 +75,14 @@ export class WholesalerSalesService {
    * buyurtma bir marta (mahsulot ikki qatorda bo‘lsa ham). Natija — hozirgi holat bo‘yicha (`WHOLESALER_SALES_STATUSES`):
    * qaytish yo‘lidagi buyurtma holat jurnalida qabul qilingan `REFUSED` bo‘lsa — rad, aks holda mijoz yetkazilgandan
    * keyin qaytargan — yetkazilgan. Manbasiz eski buyurtma kirmaydi. Qatorlar `idx_checkout_sales_order_item_product`
-   * bilan topiladi.
+   * bilan topiladi. BE-99 tahlili (`analyticsOrders`) — shu SQL.
    */
   async productOrders(input: unknown): Promise<WholesalerProductOrdersResult> {
     const { wholesalerId, productId, from, to } = wholesalerSalesInput(input);
-    const s = WHOLESALER_SALES_STATUSES;
-    const [row] = (await this.dataSource.query(
-      `WITH cohort AS (
-         SELECT DISTINCT o.id, o.status
-           FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
-           JOIN checkout.sales_order o ON o.id = p.sales_order_id
-          WHERE i.product_id = $2::bigint
-            AND COALESCE(i.wholesaler_id, p.shop_id) = $1::bigint
-            AND o.source IS NOT NULL
-            AND o.created_at >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
-            AND o.created_at < ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'
-       ), outcome AS MATERIALIZED (
-         -- bir marta: jurnal faqat qaytish yo‘lidagi buyurtmaga o‘qiladi
-         SELECT c.status,
-                c.status = ANY($7::text[]) AND EXISTS (
-                  SELECT 1 FROM checkout.order_status_history h
-                   WHERE h.order_id = c.id AND h.accepted AND h.to_status = $11
-                ) AS "refusedReturn"
-           FROM cohort c
-       )
-       SELECT COUNT(*)::int AS orders,
-              COUNT(*) FILTER (WHERE status = ANY($5::text[])
-                                  OR (status = ANY($7::text[]) AND NOT "refusedReturn"))::int AS delivered,
-              COUNT(*) FILTER (WHERE status = ANY($6::text[])
-                                  OR (status = ANY($7::text[]) AND "refusedReturn"))::int AS refused,
-              COUNT(*) FILTER (WHERE status = ANY($8::text[]))::int AS warehouse,
-              COUNT(*) FILTER (WHERE status = ANY($9::text[]))::int AS transit,
-              COUNT(*) FILTER (WHERE status = ANY($10::text[]))::int AS cancelled
-         FROM outcome`,
-      [
-        wholesalerId,
-        productId,
-        from,
-        to,
-        s.DELIVERED,
-        s.REFUSED,
-        s.RETURN_PATH,
-        s.WAREHOUSE,
-        s.TRANSIT,
-        s.CANCELLED,
-        LeadOrderStatus.REFUSED,
-      ],
-    )) as Array<{
-      orders: number;
-      delivered: number;
-      refused: number;
-      warehouse: number;
-      transit: number;
-      cancelled: number;
-    }>;
+    const [row] = await this.outcome<OutcomeCounts>(
+      `SELECT ${OUTCOME_COUNTS} FROM outcome`,
+      { wholesalerId, productIds: [productId], from, to },
+    );
     return {
       orders: Number(row?.orders ?? 0),
       delivered: Number(row?.delivered ?? 0),
@@ -94,6 +93,66 @@ export class WholesalerSalesService {
       },
       cancelled: Number(row?.cancelled ?? 0),
     };
+  }
+
+  /**
+   * BE-99 (OPT-5): optovik tahlili — `productOrders` kogortasi va guruhlari (bitta SQL), bir yoki bir necha mahsulot
+   * bo‘yicha, viloyat (`sales_order.region_soato`) × Toshkent haftasi (dushanba, buyurtma yaratilgan vaqt) kesimida.
+   * Bir buyurtma bir marta (optovikning ikki mahsuloti bitta buyurtmada bo‘lsa ham). Hamma kataklar yig‘indisi — bitta
+   * mahsulotda `productOrders` bilan bir xil. Mijoz ma’lumoti (ism, telefon, manzil, tuman) o‘qilmaydi.
+   */
+  async analyticsOrders(
+    input: unknown,
+  ): Promise<WholesalerAnalyticsOrdersResult> {
+    const rows = await this.outcome<
+      OutcomeCounts & { regionSoato: string | null; week: string }
+    >(
+      `SELECT region_soato::text AS "regionSoato",
+              (date_trunc('week', created_at AT TIME ZONE 'Asia/Tashkent'))::date::text AS week,
+              ${OUTCOME_COUNTS}
+         FROM outcome
+        GROUP BY 1, 2
+        ORDER BY 2, 1`,
+      wholesalerAnalyticsOrdersInput(input),
+    );
+    return {
+      cells: rows.map((row) => ({
+        regionSoato: row.regionSoato == null ? null : String(row.regionSoato),
+        week: String(row.week),
+        orders: Number(row.orders),
+        delivered: Number(row.delivered),
+        refused: Number(row.refused),
+        warehouse: Number(row.warehouse),
+        transit: Number(row.transit),
+        cancelled: Number(row.cancelled),
+      })),
+    };
+  }
+
+  /** Kogorta (`cohort`) va natija (`outcome`) ustidan so‘rov — `select` faqat `outcome` ni o‘qiydi. */
+  private outcome<T>(
+    select: string,
+    input: {
+      wholesalerId: string;
+      productIds: string[];
+      from: string;
+      to: string;
+    },
+  ): Promise<T[]> {
+    const s = WHOLESALER_SALES_STATUSES;
+    return this.dataSource.query(`${COHORT_OUTCOME} ${select}`, [
+      input.wholesalerId,
+      input.productIds,
+      input.from,
+      input.to,
+      s.DELIVERED,
+      s.REFUSED,
+      s.RETURN_PATH,
+      s.WAREHOUSE,
+      s.TRANSIT,
+      s.CANCELLED,
+      LeadOrderStatus.REFUSED,
+    ]) as Promise<T[]>;
   }
 
   /**
