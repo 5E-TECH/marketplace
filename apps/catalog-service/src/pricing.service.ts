@@ -6,21 +6,33 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, LessThanOrEqual, Repository } from 'typeorm';
+import {
+  EntityManager,
+  In,
+  IsNull,
+  LessThanOrEqual,
+  Repository,
+} from 'typeorm';
 import {
   calculatePrice,
   DeliveryDisplayMode,
   DeliveryKind,
   deliveryView,
   ElchiTariff,
+  ElchiTariffUpdateValues,
   ElchiTariffValues,
   elchiTariffFor,
   evaluatePrice,
   extraKgFor,
+  GlobalPricePolicyValues,
   MarketCheckDto,
   marketCheck,
   maxSalePriceFor,
   PriceDecisionDto,
+  PolicyPreviewItem,
+  policyPreviewItem,
+  PolicyPreviewSample,
+  PolicyScheduleCancelInput,
   PricePolicyValues,
   PriceStatus,
   pricingModes,
@@ -33,6 +45,7 @@ import {
   ElchiTariffEntity,
   PriceDecision,
   PricePolicy,
+  PricePolicySchedule,
   PricePolicyScope,
 } from './entities/pricing.entity';
 
@@ -100,13 +113,24 @@ export class PricingService {
     private readonly decisions: Repository<PriceDecision>,
   ) {}
 
+  /**
+   * Hisob konteksti `now` paytida: darajalar, joriy Elchi tarifi. BE-25 (FE-14 §1): vaqti kelgan rejalashtirilgan global
+   * sozlama shu yerda ustiga qo‘yiladi — narx hisobi, offer, buyurtma nusxasi va yetkazish hammasi effektiv qiymatni oladi.
+   */
   async context(now = new Date()): Promise<PricingContext> {
-    const [policies, tariff] = await Promise.all([
+    const [policies, tariff, due] = await Promise.all([
       this.policies.find({ where: { isDeleted: false } }),
       this.currentTariff(now),
+      this.pendingSchedules(this.policies.manager, now),
     ]);
     const { effectiveFrom, ...values } = tariff;
-    return { policies, tariff: values, tariffSince: effectiveFrom };
+    return {
+      policies: policies.map((row) =>
+        row.scope === PricePolicyScope.GLOBAL ? overlay(row, due) : row,
+      ),
+      tariff: values,
+      tariffSince: effectiveFrom,
+    };
   }
 
   /** Global → kategoriya → mahsulot; bo‘sh maydon yuqori darajadan (TZ 2.4 «Sozlama tartibi»). */
@@ -353,8 +377,10 @@ export class PricingService {
     return { ...result, source, checkedAt };
   }
 
-  /** Sozlama darajasi (o‘qish). */
+  /** Sozlama darajasi (o‘qish). Global — effektiv qiymat va rejalashtirilganlar (BE-25, FE-14 §1). */
   async getPolicy(scope: PricePolicyScope, scopeId: string | null) {
+    if (scope === PricePolicyScope.GLOBAL)
+      return this.globalView(this.policies.manager);
     const row = await this.policies.findOne({
       where: {
         scope,
@@ -365,23 +391,71 @@ export class PricingService {
     return this.policyView(row, scope, scopeId);
   }
 
-  /** ADM-2: sozlamani o‘zgartirish. Global darajada bo‘sh qiymat yo‘q; ko‘rinadigan yetkazish tarifdan oshmaydi. */
+  /**
+   * ADM-2: sozlamani o‘zgartirish. Global darajada bo‘sh qiymat yo‘q; ko‘rinadigan yetkazish tarifdan oshmaydi.
+   * BE-25 (FE-14 §1): global darajada `effectiveFrom` (kelajak) — rejalashtiriladi; `comment` shu qatorda saqlanadi
+   * (darhol o‘zgarishda izoh faqat auditda — avvalgidek). Javob: `before`/`after` — audit uchun, `view` — mijozga.
+   */
   async setPolicy(
+    scope: PricePolicyScope,
+    scopeId: string | null,
+    dto: GlobalPricePolicyValues,
+    actorId: string,
+    comment: string | null = null,
+  ): Promise<{
+    before: unknown;
+    after: unknown;
+    effectiveFrom?: string;
+    view?: unknown;
+  }> {
+    const { effectiveFrom, ...values } = dto ?? {};
+    if (scope !== PricePolicyScope.GLOBAL) {
+      if (effectiveFrom != null)
+        throw new BadRequestException(
+          'Rejalashtirish faqat global sozlamada (kategoriya va mahsulot — darhol)',
+        );
+      return this.writePolicy(
+        this.policies.manager,
+        scope,
+        scopeId,
+        values,
+        actorId,
+      );
+    }
+    const at = scheduleTime(effectiveFrom);
+    return this.policies.manager.transaction(async (m) => {
+      // global sozlamaga parallel yozuvlar ketma-ket: rejalashtirilganlar va darhol o‘zgarish bir-birini ko‘radi
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        GLOBAL_POLICY_LOCK,
+      ]);
+      if (at) return this.scheduleGlobal(m, values, at, actorId, comment);
+      const now = new Date();
+      // vaqti kelgan rejalashtirilganlar avval sozlamaga yoziladi — aks holda ular darhol o‘zgarish ustiga qo‘yilardi
+      await this.applyDue(m, now);
+      const result = await this.writePolicy(m, scope, null, values, actorId);
+      await this.assertLaterSchedules(m, now);
+      return { ...result, view: await this.globalView(m) };
+    });
+  }
+
+  /** Darajaga darhol yozish (BE-09 qoidalari): global — bo‘sh maydon yo‘q, soliq + to‘lov < 50%, NRX-8. */
+  private async writePolicy(
+    m: EntityManager,
     scope: PricePolicyScope,
     scopeId: string | null,
     dto: PricePolicyValues,
     actorId: string,
   ) {
     if (scope === PricePolicyScope.PRODUCT) await this.product(scopeId!);
-    const existing = await this.policies.findOne({
+    const repo = m.getRepository(PricePolicy);
+    const existing = await repo.findOne({
       where: {
         scope,
         scopeId: scopeId === null ? (null as never) : scopeId,
         isDeleted: false,
       },
     });
-    const row =
-      existing ?? this.policies.create({ scope, scopeId: scopeId ?? null });
+    const row = existing ?? repo.create({ scope, scopeId: scopeId ?? null });
     const before = existing ? this.policyView(existing, scope, scopeId) : null;
     for (const key of PARAM_KEYS)
       if (dto[key] !== undefined)
@@ -400,8 +474,153 @@ export class PricingService {
         'Soliq va to‘lov foizlari yig‘indisi 50% dan kam bo‘lishi kerak',
       );
     await this.assertVisibleWithinTariff(row, scope, scopeId, dto);
-    const saved = await this.policies.save(row);
+    const saved = await repo.save(row);
     return { before, after: this.policyView(saved, scope, scopeId) };
+  }
+
+  /**
+   * BE-25 (FE-14 §1): global sozlamani `at` paytga rejalashtirish. Faqat berilgan maydonlar saqlanadi; tekshiruv — shu
+   * paytdagi sozlama (joriy + undan oldingi rejalashtirilganlar) va shu paytdagi Elchi tarifi bilan (NRX-8). Keyinroq
+   * rejalashtirilganlar ham yangi qiymat bilan qayta tekshiriladi.
+   */
+  private async scheduleGlobal(
+    m: EntityManager,
+    dto: PricePolicyValues,
+    at: Date,
+    actorId: string,
+    comment: string | null,
+  ) {
+    const keys = PARAM_KEYS.filter((key) => dto[key] !== undefined);
+    if (!keys.length)
+      throw new BadRequestException(
+        'Rejalashtirish uchun kamida bitta qiymat kerak',
+      );
+    for (const key of keys)
+      if (dto[key] === null)
+        throw new BadRequestException(
+          `Global sozlamada ${key} bo‘sh bo‘lmaydi`,
+        );
+    const values = Object.fromEntries(
+      keys.map((key) => [key, dto[key]]),
+    ) as Record<string, number | string>;
+    const base = await this.globalRow(m);
+    const pending = await this.pendingSchedules(m);
+    if (pending.some((row) => row.effectiveFrom.getTime() === at.getTime()))
+      throw new ConflictException(
+        'Shu vaqtga allaqachon sozlama rejalashtirilgan',
+      );
+    const draft = { effectiveFrom: at, values } as PricePolicySchedule;
+    const timeline = [...pending, draft].sort(byEffective);
+    const stateAt = (time: Date, list = timeline) =>
+      paramsOf(
+        overlay(
+          base,
+          list.filter((row) => row.effectiveFrom.getTime() <= time.getTime()),
+        ),
+      );
+    const before = stateAt(at, pending);
+    await this.assertGlobalValid(stateAt(at), at, dto.visibleAddress);
+    for (const later of pending.filter((row) => row.effectiveFrom > at))
+      await this.assertGlobalValid(
+        stateAt(later.effectiveFrom),
+        later.effectiveFrom,
+        undefined,
+        `Keyingi rejalashtirilgan sozlama (${later.effectiveFrom.toISOString()}) bilan: `,
+      );
+    const repo = m.getRepository(PricePolicySchedule);
+    await repo.save(
+      repo.create({
+        scope: PricePolicyScope.GLOBAL,
+        scopeId: null,
+        values,
+        effectiveFrom: at,
+        changedBy: String(actorId),
+        comment: comment?.trim() || null,
+      }),
+    );
+    return {
+      before: Object.fromEntries(keys.map((key) => [key, before[key]])),
+      after: values,
+      effectiveFrom: at.toISOString(),
+      view: await this.globalView(m),
+    };
+  }
+
+  /**
+   * BE-25 (FE-14 §1): hali kuchga kirmagan rejalashtirilgan global sozlamani bekor qilish. Qator o‘chmaydi (kim, qachon,
+   * izoh — `cancelled_*`); topilmasa yoki vaqti kelgan bo‘lsa — 404. Javob — bekor qilingan yozuv (auditga).
+   */
+  async cancelSchedule(input: PolicyScheduleCancelInput) {
+    const at = new Date(String(input?.effectiveFrom ?? ''));
+    if (!Number.isFinite(at.getTime()))
+      throw new BadRequestException('Kuchga kirish vaqti noto‘g‘ri');
+    const comment = String(input?.comment ?? '').trim();
+    if (comment.length < 3 || comment.length > 500)
+      throw new BadRequestException('Izoh majburiy (3–500 belgi)');
+    const actorId = String(input?.actorId ?? '');
+    if (!/^[1-9]\d{0,18}$/.test(actorId))
+      throw new BadRequestException('Kim bekor qilgani noma’lum');
+    return this.policies.manager.transaction(async (m) => {
+      await m.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        GLOBAL_POLICY_LOCK,
+      ]);
+      // shart va yozish bitta so‘rovda: vaqti shu lahzada kelgan yozuv bekor bo‘lmaydi
+      const rows = (await m.query(
+        `WITH u AS (
+           UPDATE "catalog"."price_policy_schedule"
+              SET "cancelled_at" = now(), "cancelled_by" = $2, "cancel_comment" = $3, "updated_at" = now()
+            WHERE "scope" = 'GLOBAL' AND "effective_from" = $1 AND "effective_from" > now()
+              AND "applied_at" IS NULL AND "cancelled_at" IS NULL AND "is_deleted" = FALSE
+           RETURNING "id"
+         )
+         SELECT "id" FROM u`,
+        [at, actorId, comment],
+      )) as Array<{ id: string }>;
+      if (!rows.length)
+        throw new NotFoundException(
+          'Rejalashtirilgan sozlama topilmadi yoki allaqachon kuchga kirgan',
+        );
+      const row = await m
+        .getRepository(PricePolicySchedule)
+        .findOneByOrFail({ id: String(rows[0].id) });
+      return scheduledView(row);
+    });
+  }
+
+  /**
+   * BE-25 (FE-14 §2): ta’sir hisobi — `params` global (effektiv) sozlama ustiga, joriy Elchi tarifi bilan; BE-09
+   * kalkulyatori. Hech narsa saqlanmaydi.
+   */
+  async previewPolicy(input: {
+    params?: PricePolicyValues | null;
+    samples: PolicyPreviewSample[];
+  }): Promise<{ items: PolicyPreviewItem[] }> {
+    const samples = Array.isArray(input?.samples) ? input.samples : [];
+    if (samples.length < 1 || samples.length > 20)
+      throw new BadRequestException('Namunalar soni 1 dan 20 gacha');
+    for (const sample of samples)
+      if (!Number.isSafeInteger(sample?.basePrice) || sample.basePrice < 1)
+        throw new BadRequestException(
+          'Optovik narxi (basePrice) musbat butun son',
+        );
+    const ctx = await this.context();
+    const params = {
+      ...this.paramsFor({ id: '0', categoryId: null }, ctx),
+    } as unknown as Record<string, unknown>;
+    for (const key of PARAM_KEYS) {
+      const value = input?.params?.[key];
+      if (value !== undefined && value !== null) params[key] = value;
+    }
+    const merged = params as unknown as PricingParams;
+    if (merged.taxRate + merged.paymentRate >= 0.5)
+      throw new BadRequestException(
+        'Soliq va to‘lov foizlari yig‘indisi 50% dan kam bo‘lishi kerak',
+      );
+    return {
+      items: samples.map((sample) =>
+        policyPreviewItem(merged, ctx.tariff, sample),
+      ),
+    };
   }
 
   async listTariffs() {
@@ -411,23 +630,112 @@ export class PricingService {
     });
   }
 
-  /** NRX-7: yangi tarif qo‘shiladi (eskisi o‘zgarmaydi); buyurtmalar o‘z nusxasini saqlaydi (BE-18, NRX-10). */
+  /**
+   * NRX-7: yangi tarif qo‘shiladi (eskisi o‘zgarmaydi); buyurtmalar o‘z nusxasini saqlaydi (BE-18, NRX-10).
+   * BE-25 (FE-14 §3) [taklif]: o‘tgan vaqt — 400 (o‘tgan buyurtmalar sverkasi va hisobi eski tarif bilan qoladi);
+   * berilmasa yoki ko‘pi bilan 1 daqiqa oldin — hozirdan (avvalgidek).
+   */
   async addTariff(dto: ElchiTariffValues, actorId: string) {
+    const now = Date.now();
     const effectiveFrom = dto.effectiveFrom
       ? new Date(dto.effectiveFrom)
-      : new Date();
+      : new Date(now);
     if (Number.isNaN(effectiveFrom.getTime()))
       throw new BadRequestException('effectiveFrom noto‘g‘ri');
+    if (effectiveFrom.getTime() < now - PAST_TOLERANCE_MS)
+      throw new BadRequestException(
+        'Kuchga kirish vaqti o‘tmishda bo‘lmaydi — o‘tgan buyurtmalar eski tarif bilan qoladi',
+      );
     return this.tariffs.save(
       this.tariffs.create({
         centerBase: dto.centerBase,
         baseWeightGrams: dto.baseWeightGrams,
         perExtraKg: dto.perExtraKg,
         addressExtra: dto.addressExtra,
-        effectiveFrom,
+        effectiveFrom: new Date(Math.max(effectiveFrom.getTime(), now)),
         createdBy: String(actorId),
       }),
     );
+  }
+
+  /**
+   * BE-25 (FE-14 §3): hali kuchga kirmagan tarifni tuzatish — qiymatlar va kuchga kirish vaqti. Kuchga kirgan — 409
+   * (yangi tarif kiritiladi, NRX-7); yangi vaqt o‘tgan — 400; topilmasa yoki bekor qilingan — 404.
+   */
+  async updateTariff(
+    id: string,
+    dto: ElchiTariffUpdateValues,
+    actorId: string,
+  ) {
+    const at = new Date(String(dto?.effectiveFrom ?? ''));
+    if (!Number.isFinite(at.getTime()))
+      throw new BadRequestException('Kuchga kirish vaqti noto‘g‘ri');
+    return this.tariffs.manager.transaction(async (m) => {
+      const repo = m.getRepository(ElchiTariffEntity);
+      const row = await this.lockedFutureTariff(
+        m,
+        id,
+        'o‘zgartirilmaydi — yangi tarif kiriting',
+      );
+      if (at.getTime() <= Date.now())
+        throw new BadRequestException('Kuchga kirish vaqti kelajakda bo‘lsin');
+      const before = tariffSnapshot(row);
+      await repo.update(
+        { id: row.id },
+        {
+          centerBase: dto.centerBase,
+          baseWeightGrams: dto.baseWeightGrams,
+          perExtraKg: dto.perExtraKg,
+          addressExtra: dto.addressExtra,
+          effectiveFrom: at,
+          updatedBy: String(actorId),
+        },
+      );
+      const after = tariffSnapshot(await repo.findOneByOrFail({ id: row.id }));
+      return {
+        before,
+        after,
+        fields: TARIFF_FIELDS.filter((key) => before[key] !== after[key]),
+      };
+    });
+  }
+
+  /**
+   * BE-25 (FE-14 §3): kelgusi tarifni bekor qilish — `is_deleted` (ro‘yxat va hisobda yo‘q), kim, qachon, izoh qoladi.
+   * Kuchga kirgan — 409; topilmasa — 404. Javob — bekor qilingan tarif (auditga).
+   */
+  async cancelTariff(id: string, actorId: string, comment?: string | null) {
+    return this.tariffs.manager.transaction(async (m) => {
+      const row = await this.lockedFutureTariff(m, id, 'bekor qilinmaydi');
+      await m.getRepository(ElchiTariffEntity).update(
+        { id: row.id },
+        {
+          isDeleted: true,
+          cancelledAt: new Date(),
+          cancelledBy: String(actorId),
+          cancelComment: comment?.trim() || null,
+        },
+      );
+      return tariffSnapshot(row);
+    });
+  }
+
+  /** Kelgusi tarif qatori qulf bilan: yo‘q — 404, kuchga kirgan — 409. */
+  private async lockedFutureTariff(
+    m: EntityManager,
+    id: string,
+    action: string,
+  ): Promise<ElchiTariffEntity> {
+    if (!/^[1-9]\d{0,18}$/.test(String(id ?? '')))
+      throw new NotFoundException('Tarif topilmadi');
+    const row = await m.getRepository(ElchiTariffEntity).findOne({
+      where: { id: String(id), isDeleted: false },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!row) throw new NotFoundException('Tarif topilmadi');
+    if (row.effectiveFrom.getTime() <= Date.now())
+      throw new ConflictException(`Kuchga kirgan tarif ${action}`);
+    return row;
   }
 
   /**
@@ -925,6 +1233,119 @@ export class PricingService {
     }
   }
 
+  /** Global daraja qatori (migratsiya TZ sukutini yozadi; yo‘q bo‘lsa — 409). */
+  private async globalRow(m: EntityManager): Promise<PricePolicy> {
+    const row = await m.getRepository(PricePolicy).findOne({
+      where: { scope: PricePolicyScope.GLOBAL, isDeleted: false },
+    });
+    if (!row)
+      throw new ConflictException(
+        'Narx kalkulyatorining global sozlamasi yo‘q',
+      );
+    return row;
+  }
+
+  /** Hali qo‘llanmagan va bekor qilinmagan rejalashtirilgan global sozlamalar, vaqt tartibida; `until` — shu paytgacha. */
+  private pendingSchedules(
+    m: EntityManager,
+    until?: Date,
+  ): Promise<PricePolicySchedule[]> {
+    return m.getRepository(PricePolicySchedule).find({
+      where: {
+        scope: PricePolicyScope.GLOBAL,
+        appliedAt: IsNull(),
+        cancelledAt: IsNull(),
+        isDeleted: false,
+        ...(until ? { effectiveFrom: LessThanOrEqual(until) } : {}),
+      },
+      order: { effectiveFrom: 'ASC', id: 'ASC' },
+    });
+  }
+
+  /** BE-25 (FE-14 §1): global ko‘rinish — effektiv qiymat va kelgusi rejalashtirilganlar (eng yaqini birinchi). */
+  private async globalView(m: EntityManager, now = new Date()) {
+    const row = await this.globalRow(m);
+    const pending = await this.pendingSchedules(m);
+    const due = pending.filter((item) => item.effectiveFrom <= now);
+    return {
+      ...this.policyView(overlay(row, due), PricePolicyScope.GLOBAL, null),
+      scheduled: pending
+        .filter((item) => item.effectiveFrom > now)
+        .map(scheduledView),
+    };
+  }
+
+  /** Vaqti kelgan rejalashtirilganlar global qatorga yoziladi (`applied_at`) — darhol o‘zgarishdan oldin, qulf ichida. */
+  private async applyDue(m: EntityManager, now: Date): Promise<void> {
+    const due = await this.pendingSchedules(m, now);
+    if (!due.length) return;
+    await m
+      .getRepository(PricePolicy)
+      .save(overlay(await this.globalRow(m), due));
+    await m
+      .getRepository(PricePolicySchedule)
+      .update({ id: In(due.map((row) => row.id)) }, { appliedAt: now });
+  }
+
+  /** Darhol o‘zgarishdan keyin kelgusi rejalashtirilganlar ham yangi qiymat ustida to‘g‘ri bo‘lsin (NRX-8, 50%). */
+  private async assertLaterSchedules(m: EntityManager, now: Date) {
+    const pending = (await this.pendingSchedules(m)).filter(
+      (row) => row.effectiveFrom > now,
+    );
+    if (!pending.length) return;
+    const base = await this.globalRow(m);
+    for (const later of pending)
+      await this.assertGlobalValid(
+        paramsOf(
+          overlay(
+            base,
+            pending.filter((row) => row.effectiveFrom <= later.effectiveFrom),
+          ),
+        ),
+        later.effectiveFrom,
+        undefined,
+        `Rejalashtirilgan sozlama (${later.effectiveFrom.toISOString()}) bilan: `,
+      );
+  }
+
+  /**
+   * Global sozlama `at` paytda: soliq + to‘lov < 50%, NRX-8 — ko‘rinadigan yetkazish shu paytdagi Elchi tarifidan
+   * oshmaydi; qisman rejimda yuborilgan eshikkacha summa markazgacha + eshik qo‘shimchasiga teng (BE-09 qoidalari).
+   */
+  private async assertGlobalValid(
+    params: PricingParams,
+    at: Date,
+    sentVisibleAddress?: number | null,
+    prefix = '',
+  ) {
+    if (params.taxRate + params.paymentRate >= 0.5)
+      throw new BadRequestException(
+        `${prefix}Soliq va to‘lov foizlari yig‘indisi 50% dan kam bo‘lishi kerak`,
+      );
+    const { effectiveFrom: _since, ...tariff } = await this.currentTariff(at);
+    const weight = tariff.baseWeightGrams;
+    const center = elchiTariffFor(tariff, weight, DeliveryKind.CENTER);
+    const address = elchiTariffFor(tariff, weight, DeliveryKind.ADDRESS);
+    if (params.visibleCenter > center)
+      throw new BadRequestException(
+        `${prefix}Ko‘rinadigan yetkazish (markazgacha) Elchi tarifidan (${center}) oshmaydi`,
+      );
+    if (params.visibleAddress > address)
+      throw new BadRequestException(
+        `${prefix}Ko‘rinadigan yetkazish (eshikkacha) Elchi tarifidan (${address}) oshmaydi`,
+      );
+    if (
+      sentVisibleAddress != null &&
+      params.deliveryMode === DeliveryDisplayMode.PARTIAL
+    ) {
+      const view = deliveryView(params, tariff, weight);
+      if (sentVisibleAddress !== view.visibleAddress)
+        throw new BadRequestException(
+          `${prefix}Eshikkacha ko‘rinadigan summa markazgacha + eshik qo‘shimchasi bo‘lishi kerak: ${view.visibleAddress}`,
+        );
+    }
+  }
+
   private policyView(
     row: PricePolicy | null,
     scope: PricePolicyScope,
@@ -956,4 +1377,98 @@ export class PricingService {
       createdAt: row.createdAt,
     };
   }
+}
+
+/** BE-25 (FE-14 §1): global sozlamaga yozuvlar ketma-ket (rejalashtirish, bekor qilish, darhol o‘zgarish). */
+const GLOBAL_POLICY_LOCK = 'catalog.price_policy:GLOBAL';
+/** Soat farqi va so‘rov yo‘li uchun: «hozir» deb yuborilgan vaqt bir necha soniya orqada bo‘lishi mumkin (BE-27). */
+const PAST_TOLERANCE_MS = 60_000;
+const TARIFF_FIELDS = [
+  'centerBase',
+  'baseWeightGrams',
+  'perExtraKg',
+  'addressExtra',
+  'effectiveFrom',
+] as const;
+
+/** Vaqti kelgan rejalashtirilganlar global qator nusxasi ustida (asl qator o‘zgarmaydi). */
+function overlay(
+  row: PricePolicy,
+  due: Array<
+    Pick<PricePolicySchedule, 'values' | 'effectiveFrom' | 'changedBy'>
+  >,
+): PricePolicy {
+  if (!due.length) return row;
+  const copy = Object.assign(new PricePolicy(), row);
+  const target = copy as unknown as Record<string, unknown>;
+  for (const item of due) {
+    for (const key of PARAM_KEYS) {
+      const value = item.values?.[key];
+      if (value !== undefined && value !== null) target[key] = value;
+    }
+    // «oxirgi o‘zgargan» — kuchga kirgan payt (narx navbati tasdiq eskirganini shundan biladi)
+    if (!copy.updatedAt || item.effectiveFrom > copy.updatedAt) {
+      copy.updatedAt = item.effectiveFrom;
+      copy.updatedBy = item.changedBy ?? copy.updatedBy;
+    }
+  }
+  return copy;
+}
+
+const paramsOf = (row: PricePolicy): PricingParams =>
+  Object.fromEntries(
+    PARAM_KEYS.map((key) => [key, row[key]]),
+  ) as unknown as PricingParams;
+
+const byEffective = (
+  a: Pick<PricePolicySchedule, 'effectiveFrom'>,
+  b: Pick<PricePolicySchedule, 'effectiveFrom'>,
+) => a.effectiveFrom.getTime() - b.effectiveFrom.getTime();
+
+/** `GET /admin/pricing/policy` → `scheduled[]` qatori (ism — gateway da). */
+function scheduledView(row: PricePolicySchedule) {
+  return {
+    values: Object.fromEntries(
+      PARAM_KEYS.filter((key) => row.values?.[key] !== undefined).map((key) => [
+        key,
+        row.values[key],
+      ]),
+    ),
+    effectiveFrom: new Date(row.effectiveFrom).toISOString(),
+    changedBy: row.changedBy == null ? null : String(row.changedBy),
+    comment: row.comment ?? null,
+    createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
+  };
+}
+
+/**
+ * Rejalashtirish vaqti: berilmagan, hozir yoki ko‘pi bilan 1 daqiqa oldin — null (darhol); o‘tgan — 400. Faqat sana
+ * (`2027-01-01`) — Toshkent kuni boshi (BE-27 `effectiveTime` kabi).
+ */
+function scheduleTime(value: string | null | undefined): Date | null {
+  if (value == null || value === '') return null;
+  const text = String(value).trim();
+  const at = new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00:00+05:00` : text,
+  );
+  if (!Number.isFinite(at.getTime()))
+    throw new BadRequestException('Kuchga kirish vaqti noto‘g‘ri');
+  const now = Date.now();
+  if (at.getTime() < now - PAST_TOLERANCE_MS)
+    throw new BadRequestException(
+      'Kuchga kirish vaqti o‘tmishda bo‘lmaydi — o‘tgan hisoblar o‘zgarmaydi',
+    );
+  return at.getTime() > now ? at : null;
+}
+
+/** Audit va javob uchun tarif ko‘rinishi. */
+function tariffSnapshot(row: ElchiTariffEntity) {
+  return {
+    id: String(row.id),
+    centerBase: row.centerBase,
+    baseWeightGrams: row.baseWeightGrams,
+    perExtraKg: row.perExtraKg,
+    addressExtra: row.addressExtra,
+    effectiveFrom: new Date(row.effectiveFrom).toISOString(),
+  };
 }

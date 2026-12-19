@@ -98,6 +98,35 @@ export class ElchiTariffEntity extends BaseEntity {
 
   @Column({ name: 'created_by', type: 'bigint', nullable: true })
   createdBy: string | null;
+
+  /** BE-25 (FE-14 §3): kelgusi tarif tuzatildi — kim (oxirgisi). Ro‘yxat javobida yo‘q. */
+  @Column({ name: 'updated_by', type: 'bigint', nullable: true, select: false })
+  updatedBy?: string | null;
+
+  /** BE-25 (FE-14 §3): bekor qilingan kelgusi tarif (`is_deleted`) — kim, qachon, izoh. Ro‘yxat javobida yo‘q. */
+  @Column({
+    name: 'cancelled_at',
+    type: 'timestamptz',
+    nullable: true,
+    select: false,
+  })
+  cancelledAt?: Date | null;
+
+  @Column({
+    name: 'cancelled_by',
+    type: 'bigint',
+    nullable: true,
+    select: false,
+  })
+  cancelledBy?: string | null;
+
+  @Column({
+    name: 'cancel_comment',
+    type: 'text',
+    nullable: true,
+    select: false,
+  })
+  cancelComment?: string | null;
 }
 
 /** BE-09 (NRX-6): narx qarori — kim, qachon, holat, sabab va hisob nusxasi. O‘chirilmaydi. */
@@ -134,4 +163,45 @@ export class PriceDecision extends BaseEntity {
 
   @Column({ name: 'decided_by', type: 'bigint' })
   decidedBy: string;
+}
+
+/**
+ * BE-25 (FE-14 §1): rejalashtirilgan narx sozlamasi — faqat o‘zgargan maydonlar (`values`), `effective_from` dan kuchga
+ * kiradi. O‘qishda hisoblanadi (`PricingService.context`): vaqti kelgan, bekor qilinmagan va hali qo‘llanmagan qatorlar
+ * global sozlama ustiga qo‘yiladi; darhol o‘zgarishdan oldin ular `price_policy` ga yoziladi (`applied_at`).
+ * Hozircha faqat global daraja (kategoriya va mahsulot — FE-48 taklifi).
+ */
+@Entity('price_policy_schedule')
+export class PricePolicySchedule extends BaseEntity {
+  @Column({ type: 'varchar', length: 10 })
+  scope: PricePolicyScope;
+
+  @Column({ name: 'scope_id', type: 'bigint', nullable: true })
+  scopeId: string | null;
+
+  /** Faqat o‘zgargan maydonlar: `PricePolicyDto` nomlari, qiymat — son yoki rejim. */
+  @Column({ type: 'jsonb' })
+  values: Record<string, number | string>;
+
+  @Column({ name: 'effective_from', type: 'timestamptz' })
+  effectiveFrom: Date;
+
+  @Column({ name: 'changed_by', type: 'bigint' })
+  changedBy: string;
+
+  @Column({ type: 'text', nullable: true })
+  comment: string | null;
+
+  /** Darhol o‘zgarishdan oldin `price_policy` ga yozilgan vaqt (keyin ustiga qo‘yilmaydi). */
+  @Column({ name: 'applied_at', type: 'timestamptz', nullable: true })
+  appliedAt: Date | null;
+
+  @Column({ name: 'cancelled_at', type: 'timestamptz', nullable: true })
+  cancelledAt: Date | null;
+
+  @Column({ name: 'cancelled_by', type: 'bigint', nullable: true })
+  cancelledBy: string | null;
+
+  @Column({ name: 'cancel_comment', type: 'text', nullable: true })
+  cancelComment: string | null;
 }

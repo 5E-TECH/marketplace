@@ -14,6 +14,7 @@ import { WholesalerChangeRequest1800000000900 } from './migrations/1800000000900
 import { ModerationRules1800000006400 } from './migrations/1800000006400-moderation-rules';
 import { CatalogOutbox1800000006800 } from './migrations/1800000006800-catalog-outbox';
 import { BasePriceRequest1800000010000 } from './migrations/1800000010000-base-price-request';
+import { PricePolicySchedule1800000010350 } from './migrations/1800000010350-price-policy-schedule';
 import { BasePriceRequest } from './entities/base-price-request.entity';
 import { OutboxEvent } from '@app/common';
 import {
@@ -27,6 +28,7 @@ import {
   ElchiTariffEntity,
   PriceDecision,
   PricePolicy,
+  PricePolicySchedule,
 } from './entities/pricing.entity';
 import { CreateCatalogTables1721736000000 } from './migrations/1721736000000-create-catalog-tables';
 import { DefaultProductActive1724414400000 } from './migrations/1724414400000-default-product-active';
@@ -72,6 +74,8 @@ export const CATALOG_DB: DatabaseDefinition = {
     OutboxEvent,
     // BE-100: bazaviy narxni o‘zgartirish so‘rovi
     BasePriceRequest,
+    // BE-25 (FE-14): rejalashtirilgan narx sozlamasi
+    PricePolicySchedule,
   ],
   migrations: [
     CreateCatalogTables1721736000000,
@@ -100,5 +104,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     ModerationRules1800000006400,
     CatalogOutbox1800000006800,
     BasePriceRequest1800000010000,
+    PricePolicySchedule1800000010350,
   ],
 };
