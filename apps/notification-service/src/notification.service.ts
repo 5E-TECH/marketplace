@@ -28,6 +28,9 @@ export function eventIdOf(value: unknown): string | null {
 export const EVENT_CONSUMERS = {
   PRICE_ORANGE: 'notification.price-orange',
   LOT_BLOCKED: 'notification.lot-blocked',
+  // BE-58: o‘sha `inventory.lot.blocked` — partiya egasi optovikka (alohida handler)
+  LOT_BLOCKED_WHOLESALER: 'notification.lot-blocked.wholesaler',
+  LOT_EXPIRY_WARNING: 'notification.lot-expiry-warning',
   COD_MISMATCH: 'notification.cod-mismatch',
   ELCHI_CHECK_MISMATCH: 'notification.elchi-check-mismatch',
   ELCHI_STATUS_CONFLICT: 'notification.elchi-status-conflict',
