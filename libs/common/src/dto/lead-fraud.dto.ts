@@ -187,6 +187,7 @@ export enum FraudActionType {
   HOLD_FEE = 'HOLD_FEE',
   RELEASE_FEE = 'RELEASE_FEE',
   BLOCK_AFFILIATE = 'BLOCK_AFFILIATE',
+  /** Operator bonusini bekor qilish (BE-51: sotuv va upsell bonuslari haqiqatan bekor qilinadi). */
   REVOKE_BONUS = 'REVOKE_BONUS',
   /** Tizim: bir IP dan ko‘p ariza — lidlar tekshiruvga olindi (BE-12). */
   REVIEW_HOLD = 'REVIEW_HOLD',
@@ -348,7 +349,15 @@ export class CreateFraudIncidentDto {
 }
 
 export class FraudDecisionDto {
-  @ApiProperty({ enum: FRAUD_DECISIONS })
+  @ApiProperty({
+    enum: FRAUD_DECISIONS,
+    description:
+      'BE-51: `REVOKE_BONUS` operator bonuslarini (sotuv va upsell) haqiqatan bekor qiladi: lid hodisasida — shu lidning ' +
+      'bonuslari; operator hodisasida (FAKE_CONFIRM) — dalildagi davrda (`evidence.from`–`evidence.to`; qo‘lda ochilganda — ' +
+      'hodisadan `fake_confirm_window_days` oldin — qarorgacha) tasdiqlangan buyurtmalari bonuslari. Hali yozilmagani ' +
+      '(yetkazilmagan) keyin ham yozilmaydi. Bekor qilish qaror oyida ayiriladi; choralar tarixida (`evidence.bonuses`) ' +
+      'va lid tarixida ko‘rinadi',
+  })
   @IsEnum(Object.fromEntries(FRAUD_DECISIONS.map((a) => [a, a])))
   action: FraudDecision;
 

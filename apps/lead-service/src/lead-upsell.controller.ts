@@ -17,18 +17,48 @@ export class LeadUpsellController {
     private readonly bonus: OperatorBonusService,
   ) {}
 
-  /** BE-45 TC6: upsell bonusi sozlamasi (superadmin). */
+  /** BE-45 TC6: upsell bonusi sozlamasi (superadmin); BE-51 — sotuv bonusi ham. */
   @MessagePattern({ cmd: OPERATOR_BONUS_RPC.SETTINGS_GET })
   bonusSettings() {
     return this.bonus.settings();
   }
 
+  /** BE-51: `upsellBonus` va `saleBonus` dan kamida bittasi; yuborilmagani o‘zgarmaydi. */
   @MessagePattern({ cmd: OPERATOR_BONUS_RPC.SETTINGS_SET })
-  setBonusSettings(@Payload() input: { actorId: string; upsellBonus: number }) {
-    const amount = Number(input?.upsellBonus);
-    if (!Number.isSafeInteger(amount) || amount < 0)
-      throw new BadRequestException('upsellBonus — 0 yoki musbat butun son');
-    return this.bonus.updateSettings(String(input?.actorId ?? ''), amount);
+  setBonusSettings(
+    @Payload()
+    input: {
+      actorId: string;
+      upsellBonus?: number;
+      saleBonus?: number;
+    },
+  ) {
+    const amountOf = (field: 'upsellBonus' | 'saleBonus') => {
+      const value = input?.[field];
+      if (value === undefined || value === null) return undefined;
+      const amount = Number(value);
+      if (!Number.isSafeInteger(amount) || amount < 0)
+        throw new BadRequestException(`${field} — 0 yoki musbat butun son`);
+      return amount;
+    };
+    const patch = {
+      upsellBonus: amountOf('upsellBonus'),
+      saleBonus: amountOf('saleBonus'),
+    };
+    if (patch.upsellBonus === undefined && patch.saleBonus === undefined)
+      throw new BadRequestException('upsellBonus yoki saleBonus kerak');
+    return this.bonus.updateSettings(String(input?.actorId ?? ''), patch);
+  }
+
+  /** BE-51: oylik bonus hisoboti (moliya, superadmin — gateway tekshiradi). */
+  @MessagePattern({ cmd: OPERATOR_BONUS_RPC.REPORT })
+  bonusReport(@Payload() input: { query: { month?: string } }) {
+    return this.bonus.report(input?.query);
+  }
+
+  @MessagePattern({ cmd: OPERATOR_BONUS_RPC.REPORT_CSV })
+  bonusReportCsv(@Payload() input: { query: { month?: string } }) {
+    return this.bonus.csv(input?.query);
   }
 
   @MessagePattern({ cmd: LEAD_UPSELL_RPC.GET })

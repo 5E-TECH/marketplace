@@ -34,6 +34,7 @@ import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
 import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
+import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -182,6 +183,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         AdminStreamStop1799539200000,
         BlacklistRelease1800000006400, // BE-64
         PostbackTestDetail1800000010310, // BE-25 / FE-28
+        OperatorSaleBonus1800000010651, // BE-51: operator statistikasi sotuv bonusini o‘qiydi
       ],
       synchronize: false,
       logging: false,
@@ -646,6 +648,11 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         upsellBonus: 0,
         upsellBonusCount: 0,
         upsellBonusCancelled: 0,
+        // BE-51: sotuv bonusi (sozlama sukuti 0 — hisoblanmaydi)
+        salesBonus: 0,
+        salesBonusCount: 0,
+        salesBonusCancelled: 0,
+        bonusCancellations: [],
       });
       // Yangi natija — keyingi so‘rovda (kesh yo‘q)
       await attempt(b, '41', 'NO_ANSWER', new Date());
@@ -665,6 +672,11 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         upsellBonus: 0,
         upsellBonusCount: 0,
         upsellBonusCancelled: 0,
+        // BE-51: sotuv bonusi (sozlama sukuti 0 — hisoblanmaydi)
+        salesBonus: 0,
+        salesBonusCount: 0,
+        salesBonusCancelled: 0,
+        bonusCancellations: [],
       });
     });
 
@@ -679,6 +691,11 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         upsellBonus: 0,
         upsellBonusCount: 0,
         upsellBonusCancelled: 0,
+        // BE-51: sotuv bonusi (sozlama sukuti 0 — hisoblanmaydi)
+        salesBonus: 0,
+        salesBonusCount: 0,
+        salesBonusCancelled: 0,
+        bonusCancellations: [],
       });
     });
   });
@@ -846,6 +863,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
 
   describe('migratsiya', () => {
     it('mavjud tasdiqlangan lidlarga tasdiq vaqti va operatori oxirgi CONFIRMED urinishidan yoziladi; down/up', async () => {
+      await db.undoLastMigration(); // BE-51 (sotuv bonusi)
       await db.undoLastMigration(); // BE-25 / FE-28 (postback tarixi, sinov)
       await db.undoLastMigration(); // BE-64 (qora ro‘yxatdan chiqarish)
       await db.undoLastMigration(); // BE-55 (admin sahifa to‘xtatishi)

@@ -45,6 +45,10 @@ import {
 } from './entities';
 import { maskPhone } from './lead-card.service';
 import { tashkentDayStart } from './lead-schedule';
+import {
+  BonusRevokeScope,
+  revokeOperatorBonuses,
+} from './operator-bonus.service';
 
 /**
  * Firibgarlik qoidalari raqamlarining kod sukuti. BE-65: amaldagi qiymat — superadmin sozlamasida
@@ -971,7 +975,7 @@ export class FraudService {
    * - HOLD_FEE — hodisa ochiq qoladi (tekshiruv davom etadi), keyingi qaror — RELEASE_FEE yoki BLOCK_AFFILIATE;
    * - DISMISS — «Asossiz»: DISMISSED, ushlangan haq bo‘lsa qo‘yib yuboriladi.
    * Sotuvchi akkauntini bloklash identity da (gateway BLOCK_AFFILIATE da chaqiradi); bu yerda sahifalar to‘xtaydi
-   * va ushlangan haq bekor qilinadi. Operator bonusi (14-qoida) hali hisoblanmaydi — REVOKE_BONUS faqat yoziladi.
+   * va ushlangan haq bekor qilinadi. REVOKE_BONUS (BE-51) — operator bonuslari haqiqatan bekor qilinadi (`revokeBonus`).
    */
   async decide(
     actorId: string,
@@ -1092,16 +1096,17 @@ export class FraudService {
           break;
         }
         case FraudActionType.REVOKE_BONUS: {
-          const operatorId = need(incident.operatorId, 'operator');
-          await this.record(m, {
-            ...base,
-            action: dto.action,
-            targetType: 'OPERATOR',
-            targetId: operatorId,
-            evidence: {
-              note: 'Operator bonusi (14-qoida) hali hisoblanmaydi — EQ-04; qaror yozib qo‘yildi',
-            },
-          });
+          const lead = incident.leadId
+            ? await m
+                .getRepository(Lead)
+                .findOne({ where: { id: incident.leadId } })
+            : null;
+          // lid hodisasida operator yozilmagan bo‘lsa — lidni tasdiqlagan operator
+          const operatorId = need(
+            incident.operatorId ?? lead?.confirmedBy ?? null,
+            'operator',
+          );
+          await this.revokeBonus(m, { ...base, incident, operatorId }, now);
           break;
         }
         case FraudActionType.DISMISS: {
@@ -1146,6 +1151,120 @@ export class FraudService {
   }
 
   // ------------------------------------------------------------ yordamchilar
+
+  /**
+   * BE-51 (TZ 7: «soxta tasdiq → bonus qaytariladi»; 14-qoida): REVOKE_BONUS — operator bonuslari (sotuv va upsell)
+   * bekor qilinadi [taklif]:
+   * - lid hodisasi — shu lidning bonuslari (kimniki bo‘lsa ham: buyurtma soxta deb topildi);
+   * - operator hodisasi (FAKE_CONFIRM) — dalildagi davrda (`evidence.from`–`evidence.to`) tasdiqlagan buyurtmalari
+   *   bonuslari; dalilda davr bo‘lmasa (qo‘lda ochilgan) — hodisadan `fake_confirm_window_days` oldin — qarorgacha.
+   * Doiradagi hali yozilmagan bonus (buyurtma yo‘lda) keyin ham yozilmaydi (`fraud_action.evidence.scope`). Bekor qilish
+   * qaror paytida — qaror oyida ayiriladi, o‘tgan oy hisoboti o‘zgarmaydi. Tarixda: choralar tarixi (doira, bonuslar,
+   * summa) va har lid tarixi.
+   */
+  private async revokeBonus(
+    m: EntityManager,
+    b: {
+      incidentId: string;
+      incident: FraudIncident;
+      operatorId: string;
+      rule: FraudRule | null;
+      affiliateId: string | null;
+      actorId: string;
+      reason: string;
+    },
+    now: Date,
+  ): Promise<void> {
+    let scope: BonusRevokeScope;
+    let scopeEvidence: Record<string, unknown>;
+    if (b.incident.leadId) {
+      scope = { leadId: b.incident.leadId };
+      scopeEvidence = { leadId: b.incident.leadId, operatorId: b.operatorId };
+    } else {
+      const window = await this.bonusWindow(b.incident, now);
+      scope = { operatorId: b.operatorId, ...window };
+      scopeEvidence = {
+        operatorId: b.operatorId,
+        confirmedFrom: window.confirmedFrom.toISOString(),
+        confirmedTo: window.confirmedTo.toISOString(),
+      };
+    }
+    const revoked = await revokeOperatorBonuses(m, {
+      scope,
+      incidentId: b.incidentId,
+      actorId: b.actorId,
+      at: now,
+    });
+    const amount = revoked.reduce((sum, x) => sum + x.amount, 0);
+    await this.record(m, {
+      incidentId: b.incidentId,
+      rule: b.rule,
+      affiliateId: b.affiliateId,
+      actorId: b.actorId,
+      reason: b.reason,
+      action: FraudActionType.REVOKE_BONUS,
+      targetType: 'OPERATOR',
+      targetId: b.operatorId,
+      evidence: {
+        scope: scopeEvidence,
+        count: revoked.length,
+        amount,
+        bonuses: revoked,
+        ...(revoked.length
+          ? {}
+          : {
+              note: 'Bekor qilinadigan bonus yo‘q — doiradagi buyurtmalarga bonus keyin ham yozilmaydi',
+            }),
+      },
+    });
+    const byLead = new Map<string, typeof revoked>();
+    if (b.incident.leadId) byLead.set(b.incident.leadId, []);
+    for (const x of revoked)
+      byLead.set(x.leadId, [...(byLead.get(x.leadId) ?? []), x]);
+    for (const [leadId, bonuses] of byLead)
+      await this.leadNote(
+        m,
+        leadId,
+        b.actorId,
+        bonuses.length
+          ? `Operator bonusi bekor qilindi (firibgarlik qarori, ${bonuses.reduce((sum, x) => sum + x.amount, 0)} so‘m)`
+          : 'Operator bonusi bekor qilindi (firibgarlik qarori) — bonus yozilmaydi',
+        {
+          incidentId: b.incidentId,
+          bonuses: bonuses.map((x) => ({
+            id: x.id,
+            kind: x.kind,
+            operatorId: x.operatorId,
+            amount: x.amount,
+          })),
+        },
+      );
+  }
+
+  /** Operator hodisasi doirasi: dalildagi davr (FAKE_CONFIRM) yoki sozlamadagi oyna [taklif]. */
+  private async bonusWindow(
+    incident: FraudIncident,
+    now: Date,
+  ): Promise<{ confirmedFrom: Date; confirmedTo: Date }> {
+    const dateOf = (value: unknown): Date | null => {
+      if (typeof value !== 'string') return null;
+      const d = new Date(value);
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+    const evidence = incident.evidence ?? {};
+    const from = dateOf(evidence.from);
+    const to = dateOf(evidence.to);
+    if (from && to && from < to)
+      return { confirmedFrom: from, confirmedTo: to };
+    const r = await this.rules(now);
+    return {
+      confirmedFrom: new Date(
+        new Date(incident.detectedAt).getTime() -
+          r.fakeConfirmWindowDays * DAY_MS,
+      ),
+      confirmedTo: now,
+    };
+  }
 
   /**
    * Sotuvchini bloklash chorasi (TZ 7 jazo zinasining oxiri): hamma sahifasi to‘xtaydi, ushlangan haqi bekor qilinadi

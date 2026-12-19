@@ -23,6 +23,7 @@ import {
 } from './lead.dto';
 import { LeadOrderStatus } from './order-events.dto';
 import { UserLanguage } from './user-names.dto';
+import { OperatorBonusCancellationDto } from './operator-bonus.dto';
 
 // Lid-sotuv: operator ish joyi, nazoratchi va admin lidlar ro‘yxati (BE-25 shartnomasi).
 // Real kod: BE-13 (navbat, natija), BE-38 (manzil), BE-42 (ro‘yxat, mijoz tarixi), BE-28 (statistika).
@@ -734,7 +735,7 @@ export class LeadStatsPeriodQueryDto {
   to: string;
 }
 
-/** Operator statistikasi (OPR-7, BE-28). Bonus (14-qoida) EQ-04 dan keyin. */
+/** Operator statistikasi (OPR-7, BE-28). BE-45: upsell bonusi; BE-51: sotuv bonusi (14-qoida). */
 export class OperatorStatsDto {
   @ApiProperty({ example: 38 }) attempts: number;
   @ApiProperty({ example: 9 }) confirmed: number;
@@ -793,9 +794,42 @@ export class OperatorStatsDto {
   @ApiProperty({
     example: 0,
     description:
-      'Shu davrda qaytarish sababli bekor qilingan bonuslar, so‘m (`upsellBonus` dan ayirilgan)',
+      'Shu davrda bekor qilingan upsell bonuslari, so‘m (`upsellBonus` dan ayirilgan): qaytarish sababli yoki BE-51 dan ' +
+      'firibgarlik qarori (REVOKE_BONUS) bilan',
   })
   upsellBonusCancelled: number;
+
+  @ApiProperty({
+    example: 15000,
+    description:
+      'BE-51 (14-qoida): sotuv bonusi, so‘m — shu davrda mijoz olgan, shu operator tasdiqlagan (`lead.confirmed_by`, lid ' +
+      'avval boshqa operatorda bo‘lgan bo‘lsa ham) buyurtmalar uchun yozilganlar (bir buyurtmaga bitta, summa sozlamadan) ' +
+      'minus shu davrda bekor qilinganlar (qaytarish yoki firibgarlik qarori). O‘tgan davr keyin o‘zgarmaydi; manfiy ' +
+      'bo‘lishi mumkin. Oylik hisobot (`GET /admin/finance/operator-bonuses`) bilan bir xil hisob',
+  })
+  salesBonus: number;
+
+  @ApiProperty({
+    example: 3,
+    description:
+      'Shu davrda sotuv bonusi yozilgan buyurtmalar soni minus bekor qilinganlari',
+  })
+  salesBonusCount: number;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'Shu davrda bekor qilingan sotuv bonuslari, so‘m (`salesBonus` dan ayirilgan)',
+  })
+  salesBonusCancelled: number;
+
+  @ApiProperty({
+    type: [OperatorBonusCancellationDto],
+    description:
+      'BE-51: shu davrda bekor qilingan bonuslar (ikkala tur, yangisi birinchi, ko‘pi bilan 100) — «Bonus qaytarib ' +
+      'olindi» oynasi: buyurtma, tasdiq vaqti, sabab, kim qaror qildi, summa',
+  })
+  bonusCancellations: OperatorBonusCancellationDto[];
 }
 
 /**
