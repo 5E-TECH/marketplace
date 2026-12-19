@@ -1,6 +1,14 @@
-import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
+import {
+  ApiProperty,
+  ApiPropertyOptional,
+  OmitType,
+  PickType,
+} from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
@@ -12,6 +20,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { MAX_MONEY } from '../database/money.transformer';
 import { DeliveryDisplayMode, PriceStatus } from '../pricing/price-calculator';
@@ -257,7 +266,8 @@ export class ElchiTariffDto {
 
   @ApiPropertyOptional({
     example: '2026-12-01T00:00:00+05:00',
-    description: 'Berilmasa — hozirdan',
+    description:
+      'Berilmasa — hozirdan. BE-25 (FE-14 §3) [taklif]: o‘tgan vaqt (1 daqiqadan ko‘p) — 400 (o‘tgan buyurtmalar eski tarif bilan qoladi)',
   })
   @IsOptional()
   @IsDateString()
@@ -300,3 +310,195 @@ export class ProductPricePolicyDto extends PickType(PricePolicyDto, [
   'visibleAddress',
   'comment',
 ] as const) {}
+
+// ── BE-25 (FE-14): narx sozlamasini rejalashtirish, ta’sir hisobi, kelgusi Elchi tarifi ──
+
+/** BE-25 (FE-14): yangi katalog RPC lari (mavjudlari — `catalog.pricing.*` satrlari). */
+export const PRICING_SETTINGS_RPC = {
+  POLICY_CANCEL: 'catalog.pricing.policy-cancel',
+  POLICY_PREVIEW: 'catalog.pricing.policy-preview',
+  TARIFF_UPDATE: 'catalog.pricing.tariff-update',
+  TARIFF_CANCEL: 'catalog.pricing.tariff-cancel',
+} as const;
+
+const trimmed = () =>
+  Transform(({ value }) => (typeof value === 'string' ? value.trim() : value));
+
+/**
+ * `PUT /admin/pricing/policy` — global daraja. BE-25 (FE-14 §1): `effectiveFrom` berilsa qiymat shu paytdan kuchga
+ * kiradi (kategoriya va mahsulot darajasida rejalashtirish yo‘q — FE-48 taklifi alohida).
+ */
+export class GlobalPricePolicyDto extends PricePolicyDto {
+  @ApiPropertyOptional({
+    example: '2027-01-01T00:00:00+05:00',
+    description:
+      'BE-25 (FE-14 §1): kuchga kirish vaqti (kelajak). Berilmasa yoki hozirdan ko‘pi bilan 1 daqiqa oldin — darhol; ' +
+      'o‘tgan vaqt — 400; shu vaqtga rejalashtirilgan sozlama bor — 409. Rejalashtirilganda faqat berilgan maydonlar saqlanadi',
+  })
+  @IsOptional()
+  @IsDateString()
+  effectiveFrom?: string;
+}
+
+/** Katalogga ketadigan global sozlama: izohsiz qiymatlar va kuchga kirish vaqti (izoh rejalashtirilgan qatorda ham). */
+export type GlobalPricePolicyValues = Omit<GlobalPricePolicyDto, 'comment'>;
+
+/** `GET /admin/pricing/policy` → `scheduled[]`: rejalashtirilgan global sozlama — faqat o‘zgargan maydonlar. */
+export class PolicyScheduledDto {
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    example: { targetMargin: 10000, visibleCenter: 25000 },
+    description: 'Faqat o‘zgargan maydonlar (`PricePolicyDto` nomlari)',
+  })
+  values: Partial<PricePolicyValues>;
+
+  @ApiProperty({ example: '2026-12-31T19:00:00.000Z' })
+  effectiveFrom: string;
+
+  @ApiProperty({ type: String, nullable: true, example: '1' })
+  changedBy: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Superadmin Shodiyor',
+    description: 'Identity javob bermasa — null',
+  })
+  changedByName?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Yangi yildan M oshadi',
+  })
+  comment?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '2026-12-19T09:00:00.000Z',
+  })
+  createdAt?: string | null;
+}
+
+/** `POST /admin/pricing/policy/scheduled/cancel` — hali kuchga kirmagan rejalashtirilgan global sozlamani bekor qilish. */
+export class CancelPolicyScheduleDto {
+  @ApiProperty({
+    example: '2026-12-31T19:00:00.000Z',
+    description:
+      'Rejalashtirilgan yozuvning `effectiveFrom` i (aynan shu vaqt)',
+  })
+  @IsDateString()
+  effectiveFrom: string;
+
+  @ApiProperty({
+    example: 'Yangi yil aksiyasi bekor bo‘ldi',
+    description: 'Izoh majburiy (3–500) — auditga',
+  })
+  @trimmed()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  comment: string;
+}
+
+/** `catalog.pricing.policy-cancel` yuklamasi. */
+export interface PolicyScheduleCancelInput {
+  effectiveFrom: string;
+  comment: string;
+  actorId: string;
+}
+
+/** Ta’sir hisobidagi sozlama qiymatlari — global ustiga (saqlanmaydi); `null` — globaldagi qiymat. */
+export class PolicyPreviewParamsDto extends OmitType(PricePolicyDto, [
+  'comment',
+] as const) {}
+
+/** Ta’sir hisobi namunasi. */
+export class PolicyPreviewSampleDto {
+  @ApiProperty({ example: 140000, description: 'Optovik narxi (B)' })
+  @apply(...money(1))
+  basePrice: number;
+
+  @ApiPropertyOptional({
+    example: 65000,
+    description: 'Sotuvchi haqi; berilmasa — tavsiya (reklama × koeffitsient)',
+  })
+  @IsOptional()
+  @apply(...money())
+  affiliateFee?: number;
+
+  @ApiPropertyOptional({
+    example: 3000,
+    description: 'Og‘irlik, g; berilmasa — Elchi tarifining bazaviy og‘irligi',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1_000_000)
+  weightGrams?: number;
+
+  @ApiPropertyOptional({
+    enum: DeliveryDisplayMode,
+    description: 'Berilmasa — sozlamadagi rejim',
+  })
+  @IsOptional()
+  @IsEnum(DeliveryDisplayMode)
+  deliveryMode?: DeliveryDisplayMode;
+}
+
+/** `POST /admin/pricing/policy/preview` — tahrirdagi qiymatlar bilan namunalar hisobi (hech narsa saqlanmaydi). */
+export class PolicyPreviewDto {
+  @ApiPropertyOptional({
+    type: () => PolicyPreviewParamsDto,
+    description:
+      'Global sozlama ustiga qo‘yiladigan qiymatlar (tahrirdagi); bo‘sh — joriy',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PolicyPreviewParamsDto)
+  params?: PolicyPreviewParamsDto;
+
+  @ApiProperty({
+    type: () => [PolicyPreviewSampleDto],
+    minItems: 1,
+    maxItems: 20,
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => PolicyPreviewSampleDto)
+  samples: PolicyPreviewSampleDto[];
+}
+
+/**
+ * `PUT /admin/pricing/elchi-tariffs/:id` — hali kuchga kirmagan tarifni tuzatish: hamma qiymat va kuchga kirish
+ * vaqti (kelajak, majburiy); izoh majburiy (BE-27).
+ */
+export class UpdateElchiTariffDto extends OmitType(ElchiTariffDto, [
+  'effectiveFrom',
+] as const) {
+  @ApiProperty({
+    example: '2027-02-01T00:00:00+05:00',
+    description: 'Kelajak vaqt; o‘tgan — 400',
+  })
+  @IsDateString()
+  effectiveFrom: string;
+}
+
+/** `POST /admin/pricing/elchi-tariffs/:id/cancel` — izoh ixtiyoriy (FE-14 §3), berilsa 3–500 belgi. */
+export class CancelElchiTariffDto {
+  @ApiPropertyOptional({ example: 'Elchi yangi tarifni kechiktirdi' })
+  @IsOptional()
+  @trimmed()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  comment?: string;
+}
+
+/** `catalog.pricing.tariff-update` yuklamasi (izohsiz — izoh faqat auditda). */
+export type ElchiTariffUpdateValues = Omit<UpdateElchiTariffDto, 'comment'>;

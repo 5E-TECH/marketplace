@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Inject,
   Ip,
   Param,
@@ -13,32 +15,46 @@ import { ClientProxy } from '@nestjs/microservices';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiCreatedResponse,
+  ApiExtraModels,
+  ApiForbiddenResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  CancelElchiTariffDto,
+  CancelPolicyScheduleDto,
   CurrentUser,
   ElchiTariffDto,
   ElchiTariffValues,
+  GlobalPricePolicyDto,
   JwtUser,
   MarketCheckDto,
+  PolicyPreviewDto,
+  PolicyScheduledDto,
   PriceDecisionDto,
   PriceDecisionViewDto,
   PricePolicyDto,
+  PRICING_SETTINGS_RPC,
   PricingQueryDto,
   ProductPricePolicyDto,
   RmqClient,
   Role,
   Roles,
   sendRpc,
+  UpdateElchiTariffDto,
+  UserNamesClient,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import {
   CATEGORY_POLICY_EXAMPLE,
   ELCHI_TARIFF_EXAMPLE,
   GLOBAL_POLICY_EXAMPLE,
+  POLICY_PREVIEW_EXAMPLE,
   MARKET_CHECK_EXAMPLE,
   PRICE_DECISION_EXAMPLE,
   PRICING_VIEW_EXAMPLE,
@@ -65,6 +81,16 @@ const tariffSnapshot = (row: ElchiTariffRow) => ({
 const COMMENT_400 =
   'Qiymat noto‘g‘ri yoki izoh yo‘q (izoh majburiy, kamida 3 belgi)';
 
+/** `catalog.pricing.policy-set` javobi; `view` — global darajada mijozga (effektiv qiymat va `scheduled[]`). */
+interface PolicySetResult {
+  before: unknown;
+  after: unknown;
+  effectiveFrom?: string;
+  view?: { scheduled?: PolicyScheduledDto[] } & Record<string, unknown>;
+}
+
+const SUPERADMIN_403 = 'Faqat superadmin o‘zgartiradi';
+
 /**
  * BE-09: narx kalkulyatori (TZ 2-bo‘lim, 6.13). Mahsulot narxini tasdiqlash — admin (TZ 3: «Mahsulot, narx va
  * kreativni tasdiqlash»); kalkulyator sozlamalari va Elchi tarifi — faqat superadmin yozadi (TZ 3: «Narx
@@ -74,12 +100,18 @@ const COMMENT_400 =
  */
 @ApiTags('admin-pricing')
 @ApiBearerAuth()
+@ApiExtraModels(PolicyScheduledDto)
 @Controller('admin')
 export class AdminPricingController {
+  /** BE-25 (FE-14 §1): rejalashtirgan xodim ismi — identity javob bermasa null (ekran ID siz ko‘rsatadi). */
+  private readonly names: UserNamesClient;
+
   constructor(
     @Inject(RmqClient.CATALOG) private readonly catalog: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
-  ) {}
+  ) {
+    this.names = new UserNamesClient(this.identity);
+  }
 
   @Get('products/:id/pricing')
   @Roles(Role.ADMIN, Role.SUPERADMIN)
@@ -195,31 +227,114 @@ export class AdminPricingController {
   @ApiOperation({
     summary:
       'Global narx sozlamasi (K, M, foizlar, sotuvchi haqi koeffitsienti, yetkazish)',
+    description:
+      'Qiymatlar — hozir amaldagi (vaqti kelgan rejalashtirilganlar bilan). BE-25 (FE-14 §1): `scheduled[]` — hali ' +
+      'kuchga kirmagan rejalashtirilganlar (`PolicyScheduledDto`), eng yaqini birinchi (faqat o‘zgargan maydonlar); bo‘sh ' +
+      'ro‘yxat ham bo‘ladi.',
   })
   @ApiOkResponse({ schema: { example: GLOBAL_POLICY_EXAMPLE } })
-  getGlobal() {
-    return sendRpc(
+  async getGlobal() {
+    const policy = await sendRpc<{ scheduled?: PolicyScheduledDto[] }>(
       this.catalog,
       { cmd: 'catalog.pricing.policy-get' },
       { scope: 'GLOBAL' },
     );
+    return this.withNames(policy);
   }
 
   @Put('pricing/policy')
   @Roles(Role.SUPERADMIN)
   @ApiOperation({
-    summary: 'Global narx sozlamasini o‘zgartirish (ADM-2)',
+    summary:
+      'Global narx sozlamasini o‘zgartirish (ADM-2), BE-25 (FE-14 §1): `effectiveFrom` bilan — rejalashtirish',
     description:
-      'Izoh (`comment`) majburiy. Audit: `pricing.policy.update`, `entityType=PricePolicy`, `entityId=GLOBAL` — eski, yangi, izoh.',
+      'Izoh (`comment`) majburiy. `effectiveFrom` berilmasa — darhol; kelajak — shu paytdan kuchga kiradi (faqat berilgan ' +
+      'maydonlar saqlanadi, NRX-8 shu paytdagi Elchi tarifi bilan tekshiriladi); o‘tgan — 400; shu vaqtga bor — 409. ' +
+      'Audit: `pricing.policy.update`, `entityType=PricePolicy`, `entityId=GLOBAL` — eski, yangi, izoh (rejalashtirilganda ' +
+      '`before`/`after` — faqat o‘zgargan maydonlar va `effectiveFrom`). Javob — global ko‘rinish (`scheduled[]` bilan).',
   })
   @ApiOkResponse({ schema: { example: GLOBAL_POLICY_EXAMPLE } })
   @ApiBadRequestResponse({ description: COMMENT_400 })
+  @ApiConflictResponse({
+    description: 'Shu vaqtga allaqachon sozlama rejalashtirilgan',
+  })
+  @ApiForbiddenResponse({ description: SUPERADMIN_403 })
   setGlobal(
-    @Body() dto: PricePolicyDto,
+    @Body() dto: GlobalPricePolicyDto,
     @CurrentUser() admin: JwtUser,
     @Ip() ip: string,
   ) {
     return this.setPolicy('GLOBAL', null, dto, admin, ip);
+  }
+
+  @Post('pricing/policy/scheduled/cancel')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Roles(Role.SUPERADMIN)
+  @ApiOperation({
+    summary:
+      'BE-25 (FE-14 §1): rejalashtirilgan global sozlamani bekor qilish (hali kuchga kirmagan)',
+    description:
+      'Izoh majburiy (3–500). Audit: `pricing.policy.cancel`, `entityType=PricePolicy`, `entityId=GLOBAL` — ' +
+      '`meta.cancelled` (values, effectiveFrom, changedBy, comment, createdAt), `effectiveFrom`, `comment`.',
+  })
+  @ApiNoContentResponse({ description: 'Bekor qilindi' })
+  @ApiNotFoundResponse({
+    description:
+      'Shu vaqtga rejalashtirilgan sozlama topilmadi yoki allaqachon kuchga kirgan',
+  })
+  @ApiForbiddenResponse({ description: SUPERADMIN_403 })
+  async cancelScheduled(
+    @Body() dto: CancelPolicyScheduleDto,
+    @CurrentUser() admin: JwtUser,
+    @Ip() ip: string,
+  ): Promise<void> {
+    const cancelled = await sendRpc<PolicyScheduledDto>(
+      this.catalog,
+      { cmd: PRICING_SETTINGS_RPC.POLICY_CANCEL },
+      {
+        effectiveFrom: dto.effectiveFrom,
+        comment: dto.comment,
+        actorId: admin.sub,
+      },
+    );
+    await this.audit(
+      admin.sub,
+      'pricing.policy.cancel',
+      'PricePolicy',
+      'GLOBAL',
+      ip,
+      {
+        scope: 'GLOBAL',
+        cancelled,
+        effectiveFrom: cancelled.effectiveFrom,
+        comment: dto.comment,
+      },
+    );
+  }
+
+  @Post('pricing/policy/preview')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
+  @ApiOperation({
+    summary:
+      'BE-25 (FE-14 §2): narx sozlamasi ta’siri — tahrirdagi qiymatlar bilan namunalar hisobi (saqlanmaydi)',
+    description:
+      '`params` — global (amaldagi) sozlama ustiga; `samples` — 1–20 ta. Hisob — BE-09 kalkulyatori, joriy Elchi tarifi ' +
+      'bilan: `calculation` (tavsiya, chegaralar, yetkazish, `maxSalePrice` — tavsiya narxdan ustama chegarasi bilan), ' +
+      '`evaluation` (tavsiya narxdagi taqsimot va natija), `modes` (uch rejim). Sotuvchi haqi berilmasa — tavsiya ' +
+      '(reklama × koeffitsient), og‘irlik — tarifning bazaviy og‘irligi, rejim — sozlamadagi. Auditga yozilmaydi.',
+  })
+  @ApiOkResponse({ schema: { example: POLICY_PREVIEW_EXAMPLE } })
+  @ApiBadRequestResponse({
+    description:
+      'Namuna yoki qiymat noto‘g‘ri; soliq + to‘lov ≥ 50% — hisoblab bo‘lmaydi',
+  })
+  preview(@Body() dto: PolicyPreviewDto) {
+    return sendRpc(
+      this.catalog,
+      { cmd: PRICING_SETTINGS_RPC.POLICY_PREVIEW },
+      { params: dto.params ?? null, samples: dto.samples },
+    );
   }
 
   @Get('pricing/policy/categories/:id')
@@ -260,7 +375,8 @@ export class AdminPricingController {
   @ApiOperation({
     summary: 'Elchi tariflari tarixi (NRX-7)',
     description:
-      'O‘qish — ADMIN, FINANCE (FE-19 §7: Elchi sverkasida tarif bilan solishtirish), SUPERADMIN; yangi tarif — faqat SUPERADMIN.',
+      'O‘qish — ADMIN, FINANCE (FE-19 §7: Elchi sverkasida tarif bilan solishtirish), SUPERADMIN; yangi tarif — faqat SUPERADMIN. ' +
+      'BE-25 (FE-14 §3): bekor qilingan kelgusi tarif ro‘yxatda yo‘q.',
   })
   @ApiOkResponse({
     description: 'Yangisi birinchi (`effectiveFrom` kamayish tartibida)',
@@ -276,7 +392,9 @@ export class AdminPricingController {
     summary:
       'Yangi Elchi tarifi kuchga kirish vaqti bilan (NRX-7); yaratilgan buyurtmalarga ta’sir qilmaydi',
     description:
-      'Izoh (`comment`) majburiy. Audit: `pricing.elchi-tariff.add`, `entityType=ElchiTariff` — `before` (yangi tarif kuchga kirgan paytda amalda bo‘lgan tarif; yo‘q bo‘lsa null), `after` (yangi tarif), izoh.',
+      'Izoh (`comment`) majburiy. BE-25 (FE-14 §3) [taklif]: `effectiveFrom` o‘tgan (1 daqiqadan ko‘p) — 400; berilmasa — hozirdan. ' +
+      'Kelgusi tarifni tuzatish — `PUT …/{id}`, bekor qilish — `POST …/{id}/cancel`. ' +
+      'Audit: `pricing.elchi-tariff.add`, `entityType=ElchiTariff` — `before` (yangi tarif kuchga kirgan paytda amalda bo‘lgan tarif; yo‘q bo‘lsa null), `after` (yangi tarif), izoh.',
   })
   @ApiCreatedResponse({ schema: { example: ELCHI_TARIFF_EXAMPLE } })
   @ApiBadRequestResponse({ description: COMMENT_400 })
@@ -321,19 +439,132 @@ export class AdminPricingController {
     return row;
   }
 
+  @Put('pricing/elchi-tariffs/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Roles(Role.SUPERADMIN)
+  @ApiOperation({
+    summary:
+      'BE-25 (FE-14 §3): hali kuchga kirmagan Elchi tarifini tuzatish (qiymatlar va kuchga kirish vaqti)',
+    description:
+      'Izoh majburiy (BE-27). Kuchga kirgan tarif — 409 (yangi tarif kiritiladi, NRX-7); `effectiveFrom` o‘tgan — 400; ' +
+      'topilmasa yoki bekor qilingan — 404. Audit: `pricing.elchi-tariff.update`, `entityType=ElchiTariff` — `before`, ' +
+      '`after`, `fields` (o‘zgargan maydonlar), `effectiveFrom`, izoh.',
+  })
+  @ApiNoContentResponse({ description: 'Tuzatildi' })
+  @ApiBadRequestResponse({
+    description: 'Qiymat noto‘g‘ri, izoh yo‘q yoki kuchga kirish vaqti o‘tgan',
+  })
+  @ApiNotFoundResponse({ description: 'Tarif topilmadi' })
+  @ApiConflictResponse({ description: 'Kuchga kirgan tarif o‘zgartirilmaydi' })
+  @ApiForbiddenResponse({ description: SUPERADMIN_403 })
+  async updateTariff(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Body() dto: UpdateElchiTariffDto,
+    @CurrentUser() admin: JwtUser,
+    @Ip() ip: string,
+  ): Promise<void> {
+    const { comment, ...tariff } = dto;
+    const result = await sendRpc<{
+      before: ElchiTariffRow;
+      after: ElchiTariffRow;
+      fields: string[];
+    }>(
+      this.catalog,
+      { cmd: PRICING_SETTINGS_RPC.TARIFF_UPDATE },
+      { id, dto: tariff, actorId: admin.sub },
+    );
+    await this.audit(
+      admin.sub,
+      'pricing.elchi-tariff.update',
+      'ElchiTariff',
+      id,
+      ip,
+      {
+        before: tariffSnapshot(result.before),
+        after: tariffSnapshot(result.after),
+        fields: result.fields,
+        effectiveFrom: tariffSnapshot(result.after).effectiveFrom,
+        comment,
+      },
+    );
+  }
+
+  @Post('pricing/elchi-tariffs/:id/cancel')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Roles(Role.SUPERADMIN)
+  @ApiOperation({
+    summary:
+      'BE-25 (FE-14 §3): kelgusi Elchi tarifini bekor qilish — ro‘yxat va hisobdan chiqadi, audit qoladi',
+    description:
+      'Izoh ixtiyoriy (berilsa 3–500). Kuchga kirgan — 409; topilmasa — 404. Audit: `pricing.elchi-tariff.cancel`, ' +
+      '`entityType=ElchiTariff` — tarif qiymatlari, `effectiveFrom`, izoh.',
+  })
+  @ApiNoContentResponse({ description: 'Bekor qilindi' })
+  @ApiNotFoundResponse({ description: 'Tarif topilmadi' })
+  @ApiConflictResponse({ description: 'Kuchga kirgan tarif bekor qilinmaydi' })
+  @ApiForbiddenResponse({ description: SUPERADMIN_403 })
+  async cancelTariff(
+    @Param('id', ParseLeadIdPipe) id: string,
+    @Body() dto: CancelElchiTariffDto,
+    @CurrentUser() admin: JwtUser,
+    @Ip() ip: string,
+  ): Promise<void> {
+    const row = await sendRpc<ElchiTariffRow>(
+      this.catalog,
+      { cmd: PRICING_SETTINGS_RPC.TARIFF_CANCEL },
+      { id, actorId: admin.sub, comment: dto.comment ?? null },
+    );
+    const { id: _id, ...values } = tariffSnapshot(row);
+    await this.audit(
+      admin.sub,
+      'pricing.elchi-tariff.cancel',
+      'ElchiTariff',
+      id,
+      ip,
+      { ...values, comment: dto.comment ?? null },
+    );
+  }
+
+  /** BE-25 (FE-14 §1): `scheduled[].changedByName` — identity dan (javob bermasa null). */
+  private async withNames<T extends { scheduled?: PolicyScheduledDto[] }>(
+    policy: T,
+  ): Promise<T> {
+    if (!policy?.scheduled?.length) return policy;
+    const rows = await this.names.lookup(
+      policy.scheduled.map((item) => item.changedBy),
+    );
+    return {
+      ...policy,
+      scheduled: policy.scheduled.map((item) => ({
+        ...item,
+        changedByName: item.changedBy
+          ? (rows.get(String(item.changedBy))?.name ?? null)
+          : null,
+      })),
+    };
+  }
+
   private async setPolicy(
     scope: 'GLOBAL' | 'CATEGORY' | 'PRODUCT',
     scopeId: string | null,
-    dto: PricePolicyDto,
+    dto: PricePolicyDto | GlobalPricePolicyDto,
     admin: JwtUser,
     ip: string,
   ) {
-    // BE-27: izoh faqat auditga — katalogga ketmaydi
+    // BE-27: izoh faqat auditga — katalogga ketmaydi; BE-25 (FE-14 §1): rejalashtirilganda izoh qatorda ham saqlanadi
+    // (`GET …/policy` → `scheduled[].comment`)
     const { comment, ...policy } = dto;
-    const result = await sendRpc<{ before: unknown; after: unknown }>(
+    const scheduled = 'effectiveFrom' in policy && !!policy.effectiveFrom;
+    const result = await sendRpc<PolicySetResult>(
       this.catalog,
       { cmd: 'catalog.pricing.policy-set' },
-      { scope, scopeId, dto: policy, actorId: admin.sub },
+      {
+        scope,
+        scopeId,
+        dto: policy,
+        actorId: admin.sub,
+        ...(scheduled ? { comment } : {}),
+      },
     );
     await this.audit(
       admin.sub,
@@ -346,10 +577,13 @@ export class AdminPricingController {
         scope,
         before: result.before,
         after: result.after,
+        ...(result.effectiveFrom
+          ? { effectiveFrom: result.effectiveFrom }
+          : {}),
         comment,
       },
     );
-    return result.after;
+    return result.view ? this.withNames(result.view) : result.after;
   }
 
   /** BE-27 (QA 2026-12-16): kutib yoziladi, bir marta qayta urinish va xato logi bilan (`writeAudit`). */
