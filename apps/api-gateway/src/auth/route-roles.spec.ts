@@ -510,6 +510,18 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       );
   });
 
+  it('BE-25 / FE-07: balans harakatlari va kvitansiya — faqat AFFILIATE', async () => {
+    const keys = [
+      'GET /affiliate/balance/movements',
+      'GET /affiliate/withdrawals/:id/receipt',
+    ];
+    expect(EXPECTED[Role.AFFILIATE]).toEqual(expect.arrayContaining(keys));
+    for (const role of Object.values(Role).filter((r) => r !== Role.AFFILIATE))
+      expect((await reachable(role)).filter((k) => keys.includes(k))).toEqual(
+        [],
+      );
+  });
+
   it('BE-61: optovik buyurtmalari va qaytganlari — faqat WHOLESALER (admin, omborchi va boshqa rollar emas)', async () => {
     const keys = ['GET /wholesaler/orders', 'GET /wholesaler/returns'];
     expect(EXPECTED[Role.WHOLESALER]).toEqual(expect.arrayContaining(keys));

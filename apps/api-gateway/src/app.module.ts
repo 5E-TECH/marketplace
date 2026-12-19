@@ -60,6 +60,8 @@ import { AffiliateMeasuresController } from './leads/affiliate-measures.controll
 import { AffiliateWithdrawalsController } from './withdrawals/affiliate-withdrawals.controller';
 import { AdminWithdrawalsController } from './withdrawals/admin-withdrawals.controller';
 import { AffiliatePayoutCardController } from './withdrawals/affiliate-payout-card.controller';
+// BE-25 / FE-07: balans harakatlari va kvitansiya
+import { AffiliateBalanceController } from './withdrawals/affiliate-balance.controller';
 import { AffiliateProfileController } from './affiliate-account/affiliate-profile.controller';
 import { AffiliateSelfEmployedController } from './affiliate-account/affiliate-self-employed.controller';
 import { AdminSelfEmployedController } from './withdrawals/admin-self-employed.controller';
@@ -249,6 +251,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AffiliateWithdrawalsController,
     AdminWithdrawalsController,
     AffiliatePayoutCardController,
+    AffiliateBalanceController, // BE-25 / FE-07
     // BE-06
     AffiliateProfileController,
     AffiliateSelfEmployedController,

@@ -61,7 +61,10 @@ export class AffiliateWithdrawalsController {
   @ApiCreatedResponse({ type: WithdrawalDto })
   @ApiBadRequestResponse({
     description:
-      'BUSINESS_RULE_VIOLATION: minimaldan kam, bugun so‘rov bor, maqom yo‘q yoki balans yetmaydi',
+      'Qoida xatolari — har biri o‘z `errorCode` i bilan (BE-25 / FE-07 §3; matnlar o‘zgarmagan), tekshiruv tartibida: ' +
+      '`WITHDRAWAL_BELOW_MIN` (minimaldan kam), `WITHDRAWAL_NOT_SELF_EMPLOYED` (maqom yo‘q), ' +
+      '`WITHDRAWAL_DAILY_LIMIT` (bugun so‘rov bor), `WITHDRAWAL_OVER_AVAILABLE` (yechish mumkin bo‘lgan summadan ko‘p). ' +
+      '`VALIDATION_ERROR` — summa butun musbat son emas.',
   })
   create(
     @CurrentUser('sub') affiliateId: string,
@@ -75,7 +78,11 @@ export class AffiliateWithdrawalsController {
   }
 
   @Get('withdrawals')
-  @ApiOperation({ summary: 'Mening so‘rovlarim (yangilari birinchi)' })
+  @ApiOperation({
+    summary: 'Mening so‘rovlarim (yangilari birinchi)',
+    description:
+      '`REJECTED` da `rejectedAt` va `rejectedBy` (BE-25 / FE-07 §4). To‘langan so‘rov kvitansiyasi — `GET /affiliate/withdrawals/{id}/receipt`.',
+  })
   @ApiOkResponse({ type: WithdrawalPageDto })
   list(
     @CurrentUser('sub') affiliateId: string,
