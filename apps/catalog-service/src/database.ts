@@ -13,6 +13,8 @@ import { ProductStatusHistory1800000000200 } from './migrations/1800000000200-pr
 import { WholesalerChangeRequest1800000000900 } from './migrations/1800000000900-wholesaler-change-request';
 import { ModerationRules1800000006400 } from './migrations/1800000006400-moderation-rules';
 import { CatalogOutbox1800000006800 } from './migrations/1800000006800-catalog-outbox';
+import { BasePriceRequest1800000010000 } from './migrations/1800000010000-base-price-request';
+import { BasePriceRequest } from './entities/base-price-request.entity';
 import { OutboxEvent } from '@app/common';
 import {
   BannedItem,
@@ -68,6 +70,8 @@ export const CATALOG_DB: DatabaseDefinition = {
     ProductModerationCheck,
     // BE-68: hodisalar outbox orqali
     OutboxEvent,
+    // BE-100: bazaviy narxni o‘zgartirish so‘rovi
+    BasePriceRequest,
   ],
   migrations: [
     CreateCatalogTables1721736000000,
@@ -95,5 +99,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     WholesalerChangeRequest1800000000900,
     ModerationRules1800000006400,
     CatalogOutbox1800000006800,
+    BasePriceRequest1800000010000,
   ],
 };
