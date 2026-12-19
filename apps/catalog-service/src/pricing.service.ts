@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThanOrEqual, Repository } from 'typeorm';
+import { EntityManager, LessThanOrEqual, Repository } from 'typeorm';
 import {
   calculatePrice,
   DeliveryDisplayMode,
@@ -58,6 +58,18 @@ export interface PricingContext {
   /** Joriy tarif kuchga kirgan vaqt. */
   tariffSince: Date;
 }
+
+/** NRX-6 tekshiruvidan o‘tgan narx qarori (hali saqlanmagan) — `PricingService.assessDecision`. */
+export interface AssessedDecision {
+  price: number;
+  affiliateFee: number;
+  /** Bo‘sh — null; to‘q sariqda doim bor. */
+  reason: string | null;
+  view: PricingView;
+}
+
+/** Narx hisobi ko‘rinishi (`GET /admin/products/:id/pricing` javobi). */
+export type PricingView = ReturnType<PricingService['view']>;
 
 /** Mahsulot narxi bo‘yicha offer maydonlari (BE-11 shartnomasi `CatalogOfferSnapshot`). */
 export interface OfferPricing {
@@ -184,13 +196,34 @@ export class PricingService {
   async decide(productId: string, actorId: string, dto: PriceDecisionDto) {
     const product = await this.product(productId);
     const ctx = await this.context();
+    const assessed = this.assessDecision(product, ctx, dto);
+    const { decision, updated } = await this.decisions.manager.transaction(
+      (m) => this.recordDecision(m, product, ctx, assessed, actorId),
+    );
+
+    // o‘sha `ctx` bilan — javob `decision.calculation` ga mos (tarif so‘rov paytida o‘zgarsa ham)
+    return {
+      decision: this.decisionView(decision),
+      ...this.view(updated, ctx, {}),
+    };
+  }
+
+  /**
+   * NRX-6 tekshiruvi (saqlashdan oldin): sotuvchi haqi bor, qizil emas, to‘q sariqda sabab bor. `product` — qaror asosi
+   * (BE-100: bazaviy narxi so‘ralgan yangi narx bilan almashtirilgan nusxa).
+   */
+  assessDecision(
+    product: Product,
+    ctx: PricingContext,
+    dto: PriceDecisionDto,
+  ): AssessedDecision {
     const affiliateFee = dto.affiliateFee ?? product.affiliateFee;
     if (affiliateFee == null)
       throw new BadRequestException(
         'Sotuvchi haqi kiritilmagan (mahsulotda ham yo‘q)',
       );
     const view = this.view(product, ctx, { price: dto.price, affiliateFee });
-    const evaluation = view.evaluation!;
+    const evaluation = view.evaluation;
     if (evaluation.status === PriceStatus.RED)
       throw new BadRequestException({
         message:
@@ -207,67 +240,77 @@ export class PricingService {
       throw new BadRequestException(
         'To‘q sariq narx: sabab majburiy (platforma yoki sotuvchi zarar ko‘radi)',
       );
+    return { price: dto.price, affiliateFee, reason, view };
+  }
 
-    const { decision, updated } = await this.decisions.manager.transaction(
-      async (m) => {
-        const saved = await m.getRepository(PriceDecision).save(
-          m.getRepository(PriceDecision).create({
-            productId: String(product.id),
-            price: dto.price,
-            basePrice: product.basePrice!,
-            affiliateFee,
-            recommended: view.calculation.recommended,
-            status: evaluation.status,
-            reason,
-            calculation: {
-              params: view.params,
-              calculation: view.calculation,
-              evaluation,
-              tariff: ctx.tariff,
-            },
-            decidedBy: String(actorId),
-          }),
-        );
-        await m.getRepository(Product).update(
-          { id: product.id },
-          {
-            approvedPrice: dto.price,
-            priceStatus: evaluation.status,
-            affiliateFee,
-            // Eski storefront va qidiruv `price` dan o‘qiydi — tasdiqlangan narx bilan bir xil
-            price: dto.price,
-          },
-        );
-        // BE-68: superadminga xabar qaror bilan bitta tranzaksiyada outboxga — rollback bo‘lsa xabar ham yo‘q,
-        // navbat yoki notification-service ishlamasa relay keyin yuboradi (TC4)
-        if (evaluation.status === PriceStatus.ORANGE)
-          await recordOutboxEvent(m, 'catalog', {
-            aggregateType: 'product',
-            aggregateId: String(product.id),
-            eventType: PRICE_ORANGE_EVENT,
-            payload: {
-              eventId: `price-decision:${saved.id}`,
-              productId: String(product.id),
-              productName: product.name,
-              price: saved.price,
-              recommended: saved.recommended,
-              reason: saved.reason,
-              decidedBy: saved.decidedBy,
-            },
-          });
-        // shu tranzaksiyada qayta o‘qiladi: qator qulfi bizda — javobda boshqa parallel qaror bo‘lmaydi
-        const after = await m
-          .getRepository(Product)
-          .findOneByOrFail({ id: product.id });
-        return { decision: saved, updated: after };
+  /**
+   * Narx qarorini chaqiruvchi tranzaksiyasida yozadi: `price_decision`, mahsulot narxi va (BE-100) `basePrice` berilsa —
+   * bazaviy narx ham; to‘q sariq — superadminga xabar outboxga. Javob — yozilgan qaror va qayta o‘qilgan mahsulot.
+   */
+  async recordDecision(
+    m: EntityManager,
+    product: Product,
+    ctx: PricingContext,
+    assessed: AssessedDecision,
+    actorId: string,
+    options: { basePrice?: number } = {},
+  ): Promise<{ decision: PriceDecision; updated: Product }> {
+    const { view, affiliateFee, reason } = assessed;
+    const evaluation = view.evaluation;
+    const saved = await m.getRepository(PriceDecision).save(
+      m.getRepository(PriceDecision).create({
+        productId: String(product.id),
+        price: assessed.price,
+        basePrice: options.basePrice ?? product.basePrice!,
+        affiliateFee,
+        recommended: view.calculation.recommended,
+        status: evaluation.status,
+        reason,
+        calculation: {
+          params: view.params,
+          calculation: view.calculation,
+          evaluation,
+          tariff: ctx.tariff,
+        },
+        decidedBy: String(actorId),
+      }),
+    );
+    await m.getRepository(Product).update(
+      { id: product.id },
+      {
+        approvedPrice: assessed.price,
+        priceStatus: evaluation.status,
+        affiliateFee,
+        // Eski storefront va qidiruv `price` dan o‘qiydi — tasdiqlangan narx bilan bir xil
+        price: assessed.price,
+        // BE-100: bazaviy narx faqat so‘rov tasdig‘ida — oddiy qaror uni qayta yozmaydi (parallel o‘zgarish yo‘qolmasin)
+        ...(options.basePrice === undefined
+          ? {}
+          : { basePrice: options.basePrice }),
       },
     );
-
-    // o‘sha `ctx` bilan — javob `decision.calculation` ga mos (tarif so‘rov paytida o‘zgarsa ham)
-    return {
-      decision: this.decisionView(decision),
-      ...this.view(updated, ctx, {}),
-    };
+    // BE-68: superadminga xabar qaror bilan bitta tranzaksiyada outboxga — rollback bo‘lsa xabar ham yo‘q,
+    // navbat yoki notification-service ishlamasa relay keyin yuboradi (TC4)
+    if (evaluation.status === PriceStatus.ORANGE)
+      await recordOutboxEvent(m, 'catalog', {
+        aggregateType: 'product',
+        aggregateId: String(product.id),
+        eventType: PRICE_ORANGE_EVENT,
+        payload: {
+          eventId: `price-decision:${saved.id}`,
+          productId: String(product.id),
+          productName: product.name,
+          price: saved.price,
+          recommended: saved.recommended,
+          reason: saved.reason,
+          decidedBy: saved.decidedBy,
+        },
+      });
+    // shu tranzaksiyada qayta o‘qiladi: qator qulfi bizda — javobda boshqa parallel qaror bo‘lmaydi
+    const after = await m
+      .getRepository(Product)
+      .findOneByOrFail({ id: product.id });
+    return { decision: saved, updated: after };
   }
 
   async history(productId: string) {
@@ -622,7 +665,8 @@ export class PricingService {
     };
   }
 
-  private view(
+  /** Narx hisobi ko‘rinishi; BE-100 — bazaviy narxi almashtirilgan nusxa bilan ham (oldindan ko‘rish). */
+  view(
     product: Product,
     ctx: PricingContext,
     query: { price?: number; affiliateFee?: number },
@@ -898,7 +942,7 @@ export class PricingService {
     };
   }
 
-  private decisionView(row: PriceDecision) {
+  decisionView(row: PriceDecision) {
     return {
       id: String(row.id),
       productId: String(row.productId),

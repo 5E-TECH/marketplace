@@ -110,6 +110,9 @@ import { AdminLeadSettingsController } from './admin/admin-lead-settings.control
 import { AdminComplaintsController } from './leads/admin-complaints.controller';
 // BE-99 (OPT-5): optovik sotuv tahlili
 import { WholesalerAnalyticsController } from './wholesaler-cabinet/wholesaler-analytics.controller';
+// BE-100: bazaviy narxni o‘zgartirish so‘rovi (optovik → admin)
+import { WholesalerPriceChangeController } from './wholesaler-cabinet/wholesaler-price-change.controller';
+import { AdminBasePricesController } from './admin/admin-base-prices.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
@@ -301,6 +304,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminComplaintsController,
     // BE-99
     WholesalerAnalyticsController,
+    // BE-100
+    WholesalerPriceChangeController,
+    AdminBasePricesController,
   ],
   providers: [
     AppService,

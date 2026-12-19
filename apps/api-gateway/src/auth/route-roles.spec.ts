@@ -117,7 +117,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
   ),
   // BE-46: o‘z akt-sverkalari — qabul va e’tiroz (FE-24). BE-30: kabinet — profil, panel, mahsulot taklifi va narx
   // hisobi, postavka arizasi, yopiq hujjatlar (OPT-1–4). BE-61: buyurtmalar (tovar taqdiri) va qaytganlar (OPT-3).
-  // BE-99: sotuv tahlili (OPT-5). Hammasi `/wholesaler/` ostida, boshqa hech narsa.
+  // BE-99: sotuv tahlili (OPT-5). BE-100: bazaviy narxni o‘zgartirish so‘rovi (OPT-6; tasdiq va rad — faqat ADMIN,
+  // SUPERADMIN, snapshotda). Hammasi `/wholesaler/` ostida, boshqa hech narsa.
   [Role.WHOLESALER]: routeKeys.filter((key) =>
     /^[A-Z]+ \/wholesaler\//.test(key),
   ),

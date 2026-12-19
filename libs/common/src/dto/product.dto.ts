@@ -487,6 +487,13 @@ export class ModerationSummaryDto {
   pricesPending: number;
 
   @ApiProperty({
+    example: 1,
+    description:
+      'BE-100 (OPT-6): «Bazaviy narx» navbati — optovikning ko‘rib chiqilmagan bazaviy narx so‘rovlari (`GET /admin/moderation/base-prices` `total`)',
+  })
+  basePricesPending: number;
+
+  @ApiProperty({
     type: 'object',
     additionalProperties: { type: 'number' },
     example: {

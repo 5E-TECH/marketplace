@@ -44,6 +44,9 @@ export const EVENT_CONSUMERS = {
   VERIFICATION_CODE: 'notification.verification-code',
   // BE-87: ommaviy xabar — har sotuvchiga `broadcast:<xabar id>:<sotuvchi id>` bo‘yicha bir marta
   BROADCAST: 'notification.broadcast',
+  // BE-100: `catalog.base-price.reviewed` — optovikka va (narx o‘zgarsa) sotuvchilarga, har biri o‘z belgisi bilan
+  BASE_PRICE_WHOLESALER: 'notification.base-price-reviewed.wholesaler',
+  BASE_PRICE_SELLERS: 'notification.base-price-reviewed.sellers',
 } as const;
 
 interface CreateNotificationInput {

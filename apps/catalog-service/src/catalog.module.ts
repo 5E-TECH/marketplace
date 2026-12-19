@@ -53,6 +53,9 @@ import { ModerationRulesController } from './moderation-rules.controller';
 import { ModerationRulesService } from './moderation-rules.service';
 // BE-68: hodisalar outbox orqali
 import { CatalogOutboxRelayService } from './catalog-outbox-relay.service';
+// BE-100: bazaviy narxni o‘zgartirish so‘rovi
+import { BasePriceRequestController } from './base-price-request.controller';
+import { BasePriceRequestService } from './base-price-request.service';
 
 const entities = CATALOG_DB.entities;
 
@@ -132,6 +135,7 @@ const entities = CATALOG_DB.entities;
     CreativeController,
     PricingController,
     ModerationRulesController, // BE-64
+    BasePriceRequestController, // BE-100
   ],
   providers: [
     SellerShopService,
@@ -157,6 +161,7 @@ const entities = CATALOG_DB.entities;
     // BE-68
     OutboxService,
     CatalogOutboxRelayService,
+    BasePriceRequestService, // BE-100
   ],
 })
 export class CatalogModule {}

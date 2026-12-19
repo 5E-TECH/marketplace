@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
+  BASE_PRICE_REVIEWED_EVENT,
   NotificationOutboxRelay,
   OutboxService,
   RmqClient,
@@ -15,10 +16,13 @@ export const CATALOG_NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   PRICE_ORANGE_EVENT,
   WHOLESALER_CHANGE_REQUESTED_EVENT,
   WHOLESALER_CHANGE_REVIEWED_EVENT,
+  // BE-100: bazaviy narx so‘rovi qarori — optovik va sotuvchilarga
+  BASE_PRICE_REVIEWED_EVENT,
 ]);
 
 /**
- * BE-68 (TZ T5 «Qoidalar»): to‘q sariq narx qarori va optovik rekvizit/bank so‘rovi bilan bitta tranzaksiyada
+ * BE-68 (TZ T5 «Qoidalar»): to‘q sariq narx qarori, optovik rekvizit/bank so‘rovi va (BE-100) bazaviy narx so‘rovi
+ * qarori bilan bitta tranzaksiyada
  * `catalog.outbox_event` ga yozilgan hodisani har 10 s da `notification_queue_v2` ga yuboradi. RabbitMQ yoki notification-service ishlamasa hodisa
  * yo‘qolmaydi (TC4); bir nechta nusxada ham bir marta (SKIP LOCKED, BE-03).
  */

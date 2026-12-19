@@ -320,13 +320,20 @@ export class CatalogOfferService {
     }
     const ctx = await this.pricing.context();
     // BE-25 (FE-12): hisoblagich = «Diqqat» filtri qatorlari soni (bir qoida)
-    const [outOfStock, expirySoon] = await Promise.all([
+    const [outOfStock, expirySoon, basePrices] = await Promise.all([
       this.outOfStockIds(products),
       this.expirySoonIds(),
+      // BE-100: «Bazaviy narx» navbati — ochiq so‘rovlar (`BasePriceRequestService.queue` bilan bir qoida)
+      this.products.manager.query(
+        `SELECT count(*)::int AS n FROM catalog.base_price_request r
+           JOIN catalog.product p ON p.id = r.product_id
+          WHERE r.status = 'PENDING' AND r.is_deleted = FALSE`,
+      ) as Promise<Array<{ n: number }>>,
     ]);
     return {
       productsPending: byStatus.PENDING_REVIEW,
       pricesPending: this.pricePending(products, ctx).length,
+      basePricesPending: Number(basePrices[0]?.n ?? 0),
       byStatus,
       outOfStock: outOfStock?.length ?? null,
       expirySoon: expirySoon?.length ?? null,
