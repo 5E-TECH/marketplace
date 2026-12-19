@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -329,8 +329,8 @@ export class UpdateAffiliateStreamBodyDto {
 
   @ApiPropertyOptional({
     description:
-      'Postback URL (BE-14). Makrolar: {status} (lead, confirmed, rejected, delivered), {lead_id}, {click_id}, ' +
-      '{product_id}, {sub1}…{sub5} [taklif]. Ichki tarmoq manzili rad etiladi (SSRF). Siri berilsa so‘rov ' +
+      'Postback URL (BE-14). Makrolar: {status} (lead, confirmed, rejected, delivered; sinovda test), {lead_id}, ' +
+      '{click_id}, {product_id}, {sub1}…{sub5} [taklif]. Ichki tarmoq manzili rad etiladi (SSRF). Siri berilsa so‘rov ' +
       'X-Elchi-Timestamp va X-Elchi-Signature (sha256 HMAC) bilan imzolanadi',
   })
   @IsUrl({ require_protocol: true })
@@ -405,6 +405,25 @@ export class AffiliateStreamDto {
 
   @ApiProperty({ example: false, description: 'CAPI tokeni saqlanganmi' })
   hasCapiToken: boolean;
+
+  @ApiProperty({
+    example: '2027-01-07T10:15:00.000Z',
+    nullable: true,
+    type: String,
+    description:
+      'FE-28 §7: postback siri saqlangan vaqt («saqlangan · 07.01.2027»). Bo‘sh — sir yo‘q yoki BE-25 FE-28 dan oldin ' +
+      'saqlangan',
+  })
+  postbackSecretSetAt: string | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'FE-28 §7: CAPI tokeni saqlangan vaqt. Bo‘sh — token yo‘q yoki BE-25 FE-28 dan oldin saqlangan',
+  })
+  capiTokenSetAt: string | null;
 
   @ApiProperty({ example: 1240 }) clicks: number;
   @ApiProperty({ example: 37 }) leads: number;
@@ -678,12 +697,16 @@ export function offerScriptsMissingMessage(missing: UserLanguage[]): string {
   return `Faol offerda o‘zbek va rus suhbat skripti majburiy (OPR-10): ${names.join(' va ')} skripti kiritilmagan`;
 }
 
-/** Postback hodisasi (SOT-5: lid, tasdiq, yetkazildi, rad). Nomlar [taklif]. */
+/**
+ * Postback hodisasi (SOT-5: lid, tasdiq, yetkazildi, rad). Nomlar [taklif]. `test` — «Sinov postback» (FE-28 §1):
+ * lidsiz, sotuvchi o‘zi yuboradi, jurnalda «Sinov».
+ */
 export enum AffiliatePostbackEvent {
   LEAD = 'lead',
   CONFIRMED = 'confirmed',
   REJECTED = 'rejected',
   DELIVERED = 'delivered',
+  TEST = 'test',
 }
 
 export enum AffiliatePostbackStatus {
@@ -692,17 +715,89 @@ export enum AffiliatePostbackStatus {
   FAILED = 'FAILED',
 }
 
-export class AffiliatePostbacksQueryDto extends AffiliatePageQueryDto {
+/**
+ * Jurnal «Holat» filtri (FE-28 §5): backend holati va `SKIPPED` — «O‘tkazib yuborildi» (FAILED va `attempts = 0`:
+ * so‘rov umuman yuborilmagan). `FAILED` filtri `SKIPPED` ni o‘z ichiga olmaydi.
+ */
+export enum AffiliateDeliveryView {
+  PENDING = 'PENDING',
+  SENT = 'SENT',
+  FAILED = 'FAILED',
+  SKIPPED = 'SKIPPED',
+}
+
+const JOURNAL_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Postback va CAPI jurnali uchun umumiy filtrlar (BE-14, BE-31; FE-28 §5). */
+export class AffiliateDeliveryJournalQueryDto extends AffiliatePageQueryDto {
   @ApiPropertyOptional({ example: '3301' })
   @IsOptional()
   @IsLeadBigintId('streamId')
   streamId?: string;
+
+  @ApiPropertyOptional({
+    enum: AffiliateDeliveryView,
+    description:
+      'FE-28 §5: SKIPPED — «O‘tkazib yuborildi» (FAILED, urinish 0); FAILED — urinib, yetib bormagan',
+  })
+  @IsOptional()
+  @IsEnum(AffiliateDeliveryView)
+  status?: AffiliateDeliveryView;
+
+  @ApiPropertyOptional({
+    example: '2027-01-08',
+    description: 'FE-28 §5: yozuv yaratilgan Toshkent kuni, shu kundan',
+  })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(JOURNAL_DAY, { message: 'from YYYY-MM-DD bo‘lishi kerak' })
+  from?: string;
+
+  @ApiPropertyOptional({
+    example: '2027-01-14',
+    description: 'FE-28 §5: yozuv yaratilgan Toshkent kuni, shu kun bilan',
+  })
+  @IsOptional()
+  @IsDateString({ strict: true })
+  @Matches(JOURNAL_DAY, { message: 'to YYYY-MM-DD bo‘lishi kerak' })
+  to?: string;
+
+  @ApiPropertyOptional({
+    example: '1284',
+    description: 'FE-28 §5: lid raqami («L-1284» qidiruvi)',
+  })
+  @IsOptional()
+  @IsLeadBigintId('leadId')
+  leadId?: string;
+}
+
+export class AffiliatePostbacksQueryDto extends AffiliateDeliveryJournalQueryDto {
+  @ApiPropertyOptional({
+    enum: AffiliatePostbackEvent,
+    description: 'FE-28 §5: hodisa',
+  })
+  @IsOptional()
+  @IsEnum(AffiliatePostbackEvent)
+  event?: AffiliatePostbackEvent;
+}
+
+/** Holatlar bo‘yicha sonlar (FE-28 §5): `status` filtrisiz, qolgan filtrlar bilan. FAILED ga SKIPPED ham kiradi. */
+export class AffiliateDeliverySummaryDto {
+  @ApiProperty({ example: 61 }) SENT: number;
+  @ApiProperty({ example: 1 }) PENDING: number;
+  @ApiProperty({ example: 2 }) FAILED: number;
 }
 
 /** Yuborilganlar jurnali (BE-14: «Yuborilganlar jurnali sotuvchiga ko‘rinadi»). */
 export class AffiliatePostbackDto {
   @ApiProperty({ example: '501' }) id: string;
-  @ApiProperty({ example: '7001' }) leadId: string;
+  @ApiProperty({
+    example: '7001',
+    nullable: true,
+    type: String,
+    description: 'Bo‘sh — faqat «test» hodisasi (FE-28 §1)',
+  })
+  leadId: string | null;
   @ApiProperty({ example: 'k7Qm2x' }) streamCode: string;
   @ApiProperty({
     enum: AffiliatePostbackEvent,
@@ -731,6 +826,15 @@ export class AffiliatePostbackDto {
   @ApiProperty({ example: null, nullable: true, type: String })
   nextAttemptAt: string | null;
 
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'FE-28 §4: oxirgi urinish xatosi — «Javob kelmadi (10 soniya)», «Domen topilmadi», «HTTP 500»; yuborilgan qatorda bo‘sh',
+  })
+  lastError: string | null;
+
   @ApiProperty({ example: '2027-01-14T09:39:58.000Z' }) createdAt: Date;
 }
 
@@ -740,12 +844,121 @@ export class AffiliatePostbacksPageDto {
   @ApiProperty({ example: 1 }) page: number;
   @ApiProperty({ example: 20 }) limit: number;
   @ApiProperty({ example: 1 }) totalPages: number;
+  @ApiProperty({ type: AffiliateDeliverySummaryDto })
+  summary: AffiliateDeliverySummaryDto;
+}
+
+/** «Sinov postback» natijasi (FE-28 §1): jurnal qatori + so‘rov manzili va treker javobi. */
+export class AffiliatePostbackTestDto extends AffiliatePostbackDto {
+  @ApiProperty({
+    example:
+      'https://tracker.example.com/pb?status=test&lead=&sub1=kampaniya-1',
+    description: 'Makrolar qiymat bilan almashgan haqiqiy so‘rov manzili',
+  })
+  url: string;
+
+  @ApiProperty({
+    example: 'OK',
+    nullable: true,
+    type: String,
+    description: 'Treker javobining boshi, 1 KB gacha; javob kelmasa bo‘sh',
+  })
+  responseBody: string | null;
+}
+
+/** Bitta urinish (FE-28 §2). */
+export class AffiliateDeliveryAttemptDto {
+  @ApiProperty({ example: 1 }) number: number;
+  @ApiProperty({ example: '2027-01-14T09:40:00.000Z' }) at: string;
+  @ApiProperty({ example: 503, nullable: true, type: Number })
+  responseCode: number | null;
+
+  @ApiProperty({ example: 'HTTP 503', nullable: true, type: String })
+  error: string | null;
+}
+
+/** Yuborilgan so‘rov (FE-28 §2): sir va CAPI tokeni yo‘q, telefon faqat xeshlangan. */
+export class AffiliateDeliveryRequestDto {
+  @ApiProperty({ enum: ['GET', 'POST'], example: 'GET' })
+  method: 'GET' | 'POST';
+
+  @ApiProperty({
+    example: 'https://tracker.example.com/pb?status=confirmed&lead=7001',
+    description:
+      'Postback: makrolar almashgan manzil; CAPI: graph.facebook.com/…/events',
+  })
+  url: string;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { type: 'string' },
+    example: {
+      'User-Agent': 'Elchi-Postback/1.0',
+      'X-Elchi-Timestamp': '1799999999',
+      'X-Elchi-Signature': 'sha256=…',
+    },
+    description: 'Imzo (sir emas) bilan; CAPI: Content-Type',
+  })
+  headers: Record<string, string>;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'CAPI: JSON (token yo‘q, telefon faqat xeshlangan, mijoz IP si yashirilgan); postback: bo‘sh',
+  })
+  body: string | null;
+}
+
+export class AffiliateDeliveryResponseDto {
+  @ApiProperty({ example: 200, nullable: true, type: Number })
+  status: number | null;
+
+  @ApiProperty({
+    example: 'OK',
+    nullable: true,
+    type: String,
+    description: '1 KB gacha',
+  })
+  body: string | null;
+}
+
+/** Jurnal qatori tafsiloti (FE-28 §2). */
+export class AffiliateDeliveryDetailDto {
+  @ApiProperty({ type: [AffiliateDeliveryAttemptDto] })
+  attempts: AffiliateDeliveryAttemptDto[];
+
+  @ApiProperty({
+    type: AffiliateDeliveryRequestDto,
+    nullable: true,
+    description:
+      'Bo‘sh — so‘rov yuborilmagan («O‘tkazib yuborildi») yoki yozuv BE-25 FE-28 dan oldingi',
+  })
+  request: AffiliateDeliveryRequestDto | null;
+
+  @ApiProperty({
+    type: AffiliateDeliveryResponseDto,
+    nullable: true,
+    description: 'Oxirgi urinish javobi; urinish bo‘lmasa bo‘sh',
+  })
+  response: AffiliateDeliveryResponseDto | null;
 }
 
 /** Meta Conversions API hodisalari (BE-31; SOT-5): Lead — yangi lid, Purchase — buyurtma yetkazildi. */
 export enum AffiliateCapiEvent {
   LEAD = 'LEAD',
   PURCHASE = 'PURCHASE',
+}
+
+export class AffiliateCapiDeliveriesQueryDto extends AffiliateDeliveryJournalQueryDto {
+  @ApiPropertyOptional({
+    enum: AffiliateCapiEvent,
+    description: 'FE-28 §5: hodisa',
+  })
+  @IsOptional()
+  @IsEnum(AffiliateCapiEvent)
+  event?: AffiliateCapiEvent;
 }
 
 /** Meta CAPI yuborish jurnali (BE-31 TC3: token xato bo‘lsa FAILED va sababi sotuvchiga ko‘rinadi). */
@@ -806,6 +1019,8 @@ export class AffiliateCapiDeliveriesPageDto {
   @ApiProperty({ example: 1 }) page: number;
   @ApiProperty({ example: 20 }) limit: number;
   @ApiProperty({ example: 1 }) totalPages: number;
+  @ApiProperty({ type: AffiliateDeliverySummaryDto })
+  summary: AffiliateDeliverySummaryDto;
 }
 
 /** Sotuvchining lid API kaliti (BE-43, SOT-6). Kalitning o‘zi faqat yaratilganda bir marta ko‘rsatiladi. */
@@ -827,6 +1042,55 @@ export class AffiliateApiKeyDto {
 
   @ApiProperty({ example: null, nullable: true, type: String })
   revokedAt: string | null;
+
+  @ApiProperty({
+    example: 'Asosiy landing',
+    nullable: true,
+    type: String,
+    description: 'FE-28 §6: sotuvchi bergan nom; bo‘sh — «Nomsiz kalit»',
+  })
+  name: string | null;
+
+  @ApiProperty({
+    example: 'hJ2s',
+    nullable: true,
+    type: String,
+    description:
+      'FE-28 §6: kalitning oxirgi 4 belgisi («••••hJ2s»). BE-25 FE-28 dan oldin yaratilgan kalitda bo‘sh — to‘liq kalit bazada yo‘q',
+  })
+  last4: string | null;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'FE-28 §6: bugun (Toshkent kuni) daqiqalik chegaradan oshib 429 bilan rad etilgan so‘rovlar',
+  })
+  throttledToday: number;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'FE-28 §6: oxirgi 429 vaqti',
+  })
+  lastThrottledAt: string | null;
+}
+
+/** POST /affiliate/api-keys tanasi (FE-28 §6). Tanasiz so‘rov ham ishlaydi — nomsiz kalit. */
+export class CreateAffiliateApiKeyDto {
+  @ApiPropertyOptional({
+    example: 'Asosiy landing',
+    maxLength: 60,
+    description:
+      'Kalit nomi, 1–60 belgi; chetdagi bo‘shliqlar olinadi, bo‘sh — nomsiz',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(60)
+  name?: string;
 }
 
 export class AffiliateApiKeyCreatedDto extends AffiliateApiKeyDto {
