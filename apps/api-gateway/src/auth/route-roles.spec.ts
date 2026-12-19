@@ -117,7 +117,7 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
   ),
   // BE-46: o‘z akt-sverkalari — qabul va e’tiroz (FE-24). BE-30: kabinet — profil, panel, mahsulot taklifi va narx
   // hisobi, postavka arizasi, yopiq hujjatlar (OPT-1–4). BE-61: buyurtmalar (tovar taqdiri) va qaytganlar (OPT-3).
-  // Hammasi `/wholesaler/` ostida, boshqa hech narsa.
+  // BE-99: sotuv tahlili (OPT-5). Hammasi `/wholesaler/` ostida, boshqa hech narsa.
   [Role.WHOLESALER]: routeKeys.filter((key) =>
     /^[A-Z]+ \/wholesaler\//.test(key),
   ),
@@ -485,6 +485,23 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
 
   it('BE-61: optovik buyurtmalari va qaytganlari — faqat WHOLESALER (admin, omborchi va boshqa rollar emas)', async () => {
     const keys = ['GET /wholesaler/orders', 'GET /wholesaler/returns'];
+    expect(EXPECTED[Role.WHOLESALER]).toEqual(expect.arrayContaining(keys));
+    expect(await reachable(Role.WHOLESALER)).toEqual(
+      expect.arrayContaining(keys),
+    );
+    for (const role of Object.values(Role).filter(
+      (r) => r !== Role.WHOLESALER,
+    )) {
+      const open = await reachable(role);
+      expect([role, keys.filter((key) => open.includes(key))]).toEqual([
+        role,
+        [],
+      ]);
+    }
+  });
+
+  it('BE-99 (OPT-5): sotuv tahlili — faqat WHOLESALER (admin, omborchi va boshqa rollar emas)', async () => {
+    const keys = ['GET /wholesaler/analytics'];
     expect(EXPECTED[Role.WHOLESALER]).toEqual(expect.arrayContaining(keys));
     expect(await reachable(Role.WHOLESALER)).toEqual(
       expect.arrayContaining(keys),
