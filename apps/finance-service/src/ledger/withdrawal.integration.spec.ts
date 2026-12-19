@@ -286,7 +286,8 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
       svc.create({ affiliateId: '42', amount: 40_000 }),
     ).rejects.toMatchObject({
       status: 400,
-      response: { errorCode: 'BUSINESS_RULE_VIOLATION' },
+      // BE-25 / FE-07 §3: qoida xatosi o‘z kodi bilan (ilgari BUSINESS_RULE_VIOLATION)
+      response: { errorCode: 'WITHDRAWAL_BELOW_MIN' },
     });
     expect(
       await count(`SELECT count(*) AS n FROM finance.withdrawal_request`),

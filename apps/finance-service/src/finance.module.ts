@@ -56,6 +56,10 @@ import { PayoutProvider } from './payout/payout.provider';
 import { PayoutService } from './payout/payout.service';
 // BE-68: hodisalar outbox orqali
 import { FinanceOutboxRelayService } from './finance-outbox-relay.service';
+// BE-25 / FE-07: balans harakatlari va kvitansiya
+import { BalanceMovementsController } from './ledger/balance-movements.controller';
+import { BalanceMovementsService } from './ledger/balance-movements.service';
+import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
 @Module({
   imports: [
     CommonConfigModule,
@@ -129,6 +133,7 @@ import { FinanceOutboxRelayService } from './finance-outbox-relay.service';
     FinanceSettingsController,
     PayoutController,
     FinanceAccountsController, // BE-62
+    BalanceMovementsController, // BE-25 / FE-07
   ],
   providers: [
     FinanceService,
@@ -158,6 +163,9 @@ import { FinanceOutboxRelayService } from './finance-outbox-relay.service';
     // BE-68
     OutboxService,
     FinanceOutboxRelayService,
+    // BE-25 / FE-07
+    BalanceMovementsService,
+    WithdrawalReceiptService,
   ],
 })
 export class FinanceModule {}
