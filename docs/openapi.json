@@ -24272,6 +24272,183 @@
           "admin-complaints"
         ]
       }
+    },
+    "/api/v1/wholesaler/analytics": {
+      "get": {
+        "description": "Davr — Toshkent kunlari, ikkalasi ham kiradi (`from ≤ to`, ko‘pi bilan 366 kun). Buyurtmalar — mahsulot kartasi «Sotuv» (`GET /wholesaler/products/{id}/sales`) bilan bitta hisob: davrda tasdiqlangan lid buyurtmalari (optovik mahsuloti qatori bor, bir buyurtma bir marta), hozirgi holati bo‘yicha; `saleRate` = delivered × 100 ÷ (delivered + refused), maxraj 0 — null. `productId` bilan `total` — o‘sha mahsulotning `:id/sales` dagi `orders`, `delivered`, `refused`, `saleRate`, `inProgress`, `cancelled`; berilmasa — hamma o‘z mahsulotlari (o‘chirilganidan tashqari; bir buyurtmada ikki mahsulot — bir marta). `regions` — viloyat bo‘yicha (buyurtmasi borlari), `weeks` — davrdagi har Toshkent haftasi (dushanba–yakshanba, bo‘sh hafta ham; buyurtma yaratilgan vaqt bo‘yicha); ikkalasining yig‘indisi `total`. `rejectReasons` — operator rad sabablari (davrda kelgan, «Rad etildi» holatidagi asosiy lidlar, lid mahsuloti bo‘yicha) va `ELCHI_REFUSED` (= `total.refused`), doim 5 qator, `share` yig‘indisi 100 (rad yo‘q — null). Haftalik yangilanadi: bir xil so‘rov (mahsulot va davr) uchun sonlar keyingi dushanba 00:00 (Toshkent) gacha keshda — `generatedAt` (sonlar qaysi vaqtdagi) va `refreshAt`. Egalik har so‘rovda tekshiriladi. Mijoz ma’lumoti (ism, telefon, manzil, tuman) yo‘q — faqat viloyat. Qisman javob yo‘q: checkout yoki lid servisi javob bermasa — xato (5xx); viloyat nomi olinmasa — `regionName: null`, sonlar baribir.",
+        "operationId": "WholesalerAnalyticsController_analytics",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Davr boshi — Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2027-01-04",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Davr oxiri — Toshkent kuni (kiradi); `from ≤ to`, ko‘pi bilan 366 kun",
+            "schema": {
+              "example": "2027-01-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "description": "Bitta o‘z mahsuloti (mahsulot kartasi «Sotuv» bilan bir xil son); berilmasa — hamma o‘z mahsulotlari (o‘chirilganidan tashqari)",
+            "schema": {
+              "example": "42",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerAnalyticsDto"
+                },
+                "example": {
+                  "from": "2027-01-04",
+                  "to": "2027-01-17",
+                  "productId": "42",
+                  "generatedAt": "2027-01-18T04:10:00.000Z",
+                  "refreshAt": "2027-01-24T19:00:00.000Z",
+                  "total": {
+                    "orders": 42,
+                    "delivered": 31,
+                    "refused": 6,
+                    "saleRate": 84,
+                    "inProgress": {
+                      "warehouse": 3,
+                      "transit": 1
+                    },
+                    "cancelled": 1
+                  },
+                  "regions": [
+                    {
+                      "regionSoato": "1726",
+                      "regionName": "Toshkent shahri",
+                      "orders": 12,
+                      "delivered": 8,
+                      "refused": 2,
+                      "saleRate": 80
+                    },
+                    {
+                      "regionSoato": "1718",
+                      "regionName": "Samarqand viloyati",
+                      "orders": 11,
+                      "delivered": 9,
+                      "refused": 1,
+                      "saleRate": 90
+                    },
+                    {
+                      "regionSoato": "1703",
+                      "regionName": "Andijon viloyati",
+                      "orders": 10,
+                      "delivered": 8,
+                      "refused": 1,
+                      "saleRate": 89
+                    },
+                    {
+                      "regionSoato": "1730",
+                      "regionName": "Farg‘ona viloyati",
+                      "orders": 9,
+                      "delivered": 6,
+                      "refused": 2,
+                      "saleRate": 75
+                    }
+                  ],
+                  "rejectReasons": {
+                    "total": 20,
+                    "operator": 14,
+                    "elchi": 6,
+                    "items": [
+                      {
+                        "reason": "TOO_EXPENSIVE",
+                        "source": "OPERATOR",
+                        "count": 6,
+                        "share": 30
+                      },
+                      {
+                        "reason": "NOT_NEEDED",
+                        "source": "OPERATOR",
+                        "count": 4,
+                        "share": 20
+                      },
+                      {
+                        "reason": "BOUGHT_ELSEWHERE",
+                        "source": "OPERATOR",
+                        "count": 2,
+                        "share": 10
+                      },
+                      {
+                        "reason": "OTHER",
+                        "source": "OPERATOR",
+                        "count": 2,
+                        "share": 10
+                      },
+                      {
+                        "reason": "ELCHI_REFUSED",
+                        "source": "ELCHI",
+                        "count": 6,
+                        "share": 30
+                      }
+                    ]
+                  },
+                  "weeks": [
+                    {
+                      "week": "2027-01-04",
+                      "from": "2027-01-04",
+                      "to": "2027-01-10",
+                      "orders": 22,
+                      "delivered": 17,
+                      "refused": 3,
+                      "saleRate": 85
+                    },
+                    {
+                      "week": "2027-01-11",
+                      "from": "2027-01-11",
+                      "to": "2027-01-17",
+                      "orders": 20,
+                      "delivered": 14,
+                      "refused": 3,
+                      "saleRate": 82
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` YYYY-MM-DD haqiqiy sana emas, `from > to` yoki 366 kundan uzun; `productId` musbat son emas — `details[field]`"
+          },
+          "403": {
+            "description": "Optovik emas, optovik yozuvi yo‘q yoki boshqa optovikning mahsuloti"
+          },
+          "404": {
+            "description": "Mahsulot topilmadi (o‘chirilgan ham)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuv tahlili (OPT-5): viloyatlar, rad sabablari, sotilish foizi dinamikasi — faqat o‘z mahsulotlari",
+        "tags": [
+          "wholesaler"
+        ]
+      }
     }
   },
   "info": {
@@ -48580,6 +48757,275 @@
         },
         "required": [
           "comment"
+        ]
+      },
+      "WholesalerAnalyticsTotalDto": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "number",
+            "example": 42,
+            "description": "Davrda tasdiqlangan lid buyurtmalari (shu optovik mahsuloti qatori bor; bir buyurtma bir marta) = delivered + refused + inProgress + cancelled"
+          },
+          "delivered": {
+            "type": "number",
+            "example": 31,
+            "description": "Mijoz pulini to‘lagan (keyin qaytargani ham) — `:id/sales` `delivered`"
+          },
+          "refused": {
+            "type": "number",
+            "example": 6,
+            "description": "Mijoz olmadi (Elchi rad) — `:id/sales` `refused`"
+          },
+          "saleRate": {
+            "type": "number",
+            "nullable": true,
+            "example": 84,
+            "description": "Sotilish foizi: delivered × 100 ÷ (delivered + refused), yaxlitlangan; maxraj 0 — null (`:id/sales` `saleRate`)"
+          },
+          "inProgress": {
+            "$ref": "#/components/schemas/WholesalerSalesInProgressDto"
+          },
+          "cancelled": {
+            "type": "number",
+            "example": 1,
+            "description": "Elchi’ga topshirilgunga qadar bekor qilingan"
+          }
+        },
+        "required": [
+          "orders",
+          "delivered",
+          "refused",
+          "saleRate",
+          "inProgress",
+          "cancelled"
+        ]
+      },
+      "WholesalerAnalyticsRegionDto": {
+        "type": "object",
+        "properties": {
+          "regionSoato": {
+            "type": "string",
+            "example": "1726",
+            "nullable": true,
+            "description": "Viloyat SOATO kodi"
+          },
+          "regionName": {
+            "type": "string",
+            "example": "Toshkent shahri",
+            "nullable": true,
+            "description": "Viloyat nomi (Elchi hududlar keshidan); olinmasa — null, sonlar baribir bor"
+          },
+          "orders": {
+            "type": "number",
+            "example": 12,
+            "description": "Shu viloyatdagi davr buyurtmalari (hamma holat)"
+          },
+          "delivered": {
+            "type": "number",
+            "example": 8,
+            "description": "Yetkazildi"
+          },
+          "refused": {
+            "type": "number",
+            "example": 2,
+            "description": "Mijoz olmadi (Elchi rad)"
+          },
+          "saleRate": {
+            "type": "number",
+            "nullable": true,
+            "example": 80,
+            "description": "delivered × 100 ÷ (delivered + refused); maxraj 0 — null (hali yakunlanmagan)"
+          }
+        },
+        "required": [
+          "regionSoato",
+          "regionName",
+          "orders",
+          "delivered",
+          "refused",
+          "saleRate"
+        ]
+      },
+      "WholesalerAnalyticsRejectReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "TOO_EXPENSIVE",
+              "NOT_NEEDED",
+              "BOUGHT_ELSEWHERE",
+              "OTHER",
+              "ELCHI_REFUSED"
+            ],
+            "example": "TOO_EXPENSIVE",
+            "description": "Operator rad sababi (`LeadRejectReason`: qimmat, kerak emas, boshqa joydan oldi, boshqa sabab) yoki `ELCHI_REFUSED` — mijoz posilkani olmadi"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "OPERATOR",
+              "ELCHI"
+            ],
+            "example": "OPERATOR"
+          },
+          "count": {
+            "type": "number",
+            "example": 6
+          },
+          "share": {
+            "type": "number",
+            "nullable": true,
+            "example": 30,
+            "description": "Ulush, % (butun): hamma qatorlar yig‘indisi aniq 100 (eng katta qoldiq usuli); rad umuman yo‘q — null"
+          }
+        },
+        "required": [
+          "reason",
+          "source",
+          "count",
+          "share"
+        ]
+      },
+      "WholesalerAnalyticsRejectsDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "example": 20,
+            "description": "operator + elchi"
+          },
+          "operator": {
+            "type": "number",
+            "example": 14,
+            "description": "Davrda kelgan, operator «Rad etildi» deb yopgan lidlar (dublikatga qo‘shilgan va o‘chirilgan lid kirmaydi)"
+          },
+          "elchi": {
+            "type": "number",
+            "example": 6,
+            "description": "Mijoz posilkani olmadi — `total.refused` bilan bir son"
+          },
+          "items": {
+            "description": "Doim 5 qator: TOO_EXPENSIVE, NOT_NEEDED, BOUGHT_ELSEWHERE, OTHER, ELCHI_REFUSED",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerAnalyticsRejectReasonDto"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "operator",
+          "elchi",
+          "items"
+        ]
+      },
+      "WholesalerAnalyticsWeekDto": {
+        "type": "object",
+        "properties": {
+          "week": {
+            "type": "string",
+            "example": "2027-01-04",
+            "description": "Toshkent haftasining dushanbasi (hafta kaliti)"
+          },
+          "from": {
+            "type": "string",
+            "example": "2027-01-04",
+            "description": "Haftaning davr ichidagi birinchi kuni"
+          },
+          "to": {
+            "type": "string",
+            "example": "2027-01-10",
+            "description": "Haftaning davr ichidagi oxirgi kuni (kiradi)"
+          },
+          "orders": {
+            "type": "number",
+            "example": 10
+          },
+          "delivered": {
+            "type": "number",
+            "example": 7
+          },
+          "refused": {
+            "type": "number",
+            "example": 2
+          },
+          "saleRate": {
+            "type": "number",
+            "nullable": true,
+            "example": 78,
+            "description": "Shu hafta buyurtmalarining sotilish foizi; maxraj 0 — null"
+          }
+        },
+        "required": [
+          "week",
+          "from",
+          "to",
+          "orders",
+          "delivered",
+          "refused",
+          "saleRate"
+        ]
+      },
+      "WholesalerAnalyticsDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2027-01-04"
+          },
+          "to": {
+            "type": "string",
+            "example": "2027-01-31"
+          },
+          "productId": {
+            "type": "string",
+            "example": "42",
+            "nullable": true,
+            "description": "So‘ralgan mahsulot; null — hamma o‘z mahsulotlari"
+          },
+          "generatedAt": {
+            "type": "string",
+            "example": "2027-02-01T04:10:00.000Z",
+            "description": "Sonlar shu vaqtdagi holat (haftalik kesh yozilgan vaqt)"
+          },
+          "refreshAt": {
+            "type": "string",
+            "example": "2027-02-07T19:00:00.000Z",
+            "description": "Keyingi yangilanish — keyingi dushanba 00:00 (Toshkent); shungacha shu so‘rovga shu javob"
+          },
+          "total": {
+            "$ref": "#/components/schemas/WholesalerAnalyticsTotalDto"
+          },
+          "regions": {
+            "description": "Buyurtmasi bor viloyatlar: ko‘p buyurtmali tepada (teng bo‘lsa — SOATO bo‘yicha); yig‘indisi `total`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerAnalyticsRegionDto"
+            }
+          },
+          "rejectReasons": {
+            "$ref": "#/components/schemas/WholesalerAnalyticsRejectsDto"
+          },
+          "weeks": {
+            "description": "Davrga tushgan har Toshkent haftasi (dushanba–yakshanba, chetlari davr bilan kesilgan), bo‘sh hafta ham — eskisi tepada; yig‘indisi `total`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerAnalyticsWeekDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "productId",
+          "generatedAt",
+          "refreshAt",
+          "total",
+          "regions",
+          "rejectReasons",
+          "weeks"
         ]
       }
     }

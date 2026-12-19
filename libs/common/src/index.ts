@@ -170,6 +170,8 @@ export * from './dto/wholesaler-return.dto';
 export * from './text/plain-text';
 // BE-25 (FE-23 §7): optovik mahsulot kartasi — sotuv (davr)
 export * from './dto/wholesaler-sales.dto';
+// BE-99 (OPT-5): optovik sotuv tahlili — viloyatlar, rad sabablari, haftalik dinamika
+export * from './dto/wholesaler-analytics.dto';
 // BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
 export * from './dto/report-export.dto';
 // BE-25 (FE-23 §7): optovik mahsulot kartasi — qaytganlar
