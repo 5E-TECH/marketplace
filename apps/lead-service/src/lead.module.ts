@@ -45,6 +45,8 @@ import { PlatformStatsController } from './platform-stats.controller';
 import { PlatformStatsService } from './platform-stats.service';
 import { AdminSellerController } from './admin-seller.controller';
 import { AdminSellerService } from './admin-seller.service';
+import { SellerSegmentController } from './seller-segment.controller';
+import { SellerSegmentService } from './seller-segment.service';
 import { AffiliateMeasuresController } from './affiliate-measures.controller';
 import { AffiliateMeasuresService } from './affiliate-measures.service';
 import { OfferService } from './offer.service';
@@ -152,6 +154,8 @@ import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
   controllers: [
     PlatformStatsController,
     AdminSellerController,
+    // BE-87: ommaviy xabar segmenti (faollik, kategoriya sahifalari, sifat)
+    SellerSegmentController,
     AffiliateMeasuresController, // BE-66
     LeadOpsController,
     LeadAddressController,
@@ -207,6 +211,7 @@ import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
     LeadStatsService,
     PlatformStatsService,
     AdminSellerService,
+    SellerSegmentService,
     AffiliateMeasuresService, // BE-66
     LeadOrderService,
     CapiService,

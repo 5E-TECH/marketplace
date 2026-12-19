@@ -30,6 +30,7 @@ import { DeliveryRetryService } from './delivery-retry.service';
 import { NotificationAdminController } from './notification-admin.controller';
 import { NotificationTemplateService } from './notification-template.service';
 import { BroadcastService } from './broadcast.service';
+import { SellerSegmentService } from './seller-segment.service';
 import { NotificationEventsController } from './notification-events.controller';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
@@ -110,6 +111,8 @@ const entities = NOTIFICATION_DB.entities;
     OrderSmsJournalService,
     NotificationTemplateService,
     BroadcastService,
+    // BE-87: ommaviy xabar segmenti — catalog, lead va identity dan
+    SellerSegmentService,
     DeliveryRetryService,
     EmailAdapter,
     TelegramAdapter,

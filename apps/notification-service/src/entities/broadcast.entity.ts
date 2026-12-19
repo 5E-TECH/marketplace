@@ -9,21 +9,34 @@ import type {
   BroadcastAudience,
   BroadcastChannel,
   BroadcastStatus,
+  SellerSegmentDto,
 } from '@app/common';
 
 /**
  * C6.8 — ommaviy xabar. `previewToken` noyob: bir xil ko'rib chiqilgan
  * xabarni ikki marta bosish ikki marta yubormaydi. `cursor` — oxirgi
  * yuborilgan foydalanuvchi id'si; servis qayta ishga tushsa shu joydan
- * davom etadi.
+ * davom etadi. BE-87: qabul qiluvchilar `broadcast_recipient` da.
  */
 @Entity('broadcast')
 export class Broadcast {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id: string;
 
+  /** BE-87 dan boshlab doim `sellers`; `all`/`buyers` — eski xabarlar. */
   @Column({ type: 'varchar', length: 10 })
   audience: BroadcastAudience;
+
+  /** BE-87: sotuvchilar segmenti; eski xabarda null (bunday xabar davom ettirilmaydi). */
+  @Column({ type: 'jsonb', nullable: true })
+  segment: SellerSegmentDto | null;
+
+  /** BE-87: xabardagi offer — sotuvchi «Sahifa yaratish» ni bosadi. */
+  @Column({ name: 'offer_id', type: 'bigint', nullable: true })
+  offerId: string | null;
+
+  @Column({ name: 'offer_name', type: 'varchar', length: 255, nullable: true })
+  offerName: string | null;
 
   @Column({ type: 'jsonb', default: () => "'[]'::jsonb" })
   channels: BroadcastChannel[];

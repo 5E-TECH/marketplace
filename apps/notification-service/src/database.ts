@@ -4,10 +4,12 @@ import { CreateTemplatesAndBroadcasts1727136000000 } from './migrations/17271360
 import { CustomerSms1797811200000 } from './migrations/1797811200000-customer-sms';
 import { OrderSmsIndex1799020800000 } from './migrations/1799020800000-order-sms-index';
 import { NotificationProcessedEvent1800000006600 } from './migrations/1800000006600-processed-event';
+import { BroadcastSegment1800000008700 } from './migrations/1800000008700-broadcast-segment';
 import { Notification } from './entities/notification.entity';
 import { NotificationDelivery } from './entities/notification-delivery.entity';
 import { NotificationTemplate } from './entities/notification-template.entity';
 import { Broadcast } from './entities/broadcast.entity';
+import { BroadcastRecipient } from './entities/broadcast-recipient.entity';
 
 /**
  * notification-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`notification.module.ts`) va migratsiya CLI
@@ -20,6 +22,7 @@ export const NOTIFICATION_DB: DatabaseDefinition = {
     NotificationDelivery,
     NotificationTemplate,
     Broadcast,
+    BroadcastRecipient,
   ],
   migrations: [
     CreateNotificationTables1722686400000,
@@ -27,5 +30,6 @@ export const NOTIFICATION_DB: DatabaseDefinition = {
     CustomerSms1797811200000,
     OrderSmsIndex1799020800000,
     NotificationProcessedEvent1800000006600,
+    BroadcastSegment1800000008700,
   ],
 };

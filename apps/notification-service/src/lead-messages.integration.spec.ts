@@ -213,7 +213,15 @@ describeWithPostgres('BE-66 lid-sotuv xabarlari (PostgreSQL)', () => {
   });
 
   it('migratsiya qaytariladi va qayta qo‘llanadi (processed_event)', async () => {
-    await ds.undoLastMigration();
+    // BE-87: processed_event endi oxirgi migratsiya emas — undan keyingilari bilan birga qaytariladi
+    const exists = async () =>
+      (
+        (await ds.query(
+          `SELECT to_regclass('notification.processed_event') AS t`,
+        )) as Array<{ t: string | null }>
+      )[0].t !== null;
+    for (let i = 0; i < 5 && (await exists()); i++)
+      await ds.undoLastMigration();
     expect(
       await ds.query(`SELECT to_regclass('notification.processed_event') AS t`),
     ).toEqual([{ t: null }]);

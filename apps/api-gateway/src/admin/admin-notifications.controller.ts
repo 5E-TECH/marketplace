@@ -14,6 +14,7 @@ import {
 import { ClientProxy } from '@nestjs/microservices';
 import {
   ApiAcceptedResponse,
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
   ApiForbiddenResponse,
@@ -45,6 +46,7 @@ import {
  * C6.8 — xabar shablonlari va ommaviy xabar. Shablonni ADMIN ham tahrirlaydi;
  * ommaviy xabarni faqat SUPERADMIN ko'radi va yuboradi (kuchli qurol —
  * qaytarib bo'lmaydi). Har o'zgartiruvchi amal auditga yoziladi.
+ * BE-87 (ADM-7): ommaviy xabar — sotuvchilar segmentiga, offer bilan.
  */
 @ApiTags('admin-notifications')
 @ApiBearerAuth()
@@ -132,11 +134,17 @@ export class AdminNotificationsController {
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPERADMIN)
   @ApiOperation({
-    summary: 'Ommaviy xabarni oldindan ko‘rish',
+    summary: 'Ommaviy xabarni oldindan ko‘rish (sotuvchilar segmenti)',
     description:
-      'Qabul qiluvchilar sonini va `previewToken` ni qaytaradi. Hech narsa yuborilmaydi.',
+      'BE-87: segmentdagi sotuvchilar sonini (`recipientsCount`) va `previewToken` ni qaytaradi. Hech narsa ' +
+      'yuborilmaydi. Segment: `activeDays` (oxirgi N kunda lid), `categoryId` (kategoriya offeriga sahifa), ' +
+      '`quality` (OK/LOW/NOT_RATED), `registeredFrom`/`registeredTo` — VA bilan. SMS tanlangan va hozir ' +
+      '18:00–09:00 (Toshkent) bo‘lsa — `smsDeferredUntil`. Offer sotuvchilarga ochiq bo‘lmasa yoki kategoriya ' +
+      'topilmasa — 400/404.',
   })
   @ApiOkResponse({ type: BroadcastPreviewResultDto })
+  @ApiBadRequestResponse({ type: AuthErrorResponseDto })
+  @ApiNotFoundResponse({ type: AuthErrorResponseDto })
   preview(@Body() dto: BroadcastPreviewDto) {
     return sendRpc(
       this.notifications,
@@ -151,11 +159,13 @@ export class AdminNotificationsController {
   @ApiOperation({
     summary: 'Ommaviy xabar yuborish (faqat SUPERADMIN)',
     description:
-      'Faqat `preview` bergan token bilan: xabar yoki qabul qiluvchilar soni ' +
-      'o‘zgargan bo‘lsa 409. Bir xil token ikkinchi marta yubormaydi ' +
-      '(`idempotent: true`). Yuborish fonda — holati `GET /admin/broadcasts` da.',
+      'Faqat `preview` bergan token bilan: tokensiz yoki noto‘g‘ri shakldagi token — 400; xabar, segment, offer ' +
+      'yoki segmentdagi sotuvchilar soni o‘zgargan bo‘lsa 409 (qayta ko‘rib chiqing). Bir xil token ikkinchi marta ' +
+      'yubormaydi (`idempotent: true`); bir xabar bir sotuvchiga bir marta. Kabinet xabari doim; SMS 18:00–09:00 ' +
+      '(Toshkent) da ertasi 09:00 ga suriladi. Yuborish fonda — holati `GET /admin/broadcasts` da.',
   })
   @ApiAcceptedResponse({ type: BroadcastDto })
+  @ApiBadRequestResponse({ type: AuthErrorResponseDto })
   @ApiConflictResponse({ type: AuthErrorResponseDto })
   async send(
     @Body() dto: BroadcastSendDto,
@@ -175,7 +185,8 @@ export class AdminNotificationsController {
         result.id,
         ip,
         {
-          audience: dto.audience,
+          segment: result.segment ?? dto.segment ?? {},
+          offerId: result.offer?.id ?? null,
           channels: dto.channels ?? [],
           title: dto.title,
           recipientsCount: result.recipientsCount,

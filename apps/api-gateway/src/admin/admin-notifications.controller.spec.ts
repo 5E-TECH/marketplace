@@ -20,7 +20,8 @@ function setup(sendResult: unknown = {}) {
 
 const superadmin = { sub: '1', role: Role.SUPERADMIN } as never;
 const message = {
-  audience: 'sellers' as const,
+  segment: { activeDays: 7 },
+  offerId: '501',
   channels: [],
   title: 'Aksiya',
   body: 'Bugun 20% chegirma',
@@ -69,10 +70,21 @@ describe('AdminNotificationsController (C6.8)', () => {
     );
   });
 
-  it('yuborish token bilan uzatiladi; yangi xabar auditga yoziladi', async () => {
+  it('BE-87: segment va offer notification servisiga o‘zgarishsiz uzatiladi (preview)', async () => {
+    const { controller, notifications } = setup({ recipientsCount: 42 });
+    await controller.preview(message);
+    expect(notifications.send).toHaveBeenCalledWith(
+      { cmd: 'notification.admin.broadcast.preview' },
+      { dto: message },
+    );
+  });
+
+  it('yuborish token bilan uzatiladi; yangi xabar auditga yoziladi (segment va offer bilan)', async () => {
     const { controller, notifications, identity } = setup({
       id: '7',
       recipientsCount: 42,
+      segment: { activeDays: 7 },
+      offer: { id: '501', name: 'Quloqchin' },
     });
     const dto = { ...message, previewToken: 'a'.repeat(64) };
 
@@ -88,7 +100,8 @@ describe('AdminNotificationsController (C6.8)', () => {
         action: 'notification.broadcast.send',
         entityId: '7',
         meta: expect.objectContaining({
-          audience: 'sellers',
+          segment: { activeDays: 7 },
+          offerId: '501',
           recipientsCount: 42,
         }),
       }),

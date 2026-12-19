@@ -7786,7 +7786,7 @@
     },
     "/api/v1/admin/broadcast/preview": {
       "post": {
-        "description": "Qabul qiluvchilar sonini va `previewToken` ni qaytaradi. Hech narsa yuborilmaydi.",
+        "description": "BE-87: segmentdagi sotuvchilar sonini (`recipientsCount`) va `previewToken` ni qaytaradi. Hech narsa yuborilmaydi. Segment: `activeDays` (oxirgi N kunda lid), `categoryId` (kategoriya offeriga sahifa), `quality` (OK/LOW/NOT_RATED), `registeredFrom`/`registeredTo` — VA bilan. SMS tanlangan va hozir 18:00–09:00 (Toshkent) bo‘lsa — `smsDeferredUntil`. Offer sotuvchilarga ochiq bo‘lmasa yoki kategoriya topilmasa — 400/404.",
         "operationId": "AdminNotificationsController_preview",
         "parameters": [],
         "requestBody": {
@@ -7810,6 +7810,16 @@
               }
             }
           },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
           "401": {
             "description": "",
             "content": {
@@ -7829,6 +7839,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7836,7 +7856,7 @@
             "bearer": []
           }
         ],
-        "summary": "Ommaviy xabarni oldindan ko‘rish",
+        "summary": "Ommaviy xabarni oldindan ko‘rish (sotuvchilar segmenti)",
         "tags": [
           "admin-notifications"
         ]
@@ -7844,7 +7864,7 @@
     },
     "/api/v1/admin/broadcast": {
       "post": {
-        "description": "Faqat `preview` bergan token bilan: xabar yoki qabul qiluvchilar soni o‘zgargan bo‘lsa 409. Bir xil token ikkinchi marta yubormaydi (`idempotent: true`). Yuborish fonda — holati `GET /admin/broadcasts` da.",
+        "description": "Faqat `preview` bergan token bilan: tokensiz yoki noto‘g‘ri shakldagi token — 400; xabar, segment, offer yoki segmentdagi sotuvchilar soni o‘zgargan bo‘lsa 409 (qayta ko‘rib chiqing). Bir xil token ikkinchi marta yubormaydi (`idempotent: true`); bir xabar bir sotuvchiga bir marta. Kabinet xabari doim; SMS 18:00–09:00 (Toshkent) da ertasi 09:00 ga suriladi. Yuborish fonda — holati `GET /admin/broadcasts` da.",
         "operationId": "AdminNotificationsController_send",
         "parameters": [],
         "requestBody": {
@@ -7864,6 +7884,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BroadcastDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
                 }
               }
             }
@@ -31904,22 +31934,62 @@
           "body"
         ]
       },
+      "SellerSegmentDto": {
+        "type": "object",
+        "properties": {
+          "activeDays": {
+            "type": "number",
+            "example": 7,
+            "minimum": 1,
+            "maximum": 90,
+            "description": "Faollik: oxirgi N kunda (hozirdan N×24 soat) kamida bitta lidi bor sotuvchilar"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "description": "Kategoriya: shu kategoriya yoki uning ichki kategoriyalaridagi offerga o‘chirilmagan sahifasi bor sotuvchilar"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "NOT_RATED",
+              "OK",
+              "LOW"
+            ],
+            "description": "Sifat holati (admin «Sotuvchilar» dagi bilan bir xil, oxirgi 30 kun): OK, LOW yoki NOT_RATED (lidi kam)"
+          },
+          "registeredFrom": {
+            "type": "string",
+            "example": "2026-11-01",
+            "description": "Ro‘yxatdan o‘tgan sana, Toshkent kuni (kiradi)"
+          },
+          "registeredTo": {
+            "type": "string",
+            "example": "2026-12-18",
+            "description": "Ro‘yxatdan o‘tgan sana, Toshkent kuni (kiradi)"
+          }
+        }
+      },
       "BroadcastPreviewDto": {
         "type": "object",
         "properties": {
-          "audience": {
+          "segment": {
+            "description": "BE-87: sotuvchilar segmenti; berilmasa yoki bo‘sh — hamma faol sotuvchi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SellerSegmentDto"
+              }
+            ]
+          },
+          "offerId": {
             "type": "string",
-            "enum": [
-              "all",
-              "sellers",
-              "buyers"
-            ],
-            "example": "sellers"
+            "example": "501",
+            "description": "BE-87: yangi offer haqida — xabarda offer va «Sahifa yaratish» (`POST /affiliate/streams { offerId }`). Offer sotuvchilarga ochiq bo‘lishi shart, aks holda 400."
           },
           "channels": {
             "type": "array",
             "example": [],
-            "description": "In-app doim. Qo‘shimcha kanallar ixtiyoriy.",
+            "description": "Kabinet xabari doim. Qo‘shimcha kanallar ixtiyoriy: SMS pulli va 18:00–09:00 (Toshkent) da yuborilmaydi — ertasi 09:00 ga suriladi. Telegram — BE-84 dan keyin.",
             "items": {
               "type": "string",
               "enum": [
@@ -31940,20 +32010,45 @@
           }
         },
         "required": [
-          "audience",
           "title",
           "body"
+        ]
+      },
+      "BroadcastOfferDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "501"
+          },
+          "name": {
+            "type": "string",
+            "example": "Bluetooth quloqchin"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ]
       },
       "BroadcastPreviewResultDto": {
         "type": "object",
         "properties": {
-          "audience": {
-            "type": "string",
-            "enum": [
-              "all",
-              "sellers",
-              "buyers"
+          "segment": {
+            "description": "Tozalangan segment",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SellerSegmentDto"
+              }
+            ]
+          },
+          "offer": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BroadcastOfferDto"
+              }
             ]
           },
           "channels": {
@@ -31974,38 +32069,56 @@
           },
           "recipientsCount": {
             "type": "number",
-            "example": 42
+            "example": 42,
+            "description": "Segmentdagi sotuvchilar soni"
           },
           "previewToken": {
             "type": "string",
             "description": "Yuborishda qaytarilishi shart"
+          },
+          "smsDeferredUntil": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-20T04:00:00.000Z",
+            "description": "SMS tanlangan va hozir 18:00–09:00 (Toshkent) — SMS shu vaqtga suriladi; aks holda null"
+          },
+          "smsAvailable": {
+            "type": "boolean",
+            "description": "Shu muhitda SMS provayderi sozlanganmi (`SMS_WEBHOOK_URL`). false — SMS tanlansa ham yuborilmaydi (yetkazish SKIPPED), kabinet xabari baribir ketadi"
           }
         },
         "required": [
-          "audience",
+          "segment",
+          "offer",
           "channels",
           "title",
           "body",
           "recipientsCount",
-          "previewToken"
+          "previewToken",
+          "smsDeferredUntil",
+          "smsAvailable"
         ]
       },
       "BroadcastSendDto": {
         "type": "object",
         "properties": {
-          "audience": {
+          "segment": {
+            "description": "BE-87: sotuvchilar segmenti; berilmasa yoki bo‘sh — hamma faol sotuvchi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SellerSegmentDto"
+              }
+            ]
+          },
+          "offerId": {
             "type": "string",
-            "enum": [
-              "all",
-              "sellers",
-              "buyers"
-            ],
-            "example": "sellers"
+            "example": "501",
+            "description": "BE-87: yangi offer haqida — xabarda offer va «Sahifa yaratish» (`POST /affiliate/streams { offerId }`). Offer sotuvchilarga ochiq bo‘lishi shart, aks holda 400."
           },
           "channels": {
             "type": "array",
             "example": [],
-            "description": "In-app doim. Qo‘shimcha kanallar ixtiyoriy.",
+            "description": "Kabinet xabari doim. Qo‘shimcha kanallar ixtiyoriy: SMS pulli va 18:00–09:00 (Toshkent) da yuborilmaydi — ertasi 09:00 ga suriladi. Telegram — BE-84 dan keyin.",
             "items": {
               "type": "string",
               "enum": [
@@ -32030,7 +32143,6 @@
           }
         },
         "required": [
-          "audience",
           "title",
           "body",
           "previewToken"
@@ -32050,7 +32162,31 @@
               "sellers",
               "buyers"
             ],
-            "example": "sellers"
+            "example": "sellers",
+            "description": "BE-87 dan boshlab doim `sellers`; `all`/`buyers` — eski xabarlar"
+          },
+          "segment": {
+            "nullable": true,
+            "example": {
+              "activeDays": 7
+            },
+            "description": "BE-87 segmenti; eski (BE-87 dan oldingi) xabarda null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SellerSegmentDto"
+              }
+            ]
+          },
+          "offer": {
+            "nullable": true,
+            "example": null,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BroadcastOfferDto"
+              }
+            ]
           },
           "channels": {
             "type": "array",
@@ -32118,6 +32254,8 @@
         "required": [
           "id",
           "audience",
+          "segment",
+          "offer",
           "channels",
           "title",
           "body",
