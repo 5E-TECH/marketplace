@@ -21,6 +21,8 @@ export const LEAD_EVENTS = {
   FRAUD_FEE_CANCEL: 'fraud.fee.cancel',
   /** lead-service → notification-service: sotuvchiga chora (ogohlantirish, sahifa to‘xtatildi, bloklandi) — kabinet xabari (BE-66). */
   FRAUD_MEASURE: 'fraud.measure.applied',
+  /** lead-service → notification-service: ushlangan haq muddati (`fee_hold_max_days`) o‘tdi — adminga eslatma (BE-65). */
+  FRAUD_FEE_OVERDUE: 'fraud.fee.overdue',
   /** lead-service → notification-service: saytdan buyurtmani SMS havola bilan tasdiqlash (BE-34). */
   SITE_CONFIRM_SMS: 'lead.site.confirm-sms',
   /** lead-service → checkout-service: ochiq buyurtmasi bor raqamdan yangi ariza — «Mijoz qayta so‘ragan» (BE-96). */
@@ -80,6 +82,31 @@ export interface FraudMeasureEvent {
   streamCode?: string | null;
   action: string;
   reason: string;
+  at: string;
+}
+
+/** BE-65: muddati o‘tgan bitta ushlangan haq (lid bo‘yicha). Mijoz ma’lumoti yo‘q. */
+export interface FraudFeeOverdueHold {
+  leadId: string;
+  affiliateId: string;
+  incidentId: string | null;
+  /** ISO 8601 — haq ushlangan vaqt. */
+  heldAt: string;
+  /** Ushlanganiga to‘liq kun. */
+  days: number;
+}
+
+/**
+ * fraud.fee.overdue — ushlangan haq `fee_hold_max_days` dan oshdi (BE-65, EQ-17 [taklif]). `mode`:
+ * - `REMIND` — sozlama `fee_hold_auto_release = 0` (sukut): adminga eslatma, qarorni admin qiladi;
+ * - `RELEASED` — `fee_hold_auto_release = 1`: haq avtomatik qo‘yib yuborildi (`fraud.fee.release` alohida ketgan).
+ * Har ushlash bir marta (`lead.fraud_hold_overdue`); bir tekshiruvdagi hammasi bitta hodisada (≤ 100 ta).
+ */
+export interface FraudFeeOverdueEvent {
+  eventId: string;
+  mode: 'REMIND' | 'RELEASED';
+  maxDays: number;
+  holds: FraudFeeOverdueHold[];
   at: string;
 }
 

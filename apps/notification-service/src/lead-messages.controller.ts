@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ClientProxy, EventPattern, Payload } from '@nestjs/microservices';
 import {
   CallbackReminderEvent,
+  FraudFeeOverdueEvent,
   FraudMeasureEvent,
   isLeadBigintId,
   LEAD_EVENTS,
@@ -12,6 +13,7 @@ import {
 import { NotificationChannel } from './entities/notification-delivery.entity';
 import {
   callbackReminderMessage,
+  feeOverdueMessage,
   fraudMeasureMessage,
   SMS_MEASURES,
   streamCodeOf,
@@ -29,6 +31,8 @@ const eventIdOf = (value: unknown): string | null =>
 export const LEAD_MESSAGE_CONSUMERS = {
   FRAUD_MEASURE: 'notification.fraud-measure',
   CALLBACK_REMINDER: 'notification.callback-reminder',
+  /** BE-65: ushlangan haq muddati o‘tdi — admin va superadminga. */
+  FEE_OVERDUE: 'notification.fraud-fee-overdue',
 } as const;
 
 /**
@@ -37,6 +41,7 @@ export const LEAD_MESSAGE_CONSUMERS = {
  *   ham — faqat `FRAUD_MEASURE_SMS=on` bo‘lsa (ega hali tasdiqlamagan [taklif], sukut o‘chiq); SMS kirish raqamiga,
  *   qisqa matn (sabab kabinetda), alohida xabar `user_id` siz (kabinet ro‘yxatida ikki marta chiqmasin).
  * - `lead.callback.reminder` → operatorga panel xabari: lid raqami va qo‘ng‘iroq vaqti.
+ * - BE-65 `fraud.fee.overdue` → har faol admin va superadminga panel xabari: muddati o‘tgan ushlangan haqlar.
  * Ikkalasi `processOnce` bilan `eventId` bo‘yicha bir marta: takror hodisa ikkinchi xabar yaratmaydi (TC2, TC7).
  * Noto‘g‘ri hodisa logga yoziladi va tashlanadi (DLQ ga emas).
  */
@@ -134,6 +139,50 @@ export class LeadMessagesController {
     );
     if (!created)
       this.logger.log(`lead.callback.reminder ${eventId}: takror — tashlandi`);
+  }
+
+  /**
+   * BE-65 (TC3): ushlangan haq `fee_hold_max_days` dan oshdi — admin va superadminga panel xabari (bir hodisa — bir
+   * marta). Faol admin yo‘q — logda. identity javob bermasa — istisno (hodisa qayta keladi; `eventId` takrorni to‘sadi).
+   */
+  @EventPattern(LEAD_EVENTS.FRAUD_FEE_OVERDUE)
+  async onFeeOverdue(@Payload() event: FraudFeeOverdueEvent): Promise<void> {
+    const eventId = eventIdOf(event?.eventId);
+    const message = event ? feeOverdueMessage(event) : null;
+    if (!eventId || !message) {
+      this.logger.warn(
+        `fraud.fee.overdue tashlandi: eventId, rejim yoki lidlar noto‘g‘ri (${String(event?.eventId)})`,
+      );
+      return;
+    }
+    const recipients = new Map<string, string>();
+    for (const role of ['ADMIN', 'SUPERADMIN'])
+      for (const user of await sendRpc<Array<{ id: string }>>(
+        this.identity,
+        { cmd: 'identity.user.active-by-role' },
+        { role },
+      ))
+        recipients.set(String(user.id), String(user.id));
+    if (!recipients.size) {
+      this.logger.warn(`fraud.fee.overdue ${eventId}: faol admin yo‘q`);
+      return;
+    }
+    const created = await this.notifications.createOnce(
+      { consumer: LEAD_MESSAGE_CONSUMERS.FEE_OVERDUE, eventId },
+      [...recipients.keys()].map((userId) => ({
+        recipient: { userId, channels: [] },
+        type: 'fraud_fee_overdue',
+        title: message.title,
+        body: message.body,
+        data: {
+          mode: event.mode,
+          maxDays: Number(event.maxDays),
+          leadIds: message.leadIds,
+        },
+      })),
+    );
+    if (!created)
+      this.logger.log(`fraud.fee.overdue ${eventId}: takror — tashlandi`);
   }
 
   /** Chora SMS i — ega tasdiqlaguncha o‘chiq (sukut); `on` yoki `true` bo‘lsa yoqiladi. */

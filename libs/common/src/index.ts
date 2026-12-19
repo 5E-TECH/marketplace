@@ -199,6 +199,7 @@ export * from './dto/moderation-rules.dto';
 export * from './dto/lead-blacklist.dto';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari (lead)
 export * from './dto/lead-rule-settings.dto';
+export * from './dto/fraud-settings.dto'; // BE-65
 // BE-67: mijoz shikoyatlari (lead)
 export * from './dto/complaint.dto';
 // BE-96: muammoli buyurtmalar — nazoratchiga kunlik ro‘yxat (checkout)

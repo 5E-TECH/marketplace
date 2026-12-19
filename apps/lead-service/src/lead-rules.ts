@@ -65,8 +65,11 @@ export const contactDeadline = (
   days: number = LEAD_RULES.contactWindowDays,
 ) => new Date(now.getTime() + days * DAY_MS);
 
-export const ipWindowStart = (now: Date) =>
-  new Date(now.getTime() - LEAD_RULES.ipWindowMinutes * 60 * 1000);
+/** BE-12 bir IP oralig‘i boshi. `minutes` — kuchga kirgan sozlama (BE-65, `spam_ip_window_minutes`); sukut — `LEAD_RULES`. */
+export const ipWindowStart = (
+  now: Date,
+  minutes: number = LEAD_RULES.ipWindowMinutes,
+) => new Date(now.getTime() - minutes * 60 * 1000);
 
 /** Yashirin maydon to‘ldirilganmi: bo‘sh satr yoki yo‘q — odam; boshqa har qanday qiymat — bot (BE-12 TC4). */
 export const isHoneypotFilled = (value: unknown) =>

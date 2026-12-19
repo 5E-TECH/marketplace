@@ -35,6 +35,8 @@ import { CatalogOfferClient } from './catalog-offer.client';
 import { Click, Lead, LeadHistory, Stream } from './entities';
 import { landingState } from './landing.service';
 import { FraudService } from './fraud.service';
+import { FraudRules } from './fraud-settings';
+import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import { effectiveSalePrice } from './offer-math';
 import { PostbackService } from './postback.service';
 import { CapiService } from './capi.service';
@@ -52,7 +54,6 @@ import {
   duplicateWindowStart,
   ipWindowStart,
   isHoneypotFilled,
-  LEAD_RULES,
   phoneOperatorAllowed,
 } from './lead-rules';
 import { recordOrderReasked } from './order-reasked';
@@ -104,7 +105,14 @@ export class LeadIntakeService {
     @Optional() private readonly fraud?: FraudService,
     // BE-48: aloqa oynasi (2-qoida) superadmin sozlamasidan — ariza paytida kuchga kirgani
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-65: bir IP chegarasi va qora ro‘yxat rad soni — firibgarlik sozlamasidan
+    @Optional() private readonly fraudSettings?: FraudSettingsService,
   ) {}
+
+  /** BE-65: shu paytda kuchga kirgan firibgarlik qoidalari (bir IP, qora ro‘yxat). Sayt buyurtmasi ham ishlatadi. */
+  fraudRules(now: Date): Promise<FraudRules> {
+    return fraudRulesAt(this.fraudSettings, now);
+  }
 
   /** 2-qoida: shu paytda kuchga kirgan aloqa oynasi, kun (BE-48). */
   async contactWindowDays(now: Date): Promise<number> {
@@ -330,16 +338,19 @@ export class LeadIntakeService {
       now,
     );
 
+    const fraudRules = await this.fraudRules(now);
     const ipLeads =
       ctx.ipRule && ctx.ip
         ? await leads.count({
             where: {
               ip: ctx.ip,
-              createdAt: MoreThanOrEqual(ipWindowStart(now)),
+              createdAt: MoreThanOrEqual(
+                ipWindowStart(now, fraudRules.spamIpWindowMinutes),
+              ),
             },
           })
         : 0;
-    const heldForReview = ipLeads >= LEAD_RULES.ipMaxLeads;
+    const heldForReview = ipLeads >= fraudRules.spamIpMaxLeads;
 
     const submission = leads.create({
       source: ctx.source,
@@ -470,7 +481,7 @@ export class LeadIntakeService {
         manager,
         resultLead,
         ipLeads + 1,
-        LEAD_RULES.ipWindowMinutes,
+        fraudRules.spamIpWindowMinutes,
       );
     await this.markBlacklisted(manager, dto.phone, target);
     // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
@@ -492,7 +503,8 @@ export class LeadIntakeService {
     target: Lead,
   ): Promise<void> {
     const rejections = await this.rejectionsOf(manager, phone);
-    if (rejections < LEAD_RULES.blacklistRejections) return;
+    const { blacklistRejections } = await this.fraudRules(new Date());
+    if (rejections < blacklistRejections) return;
     const history = manager.getRepository(LeadHistory);
     await history.save(
       history.create({

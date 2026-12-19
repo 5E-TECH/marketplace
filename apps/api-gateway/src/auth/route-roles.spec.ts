@@ -522,6 +522,15 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       );
   });
 
+  it('BE-65: sotuvchi sifati (`affiliate/quality`) — faqat AFFILIATE', async () => {
+    const keys = ['GET /affiliate/quality'];
+    expect(EXPECTED[Role.AFFILIATE]).toEqual(expect.arrayContaining(keys));
+    for (const role of Object.values(Role).filter((r) => r !== Role.AFFILIATE))
+      expect((await reachable(role)).filter((k) => keys.includes(k))).toEqual(
+        [],
+      );
+  });
+
   it('BE-61: optovik buyurtmalari va qaytganlari — faqat WHOLESALER (admin, omborchi va boshqa rollar emas)', async () => {
     const keys = ['GET /wholesaler/orders', 'GET /wholesaler/returns'];
     expect(EXPECTED[Role.WHOLESALER]).toEqual(expect.arrayContaining(keys));
@@ -608,6 +617,17 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
         'GET /admin/settings/leads',
         'PUT /admin/settings/leads/:key',
         'POST /admin/settings/leads/:key/cancel',
+      ]),
+    );
+    // BE-65: firibgarlik qoidalari — admin ko‘radi; o‘zgartirish va bekor qilish — faqat superadmin
+    expect(admin).toContain('GET /admin/settings/fraud');
+    expect(admin).not.toContain('PUT /admin/settings/fraud/:key');
+    expect(admin).not.toContain('POST /admin/settings/fraud/:key/cancel');
+    expect(superadmin).toEqual(
+      expect.arrayContaining([
+        'GET /admin/settings/fraud',
+        'PUT /admin/settings/fraud/:key',
+        'POST /admin/settings/fraud/:key/cancel',
       ]),
     );
     const warehouse = await reachable(Role.WAREHOUSE);

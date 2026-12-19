@@ -22,4 +22,10 @@ export class AffiliateMeasuresController {
   overview(@Payload() input: AffiliateMeasuresRpcInput) {
     return this.measures.overview(input);
   }
+
+  /** BE-65: `GET /affiliate/quality`. */
+  @MessagePattern({ cmd: AFFILIATE_MEASURES_RPC.QUALITY })
+  quality(@Payload() input: AffiliateMeasuresRpcInput) {
+    return this.measures.quality(input);
+  }
 }

@@ -122,6 +122,9 @@ import { SupervisorProblemOrdersController } from './leads/supervisor-problem-or
 import { OperatorOrderAddressController } from './leads/operator-order-address.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
+// BE-65: firibgarlik qoidalari sozlamasi va sotuvchi sifati
+import { AdminFraudSettingsController } from './admin/admin-fraud-settings.controller';
+import { AffiliateQualityController } from './leads/affiliate-quality.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -319,6 +322,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // BE-96
     SupervisorProblemOrdersController,
     OperatorOrderAddressController,
+    // BE-65
+    AdminFraudSettingsController,
+    AffiliateQualityController,
   ],
   providers: [
     AppService,

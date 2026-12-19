@@ -18,6 +18,8 @@ import {
   FraudActionType,
   FraudDecisionDto,
   FraudFeeEvent,
+  FraudFeeOverdueEvent,
+  FraudFeeOverdueHold,
   FraudIncidentDetailDto,
   FraudIncidentDto,
   FraudIncidentPageDto,
@@ -28,9 +30,12 @@ import {
   isLeadBigintId,
   LEAD_EVENTS,
   LeadErrorCode,
+  LeadSource,
   OutboxEvent,
 } from '@app/common';
 import { AffiliateIdentityClient, phoneKey } from './affiliate-identity.client';
+import { DEFAULT_FRAUD_RULES, FraudRules } from './fraud-settings';
+import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import {
   FraudAction,
   FraudIncident,
@@ -41,17 +46,44 @@ import {
 import { maskPhone } from './lead-card.service';
 import { tashkentDayStart } from './lead-schedule';
 
-/** Firibgarlik qoidalari raqamlari. Manba yonida; TZ da yo‘q chegara qo‘yilmagan (savollar.md). */
+/**
+ * Firibgarlik qoidalari raqamlarining kod sukuti. BE-65: amaldagi qiymat — superadmin sozlamasida
+ * (`FraudSettingsService`, `lead.fraud_setting`); bu yerda — sozlama servisi ulanmagan joy uchun.
+ */
 export const FRAUD_RULES = {
   /** TZ 7: «Oqimda yaroqli lid < 60% yoki tasdiq < 25% (kamida 50 lidda)». */
-  qualityMinLeads: 50,
-  qualityMinValidPercent: 60,
-  qualityMinConfirmPercent: 25,
+  qualityMinLeads: DEFAULT_FRAUD_RULES.qualityMinLeads,
+  qualityMinValidPercent: DEFAULT_FRAUD_RULES.qualityMinValidPercent,
+  qualityMinConfirmPercent: DEFAULT_FRAUD_RULES.qualityMinConfirmPercent,
   /** [taklif] Sifat davri 7 kun — dizayn E-Admin-Firibgarlik («Davr: 08.01–14.01.2027», «7 kunda»). */
-  qualityWindowDays: 7,
+  qualityWindowDays: DEFAULT_FRAUD_RULES.qualityWindowDays,
   /** [taklif] «Sotuvchining o‘z raqami» tekshiruvi oxirgi 24 soat lidlarini ko‘radi (soatbay ish; identity vaqtincha ishlamasa ham lid qolmaydi). */
-  selfOrderLookbackHours: 24,
+  selfOrderLookbackHours: DEFAULT_FRAUD_RULES.selfOrderLookbackHours,
 } as const;
+
+/** BE-65: avtomatik tekshiruv natijasi (topilgan yoki yangilangan hodisalar, muddati o‘tgan ushlashlar). */
+export interface FraudDetectorResult {
+  quality: number;
+  selfOrder: number;
+  sameAddress: number;
+  sameDevice: number;
+  fakeConfirm: number;
+  overdueHolds: number;
+}
+
+/** `lead.fraud_check_run` dagi ish nomi. */
+export const FRAUD_CHECK_JOB = 'lead-fraud-detect';
+/**
+ * Cron har soat boshida uradi, ish bir necha soniya kech boshlanishi mumkin: oraliq shu qadar kam bo‘lsa ham tekshiruv
+ * o‘tkazib yuborilmaydi (1 soatlik oraliq — har soat).
+ */
+const CHECK_TOLERANCE_MS = 5 * 60 * 1000;
+/** Bir tekshiruvda ko‘pi bilan shuncha muddati o‘tgan ushlash (qolgani — keyingisida). */
+const OVERDUE_BATCH = 100;
+/** Hodisa dalilida ko‘pi bilan shuncha lid ID si. */
+const EVIDENCE_LEADS = 20;
+/** Manzilni solishtirish: kichik harf, bo‘shliq va tinish belgilarisiz (tuman SOATO bilan). */
+const ADDRESS_NORM_SQL = `regexp_replace(lower(l.address_line), '[[:space:][:punct:]‘’ʻʼ«»“”№]+', '', 'g')`;
 
 /**
  * Qora ro‘yxat yozuvi bir raqamga bir marta (bir vaqtda ikki ariza kelsa ham) [taklif]: 2104 — BE-35. BE-64: qo‘lda
@@ -89,7 +121,14 @@ export class FraudService {
   constructor(
     private readonly db: DataSource,
     @Optional() private readonly identity?: AffiliateIdentityClient,
+    // BE-65: qoidalar raqamlari superadmin sozlamasidan (yo‘q bo‘lsa — kod sukuti)
+    @Optional() private readonly settings?: FraudSettingsService,
   ) {}
+
+  /** `at` paytida amaldagi firibgarlik qoidalari (BE-65). */
+  rules(at: Date = new Date()): Promise<FraudRules> {
+    return fraudRulesAt(this.settings, at);
+  }
 
   // ------------------------------------------------------------ lid qabul qilishdagi tizim choralari
 
@@ -185,12 +224,45 @@ export class FraudService {
 
   // ------------------------------------------------------------ avtomatik tekshiruv (soatbay)
 
+  /**
+   * Cron (har soat) chaqiradi: oxirgi tekshiruvdan `check_interval_hours` o‘tgan bo‘lsa — hamma detektor va muddati
+   * o‘tgan ushlangan haq; aks holda null (BE-65). Yetakchi qulfi chaqiruvchida (`FraudScheduler`).
+   */
+  async runScheduled(now = new Date()): Promise<FraudDetectorResult | null> {
+    const rules = await this.rules(now);
+    const [last] = (await this.db.query(
+      `SELECT last_run_at AS at FROM lead.fraud_check_run WHERE job = $1`,
+      [FRAUD_CHECK_JOB],
+    )) as Array<{ at: Date }>;
+    if (
+      last &&
+      now.getTime() - new Date(last.at).getTime() <
+        rules.checkIntervalHours * HOUR_MS - CHECK_TOLERANCE_MS
+    )
+      return null;
+    const result = await this.runDetectors(now, rules);
+    await this.db.query(
+      `INSERT INTO lead.fraud_check_run (job, last_run_at) VALUES ($1, $2)
+       ON CONFLICT (job) DO UPDATE SET last_run_at = EXCLUDED.last_run_at`,
+      [FRAUD_CHECK_JOB, now],
+    );
+    return result;
+  }
+
+  /** Hamma avtomatik tekshiruv — bir paytdagi qoidalar bilan (TC2: sozlama o‘zgarsa keyingi tekshiruv yangisi bilan). */
   async runDetectors(
     now = new Date(),
-  ): Promise<{ quality: number; selfOrder: number }> {
-    const quality = await this.detectQuality(now);
-    const selfOrder = await this.detectSelfOrders(now);
-    return { quality, selfOrder };
+    rules?: FraudRules,
+  ): Promise<FraudDetectorResult> {
+    const r = rules ?? (await this.rules(now));
+    return {
+      quality: await this.detectQuality(now, r),
+      selfOrder: await this.detectSelfOrders(now, r),
+      sameAddress: await this.detectSameAddress(now, r),
+      sameDevice: await this.detectSameDevice(now, r),
+      fakeConfirm: await this.detectFakeConfirm(now, r),
+      overdueHolds: await this.checkOverdueHolds(now, r),
+    };
   }
 
   /**
@@ -202,10 +274,9 @@ export class FraudService {
    *   yangi trafik o‘lchanadi («keyin to‘xtatish») [taklif];
    * - taklif qilinadigan chora: avval ogohlantirish, ogohlantirilgan sahifaga — to‘xtatish (TZ 7).
    */
-  async detectQuality(now = new Date()): Promise<number> {
-    const windowStart = new Date(
-      now.getTime() - FRAUD_RULES.qualityWindowDays * DAY_MS,
-    );
+  async detectQuality(now = new Date(), rules?: FraudRules): Promise<number> {
+    const q = rules ?? (await this.rules(now));
+    const windowStart = new Date(now.getTime() - q.qualityWindowDays * DAY_MS);
     const rows = (await this.db.query(
       `WITH last AS (
          SELECT stream_id, max(closed_at) AS at FROM lead.fraud_incident
@@ -230,12 +301,7 @@ export class FraudService {
         GROUP BY s.id, s.affiliate_id, s.code, last.at
        HAVING count(*) >= $3
         ORDER BY s.id`,
-      [
-        windowStart,
-        now,
-        FRAUD_RULES.qualityMinLeads,
-        AffiliateStreamStatus.ACTIVE,
-      ],
+      [windowStart, now, q.qualityMinLeads, AffiliateStreamStatus.ACTIVE],
     )) as Array<{
       streamId: string;
       affiliateId: string;
@@ -252,11 +318,9 @@ export class FraudService {
     let opened = 0;
     for (const r of rows) {
       const valid = r.leads - r.invalid - r.duplicate;
-      const lowValid =
-        valid * 100 < FRAUD_RULES.qualityMinValidPercent * r.leads;
+      const lowValid = valid * 100 < q.qualityMinValidPercent * r.leads;
       const lowConfirm =
-        valid === 0 ||
-        r.confirmed * 100 < FRAUD_RULES.qualityMinConfirmPercent * valid;
+        valid === 0 || r.confirmed * 100 < q.qualityMinConfirmPercent * valid;
       if (!lowValid && !lowConfirm) continue;
       const validRate = Math.round((valid * 100) / r.leads);
       const confirmRate = valid ? Math.round((r.confirmed * 100) / valid) : 0;
@@ -285,9 +349,10 @@ export class FraudService {
             validRate,
             confirmRate,
             thresholds: {
-              minLeads: FRAUD_RULES.qualityMinLeads,
-              validPercent: FRAUD_RULES.qualityMinValidPercent,
-              confirmPercent: FRAUD_RULES.qualityMinConfirmPercent,
+              windowDays: q.qualityWindowDays,
+              minLeads: q.qualityMinLeads,
+              validPercent: q.qualityMinValidPercent,
+              confirmPercent: q.qualityMinConfirmPercent,
             },
           },
           proposedAction: warned
@@ -303,14 +368,15 @@ export class FraudService {
   /**
    * Sotuvchining o‘z buyurtmasi (TZ 7: «sotuvchi raqami mijoz sifatida» → «haq tekshiruvgacha ushlab turiladi»):
    * mijoz raqami sotuvchi profilidagi raqam bilan bir xil bo‘lsa — hodisa va haq avtomatik ushlanadi.
-   * «Bir qurilma yoki IP dan ko‘p lid» va «bir manzilga ko‘p buyurtma» — TZ da «ko‘p» chegarasi yo‘q (savollar.md):
-   * hozircha admin qo‘lda hodisa ochadi.
+   * «Bir qurilma» va «bir manzil» — BE-65 `detectSameDevice`, `detectSameAddress` (chegaralar [taklif], sozlamada).
    */
-  async detectSelfOrders(now = new Date()): Promise<number> {
+  async detectSelfOrders(
+    now = new Date(),
+    rules?: FraudRules,
+  ): Promise<number> {
     if (!this.identity) return 0;
-    const since = new Date(
-      now.getTime() - FRAUD_RULES.selfOrderLookbackHours * HOUR_MS,
-    );
+    const r = rules ?? (await this.rules(now));
+    const since = new Date(now.getTime() - r.selfOrderLookbackHours * HOUR_MS);
     const leads = (await this.db.query(
       `SELECT l.id::text AS id, l.affiliate_id::text AS "affiliateId", l.stream_id::text AS "streamId",
               l.phone_e164 AS phone
@@ -368,6 +434,363 @@ export class FraudService {
       found++;
     }
     return found;
+  }
+
+  /**
+   * BE-65 «Bir manzilga ko‘p buyurtma» (TZ 7, sotuvchining o‘z/tanishlari buyurtmasi): bir sotuvchining lidlarida bir
+   * manzilga (tuman + ko‘cha/uy, kichik harf, bo‘shliq va tinish belgilarisiz) `same_address_window_days` ichida
+   * kamida `same_address_min_leads` xil raqamdan ariza [taklif: 7 kunda 3]. Faqat eshikkacha yetkazish (markazdan
+   * olish manzili — markaz, hisobga olinmaydi). Hodisa `SELF_ORDER` (`address:<sotuvchi>:<xesh>`), taklif — WARN;
+   * pulga avtomatik tegilmaydi (guruhda oila yoki ofis ham bo‘lishi mumkin — admin dalil bilan qaror qiladi).
+   * Hodisa yopilgach shu manzil uchun faqat keyingi arizalar sanaladi.
+   */
+  async detectSameAddress(
+    now = new Date(),
+    rules?: FraudRules,
+  ): Promise<number> {
+    const r = rules ?? (await this.rules(now));
+    const since = new Date(now.getTime() - r.sameAddressWindowDays * DAY_MS);
+    const groups = (await this.db.query(
+      `WITH l AS (
+         SELECT l.id, l.affiliate_id, l.stream_id, l.phone_e164, l.created_at, l.district_soato, l.address_line,
+                'address:' || l.affiliate_id || ':' ||
+                  md5(COALESCE(l.district_soato, '') || '|' || ${ADDRESS_NORM_SQL}) AS subject
+           FROM lead.lead l
+          WHERE l.created_at >= $1 AND l.created_at < $2 AND l.affiliate_id IS NOT NULL AND l.is_deleted = false
+            AND l.address_line IS NOT NULL AND COALESCE(l.where_deliver, 'ADDRESS') <> 'CENTER'
+            AND length(${ADDRESS_NORM_SQL}) >= 5
+       ), last AS (
+         SELECT subject_key, max(closed_at) AS at FROM lead.fraud_incident
+          WHERE rule = 'SELF_ORDER' AND status <> 'OPEN' AND subject_key LIKE 'address:%' GROUP BY subject_key
+       )
+       SELECT l.subject, l.affiliate_id::text AS "affiliateId",
+              count(DISTINCT l.phone_e164)::int AS phones, count(*)::int AS leads,
+              (array_agg(l.id::text ORDER BY l.id DESC))[1:${EVIDENCE_LEADS}] AS "leadIds",
+              (array_agg(l.stream_id::text ORDER BY l.id DESC))[1] AS "streamId",
+              (array_agg(l.district_soato ORDER BY l.id DESC))[1] AS district,
+              (array_agg(l.address_line ORDER BY l.id DESC))[1] AS address,
+              min(l.created_at) AS "firstAt", max(l.created_at) AS "lastAt"
+         FROM l LEFT JOIN last ON last.subject_key = l.subject
+        WHERE last.at IS NULL OR l.created_at > last.at
+        GROUP BY l.subject, l.affiliate_id
+       HAVING count(DISTINCT l.phone_e164) >= $3
+        ORDER BY l.subject`,
+      [since, now, r.sameAddressMinLeads],
+    )) as Array<{
+      subject: string;
+      affiliateId: string;
+      phones: number;
+      leads: number;
+      leadIds: string[];
+      streamId: string | null;
+      district: string | null;
+      address: string;
+      firstAt: Date;
+      lastAt: Date;
+    }>;
+    for (const g of groups)
+      await this.db.transaction((m) =>
+        this.upsertOpen(m, {
+          rule: FraudRule.SELF_ORDER,
+          subjectKey: g.subject,
+          affiliateId: g.affiliateId,
+          streamId: g.streamId,
+          summary: `Bir manzilga ${r.sameAddressWindowDays} kunda ${g.phones} xil raqamdan ${g.leads} ta ariza`,
+          evidence: {
+            match: 'SAME_ADDRESS',
+            districtSoato: g.district,
+            address: g.address,
+            phones: g.phones,
+            leads: g.leads,
+            leadIds: g.leadIds,
+            firstAt: new Date(g.firstAt).toISOString(),
+            lastAt: new Date(g.lastAt).toISOString(),
+            thresholds: {
+              windowDays: r.sameAddressWindowDays,
+              minLeads: r.sameAddressMinLeads,
+            },
+          },
+          proposedAction: FraudActionType.WARN,
+        }),
+      );
+    return groups.length;
+  }
+
+  /**
+   * BE-65 «Bir qurilmadan ko‘p lid» (TZ 7): bir sotuvchi sahifalariga bir qurilmadan (bir IP va bir xil brauzer
+   * satri) `same_device_window_hours` ichida kamida `same_device_min_leads` xil raqamdan ariza [taklif: 24 soatda 3].
+   * Faqat sahifa formasi (LANDING): API lidida IP — sotuvchi serveriniki. Bir IP dan qisqa vaqtda ko‘p ariza — BE-12
+   * (`SPAM_IP`, qabulda). Hodisa `SELF_ORDER` (`device:<sotuvchi>:<xesh>`), taklif — WARN; pulga avtomatik tegilmaydi.
+   */
+  async detectSameDevice(
+    now = new Date(),
+    rules?: FraudRules,
+  ): Promise<number> {
+    const r = rules ?? (await this.rules(now));
+    const since = new Date(now.getTime() - r.sameDeviceWindowHours * HOUR_MS);
+    const groups = (await this.db.query(
+      `WITH l AS (
+         SELECT l.id, l.affiliate_id, l.stream_id, l.phone_e164, l.created_at, host(l.ip) AS ip, l.user_agent,
+                'device:' || l.affiliate_id || ':' || md5(host(l.ip) || '|' || l.user_agent) AS subject
+           FROM lead.lead l
+          WHERE l.created_at >= $1 AND l.created_at < $2 AND l.affiliate_id IS NOT NULL AND l.is_deleted = false
+            AND l.source = $4 AND l.ip IS NOT NULL AND l.user_agent IS NOT NULL AND btrim(l.user_agent) <> ''
+       ), last AS (
+         SELECT subject_key, max(closed_at) AS at FROM lead.fraud_incident
+          WHERE rule = 'SELF_ORDER' AND status <> 'OPEN' AND subject_key LIKE 'device:%' GROUP BY subject_key
+       )
+       SELECT l.subject, l.affiliate_id::text AS "affiliateId", min(l.ip) AS ip, min(l.user_agent) AS "userAgent",
+              count(DISTINCT l.phone_e164)::int AS phones, count(*)::int AS leads,
+              (array_agg(l.id::text ORDER BY l.id DESC))[1:${EVIDENCE_LEADS}] AS "leadIds",
+              (array_agg(l.stream_id::text ORDER BY l.id DESC))[1] AS "streamId",
+              min(l.created_at) AS "firstAt", max(l.created_at) AS "lastAt"
+         FROM l LEFT JOIN last ON last.subject_key = l.subject
+        WHERE last.at IS NULL OR l.created_at > last.at
+        GROUP BY l.subject, l.affiliate_id
+       HAVING count(DISTINCT l.phone_e164) >= $3
+        ORDER BY l.subject`,
+      [since, now, r.sameDeviceMinLeads, LeadSource.LANDING],
+    )) as Array<{
+      subject: string;
+      affiliateId: string;
+      ip: string;
+      userAgent: string;
+      phones: number;
+      leads: number;
+      leadIds: string[];
+      streamId: string | null;
+      firstAt: Date;
+      lastAt: Date;
+    }>;
+    for (const g of groups)
+      await this.db.transaction((m) =>
+        this.upsertOpen(m, {
+          rule: FraudRule.SELF_ORDER,
+          subjectKey: g.subject,
+          affiliateId: g.affiliateId,
+          streamId: g.streamId,
+          summary: `Bir qurilmadan ${r.sameDeviceWindowHours} soatda ${g.phones} xil raqamdan ${g.leads} ta ariza`,
+          evidence: {
+            match: 'SAME_DEVICE',
+            ip: g.ip,
+            userAgent: g.userAgent.slice(0, 300),
+            phones: g.phones,
+            leads: g.leads,
+            leadIds: g.leadIds,
+            firstAt: new Date(g.firstAt).toISOString(),
+            lastAt: new Date(g.lastAt).toISOString(),
+            thresholds: {
+              windowHours: r.sameDeviceWindowHours,
+              minLeads: r.sameDeviceMinLeads,
+            },
+          },
+          proposedAction: FraudActionType.WARN,
+        }),
+      );
+    return groups.length;
+  }
+
+  /**
+   * BE-65 «Soxta tasdiq» (TZ 7: operator bonus uchun soxta tasdiqlaydi — rad foizi «o‘rtachadan ancha yuqori»; TC1):
+   * operator qo‘ng‘iroqda tasdiqlagan (SMS tasdig‘i emas) va natijasi ma’lum (yetkazildi yoki mijoz olmadi)
+   * buyurtmalari `fake_confirm_window_days` ichida. Hodisa: kamida `fake_confirm_min_orders` buyurtma, rad foizi qolgan
+   * operatorlar o‘rtachasining kamida `fake_confirm_ratio_percent` foizi va undan kamida `fake_confirm_min_gap_points`
+   * punkt yuqori [taklif: 30 kun, 20, 150%, +10]. Taqqoslash uchun qolganlarda ham kamida shuncha buyurtma bo‘lishi
+   * kerak. Operator davri oxirgi yopilgan hodisasidan keyin boshlanadi. Taklif qilinadigan chora — REVOKE_BONUS.
+   */
+  async detectFakeConfirm(
+    now = new Date(),
+    rules?: FraudRules,
+  ): Promise<number> {
+    const r = rules ?? (await this.rules(now));
+    const windowStart = new Date(
+      now.getTime() - r.fakeConfirmWindowDays * DAY_MS,
+    );
+    const rows = (await this.db.query(
+      `WITH done AS (
+         SELECT l.confirmed_by AS operator_id, l.confirmed_at, (l.refused_at IS NOT NULL) AS refused
+           FROM lead.lead l
+          WHERE l.confirmed_by IS NOT NULL AND l.confirmed_at >= $1 AND l.confirmed_at < $2
+            AND l.is_deleted = false AND COALESCE(l.confirmed_via, 'OPERATOR') = 'OPERATOR'
+            AND (l.delivered_at IS NOT NULL OR l.refused_at IS NOT NULL)
+       ), platform AS (
+         SELECT count(*)::int AS orders, count(*) FILTER (WHERE refused)::int AS refused FROM done
+       ), last AS (
+         SELECT operator_id, max(closed_at) AS at FROM lead.fraud_incident
+          WHERE rule = 'FAKE_CONFIRM' AND status <> 'OPEN' AND operator_id IS NOT NULL GROUP BY operator_id
+       )
+       SELECT d.operator_id::text AS "operatorId",
+              GREATEST($1::timestamptz, COALESCE(last.at, $1::timestamptz)) AS "from",
+              count(*) FILTER (WHERE last.at IS NULL OR d.confirmed_at > last.at)::int AS orders,
+              count(*) FILTER (WHERE d.refused AND (last.at IS NULL OR d.confirmed_at > last.at))::int AS refused,
+              count(*)::int AS "windowOrders", count(*) FILTER (WHERE d.refused)::int AS "windowRefused",
+              p.orders AS "platformOrders", p.refused AS "platformRefused"
+         FROM done d CROSS JOIN platform p
+         LEFT JOIN last ON last.operator_id = d.operator_id
+        GROUP BY d.operator_id, last.at, p.orders, p.refused
+        ORDER BY d.operator_id`,
+      [windowStart, now],
+    )) as Array<{
+      operatorId: string;
+      from: Date;
+      orders: number;
+      refused: number;
+      windowOrders: number;
+      windowRefused: number;
+      platformOrders: number;
+      platformRefused: number;
+    }>;
+    let found = 0;
+    for (const row of rows) {
+      const othersOrders = row.platformOrders - row.windowOrders;
+      const othersRefused = row.platformRefused - row.windowRefused;
+      if (
+        row.orders < r.fakeConfirmMinOrders ||
+        othersOrders < r.fakeConfirmMinOrders
+      )
+        continue;
+      const rate = (row.refused * 100) / row.orders;
+      const average = (othersRefused * 100) / othersOrders;
+      if (
+        rate * 100 < average * r.fakeConfirmRatioPercent ||
+        rate - average < r.fakeConfirmMinGapPoints
+      )
+        continue;
+      const rateText = Math.round(rate);
+      const averageText = Math.round(average);
+      await this.db.transaction((m) =>
+        this.upsertOpen(m, {
+          rule: FraudRule.FAKE_CONFIRM,
+          subjectKey: `operator:${row.operatorId}`,
+          operatorId: row.operatorId,
+          summary: `Operator #${row.operatorId}: tasdiqlagan ${row.orders} ta buyurtmaning ${rateText}% i rad etildi (o‘rtacha ${averageText}%)`,
+          evidence: {
+            from: new Date(row.from).toISOString(),
+            to: now.toISOString(),
+            orders: row.orders,
+            refused: row.refused,
+            delivered: row.orders - row.refused,
+            refuseRate: rateText,
+            averageRate: averageText,
+            othersOrders,
+            thresholds: {
+              windowDays: r.fakeConfirmWindowDays,
+              minOrders: r.fakeConfirmMinOrders,
+              ratioPercent: r.fakeConfirmRatioPercent,
+              minGapPoints: r.fakeConfirmMinGapPoints,
+            },
+          },
+          proposedAction: FraudActionType.REVOKE_BONUS,
+        }),
+      );
+      found++;
+    }
+    return found;
+  }
+
+  /**
+   * BE-65 (TC3; EQ-17 [taklif]): ushlangan haq `fee_hold_max_days` dan oshdi. Sukut (`fee_hold_auto_release = 0`) —
+   * haq qo‘yib yuborilmaydi, admin va superadminga bitta eslatma (`fraud.fee.overdue`, REMIND): dizayn «o‘zi
+   * qaytmaydi — admin qaror qiladi». `fee_hold_auto_release = 1` — haq avtomatik qo‘yib yuboriladi (choralar tarixida
+   * tizim RELEASE_FEE sabab va dalil bilan, moliyaga `fraud.fee.release`, sotuvchi tarixida ko‘rinadi) va adminga
+   * xabar (RELEASED). Har ushlash bir marta (`lead.fraud_hold_overdue`); hodisa ochiq qoladi — keyingi qaror adminda.
+   */
+  async checkOverdueHolds(
+    now = new Date(),
+    rules?: FraudRules,
+  ): Promise<number> {
+    const r = rules ?? (await this.rules(now));
+    const cutoff = new Date(now.getTime() - r.feeHoldMaxDays * DAY_MS);
+    return this.db.transaction(async (m) => {
+      const rows = (await m.query(
+        `SELECT h.id::text AS "holdId", h.target_id AS "leadId", h.affiliate_id::text AS "affiliateId",
+                h.incident_id::text AS "incidentId", h.created_at AS "heldAt"
+           FROM lead.fraud_action h
+          WHERE h.action = 'HOLD_FEE' AND h.target_type = 'LEAD' AND h.created_at <= $1
+            AND NOT EXISTS (SELECT 1 FROM lead.fraud_action x WHERE x.target_type = 'LEAD' AND x.target_id = h.target_id
+                             AND x.action IN ('HOLD_FEE','RELEASE_FEE') AND x.id > h.id)
+            AND NOT EXISTS (SELECT 1 FROM lead.fraud_action b WHERE b.action = 'BLOCK_AFFILIATE'
+                             AND b.affiliate_id = h.affiliate_id AND b.id > h.id)
+            AND NOT EXISTS (SELECT 1 FROM lead.fraud_hold_overdue o WHERE o.hold_action_id = h.id)
+          ORDER BY h.id
+          LIMIT ${OVERDUE_BATCH}`,
+        [cutoff],
+      )) as Array<{
+        holdId: string;
+        leadId: string;
+        affiliateId: string | null;
+        incidentId: string | null;
+        heldAt: Date;
+      }>;
+      const byMode: Record<
+        FraudFeeOverdueEvent['mode'],
+        FraudFeeOverdueHold[]
+      > = { REMIND: [], RELEASED: [] };
+      for (const row of rows) {
+        const heldAt = new Date(row.heldAt);
+        const days = Math.floor((now.getTime() - heldAt.getTime()) / DAY_MS);
+        // hodisasiz ushlash bo‘lmaydi (BE-35), bo‘lsa ham — faqat eslatma
+        const mode =
+          r.feeHoldAutoRelease && row.incidentId ? 'RELEASED' : 'REMIND';
+        const [marked] = (await m.query(
+          `INSERT INTO lead.fraud_hold_overdue
+             (hold_action_id, lead_id, affiliate_id, incident_id, held_at, max_days, mode)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (hold_action_id) DO NOTHING
+           RETURNING hold_action_id`,
+          [
+            row.holdId,
+            row.leadId,
+            row.affiliateId,
+            row.incidentId,
+            heldAt,
+            r.feeHoldMaxDays,
+            mode,
+          ],
+        )) as unknown[];
+        if (!marked) continue;
+        if (mode === 'RELEASED')
+          await this.releaseFee(
+            m,
+            row.incidentId!,
+            row.leadId,
+            null,
+            `Haq ${days} kun ushlab turildi (ko‘pi bilan ${r.feeHoldMaxDays} kun) — avtomatik qo‘yib yuborildi`,
+            {
+              auto: true,
+              holdActionId: row.holdId,
+              heldAt: heldAt.toISOString(),
+              days,
+              maxDays: r.feeHoldMaxDays,
+            },
+            now,
+          );
+        byMode[mode].push({
+          leadId: row.leadId,
+          affiliateId: row.affiliateId ?? '',
+          incidentId: row.incidentId,
+          heldAt: heldAt.toISOString(),
+          days,
+        });
+      }
+      for (const mode of ['REMIND', 'RELEASED'] as const) {
+        const holds = byMode[mode];
+        if (!holds.length) continue;
+        await this.outbox(
+          m,
+          LEAD_EVENTS.FRAUD_FEE_OVERDUE,
+          holds[0].incidentId ?? holds[0].leadId,
+          {
+            eventId: randomUUID(),
+            mode,
+            maxDays: r.feeHoldMaxDays,
+            holds,
+            at: now.toISOString(),
+          } satisfies FraudFeeOverdueEvent,
+        );
+      }
+      return byMode.REMIND.length + byMode.RELEASED.length;
+    });
   }
 
   // ------------------------------------------------------------ admin
@@ -843,12 +1266,15 @@ export class FraudService {
     );
   }
 
+  /** `actorId = null` — tizim (BE-65: muddati o‘tgan haqni avtomatik qo‘yib yuborish), dalil bilan. */
   private async releaseFee(
     m: EntityManager,
     incidentId: string,
     leadId: string,
-    actorId: string,
+    actorId: string | null,
     reason: string,
+    evidence: Record<string, unknown> = {},
+    now = new Date(),
   ): Promise<boolean> {
     await m.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
       LOCK_SPACE_FRAUD,
@@ -871,7 +1297,7 @@ export class FraudService {
       affiliateId: affiliateId || null,
       actorId,
       reason,
-      evidence: {},
+      evidence,
     });
     await this.outbox(m, LEAD_EVENTS.FRAUD_FEE_RELEASE, incidentId, {
       eventId: randomUUID(),
@@ -879,7 +1305,7 @@ export class FraudService {
       affiliateId,
       leadIds: [leadId],
       reason,
-      at: new Date().toISOString(),
+      at: now.toISOString(),
     } satisfies FraudFeeEvent);
     await this.leadNote(
       m,
