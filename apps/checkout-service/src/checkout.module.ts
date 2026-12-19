@@ -53,6 +53,8 @@ import { WholesalerHandoverController } from './wholesaler-handover.controller';
 import { WholesalerHandoverService } from './wholesaler-handover.service';
 import { FulfillmentService } from './fulfillment.service';
 import { ElchiParcelEventsService } from './elchi-parcel-events.service';
+import { ProblemOrdersController } from './problem-orders.controller';
+import { ProblemOrdersService } from './problem-orders.service';
 
 import {
   ElchiCheckController,
@@ -153,6 +155,8 @@ import {
     // BE-61 (OPT-3): optovik kabineti — buyurtmalar va qaytganlar ro‘yxati
     WholesalerOrdersController,
     WholesalerHandoverController,
+    // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi ro‘yxati, «Hal qilindi», qayta so‘rov hodisasi
+    ProblemOrdersController,
   ],
   providers: [
     WarehouseReturnsService,
@@ -184,6 +188,7 @@ import {
     WholesalerSalesService,
     WholesalerOrdersService,
     WholesalerHandoverService,
+    ProblemOrdersService,
   ],
 })
 export class CheckoutModule {}
