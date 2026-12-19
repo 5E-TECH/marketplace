@@ -41,6 +41,8 @@ import {
   contactDeadline,
   deviceWindowStart,
   duplicateDecision,
+  DuplicateDecision,
+  FinishedOrderLink,
   ipWindowStart,
   isHoneypotFilled,
   leadDeviceId,
@@ -146,8 +148,9 @@ export class SiteOrderService {
       }
     const now = new Date();
 
-    // 2-qoida aloqa oynasi — ariza paytida kuchga kirgan sozlama (BE-48)
-    const contactDays = await this.intake.contactWindowDays(now);
+    // 2-qoida aloqa oynasi va 9-qoida yakunlangan buyurtma tarmog‘i (BE-50) — ariza paytida kuchga kirgan sozlama (BE-48)
+    const rules = await this.intake.leadRules(now);
+    const contactDays = rules.contactWindowDays;
     return this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
       const history = manager.getRepository(LeadHistory);
@@ -185,11 +188,22 @@ export class SiteOrderService {
               previous.status === LeadStatus.REJECTED
                 ? await this.intake.rejectedAt(manager, previous)
                 : null,
+            orderId: previous.orderId,
+            orderStatus: previous.orderStatus,
           },
           now,
+          { finishedOrderNewLead: rules.finishedOrderNewLead },
         );
       };
+      // BE-50: buyurtmasi yakunlangan avvalgi lid(lar) — yangi lid tarixida havola (savatda har tovar bo‘yicha)
+      const afterOrders: FinishedOrderLink[] = [];
+      const linkAfterOrder = (found: DuplicateDecision) => {
+        const link = found.kind === 'NEW' ? found.afterOrder : undefined;
+        if (link && !afterOrders.some((l) => l.leadId === link.leadId))
+          afterOrders.push(link);
+      };
       const firstDecision = await decisionOf(first.productId);
+      linkAfterOrder(firstDecision);
       // Ko‘p tovarli savatda biror tovar bo‘yicha faol yoki yaqindagi lid bor — birlashtirilmaydi (yangi tovarlar
       // yo‘qolmasin): yangi lid, faqat qo‘ng‘iroq, operator dublikatni o‘zi belgilaydi (LID-4) [taklif]
       const related: string[] = [];
@@ -201,6 +215,7 @@ export class SiteOrderService {
           const found =
             line === first ? firstDecision : await decisionOf(line.productId);
           if (found.kind !== 'NEW') relate(found.rootId);
+          else linkAfterOrder(found);
         }
       // boshqa ko‘p tovarli sayt lidida shu tovar qatori bor (lid mahsuloti emas) — o‘sha lid faol bo‘lsa
       for (const line of priced) {
@@ -334,6 +349,8 @@ export class SiteOrderService {
               .join('. '),
           }),
         );
+        // BE-50: avvalgi lid buyurtmasi yakunlangan — ikkala lid tarixida havola
+        await this.intake.linkAfterOrder(manager, resultLead, afterOrders);
         target = resultLead;
       } else {
         const root = await leads.findOneOrFail({

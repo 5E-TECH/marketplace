@@ -39,6 +39,7 @@ import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import { effectiveSalePrice } from './offer-math';
 import { PostbackService } from './postback.service';
 import { CapiService } from './capi.service';
+import { LeadRules } from './lead-rule-settings';
 import {
   leadRuleTimeline,
   LeadRuleSettingsService,
@@ -48,16 +49,19 @@ import {
   ResolvedLeadAddress,
 } from './lead-address.service';
 import {
+  afterOrderNote,
   contactDeadline,
   deviceWindowStart,
   duplicateDecision,
   duplicateWindowStart,
+  FinishedOrderLink,
   ipWindowStart,
   isHoneypotFilled,
   leadDeviceId,
   phoneOperatorAllowed,
   rateReview,
   rateReviewNote,
+  repeatLeadNote,
 } from './lead-rules';
 import { recordOrderReasked } from './order-reasked';
 
@@ -122,9 +126,12 @@ export class LeadIntakeService {
     return fraudRulesAt(this.fraudSettings, now);
   }
 
-  /** 2-qoida: shu paytda kuchga kirgan aloqa oynasi, kun (BE-48). */
-  async contactWindowDays(now: Date): Promise<number> {
-    return (await leadRuleTimeline(this.rules)).at(now).contactWindowDays;
+  /**
+   * Shu paytda kuchga kirgan lid qoidalari (BE-48): aloqa oynasi (2-qoida) va 9-qoidaning yakunlangan buyurtma tarmog‘i
+   * (BE-50). Tranzaksiyadan oldin olinadi (qulf ostida pool ulanishi band bo‘lmasin). Sayt buyurtmasi ham ishlatadi.
+   */
+  async leadRules(now: Date): Promise<LeadRules> {
+    return (await leadRuleTimeline(this.rules)).at(now);
   }
 
   async create(input: {
@@ -155,7 +162,7 @@ export class LeadIntakeService {
     // Geo tekshiruv tranzaksiyadan oldin (RPC paytida qulf ushlanmaydi).
     const address = await this.address.resolve(dto);
     const now = new Date();
-    const contactDays = await this.contactWindowDays(now);
+    const rules = await this.leadRules(now);
     return this.db.transaction((manager) =>
       this.write(manager, {
         dto: { ...dto, consentVersion: dto.consentVersion },
@@ -166,7 +173,8 @@ export class LeadIntakeService {
         stream,
         address,
         now,
-        contactDays,
+        contactDays: rules.contactWindowDays,
+        finishedOrderNewLead: rules.finishedOrderNewLead,
         // Mijoz sahifada ko‘rgan narx: katalogning joriy chegarasida (BE-11 effectiveSalePrice)
         salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
         ...input,
@@ -234,7 +242,7 @@ export class LeadIntakeService {
         : null;
 
     const now = new Date();
-    const contactDays = await this.contactWindowDays(now);
+    const rules = await this.leadRules(now);
     try {
       return await this.db.transaction((manager) =>
         this.write(manager, {
@@ -258,7 +266,8 @@ export class LeadIntakeService {
           stream,
           address,
           now,
-          contactDays,
+          contactDays: rules.contactWindowDays,
+          finishedOrderNewLead: rules.finishedOrderNewLead,
           salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
           ip: input.ip,
           userAgent: input.userAgent,
@@ -301,6 +310,8 @@ export class LeadIntakeService {
       now: Date;
       /** 2-qoida aloqa oynasi, kun — ariza paytidagi sozlama (BE-48). */
       contactDays: number;
+      /** 9-qoida: yakunlangan buyurtmadan keyingi ariza yangi lid (BE-50) — ariza paytidagi sozlama. */
+      finishedOrderNewLead: boolean;
       ip: string | null;
       userAgent: string | null;
     },
@@ -349,8 +360,11 @@ export class LeadIntakeService {
           previous.status === LeadStatus.REJECTED
             ? await this.rejectedAt(manager, previous)
             : null,
+        orderId: previous.orderId,
+        orderStatus: previous.orderStatus,
       },
       now,
+      { finishedOrderNewLead: ctx.finishedOrderNewLead },
     );
 
     const fraudRules = await this.fraudRules(now);
@@ -438,6 +452,9 @@ export class LeadIntakeService {
         }),
       );
       target = resultLead;
+      // BE-50: avvalgi lid buyurtmasi yakunlangan — ikkala lid tarixida havola
+      if (decision.afterOrder)
+        await this.linkAfterOrder(manager, resultLead, [decision.afterOrder]);
       // SOT-5: «lid» hodisasi; tekshiruvga tushgan ariza ko‘rib chiqilmaguncha yuborilmaydi [taklif]
       if (!heldForReview) {
         await this.postback?.enqueue(
@@ -527,6 +544,44 @@ export class LeadIntakeService {
     // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
     await recordOrderReasked(manager, dto.phone, resultLead, now);
     return { leadId: resultLead.id, duplicate: decision.kind !== 'NEW' };
+  }
+
+  /**
+   * BE-50 (9-qoida, EQ-04 [taklif]): yakunlangan buyurtmali avvalgi lid(lar) va yangi lid orasidagi havola — ikkala lid
+   * tarixida (operator kartasi «Tarix» izohi; `field`/`new_value` — qidiruv va hisobot uchun). Avvalgi lid holati
+   * o‘zgarmaydi. Sayt buyurtmasi ham ishlatadi (savatdagi bir necha tovar — bir necha avvalgi lid).
+   */
+  async linkAfterOrder(
+    manager: EntityManager,
+    lead: Lead,
+    links: readonly FinishedOrderLink[],
+  ): Promise<void> {
+    if (!links.length) return;
+    const history = manager.getRepository(LeadHistory);
+    await history.save(
+      links.flatMap((link) => [
+        history.create({
+          leadId: lead.id,
+          fromStatus: lead.status,
+          toStatus: lead.status,
+          field: 'previous_lead',
+          newValue: {
+            leadId: link.leadId,
+            orderId: link.orderId,
+            orderStatus: link.orderStatus,
+          },
+          note: afterOrderNote(link),
+        }),
+        history.create({
+          leadId: link.leadId,
+          fromStatus: LeadStatus.CONFIRMED,
+          toStatus: LeadStatus.CONFIRMED,
+          field: 'repeat_lead',
+          newValue: { leadId: lead.id, streamId: lead.streamId },
+          note: repeatLeadNote(link, lead.id),
+        }),
+      ]),
+    );
   }
 
   /** Qora ro‘yxat (7-bo‘lim: 2 marta rad). Ishga tushishdagi chora EQ-04 javobida; hozircha belgi lid tarixida. */

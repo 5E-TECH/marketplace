@@ -25256,7 +25256,8 @@
                 "callback_grace_minutes",
                 "booking_minutes",
                 "max_new_bookings",
-                "reminder_minutes"
+                "reminder_minutes",
+                "finished_order_new_lead"
               ],
               "type": "string"
             }
@@ -25342,7 +25343,8 @@
                 "callback_grace_minutes",
                 "booking_minutes",
                 "max_new_bookings",
-                "reminder_minutes"
+                "reminder_minutes",
+                "finished_order_new_lead"
               ],
               "type": "string"
             }
@@ -52556,7 +52558,8 @@
               "callback_grace_minutes",
               "booking_minutes",
               "max_new_bookings",
-              "reminder_minutes"
+              "reminder_minutes",
+              "finished_order_new_lead"
             ],
             "example": "booking_minutes"
           },
@@ -52572,7 +52575,8 @@
               "HOURS",
               "DAYS",
               "COUNT",
-              "MINUTE_OF_DAY"
+              "MINUTE_OF_DAY",
+              "FLAG"
             ],
             "example": "MINUTES"
           },
@@ -52674,7 +52678,8 @@
               "callback_grace_minutes",
               "booking_minutes",
               "max_new_bookings",
-              "reminder_minutes"
+              "reminder_minutes",
+              "finished_order_new_lead"
             ],
             "example": "booking_minutes"
           },
@@ -52769,7 +52774,8 @@
               "callback_grace_minutes",
               "booking_minutes",
               "max_new_bookings",
-              "reminder_minutes"
+              "reminder_minutes",
+              "finished_order_new_lead"
             ],
             "example": "booking_minutes"
           },
