@@ -81,6 +81,7 @@ import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-
 import { CreateLeadTables1794787200000 } from './migrations/1794787200000-create-lead-tables';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
+import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -148,6 +149,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         OfferScriptRu1800000010090, // BE-90: offer_content.call_script_ru
         PostbackTestDetail1800000010310, // BE-25 / FE-28
         OperatorSaleBonus1800000010651, // BE-51: operator statistikasi sotuv bonusini o‘qiydi
+        LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
       ],
       synchronize: false,
       logging: false,

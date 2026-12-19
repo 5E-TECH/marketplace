@@ -35,6 +35,7 @@ import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-s
 import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
+import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -184,6 +185,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         BlacklistRelease1800000006400, // BE-64
         PostbackTestDetail1800000010310, // BE-25 / FE-28
         OperatorSaleBonus1800000010651, // BE-51: operator statistikasi sotuv bonusini o‘qiydi
+        LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
       ],
       synchronize: false,
       logging: false,
@@ -863,6 +865,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
 
   describe('migratsiya', () => {
     it('mavjud tasdiqlangan lidlarga tasdiq vaqti va operatori oxirgi CONFIRMED urinishidan yoziladi; down/up', async () => {
+      await db.undoLastMigration(); // BE-53 (qurilma ID si)
       await db.undoLastMigration(); // BE-51 (sotuv bonusi)
       await db.undoLastMigration(); // BE-25 / FE-28 (postback tarixi, sinov)
       await db.undoLastMigration(); // BE-64 (qora ro‘yxatdan chiqarish)

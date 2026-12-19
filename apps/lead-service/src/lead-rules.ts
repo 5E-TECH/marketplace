@@ -1,4 +1,8 @@
-import { LeadStatus } from '@app/common';
+import {
+  LEAD_DEVICE_ID_PATTERN,
+  LeadReviewReason,
+  LeadStatus,
+} from '@app/common';
 
 /**
  * Lid qabul qilish qoidalari (BE-12). Har raqamning manbasi yonida. TZ 5-bo‘lim: «Raqamlar admin panelda
@@ -15,6 +19,9 @@ export const LEAD_RULES = {
   /** BE-12 kartasi: bir IP dan 10 daqiqada 5 tadan ortiq → tekshiruvga. */
   ipWindowMinutes: 10,
   ipMaxLeads: 5,
+  /** BE-53 (LID-5): bir qurilmadan ham — EQ-17 javobigacha IP qoidasi bilan bir xil [taklif]. */
+  deviceWindowMinutes: 10,
+  deviceMaxLeads: 5,
   /** 7-bo‘lim «Ketma-ket rad etuvchi mijoz»: bir raqam 2 marta rad etgan → qora ro‘yxat. */
   blacklistRejections: 2,
 } as const;
@@ -70,6 +77,64 @@ export const ipWindowStart = (
   now: Date,
   minutes: number = LEAD_RULES.ipWindowMinutes,
 ) => new Date(now.getTime() - minutes * 60 * 1000);
+
+/** BE-53 bir qurilma oralig‘i boshi. `minutes` — kuchga kirgan sozlama (`spam_device_window_minutes`). */
+export const deviceWindowStart = (
+  now: Date,
+  minutes: number = LEAD_RULES.deviceWindowMinutes,
+) => new Date(now.getTime() - minutes * 60 * 1000);
+
+/**
+ * BE-53: ariza qurilmasi — formatga mos `deviceId` (bo‘shliqsiz), aks holda null. Gateway noto‘g‘ri qiymatni 400 bilan
+ * qaytaradi; bu yerda RPC ga boshqa yo‘l bilan kelgan qiymat bazaga yozilmasligi va qoidani buzmasligi uchun.
+ */
+export function leadDeviceId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const id = value.trim();
+  return LEAD_DEVICE_ID_PATTERN.test(id) ? id : null;
+}
+
+/**
+ * Tekshiruv sababi (BE-12, BE-53). `ipLeads`/`deviceLeads` — oraliqdagi oldingi arizalar soni; chegaradan oshgani
+ * (`>= max`, ya’ni shu ariza `max + 1`-chi) tekshiruvga. Ikkalasi oshsa — IP_RATE: eski qoida ustun, lid avvalgidek
+ * ko‘rinadi; qurilma ham oshgani lid tarixida va firibgarlik markazida alohida yoziladi [taklif].
+ */
+export function rateReview(input: {
+  ipLeads: number;
+  ipMaxLeads: number;
+  /** null — qurilma ID si yo‘q: qurilma qoidasi qo‘llanmaydi (TC2). */
+  deviceLeads: number | null;
+  deviceMaxLeads: number;
+}): {
+  ip: boolean;
+  device: boolean;
+  reason: LeadReviewReason | null;
+} {
+  const ip = input.ipLeads >= input.ipMaxLeads;
+  const device =
+    input.deviceLeads !== null && input.deviceLeads >= input.deviceMaxLeads;
+  return {
+    ip,
+    device,
+    reason: ip
+      ? LeadReviewReason.IP_RATE
+      : device
+        ? LeadReviewReason.DEVICE_RATE
+        : null,
+  };
+}
+
+/** Lid tarixidagi izoh qismi: qaysi qoida(lar) oshgani. */
+export function rateReviewNote(review: {
+  ip: boolean;
+  device: boolean;
+}): string | null {
+  const parts = [
+    review.ip ? 'bir IP dan ko‘p ariza' : null,
+    review.device ? 'bir qurilmadan ko‘p ariza' : null,
+  ].filter(Boolean);
+  return parts.length ? `tekshiruvga: ${parts.join(' va ')}` : null;
+}
 
 /** Yashirin maydon to‘ldirilganmi: bo‘sh satr yoki yo‘q — odam; boshqa har qanday qiymat — bot (BE-12 TC4). */
 export const isHoneypotFilled = (value: unknown) =>

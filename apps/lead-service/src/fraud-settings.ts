@@ -40,6 +40,9 @@ export interface FraudRules {
   /** BE-12: bir IP dan 10 daqiqada 5 tadan ortiq → tekshiruvga. */
   spamIpMaxLeads: number;
   spamIpWindowMinutes: number;
+  /** BE-53 (LID-5) [taklif, EQ-17]: bir qurilmadan (`deviceId`) 10 daqiqada 5 tadan ortiq → tekshiruvga (IP bilan bir xil). */
+  spamDeviceMaxLeads: number;
+  spamDeviceWindowMinutes: number;
   /** TZ 7 «Ketma-ket rad etuvchi mijoz»: bir raqam 2 marta rad etgan → qora ro‘yxat. */
   blacklistRejections: number;
   /** [taklif] Soxta tasdiq: 30 kunda kamida 20 natijali buyurtma, rad foizi o‘rtachaning ≥ 150% va ≥ +10 punkt. */
@@ -62,8 +65,8 @@ export interface FraudSettingDef {
 }
 
 /**
- * Kalitlar va chegaralar. Birinchi 9 tasining chegarasi — FE-21 taklifi jadvalidan (`fe-21-sozlamalar.md` §2); qolgani
- * BE-65 [taklif]. Tartib — FE-21 ekranidagi guruhlar tartibi.
+ * Kalitlar va chegaralar. FE-21 taklifidagi 9 tasining chegarasi — `fe-21-sozlamalar.md` §2 jadvalidan; qolgani
+ * BE-65 va BE-53 [taklif]. Tartib — FE-21 ekranidagi guruhlar tartibi.
  */
 export const FRAUD_SETTINGS: readonly FraudSettingDef[] = Object.freeze([
   {
@@ -191,6 +194,25 @@ export const FRAUD_SETTINGS: readonly FraudSettingDef[] = Object.freeze([
     max: 1440,
     defaultValue: LEAD_RULES.ipWindowMinutes,
     field: 'spamIpWindowMinutes',
+  },
+  // BE-53: qurilma chegarasi IP chegarasi yonida (FE-21: «Bir qurilma yoki IP dan ko‘p lid» — bitta blok)
+  {
+    key: K.SPAM_DEVICE_MAX_LEADS,
+    group: G.SPAM_IP,
+    unit: U.COUNT,
+    min: 1,
+    max: 1000,
+    defaultValue: LEAD_RULES.deviceMaxLeads,
+    field: 'spamDeviceMaxLeads',
+  },
+  {
+    key: K.SPAM_DEVICE_WINDOW_MINUTES,
+    group: G.SPAM_IP,
+    unit: U.MINUTES,
+    min: 1,
+    max: 1440,
+    defaultValue: LEAD_RULES.deviceWindowMinutes,
+    field: 'spamDeviceWindowMinutes',
   },
   {
     key: K.BLACKLIST_REJECTIONS,

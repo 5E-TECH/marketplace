@@ -14,7 +14,6 @@ import {
   LEAD_EVENTS,
   LeadConfirmedVia,
   LeadErrorCode,
-  LeadReviewReason,
   LeadSource,
   LeadStatus,
   OutboxEvent,
@@ -34,15 +33,20 @@ import { recordOrderReasked } from './order-reasked';
 import {
   HONEYPOT_LEAD_ID,
   LeadIntakeService,
+  LOCK_SPACE_DEVICE,
   LOCK_SPACE_IP,
   LOCK_SPACE_LEAD,
 } from './lead-intake.service';
 import {
   contactDeadline,
+  deviceWindowStart,
   duplicateDecision,
   ipWindowStart,
   isHoneypotFilled,
+  leadDeviceId,
   phoneOperatorAllowed,
+  rateReview,
+  rateReviewNote,
 } from './lead-rules';
 
 /**
@@ -147,11 +151,17 @@ export class SiteOrderService {
     return this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
       const history = manager.getRepository(LeadHistory);
-      // Qulflar tartibi sotuvchi sahifasidagidek: IP, keyin raqam + mahsulot
+      // Qulflar tartibi sotuvchi sahifasidagidek: IP, qurilma (BE-53), keyin raqam + mahsulot
       if (input.ip)
         await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
           LOCK_SPACE_IP,
           input.ip,
+        ]);
+      const deviceId = leadDeviceId(dto.deviceId);
+      if (deviceId)
+        await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
+          LOCK_SPACE_DEVICE,
+          deviceId,
         ]);
       const [first] = priced;
       // Raqam + har mahsulot (sotuvchi sahifasi bilan bir xil kalit; tartiblangan — o‘zaro kutish yo‘q)
@@ -223,7 +233,7 @@ export class SiteOrderService {
           LIMIT 1`,
         [dto.phone],
       )) as unknown[];
-      // BE-65: bir IP chegarasi va qora ro‘yxat rad soni — firibgarlik sozlamasidan
+      // BE-65: bir IP (BE-53: va bir qurilma) chegarasi va qora ro‘yxat rad soni — firibgarlik sozlamasidan
       const fraudRules = await this.intake.fraudRules(now);
       const ipLeads = input.ip
         ? await leads.count({
@@ -235,7 +245,24 @@ export class SiteOrderService {
             },
           })
         : 0;
-      const heldForReview = ipLeads >= fraudRules.spamIpMaxLeads;
+      // BE-53: bir qurilmadan — sotuvchi sahifasi arizalari bilan birga sanaladi
+      const deviceLeads = deviceId
+        ? await leads.count({
+            where: {
+              deviceId,
+              createdAt: MoreThanOrEqual(
+                deviceWindowStart(now, fraudRules.spamDeviceWindowMinutes),
+              ),
+            },
+          })
+        : null;
+      const review = rateReview({
+        ipLeads,
+        ipMaxLeads: fraudRules.spamIpMaxLeads,
+        deviceLeads,
+        deviceMaxLeads: fraudRules.spamDeviceMaxLeads,
+      });
+      const heldForReview = review.reason !== null;
       const blacklisted =
         (await this.intake.rejectionsOf(manager, dto.phone)) >=
         fraudRules.blacklistRejections;
@@ -272,9 +299,10 @@ export class SiteOrderService {
         salePrice: String(first.salePrice),
         ip: input.ip,
         userAgent: input.userAgent,
+        deviceId,
         consentVersion: dto.consentVersion,
         consentAt: now,
-        reviewReason: heldForReview ? LeadReviewReason.IP_RATE : null,
+        reviewReason: review.reason,
         confirmMode: sms ? SiteConfirmMode.SMS : SiteConfirmMode.CALL,
         smsTokenHash: token ? tokenHash(token) : null,
         smsExpiresAt,
@@ -297,7 +325,7 @@ export class SiteOrderService {
             toStatus: LeadStatus.NEW,
             note: [
               summary,
-              heldForReview ? 'tekshiruvga: bir IP dan ko‘p ariza' : null,
+              rateReviewNote(review),
               related.length
                 ? `shu raqamda boshqa lid bor: ${related.map((id) => `#${id}`).join(', ')} — dublikatni operator belgilaydi`
                 : null,
@@ -334,7 +362,7 @@ export class SiteOrderService {
           const from = root.status;
           const wasSpam = root.reviewReason !== null;
           root.status = LeadStatus.NEW;
-          root.reviewReason = heldForReview ? LeadReviewReason.IP_RATE : null;
+          root.reviewReason = review.reason;
           root.attempts = 0;
           root.nextAttemptAt = now;
           root.expiresAt = contactDeadline(now, contactDays);

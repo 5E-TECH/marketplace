@@ -621,10 +621,13 @@ describeWithPostgres(
       await setSale(5_000);
       const lead = await confirmedLead('61');
       await status(lead, LeadOrderStatus.DELIVERED, new Date());
-      expect(db.migrations[db.migrations.length - 1].name).toBe(
-        'OperatorSaleBonus1800000010651',
+      // BE-51 dan keyin ham lead migratsiyalari bor (BE-53 va keyingilari) — BE-51 nikigacha hammasi orqaga
+      const idx = db.migrations.findIndex(
+        (m) => m.name === 'OperatorSaleBonus1800000010651',
       );
-      await db.undoLastMigration();
+      expect(idx).toBeGreaterThanOrEqual(0);
+      for (let i = idx; i < db.migrations.length; i++)
+        await db.undoLastMigration();
       const column = (table: string, name: string) =>
         db.query(
           `SELECT is_nullable FROM information_schema.columns
