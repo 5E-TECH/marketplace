@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   AFFILIATE_MEASURES_LIMITS,
@@ -6,6 +6,8 @@ import {
   AffiliateHeldFeesDto,
   AffiliateMeasuresOverviewDto,
   AffiliateMeasuresPageDto,
+  AffiliateQualityDto,
+  AffiliateQualityRulesDto,
   AffiliateStreamQualityDto,
   AffiliateStreamStatus,
   AffiliateVisibleMeasure,
@@ -20,7 +22,8 @@ import {
   pageOf,
   payloadObject,
 } from './admin-stream.payload';
-import { FRAUD_RULES } from './fraud.service';
+import { FraudRules } from './fraud-settings';
+import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** `target_id` (matn) → bigint: raqam bo‘lmasa NULL (telefon va IP nishonlari) — so‘rov yiqilmaydi. */
@@ -37,6 +40,7 @@ const percent = (part: number, whole: number): number | null =>
  * - Ushlangan haq — `FraudService.activeHolds` ta’rifi: lid bo‘yicha oxirgi HOLD_FEE, keyin shu lidda HOLD_FEE yoki
  *   RELEASE_FEE ham, sotuvchida BLOCK_AFFILIATE ham yo‘q; summa — lidning kutilgan haqi.
  * - Sifat — `FraudService.detectQuality` bilan bir xil ta’rif va davr: sotuvchi chegaraga qanchalik yaqinligini ko‘radi.
+ *   BE-65: davr va chegaralar — amaldagi superadmin sozlamasi (`FraudSettingsService`).
  * - Joriy jazo — admin «Sotuvchilar» ro‘yxatidagi bilan bir xil (`AdminSellerService.sanctions`).
  */
 @Injectable()
@@ -44,6 +48,8 @@ export class AffiliateMeasuresService {
   constructor(
     private readonly db: DataSource,
     private readonly sellers: AdminSellerService,
+    // BE-65: sifat chegaralari va davri — superadmin sozlamasidan
+    @Optional() private readonly fraudSettings?: FraudSettingsService,
   ) {}
 
   async history(input: unknown): Promise<AffiliateMeasuresPageDto> {
@@ -103,25 +109,104 @@ export class AffiliateMeasuresService {
   ): Promise<AffiliateMeasuresOverviewDto> {
     const p = payloadObject(input, 'payload');
     const affiliateId = bigintId(p.affiliateId, 'affiliateId');
-    const [sanctions, heldFees, streams] = await Promise.all([
-      this.sellers.sanctions({ affiliateIds: [affiliateId] }, now),
+    const rules = await fraudRulesAt(this.fraudSettings, now);
+    const [sanction, heldFees, streams] = await Promise.all([
+      this.sanction(affiliateId, now),
       this.heldFees(affiliateId),
-      this.streams(affiliateId, now),
+      this.streams(affiliateId, now, rules),
     ]);
-    const sanction = sanctions.find((s) => s.affiliateId === affiliateId);
+    return { sanction, heldFees, streams, rules: rulesView(rules) };
+  }
+
+  /**
+   * BE-65 `GET /affiliate/quality` [taklif]: sotuvchining hamma sahifalari bo‘yicha sifat — `detectQuality` ta’rifi
+   * (natijasi bor lid, tekshiruvdagilar kirmaydi; yaroqli = lid − yaroqsiz − dublikat; tasdiq — yaroqlidan) va amaldagi
+   * davr va chegaralar; ogohlantirishlar soni va oxirgi choralar (`history` bilan bir xil — dalil, admin, mijoz
+   * ma’lumotisiz). Faqat o‘z ma’lumoti: har so‘rov `affiliate_id = $1` (TC4).
+   */
+  async quality(
+    input: unknown,
+    now = new Date(),
+  ): Promise<AffiliateQualityDto> {
+    const p = payloadObject(input, 'payload');
+    const affiliateId = bigintId(p.affiliateId, 'affiliateId');
+    const rules = await fraudRulesAt(this.fraudSettings, now);
+    const from = new Date(now.getTime() - rules.qualityWindowDays * DAY_MS);
+    const [[totals], [warnings], sanction, held, measures] = await Promise.all([
+      this.db.query(
+        `SELECT count(*)::int AS leads,
+                count(*) FILTER (WHERE l.status = 'INVALID')::int AS invalid,
+                count(*) FILTER (WHERE l.status = 'MERGED')::int AS duplicate,
+                count(*) FILTER (WHERE l.status = 'CONFIRMED')::int AS confirmed
+           FROM lead.lead l
+          WHERE l.affiliate_id = $1 AND l.stream_id IS NOT NULL AND l.is_deleted = false
+            AND l.review_reason IS NULL AND l.created_at >= $2 AND l.created_at < $3
+            AND (l.attempts > 0 OR l.status IN ('MERGED','INVALID','CONFIRMED','REJECTED','NO_CONTACT'))`,
+        [affiliateId, from, now],
+      ) as Promise<
+        Array<{
+          leads: number;
+          invalid: number;
+          duplicate: number;
+          confirmed: number;
+        }>
+      >,
+      this.db.query(
+        `SELECT count(*)::int AS total, count(*) FILTER (WHERE created_at >= $3)::int AS "inPeriod",
+                max(created_at) AS "lastAt"
+           FROM lead.fraud_action WHERE affiliate_id = $1 AND action = $2`,
+        [affiliateId, FraudActionType.WARN, from],
+      ) as Promise<
+        Array<{ total: number; inPeriod: number; lastAt: Date | null }>
+      >,
+      this.sanction(affiliateId, now),
+      this.heldFees(affiliateId),
+      this.history({
+        affiliateId,
+        query: { page: 1, limit: AFFILIATE_MEASURES_LIMITS.qualityMeasures },
+      }),
+    ]);
+    const valid = totals.leads - totals.invalid - totals.duplicate;
     return {
-      sanction: sanction
-        ? { kind: sanction.kind, since: sanction.since }
-        : null,
-      heldFees,
-      streams,
-      rules: {
-        windowDays: FRAUD_RULES.qualityWindowDays,
-        minLeads: FRAUD_RULES.qualityMinLeads,
-        validPercent: FRAUD_RULES.qualityMinValidPercent,
-        confirmPercent: FRAUD_RULES.qualityMinConfirmPercent,
+      from,
+      to: now,
+      rules: rulesView(rules),
+      leads: totals.leads,
+      validLeads: valid,
+      confirmed: totals.confirmed,
+      validRate: percent(valid, totals.leads),
+      confirmRate: percent(totals.confirmed, valid),
+      quality: sellerQuality(
+        {
+          leads: totals.leads,
+          validLeads: valid,
+          confirmed: totals.confirmed,
+        } as PlatformLeadMetricsRowDto,
+        rules,
+      ),
+      warnings: {
+        total: warnings.total,
+        inPeriod: warnings.inPeriod,
+        lastAt: warnings.lastAt,
       },
+      sanction,
+      heldFees: { count: held.count, amount: held.amount },
+      measures: measures.items,
+      measuresTotal: measures.total,
     };
+  }
+
+  /** Joriy jazo — admin «Sotuvchilar» ro‘yxatidagi bilan bir xil. */
+  private async sanction(
+    affiliateId: string,
+    now: Date,
+  ): Promise<AffiliateMeasuresOverviewDto['sanction']> {
+    const sanctions = await this.sellers.sanctions(
+      { affiliateIds: [affiliateId] },
+      now,
+    );
+    const sanction = sanctions.find((s) => s.affiliateId === affiliateId);
+    return sanction ? { kind: sanction.kind, since: sanction.since } : null;
   }
 
   /** Faol ushlashlar (eskisi oldin): soni va summasi — hammasi, qatorlar — 50 tagacha. */
@@ -178,9 +263,10 @@ export class AffiliateMeasuresService {
   private async streams(
     affiliateId: string,
     now: Date,
+    rules: FraudRules,
   ): Promise<AffiliateStreamQualityDto[]> {
     const windowStart = new Date(
-      now.getTime() - FRAUD_RULES.qualityWindowDays * DAY_MS,
+      now.getTime() - rules.qualityWindowDays * DAY_MS,
     );
     const rows = (await this.db.query(
       `WITH last AS (
@@ -254,13 +340,25 @@ export class AffiliateMeasuresService {
         confirmed: r.confirmed,
         validRate: percent(valid, r.leads),
         confirmRate: percent(r.confirmed, valid),
-        quality: sellerQuality({
-          leads: r.leads,
-          validLeads: valid,
-          confirmed: r.confirmed,
-        } as PlatformLeadMetricsRowDto),
+        quality: sellerQuality(
+          {
+            leads: r.leads,
+            validLeads: valid,
+            confirmed: r.confirmed,
+          } as PlatformLeadMetricsRowDto,
+          rules,
+        ),
         warnedAt: r.warnedAt,
       };
     });
   }
+}
+
+function rulesView(rules: FraudRules): AffiliateQualityRulesDto {
+  return {
+    windowDays: rules.qualityWindowDays,
+    minLeads: rules.qualityMinLeads,
+    validPercent: rules.qualityMinValidPercent,
+    confirmPercent: rules.qualityMinConfirmPercent,
+  };
 }

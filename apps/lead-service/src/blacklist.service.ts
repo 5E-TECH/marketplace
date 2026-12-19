@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
@@ -18,20 +19,29 @@ import {
 import { COUNTED_REJECTION_SQL } from './blacklist';
 import { BlacklistRelease, LeadHistory } from './entities';
 import { LOCK_SPACE_FRAUD } from './fraud.service';
+import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import { maskPhone } from './lead-card.service';
-import { LEAD_RULES } from './lead-rules';
 
 const DEFAULT_LIMIT = 20;
 
 /**
  * BE-64: qora ro‘yxat yozuvlari va qo‘lda chiqarish. Qoida (TZ 7, BE-12, BE-35) o‘zgarmaydi — raqamning hisobdagi rad
- * etishlari ≥ `LEAD_RULES.blacklistRejections`. Chiqarish o‘sha paytdagi rad etilgan lidlarni hisobdan chiqaradi:
+ * etishlari ≥ `blacklist_rejections` (BE-65 sozlamasi, sukut 2). Chiqarish o‘sha paytdagi rad etilgan lidlarni hisobdan chiqaradi:
  * keyingi lid odatdagidek navbatga tushadi (belgisiz, SMS tanlovi ochiq, choralar tarixiga yangi yozuvsiz), yangi rad
  * etishlar yana sanaladi. Telefon ro‘yxatda niqoblangan (BE-35 choralar tarixi kabi).
  */
 @Injectable()
 export class BlacklistService {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    // BE-65: rad soni chegarasi (`blacklist_rejections`) — firibgarlik sozlamasidan
+    @Optional() private readonly fraudSettings?: FraudSettingsService,
+  ) {}
+
+  private async threshold(): Promise<number> {
+    return (await fraudRulesAt(this.fraudSettings, new Date()))
+      .blacklistRejections;
+  }
 
   async list(query: BlacklistQueryDto = {}): Promise<BlacklistPageDto> {
     const page = positiveInt(query?.page, 1);
@@ -48,7 +58,7 @@ export class BlacklistService {
        WHERE ${COUNTED_REJECTION_SQL} AND ($1::varchar IS NULL OR l.phone_e164 = $1)
        GROUP BY l.phone_e164
       HAVING count(*) >= $2`;
-    const params = [phone, LEAD_RULES.blacklistRejections];
+    const params = [phone, await this.threshold()];
     const [[{ total }], rows] = await Promise.all([
       this.db.query(
         `SELECT count(*)::int AS total FROM (${grouped}) g`,
@@ -121,6 +131,7 @@ export class BlacklistService {
     if (reason.length > 500)
       throw new BadRequestException('Sabab 500 belgidan oshmasin');
 
+    const threshold = await this.threshold();
     return this.db.transaction(async (m) => {
       const [lead] = (await m.query(
         `SELECT id::text AS id, phone_e164 AS phone, status FROM lead.lead WHERE id = $1 AND NOT is_deleted`,
@@ -135,7 +146,7 @@ export class BlacklistService {
         `SELECT l.id::text AS id FROM lead.lead l WHERE l.phone_e164 = $1 AND ${COUNTED_REJECTION_SQL} ORDER BY l.id`,
         [lead.phone],
       )) as Array<{ id: string }>;
-      if (counted.length < LEAD_RULES.blacklistRejections)
+      if (counted.length < threshold)
         throw new ConflictException(
           `Raqam qora ro‘yxatda emas (hisobdagi rad etishlar: ${counted.length})`,
         );

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   ADMIN_SELLER_RPC_LIMITS,
@@ -13,27 +13,36 @@ import {
   SellerSummaryRow,
 } from '@app/common';
 import { payloadObject } from './admin-stream.payload';
-import { FRAUD_RULES } from './fraud.service';
+import { DEFAULT_FRAUD_RULES, FraudRules } from './fraud-settings';
+import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import { idFilter } from './platform-stats.filters';
 import { empty, row } from './platform-stats.rows';
 import { PlatformStatsService } from './platform-stats.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Sifat chegaralari (`FraudRules` qismi). */
+export type QualityThresholds = Pick<
+  FraudRules,
+  'qualityMinLeads' | 'qualityMinValidPercent' | 'qualityMinConfirmPercent'
+>;
+
 /**
  * Sifat (TZ 7, firibgarlik qoidalari bilan bir xil chegaralar): kam lidda baholanmaydi, aks holda past yoki yaxshi.
- * Yaxlitlanmagan sonlardan (FraudService.detectQuality kabi): 59,5% yaroqli yoki 24,5% tasdiq — past.
+ * Yaxlitlanmagan sonlardan (FraudService.detectQuality kabi): 59,5% yaroqli yoki 24,5% tasdiq — past. BE-65:
+ * chegaralar — amaldagi sozlama (`rules`), berilmasa kod sukuti.
  */
 export function sellerQuality(
   stats: PlatformLeadMetricsRowDto,
+  rules: QualityThresholds = DEFAULT_FRAUD_RULES,
 ): AdminSellerQuality {
   const leads = stats.leads ?? 0;
   const valid = stats.validLeads ?? 0;
-  if (leads < FRAUD_RULES.qualityMinLeads) return AdminSellerQuality.NOT_RATED;
+  if (leads < rules.qualityMinLeads) return AdminSellerQuality.NOT_RATED;
   if (
-    valid * 100 < FRAUD_RULES.qualityMinValidPercent * leads ||
+    valid * 100 < rules.qualityMinValidPercent * leads ||
     valid === 0 ||
-    stats.confirmed * 100 < FRAUD_RULES.qualityMinConfirmPercent * valid
+    stats.confirmed * 100 < rules.qualityMinConfirmPercent * valid
   )
     return AdminSellerQuality.LOW;
   return AdminSellerQuality.OK;
@@ -49,6 +58,8 @@ export class AdminSellerService {
   constructor(
     private readonly db: DataSource,
     private readonly stats: PlatformStatsService,
+    // BE-65: sifat chegaralari superadmin sozlamasidan
+    @Optional() private readonly fraudSettings?: FraudSettingsService,
   ) {}
 
   /** Jazolangan sotuvchilar: berilmasa — hammasi, [] — hech kim; `kind` — faqat shu tur. */
@@ -99,6 +110,7 @@ export class AdminSellerService {
     ]);
     const statsBy = new Map(metrics.rows.map((r) => [r.key, r]));
     const sanctionBy = new Map(sanctions.map((s) => [s.affiliateId, s]));
+    const rules = await fraudRulesAt(this.fraudSettings, now);
     return ids.map((id) => {
       const stats = statsBy.get(id) ?? row(id, empty(), false, false);
       const sanction = sanctionBy.get(id);
@@ -111,7 +123,7 @@ export class AdminSellerService {
           : null,
         fraudBlock: blocks.get(id) ?? null,
         stats,
-        quality: sellerQuality(stats),
+        quality: sellerQuality(stats, rules),
       };
     });
   }

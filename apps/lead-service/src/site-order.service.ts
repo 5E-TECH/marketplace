@@ -42,7 +42,6 @@ import {
   duplicateDecision,
   ipWindowStart,
   isHoneypotFilled,
-  LEAD_RULES,
   phoneOperatorAllowed,
 } from './lead-rules';
 
@@ -224,18 +223,22 @@ export class SiteOrderService {
           LIMIT 1`,
         [dto.phone],
       )) as unknown[];
+      // BE-65: bir IP chegarasi va qora ro‘yxat rad soni — firibgarlik sozlamasidan
+      const fraudRules = await this.intake.fraudRules(now);
       const ipLeads = input.ip
         ? await leads.count({
             where: {
               ip: input.ip,
-              createdAt: MoreThanOrEqual(ipWindowStart(now)),
+              createdAt: MoreThanOrEqual(
+                ipWindowStart(now, fraudRules.spamIpWindowMinutes),
+              ),
             },
           })
         : 0;
-      const heldForReview = ipLeads >= LEAD_RULES.ipMaxLeads;
+      const heldForReview = ipLeads >= fraudRules.spamIpMaxLeads;
       const blacklisted =
         (await this.intake.rejectionsOf(manager, dto.phone)) >=
-        LEAD_RULES.blacklistRejections;
+        fraudRules.blacklistRejections;
       const sms =
         dto.confirmMode === SiteConfirmMode.SMS &&
         !!confirmUrl &&

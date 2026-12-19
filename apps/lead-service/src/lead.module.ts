@@ -63,6 +63,8 @@ import { CallController } from './telephony/call.controller';
 import { CallService } from './telephony/call.service';
 import { TelephonyProvider } from './telephony/telephony.provider';
 import { FraudScheduler } from './fraud.scheduler';
+import { FraudSettingsController } from './fraud-settings.controller';
+import { FraudSettingsService } from './fraud-settings.service';
 import { FraudService } from './fraud.service';
 import { BlacklistController } from './blacklist.controller';
 import { BlacklistService } from './blacklist.service';
@@ -173,6 +175,7 @@ import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
     LeadRuleSettingsController, // BE-48
     ComplaintController, // BE-67
     WholesalerAnalyticsController, // BE-99
+    FraudSettingsController, // BE-65
   ],
   providers: [
     TelephonyProvider,
@@ -224,6 +227,7 @@ import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
     LeadRuleSettingsService, // BE-48
     ComplaintService, // BE-67
     WholesalerAnalyticsService, // BE-99
+    FraudSettingsService, // BE-65
   ],
 })
 export class LeadModule {}

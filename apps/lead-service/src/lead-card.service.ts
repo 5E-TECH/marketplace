@@ -39,7 +39,7 @@ import {
   LeadItem,
   OfferContent,
 } from './entities';
-import { LEAD_RULES } from './lead-rules';
+import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import { reminderHorizon } from './lead-schedule';
 import { pickCallScript } from './offer-script';
 import {
@@ -94,6 +94,8 @@ export class LeadCardService {
     @Optional() private readonly calls?: CallService,
     // BE-48: 8-qoida eslatma vaqti superadmin sozlamasidan
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-65: qora ro‘yxat belgisi — `blacklist_rejections` sozlamasidan
+    @Optional() private readonly fraudSettings?: FraudSettingsService,
   ) {}
 
   /** Operator faqat o‘zidagi (bron yoki rejalashtirilgan) lidni ko‘radi; aks holda 404. */
@@ -255,7 +257,10 @@ export class LeadCardService {
       operatorLanguage,
       stockShortage: !!lead.stockShortageAt,
       blacklistRejections:
-        rejections >= LEAD_RULES.blacklistRejections ? rejections : null,
+        rejections >=
+        (await fraudRulesAt(this.fraudSettings, new Date())).blacklistRejections
+          ? rejections
+          : null,
       attemptsCount: lead.attempts,
       bookedUntil: lead.bookedUntil?.toISOString() ?? null,
       nextAttemptAt: lead.nextAttemptAt?.toISOString() ?? null,

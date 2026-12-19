@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   AdminSellerQuality,
@@ -10,6 +10,7 @@ import {
 } from '@app/common';
 import { sellerQuality } from './admin-seller.service';
 import { payloadObject } from './admin-stream.payload';
+import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import { idFilter } from './platform-stats.filters';
 import { PlatformStatsService } from './platform-stats.service';
 
@@ -36,6 +37,8 @@ export class SellerSegmentService {
   constructor(
     private readonly db: DataSource,
     private readonly stats: PlatformStatsService,
+    // BE-65: sifat chegaralari superadmin sozlamasidan
+    @Optional() private readonly fraudSettings?: FraudSettingsService,
   ) {}
 
   async affiliates(
@@ -138,6 +141,9 @@ export class SellerSegmentService {
       groupBy: PlatformMetricsGroupBy.AFFILIATE,
       income: 'skip',
     });
-    return new Map(metrics.rows.map((row) => [row.key, sellerQuality(row)]));
+    const rules = await fraudRulesAt(this.fraudSettings, now);
+    return new Map(
+      metrics.rows.map((row) => [row.key, sellerQuality(row, rules)]),
+    );
   }
 }
