@@ -295,6 +295,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'PUT /admin/finance/affiliates/:id/self-employed',
     // FE-19 §7: sverkada Elchi tarifi bilan solishtirish — faqat o‘qish (yangi tarif — SUPERADMIN)
     'GET /admin/pricing/elchi-tariffs',
+    // BE-25 (FE-14 §2): narx sozlamasi ta’siri — faqat hisob, hech narsa saqlanmaydi
+    'POST /admin/pricing/policy/preview',
     // BE-25 5-tur: JShShIR arizalari — ko‘rish ADMIN ham; raqam, hujjat va qaror — moliya
     'GET /admin/finance/self-employed',
     'GET /admin/finance/self-employed/:id',

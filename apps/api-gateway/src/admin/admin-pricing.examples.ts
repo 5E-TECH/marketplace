@@ -4,6 +4,7 @@ import {
   evaluatePrice,
   marketCheck,
   maxSalePriceFor,
+  policyPreviewItem,
   PriceStatus,
   pricingModes,
   recommendedAffiliateFee,
@@ -119,6 +120,35 @@ export const GLOBAL_POLICY_EXAMPLE = {
   ...TZ_DEFAULT_PRICING,
   updatedBy: '1',
   updatedAt: '2026-11-20T08:30:00.000Z',
+  /** BE-25 (FE-14 §1): hali kuchga kirmagan rejalashtirilganlar — eng yaqini birinchi, faqat o‘zgargan maydonlar. */
+  scheduled: [
+    {
+      values: { targetMargin: 10_000 },
+      effectiveFrom: '2026-12-31T19:00:00.000Z',
+      changedBy: '1',
+      changedByName: 'Superadmin Shodiyor',
+      comment: 'Yangi yildan M oshadi',
+      createdAt: '2026-12-19T09:00:00.000Z',
+    },
+  ],
+};
+
+/**
+ * BE-25 (FE-14 §2): `catalog.pricing.policy-preview` — FE-14 narx kalkulyatorining nazorat qatori (B = 140 000,
+ * A = 65 000, 3 kg, alohida) va misol (A — tavsiya, qisman); haqiqiy kalkulyatordan.
+ */
+export const POLICY_PREVIEW_EXAMPLE = {
+  items: [
+    policyPreviewItem(TZ_DEFAULT_PRICING, TZ_DEFAULT_ELCHI_TARIFF, {
+      basePrice: 140_000,
+      affiliateFee: 65_000,
+      weightGrams: 3_000,
+      deliveryMode: DeliveryDisplayMode.SEPARATE,
+    }),
+    policyPreviewItem(TZ_DEFAULT_PRICING, TZ_DEFAULT_ELCHI_TARIFF, {
+      basePrice: 140_000,
+    }),
+  ],
 };
 
 const EMPTY_POLICY = Object.fromEntries(
