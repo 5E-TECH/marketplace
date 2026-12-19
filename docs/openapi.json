@@ -7384,6 +7384,7 @@
     },
     "/api/v1/admin/pricing/policy": {
       "get": {
+        "description": "Qiymatlar — hozir amaldagi (vaqti kelgan rejalashtirilganlar bilan). BE-25 (FE-14 §1): `scheduled[]` — hali kuchga kirmagan rejalashtirilganlar (`PolicyScheduledDto`), eng yaqini birinchi (faqat o‘zgargan maydonlar); bo‘sh ro‘yxat ham bo‘ladi.",
         "operationId": "AdminPricingController_getGlobal",
         "parameters": [],
         "responses": {
@@ -7408,7 +7409,19 @@
                     "visibleCenter": 30000,
                     "visibleAddress": 50000,
                     "updatedBy": "1",
-                    "updatedAt": "2026-11-20T08:30:00.000Z"
+                    "updatedAt": "2026-11-20T08:30:00.000Z",
+                    "scheduled": [
+                      {
+                        "values": {
+                          "targetMargin": 10000
+                        },
+                        "effectiveFrom": "2026-12-31T19:00:00.000Z",
+                        "changedBy": "1",
+                        "changedByName": "Superadmin Shodiyor",
+                        "comment": "Yangi yildan M oshadi",
+                        "createdAt": "2026-12-19T09:00:00.000Z"
+                      }
+                    ]
                   }
                 }
               }
@@ -7426,7 +7439,7 @@
         ]
       },
       "put": {
-        "description": "Izoh (`comment`) majburiy. Audit: `pricing.policy.update`, `entityType=PricePolicy`, `entityId=GLOBAL` — eski, yangi, izoh.",
+        "description": "Izoh (`comment`) majburiy. `effectiveFrom` berilmasa — darhol; kelajak — shu paytdan kuchga kiradi (faqat berilgan maydonlar saqlanadi, NRX-8 shu paytdagi Elchi tarifi bilan tekshiriladi); o‘tgan — 400; shu vaqtga bor — 409. Audit: `pricing.policy.update`, `entityType=PricePolicy`, `entityId=GLOBAL` — eski, yangi, izoh (rejalashtirilganda `before`/`after` — faqat o‘zgargan maydonlar va `effectiveFrom`). Javob — global ko‘rinish (`scheduled[]` bilan).",
         "operationId": "AdminPricingController_setGlobal",
         "parameters": [],
         "requestBody": {
@@ -7434,7 +7447,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PricePolicyDto"
+                "$ref": "#/components/schemas/GlobalPricePolicyDto"
               }
             }
           }
@@ -7461,7 +7474,19 @@
                     "visibleCenter": 30000,
                     "visibleAddress": 50000,
                     "updatedBy": "1",
-                    "updatedAt": "2026-11-20T08:30:00.000Z"
+                    "updatedAt": "2026-11-20T08:30:00.000Z",
+                    "scheduled": [
+                      {
+                        "values": {
+                          "targetMargin": 10000
+                        },
+                        "effectiveFrom": "2026-12-31T19:00:00.000Z",
+                        "changedBy": "1",
+                        "changedByName": "Superadmin Shodiyor",
+                        "comment": "Yangi yildan M oshadi",
+                        "createdAt": "2026-12-19T09:00:00.000Z"
+                      }
+                    ]
                   }
                 }
               }
@@ -7469,6 +7494,12 @@
           },
           "400": {
             "description": "Qiymat noto‘g‘ri yoki izoh yo‘q (izoh majburiy, kamida 3 belgi)"
+          },
+          "403": {
+            "description": "Faqat superadmin o‘zgartiradi"
+          },
+          "409": {
+            "description": "Shu vaqtga allaqachon sozlama rejalashtirilgan"
           }
         },
         "security": [
@@ -7476,7 +7507,206 @@
             "bearer": []
           }
         ],
-        "summary": "Global narx sozlamasini o‘zgartirish (ADM-2)",
+        "summary": "Global narx sozlamasini o‘zgartirish (ADM-2), BE-25 (FE-14 §1): `effectiveFrom` bilan — rejalashtirish",
+        "tags": [
+          "admin-pricing"
+        ]
+      }
+    },
+    "/api/v1/admin/pricing/policy/scheduled/cancel": {
+      "post": {
+        "description": "Izoh majburiy (3–500). Audit: `pricing.policy.cancel`, `entityType=PricePolicy`, `entityId=GLOBAL` — `meta.cancelled` (values, effectiveFrom, changedBy, comment, createdAt), `effectiveFrom`, `comment`.",
+        "operationId": "AdminPricingController_cancelScheduled",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelPolicyScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Bekor qilindi"
+          },
+          "403": {
+            "description": "Faqat superadmin o‘zgartiradi"
+          },
+          "404": {
+            "description": "Shu vaqtga rejalashtirilgan sozlama topilmadi yoki allaqachon kuchga kirgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "BE-25 (FE-14 §1): rejalashtirilgan global sozlamani bekor qilish (hali kuchga kirmagan)",
+        "tags": [
+          "admin-pricing"
+        ]
+      }
+    },
+    "/api/v1/admin/pricing/policy/preview": {
+      "post": {
+        "description": "`params` — global (amaldagi) sozlama ustiga; `samples` — 1–20 ta. Hisob — BE-09 kalkulyatori, joriy Elchi tarifi bilan: `calculation` (tavsiya, chegaralar, yetkazish, `maxSalePrice` — tavsiya narxdan ustama chegarasi bilan), `evaluation` (tavsiya narxdagi taqsimot va natija), `modes` (uch rejim). Sotuvchi haqi berilmasa — tavsiya (reklama × koeffitsient), og‘irlik — tarifning bazaviy og‘irligi, rejim — sozlamadagi. Auditga yozilmaydi.",
+        "operationId": "AdminPricingController_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyPreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [
+                      {
+                        "basePrice": 140000,
+                        "affiliateFee": 65000,
+                        "weightGrams": 3000,
+                        "deliveryMode": "SEPARATE",
+                        "calculation": {
+                          "recommended": 251000,
+                          "recommendedBase": 251000,
+                          "breakevenBase": 240561,
+                          "hardFloorBase": 225206,
+                          "platformSharePercent": 18.3,
+                          "delivery": {
+                            "tariffCenter": 40000,
+                            "tariffAddress": 60000,
+                            "visibleCenter": 40000,
+                            "visibleAddress": 60000,
+                            "hidden": 0,
+                            "hiddenPriceAdd": 0
+                          },
+                          "maxSalePrice": 276000
+                        },
+                        "evaluation": {
+                          "split": {
+                            "wholesaler": 140000,
+                            "affiliate": 65000,
+                            "callCenter": 12000,
+                            "platformService": 34000,
+                            "hiddenDelivery": 0
+                          },
+                          "platformResult70": 9828,
+                          "platformResult100": 24284
+                        },
+                        "modes": [
+                          {
+                            "mode": "SEPARATE",
+                            "goodsPrice": 251000,
+                            "delivery": 40000,
+                            "customerTotal": 291000,
+                            "platformResult70": 9828,
+                            "platformResult100": 24284
+                          },
+                          {
+                            "mode": "PARTIAL",
+                            "goodsPrice": 262000,
+                            "delivery": 30000,
+                            "customerTotal": 292000,
+                            "platformResult70": 10185,
+                            "platformResult100": 24641
+                          },
+                          {
+                            "mode": "FREE",
+                            "goodsPrice": 294000,
+                            "delivery": 0,
+                            "customerTotal": 294000,
+                            "platformResult70": 10313,
+                            "platformResult100": 24769
+                          }
+                        ]
+                      },
+                      {
+                        "basePrice": 140000,
+                        "affiliateFee": 65000,
+                        "weightGrams": 3000,
+                        "deliveryMode": "PARTIAL",
+                        "calculation": {
+                          "recommended": 262000,
+                          "recommendedBase": 251000,
+                          "breakevenBase": 240561,
+                          "hardFloorBase": 225206,
+                          "platformSharePercent": 18.3,
+                          "delivery": {
+                            "tariffCenter": 40000,
+                            "tariffAddress": 60000,
+                            "visibleCenter": 30000,
+                            "visibleAddress": 50000,
+                            "hidden": 10000,
+                            "hiddenPriceAdd": 11000
+                          },
+                          "maxSalePrice": 287000
+                        },
+                        "evaluation": {
+                          "split": {
+                            "wholesaler": 140000,
+                            "affiliate": 65000,
+                            "callCenter": 12000,
+                            "platformService": 34000,
+                            "hiddenDelivery": 11000
+                          },
+                          "platformResult70": 10185,
+                          "platformResult100": 24641
+                        },
+                        "modes": [
+                          {
+                            "mode": "SEPARATE",
+                            "goodsPrice": 251000,
+                            "delivery": 40000,
+                            "customerTotal": 291000,
+                            "platformResult70": 9828,
+                            "platformResult100": 24284
+                          },
+                          {
+                            "mode": "PARTIAL",
+                            "goodsPrice": 262000,
+                            "delivery": 30000,
+                            "customerTotal": 292000,
+                            "platformResult70": 10185,
+                            "platformResult100": 24641
+                          },
+                          {
+                            "mode": "FREE",
+                            "goodsPrice": 294000,
+                            "delivery": 0,
+                            "customerTotal": 294000,
+                            "platformResult70": 10313,
+                            "platformResult100": 24769
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Namuna yoki qiymat noto‘g‘ri; soliq + to‘lov ≥ 50% — hisoblab bo‘lmaydi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "BE-25 (FE-14 §2): narx sozlamasi ta’siri — tahrirdagi qiymatlar bilan namunalar hisobi (saqlanmaydi)",
         "tags": [
           "admin-pricing"
         ]
@@ -7602,7 +7832,7 @@
     },
     "/api/v1/admin/pricing/elchi-tariffs": {
       "get": {
-        "description": "O‘qish — ADMIN, FINANCE (FE-19 §7: Elchi sverkasida tarif bilan solishtirish), SUPERADMIN; yangi tarif — faqat SUPERADMIN.",
+        "description": "O‘qish — ADMIN, FINANCE (FE-19 §7: Elchi sverkasida tarif bilan solishtirish), SUPERADMIN; yangi tarif — faqat SUPERADMIN. BE-25 (FE-14 §3): bekor qilingan kelgusi tarif ro‘yxatda yo‘q.",
         "operationId": "AdminPricingController_tariffs",
         "parameters": [],
         "responses": {
@@ -7641,7 +7871,7 @@
         ]
       },
       "post": {
-        "description": "Izoh (`comment`) majburiy. Audit: `pricing.elchi-tariff.add`, `entityType=ElchiTariff` — `before` (yangi tarif kuchga kirgan paytda amalda bo‘lgan tarif; yo‘q bo‘lsa null), `after` (yangi tarif), izoh.",
+        "description": "Izoh (`comment`) majburiy. BE-25 (FE-14 §3) [taklif]: `effectiveFrom` o‘tgan (1 daqiqadan ko‘p) — 400; berilmasa — hozirdan. Kelgusi tarifni tuzatish — `PUT …/{id}`, bekor qilish — `POST …/{id}/cancel`. Audit: `pricing.elchi-tariff.add`, `entityType=ElchiTariff` — `before` (yangi tarif kuchga kirgan paytda amalda bo‘lgan tarif; yo‘q bo‘lsa null), `after` (yangi tarif), izoh.",
         "operationId": "AdminPricingController_addTariff",
         "parameters": [],
         "requestBody": {
@@ -7686,6 +7916,107 @@
           }
         ],
         "summary": "Yangi Elchi tarifi kuchga kirish vaqti bilan (NRX-7); yaratilgan buyurtmalarga ta’sir qilmaydi",
+        "tags": [
+          "admin-pricing"
+        ]
+      }
+    },
+    "/api/v1/admin/pricing/elchi-tariffs/{id}": {
+      "put": {
+        "description": "Izoh majburiy (BE-27). Kuchga kirgan tarif — 409 (yangi tarif kiritiladi, NRX-7); `effectiveFrom` o‘tgan — 400; topilmasa yoki bekor qilingan — 404. Audit: `pricing.elchi-tariff.update`, `entityType=ElchiTariff` — `before`, `after`, `fields` (o‘zgargan maydonlar), `effectiveFrom`, izoh.",
+        "operationId": "AdminPricingController_updateTariff",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateElchiTariffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Tuzatildi"
+          },
+          "400": {
+            "description": "Qiymat noto‘g‘ri, izoh yo‘q yoki kuchga kirish vaqti o‘tgan"
+          },
+          "403": {
+            "description": "Faqat superadmin o‘zgartiradi"
+          },
+          "404": {
+            "description": "Tarif topilmadi"
+          },
+          "409": {
+            "description": "Kuchga kirgan tarif o‘zgartirilmaydi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "BE-25 (FE-14 §3): hali kuchga kirmagan Elchi tarifini tuzatish (qiymatlar va kuchga kirish vaqti)",
+        "tags": [
+          "admin-pricing"
+        ]
+      }
+    },
+    "/api/v1/admin/pricing/elchi-tariffs/{id}/cancel": {
+      "post": {
+        "description": "Izoh ixtiyoriy (berilsa 3–500). Kuchga kirgan — 409; topilmasa — 404. Audit: `pricing.elchi-tariff.cancel`, `entityType=ElchiTariff` — tarif qiymatlari, `effectiveFrom`, izoh.",
+        "operationId": "AdminPricingController_cancelTariff",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelElchiTariffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Bekor qilindi"
+          },
+          "403": {
+            "description": "Faqat superadmin o‘zgartiradi"
+          },
+          "404": {
+            "description": "Tarif topilmadi"
+          },
+          "409": {
+            "description": "Kuchga kirgan tarif bekor qilinmaydi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "BE-25 (FE-14 §3): kelgusi Elchi tarifini bekor qilish — ro‘yxat va hisobdan chiqadi, audit qoladi",
         "tags": [
           "admin-pricing"
         ]
@@ -33459,6 +33790,50 @@
           }
         }
       },
+      "PolicyScheduledDto": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": {
+              "targetMargin": 10000,
+              "visibleCenter": 25000
+            },
+            "description": "Faqat o‘zgargan maydonlar (`PricePolicyDto` nomlari)"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-31T19:00:00.000Z"
+          },
+          "changedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "1"
+          },
+          "changedByName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Superadmin Shodiyor",
+            "description": "Identity javob bermasa — null"
+          },
+          "comment": {
+            "type": "string",
+            "nullable": true,
+            "example": "Yangi yildan M oshadi"
+          },
+          "createdAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-19T09:00:00.000Z"
+          }
+        },
+        "required": [
+          "values",
+          "effectiveFrom",
+          "changedBy"
+        ]
+      },
       "PriceDecisionDto": {
         "type": "object",
         "properties": {
@@ -33603,6 +33978,246 @@
           "comment"
         ]
       },
+      "GlobalPricePolicyDto": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "example": "Superadmin so‘rovi (Shodiyor, 2026-11-22): Elchi tarifi oshdi",
+            "description": "BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); faqat auditga yoziladi, izohsiz — 400"
+          },
+          "kSale70": {
+            "type": "number",
+            "example": 29688,
+            "nullable": true,
+            "description": "K, sotilish 70% (2 xonagacha kasr)"
+          },
+          "kSale100": {
+            "type": "number",
+            "example": 15232,
+            "nullable": true,
+            "description": "K, sotilish 100% (2 xonagacha kasr)"
+          },
+          "targetMargin": {
+            "type": "number",
+            "example": 9000,
+            "nullable": true,
+            "description": "M"
+          },
+          "taxRate": {
+            "type": "number",
+            "example": 0.04,
+            "nullable": true
+          },
+          "paymentRate": {
+            "type": "number",
+            "example": 0.0185,
+            "nullable": true
+          },
+          "callCenterFee": {
+            "type": "number",
+            "example": 12000,
+            "nullable": true
+          },
+          "affiliateCoef": {
+            "type": "number",
+            "example": 1.29,
+            "nullable": true
+          },
+          "adCost": {
+            "type": "number",
+            "example": 50420,
+            "nullable": true,
+            "description": "Sotuvchining reklama xarajati"
+          },
+          "markupCapPercent": {
+            "type": "number",
+            "example": 10,
+            "nullable": true,
+            "description": "Ustama chegarasi, %"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ],
+            "nullable": true
+          },
+          "visibleCenter": {
+            "type": "number",
+            "example": 30000,
+            "nullable": true,
+            "description": "Ko‘rinadigan yetkazish, markazgacha"
+          },
+          "visibleAddress": {
+            "type": "number",
+            "example": 50000,
+            "nullable": true,
+            "description": "Ko‘rinadigan yetkazish, eshikkacha"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2027-01-01T00:00:00+05:00",
+            "description": "BE-25 (FE-14 §1): kuchga kirish vaqti (kelajak). Berilmasa yoki hozirdan ko‘pi bilan 1 daqiqa oldin — darhol; o‘tgan vaqt — 400; shu vaqtga rejalashtirilgan sozlama bor — 409. Rejalashtirilganda faqat berilgan maydonlar saqlanadi"
+          }
+        },
+        "required": [
+          "comment"
+        ]
+      },
+      "CancelPolicyScheduleDto": {
+        "type": "object",
+        "properties": {
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-31T19:00:00.000Z",
+            "description": "Rejalashtirilgan yozuvning `effectiveFrom` i (aynan shu vaqt)"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Yangi yil aksiyasi bekor bo‘ldi",
+            "description": "Izoh majburiy (3–500) — auditga"
+          }
+        },
+        "required": [
+          "effectiveFrom",
+          "comment"
+        ]
+      },
+      "PolicyPreviewParamsDto": {
+        "type": "object",
+        "properties": {
+          "kSale70": {
+            "type": "number",
+            "example": 29688,
+            "nullable": true,
+            "description": "K, sotilish 70% (2 xonagacha kasr)"
+          },
+          "kSale100": {
+            "type": "number",
+            "example": 15232,
+            "nullable": true,
+            "description": "K, sotilish 100% (2 xonagacha kasr)"
+          },
+          "targetMargin": {
+            "type": "number",
+            "example": 9000,
+            "nullable": true,
+            "description": "M"
+          },
+          "taxRate": {
+            "type": "number",
+            "example": 0.04,
+            "nullable": true
+          },
+          "paymentRate": {
+            "type": "number",
+            "example": 0.0185,
+            "nullable": true
+          },
+          "callCenterFee": {
+            "type": "number",
+            "example": 12000,
+            "nullable": true
+          },
+          "affiliateCoef": {
+            "type": "number",
+            "example": 1.29,
+            "nullable": true
+          },
+          "adCost": {
+            "type": "number",
+            "example": 50420,
+            "nullable": true,
+            "description": "Sotuvchining reklama xarajati"
+          },
+          "markupCapPercent": {
+            "type": "number",
+            "example": 10,
+            "nullable": true,
+            "description": "Ustama chegarasi, %"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ],
+            "nullable": true
+          },
+          "visibleCenter": {
+            "type": "number",
+            "example": 30000,
+            "nullable": true,
+            "description": "Ko‘rinadigan yetkazish, markazgacha"
+          },
+          "visibleAddress": {
+            "type": "number",
+            "example": 50000,
+            "nullable": true,
+            "description": "Ko‘rinadigan yetkazish, eshikkacha"
+          }
+        }
+      },
+      "PolicyPreviewSampleDto": {
+        "type": "object",
+        "properties": {
+          "basePrice": {
+            "type": "number",
+            "example": 140000,
+            "description": "Optovik narxi (B)"
+          },
+          "affiliateFee": {
+            "type": "number",
+            "example": 65000,
+            "description": "Sotuvchi haqi; berilmasa — tavsiya (reklama × koeffitsient)"
+          },
+          "weightGrams": {
+            "type": "number",
+            "example": 3000,
+            "description": "Og‘irlik, g; berilmasa — Elchi tarifining bazaviy og‘irligi"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ],
+            "description": "Berilmasa — sozlamadagi rejim"
+          }
+        },
+        "required": [
+          "basePrice"
+        ]
+      },
+      "PolicyPreviewDto": {
+        "type": "object",
+        "properties": {
+          "params": {
+            "description": "Global sozlama ustiga qo‘yiladigan qiymatlar (tahrirdagi); bo‘sh — joriy",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PolicyPreviewParamsDto"
+              }
+            ]
+          },
+          "samples": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyPreviewSampleDto"
+            }
+          }
+        },
+        "required": [
+          "samples"
+        ]
+      },
       "PricePolicyDto": {
         "type": "object",
         "properties": {
@@ -33714,7 +34329,7 @@
           "effectiveFrom": {
             "type": "string",
             "example": "2026-12-01T00:00:00+05:00",
-            "description": "Berilmasa — hozirdan"
+            "description": "Berilmasa — hozirdan. BE-25 (FE-14 §3) [taklif]: o‘tgan vaqt (1 daqiqadan ko‘p) — 400 (o‘tgan buyurtmalar eski tarif bilan qoladi)"
           }
         },
         "required": [
@@ -33724,6 +34339,54 @@
           "perExtraKg",
           "addressExtra"
         ]
+      },
+      "UpdateElchiTariffDto": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "example": "Superadmin so‘rovi (Shodiyor, 2026-11-22): Elchi tarifi oshdi",
+            "description": "BE-27 (ADM-6): izoh majburiy — kim so‘radi va sabab (kamida 3 belgi); faqat auditga yoziladi, izohsiz — 400"
+          },
+          "centerBase": {
+            "type": "number",
+            "example": 40000
+          },
+          "baseWeightGrams": {
+            "type": "number",
+            "example": 3000
+          },
+          "perExtraKg": {
+            "type": "number",
+            "example": 4000
+          },
+          "addressExtra": {
+            "type": "number",
+            "example": 20000
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2027-02-01T00:00:00+05:00",
+            "description": "Kelajak vaqt; o‘tgan — 400"
+          }
+        },
+        "required": [
+          "comment",
+          "centerBase",
+          "baseWeightGrams",
+          "perExtraKg",
+          "addressExtra",
+          "effectiveFrom"
+        ]
+      },
+      "CancelElchiTariffDto": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "example": "Elchi yangi tarifni kechiktirdi"
+          }
+        }
       },
       "AuditExportFilterDto": {
         "type": "object",
