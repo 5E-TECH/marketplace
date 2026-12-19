@@ -204,6 +204,27 @@ export class StreamService {
     return { updated: res.affected ?? 0 };
   }
 
+  /**
+   * BE-25 / FE-07: «Balans harakatlari» sahifa filtri — sotuvchi o‘z sahifasi kodi bo‘yicha ID (o‘chirilgan sahifa
+   * ham: eski haq yozuvlari unga bog‘langan). Boshqa sotuvchiniki yoki yo‘q — null (`uq_lead_stream_code` bo‘yicha).
+   */
+  async idByCode(
+    affiliateId: unknown,
+    code: unknown,
+  ): Promise<{ id: string | null }> {
+    if (
+      !/^[1-9]\d{0,18}$/.test(String(affiliateId ?? '')) ||
+      typeof code !== 'string' ||
+      !/^[A-Za-z0-9]{1,32}$/.test(code)
+    )
+      return { id: null };
+    const stream = await this.streams.findOne({
+      where: { code, affiliateId: String(affiliateId) },
+      select: { id: true },
+    });
+    return { id: stream ? String(stream.id) : null };
+  }
+
   /** BE-47: shu mahsulotda sahifasi (oqimi) bor sotuvchilar — «Offer qoldig‘i tugadi» xabari uchun. */
   async affiliatesOf(productId: string): Promise<string[]> {
     if (!/^[1-9]\d{0,18}$/.test(String(productId ?? ''))) return [];
