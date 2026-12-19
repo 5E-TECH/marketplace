@@ -45,7 +45,7 @@ export class LeadOrderService {
     private readonly db: DataSource,
     @Optional() private readonly capi?: CapiService,
     @Optional() private readonly postback?: PostbackService,
-    // BE-45 TC6: operatorga upsell bonusi (mijoz olganda; qaytarilsa bekor)
+    // BE-45 TC6: operatorga upsell bonusi, BE-51: sotuv bonusi (mijoz olganda; qaytarilsa bekor)
     @Optional() private readonly bonus?: OperatorBonusService,
   ) {}
 
@@ -90,7 +90,7 @@ export class LeadOrderService {
           return;
         }
         lead.orderId = orderId;
-        // BE-45 TC6: bonus faqat birinchi yetkazilishda (keyingi holatlar va sozlama keyin oshirilsa — orqa sana bilan yo‘q)
+        // BE-45 TC6, BE-51: bonus faqat birinchi yetkazilishda (keyingi holatlar va sozlama keyin oshirilsa — orqa sana bilan yo‘q)
         const wasDelivered = !!lead.deliveredAt;
         if (!lead.orderStatusAt || at >= lead.orderStatusAt) {
           lead.orderStatus = event.status;
@@ -132,7 +132,7 @@ export class LeadOrderService {
           else
             await this.bonus?.alignEarnedAt(manager, lead.id, lead.deliveredAt);
         }
-        // BE-44 qaytarish tasdiqlangan (yetkazilgandan keyin «Qaytmoqda») — upsell bonusi bekor
+        // BE-44 qaytarish tasdiqlangan (yetkazilgandan keyin «Qaytmoqda») — sotuv va upsell bonusi bekor (qaytarish oyida)
         if (RETURNED_AFTER_DELIVERY.has(event.status) && lead.deliveredAt)
           await this.bonus?.cancel(manager, lead.id, at);
       },

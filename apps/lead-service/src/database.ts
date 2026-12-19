@@ -20,6 +20,7 @@ import { RejectedProductIndex1800000009900 } from './migrations/1800000009900-re
 import { OfferScriptRu1800000010090 } from './migrations/1800000010090-offer-script-ru';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
 import { FraudSetting1800000010650 } from './migrations/1800000010650-fraud-setting';
+import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -51,5 +52,6 @@ export const LEAD_DB: DatabaseDefinition = {
     OfferScriptRu1800000010090, // BE-90
     PostbackTestDetail1800000010310, // BE-25 / FE-28
     FraudSetting1800000010650, // BE-65
+    OperatorSaleBonus1800000010651, // BE-51
   ],
 };

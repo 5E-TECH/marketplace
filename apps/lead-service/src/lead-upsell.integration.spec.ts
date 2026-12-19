@@ -661,13 +661,15 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
       expect(await rowsOf(free.id)).toEqual([]);
 
       // sinov qiymati (summa — superadmin sozlamasidan, TZ da raqam yo‘q)
-      await expect(bonus().updateSettings('1', 10_000)).resolves.toMatchObject({
+      await expect(
+        bonus().updateSettings('1', { upsellBonus: 10_000 }),
+      ).resolves.toMatchObject({
         upsellBonus: 10_000,
         updatedBy: '1',
       });
       const first = await upsold('61', ['512']);
       await status(first, LeadOrderStatus.DELIVERED, new Date());
-      await bonus().updateSettings('1', 15_000);
+      await bonus().updateSettings('1', { upsellBonus: 15_000 });
       const second = await upsold('61', ['516']);
       await status(second, LeadOrderStatus.DELIVERED, new Date());
       expect(await rowsOf(first.id)).toEqual([
@@ -686,11 +688,11 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
           cancelled: false,
         },
       ]);
-      await bonus().updateSettings('1', 0);
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
 
     it('2 ta qo‘shimcha tovarli buyurtma yetkazildi → 20 000; rad etilgan va qaytarilgan — bonus yo‘q; har qo‘shilgan tovarga bitta', async () => {
-      await bonus().updateSettings('1', 10_000); // sinov qiymati
+      await bonus().updateSettings('1', { upsellBonus: 10_000 }); // sinov qiymati
       offers['516'] = offer('516', { name: 'Kabel', approvedPrice: 20_000 });
       const now = new Date();
       const a = await upsold('62', ['512']);
@@ -727,45 +729,63 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
         upsellBonus: 20_000,
         upsellBonusCount: 2,
       });
-      await bonus().updateSettings('1', 0);
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
 
     it('sozlama 0 da yetkazilgan, summa keyin oshirilgan — keyingi holat («Pul o‘tkazildi») orqa sana bilan bonus yozmaydi', async () => {
       const lead = await upsold('65', ['512']);
       await status(lead, LeadOrderStatus.DELIVERED, new Date());
-      await bonus().updateSettings('1', 10_000); // sinov qiymati
+      await bonus().updateSettings('1', { upsellBonus: 10_000 }); // sinov qiymati
       await status(lead, LeadOrderStatus.REMITTED, new Date());
       await status(lead, LeadOrderStatus.RETURN_REQUESTED, new Date());
       await status(lead, LeadOrderStatus.DELIVERED, new Date());
       expect(await rowsOf(lead.id)).toEqual([]);
-      await bonus().updateSettings('1', 0);
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
 
     it('o‘tgan davr o‘zgarmaydi: oldingi kunda yozilgan bonus bugun qaytarilsa — bugun ayiriladi; REMITTED oldin kelsa kun — yetkazilgan kun', async () => {
-      await bonus().updateSettings('1', 10_000); // sinov qiymati
+      await bonus().updateSettings('1', { upsellBonus: 10_000 }); // sinov qiymati
       const lead = await upsold('66', ['512']);
       const dayMs = 24 * 3600_000;
       const yesterday = new Date(Date.now() - dayMs);
+      // BE-51: bonus kuni oldingi (yopilgan) oyga ko‘chirilmaydi — oyning 1-kunida «kecha» o‘tgan oy
+      const tashkentMonth = (d: Date) =>
+        new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' })
+          .format(d)
+          .slice(0, 7);
+      const sameMonth = tashkentMonth(yesterday) === today().slice(0, 7);
       // «Pul o‘tkazildi» birinchi ishlandi, «yetkazildi» (bir kun oldin) keyin keldi
-      await status(lead, LeadOrderStatus.REMITTED, new Date());
+      const remittedAt = new Date();
+      await status(lead, LeadOrderStatus.REMITTED, remittedAt);
       await status(lead, LeadOrderStatus.DELIVERED, yesterday);
       const [row] = (await db.query(
         `SELECT earned_at AS "earnedAt" FROM lead.operator_bonus WHERE lead_id = $1`,
         [lead.id],
       )) as Array<{ earnedAt: Date }>;
-      expect(new Date(row.earnedAt).getTime()).toBe(yesterday.getTime());
+      expect(new Date(row.earnedAt).getTime()).toBe(
+        (sameMonth ? yesterday : remittedAt).getTime(),
+      );
       await status(lead, LeadOrderStatus.RETURN_REQUESTED, new Date());
       await status(lead, LeadOrderStatus.RETURNING, new Date());
-      expect(await statsOf('66')).toMatchObject({
-        upsellBonus: -10_000,
-        upsellBonusCount: -1,
-        upsellBonusCancelled: 10_000,
-      });
-      await bonus().updateSettings('1', 0);
+      expect(await statsOf('66')).toMatchObject(
+        sameMonth
+          ? {
+              upsellBonus: -10_000,
+              upsellBonusCount: -1,
+              upsellBonusCancelled: 10_000,
+            }
+          : // yozilish ham, bekor qilish ham bugun (shu oy)
+            {
+              upsellBonus: 0,
+              upsellBonusCount: 0,
+              upsellBonusCancelled: 10_000,
+            },
+      );
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
 
     it('qaytarish hodisasi «yetkazildi» dan oldin kelsa — bonus yozilmaydi', async () => {
-      await bonus().updateSettings('1', 10_000); // sinov qiymati
+      await bonus().updateSettings('1', { upsellBonus: 10_000 }); // sinov qiymati
       const lead = await upsold('64', ['512']);
       const t0 = new Date();
       await status(
@@ -775,7 +795,7 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
       );
       await status(lead, LeadOrderStatus.DELIVERED, t0);
       expect(await rowsOf(lead.id)).toEqual([]);
-      await bonus().updateSettings('1', 0);
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
   });
 });
