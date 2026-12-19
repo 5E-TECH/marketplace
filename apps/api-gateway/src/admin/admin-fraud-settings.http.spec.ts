@@ -312,10 +312,34 @@ describe('BE-65: firibgarlik qoidalari sozlamalari — HTTP (rollar, chegaralar,
   const KEY = 'quality_min_valid_percent';
   const PATH = `admin/settings/fraud/${KEY}`;
 
-  it('GET: ADMIN va SUPERADMIN ko‘radi — 19 kalit, guruh, birlik, chegara, amaldagi qiymat; boshqa rollar — 403', async () => {
+  it('GET: ADMIN va SUPERADMIN ko‘radi — 21 kalit (BE-53: +2 qurilma), guruh, birlik, chegara, amaldagi qiymat; boshqa rollar — 403', async () => {
     const res = await call('GET', 'admin/settings/fraud', undefined, ADMIN);
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(19);
+    expect(res.body).toHaveLength(21);
+    // BE-53: qurilma chegarasi IP chegarasi yonida (SPAM_IP guruhi), sukut IP bilan bir xil
+    expect(
+      res.body.filter((s: { group: string }) => s.group === 'SPAM_IP'),
+    ).toEqual([
+      expect.objectContaining({ key: 'spam_ip_max_leads', defaultValue: 5 }),
+      expect.objectContaining({
+        key: 'spam_ip_window_minutes',
+        defaultValue: 10,
+      }),
+      expect.objectContaining({
+        key: 'spam_device_max_leads',
+        unit: 'COUNT',
+        min: 1,
+        max: 1000,
+        defaultValue: 5,
+      }),
+      expect.objectContaining({
+        key: 'spam_device_window_minutes',
+        unit: 'MINUTES',
+        min: 1,
+        max: 1440,
+        defaultValue: 10,
+      }),
+    ]);
     expect(res.body.find((s: { key: string }) => s.key === KEY)).toMatchObject({
       group: 'QUALITY',
       unit: 'PERCENT',

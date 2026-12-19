@@ -228,12 +228,13 @@ export class StorefrontController {
     description:
       'Savatdagi hamma tovar bitta so‘rovda — lid (manba SITE). Ism, telefon, viloyat, tuman, ko‘cha/uy majburiy ' +
       '(BE-38). `confirmMode`: CALL — operator qo‘ng‘iroq qiladi; SMS — havola bosilgach buyurtma operatorsiz. ' +
-      'Qora ro‘yxat yoki dublikatda server CALL qiladi (javobdagi `confirmMode`). Muvaffaqiyatda savat bo‘shatiladi.',
+      'Qora ro‘yxat, dublikat yoki tekshiruvga tushgan arizada (bir IP yoki bir qurilmadan — `deviceId`, BE-53 — ko‘p ' +
+      'ariza) server CALL qiladi (javobdagi `confirmMode`). Muvaffaqiyatda savat bo‘shatiladi.',
   })
   @ApiCreatedResponse({ type: SiteOrderCreatedDto })
   @ApiBadRequestResponse({
     description:
-      'Maydon noto‘g‘ri (maydon nomi bilan) yoki savat bo‘sh (SITE_CART_EMPTY)',
+      'Maydon noto‘g‘ri, jumladan `deviceId` formati (maydon nomi bilan), yoki savat bo‘sh (SITE_CART_EMPTY)',
   })
   @ApiConflictResponse({
     description:
