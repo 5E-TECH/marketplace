@@ -88,6 +88,8 @@ export class LeadOutboxRelayService {
 
   private route(eventType: string): ClientProxy | null {
     if (eventType === LEAD_EVENTS.CONFIRMED) return this.checkout;
+    // BE-96: ochiq buyurtmasi bor raqamdan yangi ariza — checkout nazoratchi ro‘yxatiga qo‘shadi
+    if (eventType === LEAD_EVENTS.ORDER_REASKED) return this.checkout;
     if (eventType === LEAD_EVENTS.CALLBACK_REMINDER) return this.notification;
     // BE-35: sotuvchiga chora xabari; sotuvchi haqini ushlash, qo‘yib yuborish va bekor qilish — moliyaga.
     if (eventType === LEAD_EVENTS.FRAUD_MEASURE) return this.notification;

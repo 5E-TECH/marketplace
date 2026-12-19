@@ -55,6 +55,7 @@ import {
   LEAD_RULES,
   phoneOperatorAllowed,
 } from './lead-rules';
+import { recordOrderReasked } from './order-reasked';
 
 /** Lid yozish uchun umumiy kirish: sotuvchi sahifasi formasi (BE-12) yoki sotuvchi API si (BE-43). */
 interface LeadForm {
@@ -472,6 +473,8 @@ export class LeadIntakeService {
         LEAD_RULES.ipWindowMinutes,
       );
     await this.markBlacklisted(manager, dto.phone, target);
+    // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
+    await recordOrderReasked(manager, dto.phone, resultLead, now);
     return { leadId: resultLead.id, duplicate: decision.kind !== 'NEW' };
   }
 
