@@ -20,6 +20,7 @@ import { InventoryService } from './inventory.service';
 import { InboundController } from './inbound.controller';
 import { InboundDisputeService } from './inbound-dispute.service';
 import { InboundService } from './inbound.service';
+import { LotExpiryWarningService } from './lot-expiry-warning.service';
 import { LotReturnDecisionService } from './lot-return-decision.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
@@ -97,6 +98,8 @@ const entities = INVENTORY_DB.entities;
   ],
   providers: [
     InboundService,
+    // BE-58: sotuvdan chiqishi yaqin partiya — optovikka kunlik ogohlantirish (outbox)
+    LotExpiryWarningService,
     ReturnInspectionService,
     WholesalerStockService,
     LotReturnRequestService,
