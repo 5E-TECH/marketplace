@@ -102,6 +102,10 @@ export const envValidationSchema = Joi.object({
   WHOLESALER_REQUISITES_CHANGE_ENABLED: Joi.string()
     .valid('on', 'off', 'true', 'false')
     .optional(),
+  // BE-90 (OPR-10): faol offerda o‘zbek va rus skripti majburiy (lead-service va catalog-service). Sukut o‘chiq.
+  OFFER_SCRIPTS_REQUIRED: Joi.string()
+    .valid('on', 'off', 'true', 'false', '')
+    .optional(),
 
   // Integratsiya kalitlari shifri (AES)
   INTEGRATION_CREDENTIAL_SECRET: Joi.string().min(16).required(),

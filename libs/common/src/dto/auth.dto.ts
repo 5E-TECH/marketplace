@@ -1,5 +1,6 @@
 import {
   IsEmail,
+  IsEnum,
   IsIn,
   IsOptional,
   IsString,
@@ -11,6 +12,7 @@ import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { Role } from '../enums';
 import { SupervisorTeamRefDto } from './operator-team.dto';
+import { UserLanguage } from './user-names.dto';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const PHONE_MSG = { message: "phone +998XXXXXXXXX formatida bo'lishi kerak" };
@@ -120,6 +122,16 @@ export class UpdateProfileDto {
   @IsString()
   @MinLength(4)
   password?: string;
+
+  @ApiPropertyOptional({
+    enum: UserLanguage,
+    example: UserLanguage.RU,
+    description:
+      'BE-90 (OPR-10): profil tili — operator lid kartasida shu tildagi offer skriptini oladi (rus skripti bo‘sh — o‘zbekcha)',
+  })
+  @IsOptional()
+  @IsEnum(UserLanguage)
+  language?: UserLanguage;
 }
 
 export class AuthUserDto {
@@ -150,6 +162,14 @@ export class AuthUserDto {
 
   @ApiProperty({ example: false })
   isDeleted: boolean;
+
+  @ApiProperty({
+    enum: UserLanguage,
+    example: UserLanguage.UZ,
+    description:
+      'BE-90 (OPR-10): profil tili (sukut uz) — operator lid kartasidagi offer skripti shu tilda',
+  })
+  language: UserLanguage;
 
   @ApiProperty({ example: '2026-07-25T10:00:00.000Z', format: 'date-time' })
   createdAt: Date;

@@ -15,6 +15,7 @@ import {
   Min,
 } from 'class-validator';
 import { IsLeadBigintId, LeadStatus, StreamTemplate } from './lead.dto';
+import { UserLanguage } from './user-names.dto';
 
 // Lid-sotuv: sotuvchi (AFFILIATE) kabineti — offerlar, sotuvchi sahifalari, statistika (BE-25 shartnomasi).
 // Real kod: BE-11 (offer va sahifa), BE-28 (statistika). Yo‘llar faqat AFFILIATE roli uchun (BE-05).
@@ -574,9 +575,28 @@ export class OfferContentDto {
       'Assalomu alaykum! Simsiz quloqchin buyurtmangiz bo‘yicha qo‘ng‘iroq qilyapman…',
     nullable: true,
     type: String,
-    description: 'Suhbat skripti — operator lid kartasida ko‘radi (OPR-2)',
+    description:
+      'Suhbat skripti (o‘zbekcha) — operator lid kartasida ko‘radi (OPR-2). BE-90: profil tili uz operatorlar va rus ' +
+      'skripti bo‘sh bo‘lganda ru operatorlar ham shuni oladi',
   })
   callScript: string | null;
+
+  @ApiProperty({
+    example: 'Здравствуйте! Звоню по вашему заказу беспроводных наушников…',
+    nullable: true,
+    type: String,
+    description:
+      'BE-90 (OPR-10): suhbat skripti rus tilida — profil tili ru operator lid kartasida oladi; bo‘sh — o‘zbekcha',
+  })
+  callScriptRu: string | null;
+
+  @ApiProperty({
+    example: false,
+    description:
+      'BE-90 (OPR-10): `OFFER_SCRIPTS_REQUIRED=on` — faol (sotuvchilarga ochiq) offerda ikkala skript majburiy: ' +
+      'birortasini bo‘shatib saqlash va ru/uz skriptsiz offerni faollashtirish 400',
+  })
+  bothScriptsRequired: boolean;
 
   @ApiProperty({
     type: [String],
@@ -603,6 +623,13 @@ export class UpdateOfferContentDto {
   @MaxLength(5000)
   callScript?: string | null;
 
+  /** BE-90 (OPR-10): rus skripti; berilmasa — o‘zgarmaydi, bo‘sh yoki null — o‘chiriladi. */
+  @ApiPropertyOptional({ nullable: true, type: String })
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  callScriptRu?: string | null;
+
   @ApiProperty({ type: [String], maxItems: 10 })
   @IsArray()
   @ArrayMaxSize(10)
@@ -616,6 +643,39 @@ export class UpdateOfferContentDto {
   @IsString({ each: true })
   @MaxLength(200, { each: true })
   boxContents: string[];
+}
+
+/**
+ * BE-90 (OPR-10) bayrog‘i: `on` (yoki `true`) — faol offerda o‘zbek va rus skripti majburiy. Sukut o‘chiq. Bitta env
+ * faylidan lead-service (offer matnini saqlash) va catalog-service (offerni faollashtirish) o‘qiydi.
+ */
+export const OFFER_SCRIPTS_REQUIRED_ENV = 'OFFER_SCRIPTS_REQUIRED';
+
+export function offerScriptsRequired(value: unknown): boolean {
+  return ['on', 'true'].includes(
+    String(value ?? '')
+      .trim()
+      .toLowerCase(),
+  );
+}
+
+/** BE-90: offer matnida yetishmayotgan skriptlar (bo‘sh yoki faqat probel — yo‘q). */
+export function missingOfferScripts(
+  content: {
+    callScript?: string | null;
+    callScriptRu?: string | null;
+  } | null,
+): UserLanguage[] {
+  const missing: UserLanguage[] = [];
+  if (!content?.callScript?.trim()) missing.push(UserLanguage.UZ);
+  if (!content?.callScriptRu?.trim()) missing.push(UserLanguage.RU);
+  return missing;
+}
+
+/** BE-90: 400 xabari — qaysi skript yetishmaydi. */
+export function offerScriptsMissingMessage(missing: UserLanguage[]): string {
+  const names = missing.map((l) => (l === UserLanguage.RU ? 'rus' : 'o‘zbek'));
+  return `Faol offerda o‘zbek va rus suhbat skripti majburiy (OPR-10): ${names.join(' va ')} skripti kiritilmagan`;
 }
 
 /** Postback hodisasi (SOT-5: lid, tasdiq, yetkazildi, rad). Nomlar [taklif]. */

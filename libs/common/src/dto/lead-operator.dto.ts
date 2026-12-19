@@ -22,6 +22,7 @@ import {
   trimLeadText,
 } from './lead.dto';
 import { LeadOrderStatus } from './order-events.dto';
+import { UserLanguage } from './user-names.dto';
 
 // Lid-sotuv: operator ish joyi, nazoratchi va admin lidlar ro‘yxati (BE-25 shartnomasi).
 // Real kod: BE-13 (navbat, natija), BE-38 (manzil), BE-42 (ro‘yxat, mijoz tarixi), BE-28 (statistika).
@@ -427,9 +428,30 @@ export class LeadCardDto {
     example: null,
     nullable: true,
     type: String,
-    description: 'Offerdagi suhbat skripti (OPR-2, BE-11)',
+    description:
+      'Offerdagi suhbat skripti (OPR-2, BE-11). BE-90 (OPR-10): lid operatorining profil tilida; rus skripti bo‘sh — ' +
+      'o‘zbekcha. Qaysi tilda ekani — `callScriptLanguage`',
   })
   callScript: string | null;
+
+  @ApiProperty({
+    enum: UserLanguage,
+    example: UserLanguage.RU,
+    nullable: true,
+    description:
+      'BE-90: `callScript` qaysi tilda qaytdi; skript yo‘q — null. `operatorLanguage` dan farq qilsa — rus skripti ' +
+      'yozilmagan, o‘zbekchasi berildi',
+  })
+  callScriptLanguage: UserLanguage | null;
+
+  @ApiProperty({
+    enum: UserLanguage,
+    example: UserLanguage.RU,
+    description:
+      'BE-90: lid operatorining profil tili (skript shu bo‘yicha tanlanadi); operatorsiz lid yoki identity javob ' +
+      'bermasa — uz',
+  })
+  operatorLanguage: UserLanguage;
 
   @ApiProperty({
     example: false,

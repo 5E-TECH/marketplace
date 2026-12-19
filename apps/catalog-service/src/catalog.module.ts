@@ -56,6 +56,7 @@ import { CatalogOutboxRelayService } from './catalog-outbox-relay.service';
 // BE-100: bazaviy narxni o‘zgartirish so‘rovi
 import { BasePriceRequestController } from './base-price-request.controller';
 import { BasePriceRequestService } from './base-price-request.service';
+import { OfferScriptsGate } from './offer-scripts.gate';
 
 const entities = CATALOG_DB.entities;
 
@@ -102,6 +103,13 @@ const entities = CATALOG_DB.entities;
             [config.get<string>('RABBITMQ_URL')!],
             RmqQueue.INTEGRATION,
           ),
+      },
+      {
+        // BE-90 (OPR-10): faollashtirishda offer skriptlari (`lead.offer-content.get`)
+        name: RmqClient.LEAD,
+        inject: [ConfigService],
+        useFactory: (config: ConfigService) =>
+          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.LEAD),
       },
     ]),
     TypeOrmModule.forRootAsync({
@@ -162,6 +170,7 @@ const entities = CATALOG_DB.entities;
     OutboxService,
     CatalogOutboxRelayService,
     BasePriceRequestService, // BE-100
+    OfferScriptsGate, // BE-90
   ],
 })
 export class CatalogModule {}

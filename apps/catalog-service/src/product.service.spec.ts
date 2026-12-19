@@ -4,8 +4,10 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ProductStatus, Role, ShopStatus } from '@app/common';
 import { of } from 'rxjs';
+import { OfferScriptsGate } from './offer-scripts.gate';
 import { ProductService } from './product.service';
 
 describe('ProductService', () => {
@@ -546,6 +548,105 @@ describe('ProductService', () => {
       // BE-25: oddiy tahrir holat tarixini yozmaydi
       expect(saved).not.toHaveProperty('statusChangedAt');
       expect(saved).not.toHaveProperty('statusChangedById');
+    });
+
+    describe('BE-90 (OPR-10): faollashtirishda o‘zbek va rus skripti', () => {
+      let scripts: { callScript: string | null; callScriptRu: string | null };
+      let lead: { send: jest.Mock };
+      const withGate = (flag: string | undefined) =>
+        new ProductService(
+          productRepo as any,
+          shopRepo as any,
+          categoryRepo as any,
+          variantRepo as any,
+          searchClient as any,
+          notificationClient as any,
+          rules as any,
+          new OfferScriptsGate(
+            new ConfigService(
+              flag === undefined ? {} : { OFFER_SCRIPTS_REQUIRED: flag },
+            ),
+            lead as any,
+          ),
+        );
+      beforeEach(() => {
+        scripts = { callScript: 'Assalomu alaykum…', callScriptRu: null };
+        lead = {
+          send: jest.fn(() =>
+            of({
+              productId: '10',
+              highlights: [],
+              boxContents: [],
+              ...scripts,
+            }),
+          ),
+        };
+      });
+
+      it('bayroq yoqilganda ru bo‘sh CPA offerni tasdiqlash — 400, saqlanmaydi va qidiruvga chiqmaydi', async () => {
+        productRepo.findOne.mockResolvedValue(pending());
+        await expect(withGate('on').adminApprove('10', '3')).rejects.toThrow(
+          /OPR-10.*rus skripti kiritilmagan/,
+        );
+        await expect(
+          withGate('on').adminApprove('10', '3'),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(lead.send).toHaveBeenCalledWith(
+          { cmd: 'lead.offer-content.get' },
+          { productId: '10' },
+        );
+        expect(productRepo.save).not.toHaveBeenCalled();
+        expect(searchClient.emit).not.toHaveBeenCalled();
+      });
+
+      it('bayroq yoqilganda sotuvdagi mahsulotda CPA ni ru siz yoqish — 400; ikkala skript bilan — yoqiladi', async () => {
+        const active = () =>
+          pending({ status: ProductStatus.ACTIVE, cpaEnabled: false });
+        productRepo.findOne.mockResolvedValue(active());
+        await expect(
+          withGate('on').adminUpdate('10', { cpaEnabled: true }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(productRepo.save).not.toHaveBeenCalled();
+
+        scripts.callScriptRu = 'Здравствуйте…';
+        productRepo.findOne.mockResolvedValue(active());
+        await expect(
+          withGate('on').adminUpdate('10', { cpaEnabled: true }),
+        ).resolves.toMatchObject({ cpaEnabled: true });
+      });
+
+      it('bayroq yoqilganda ikkala skript bilan tasdiqlanadi; CPA siz mahsulot va boshqa tahrir — skript so‘ralmaydi', async () => {
+        scripts.callScriptRu = 'Здравствуйте…';
+        productRepo.findOne.mockResolvedValue(pending());
+        await expect(withGate('on').adminApprove('10')).resolves.toMatchObject({
+          status: ProductStatus.ACTIVE,
+        });
+        expect(lead.send).toHaveBeenCalledTimes(1);
+
+        scripts.callScriptRu = null;
+        lead.send.mockClear();
+        productRepo.findOne.mockResolvedValue(pending({ cpaEnabled: false }));
+        await expect(withGate('on').adminApprove('10')).resolves.toMatchObject({
+          status: ProductStatus.ACTIVE,
+        });
+        productRepo.findOne.mockResolvedValue(
+          pending({ status: ProductStatus.ACTIVE }),
+        );
+        await expect(
+          withGate('on').adminUpdate('10', { affiliateFee: 60000 }),
+        ).resolves.toMatchObject({ affiliateFee: 60000 });
+        expect(lead.send).not.toHaveBeenCalled();
+      });
+
+      it('bayroq o‘chiq (sukut) — ru siz ham tasdiqlanadi, lead-service ga so‘rov ketmaydi', async () => {
+        for (const flag of [undefined, 'off']) {
+          productRepo.findOne.mockResolvedValue(pending());
+          await expect(
+            withGate(flag).adminApprove('10'),
+          ).resolves.toMatchObject({ status: ProductStatus.ACTIVE });
+        }
+        expect(lead.send).not.toHaveBeenCalled();
+      });
     });
 
     it('BE-25: 409 bo‘lgan amal holat tarixini yozmaydi; noto‘g‘ri ID — 404 (bazaga bormaydi)', async () => {

@@ -1,5 +1,5 @@
 import { Column, Entity } from 'typeorm';
-import { BaseEntity, Role } from '@app/common';
+import { BaseEntity, Role, UserLanguage } from '@app/common';
 
 /**
  * Platforma foydalanuvchisi: sotuvchi, optovik yoki xodim (BE-05, TZ 3-bo‘lim). Mijoz foydalanuvchi emas.
@@ -50,4 +50,8 @@ export class User extends BaseEntity {
   /** BE-26: 2FA (TOTP) ulangan vaqt; sir va tiklash kodlari alohida ustunlarda (faqat `TwoFactorService`). */
   @Column({ name: 'totp_enabled_at', type: 'timestamptz', nullable: true })
   totpEnabledAt: Date | null;
+
+  /** BE-90 (OPR-10): profil tili — operator lid kartasidagi offer skripti shu tilda. */
+  @Column({ type: 'varchar', length: 2, default: UserLanguage.UZ })
+  language: UserLanguage;
 }

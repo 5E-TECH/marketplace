@@ -807,6 +807,7 @@
     },
     "/api/v1/auth/profile": {
       "patch": {
+        "description": "BE-90 (OPR-10): `language` (uz | ru) — operator keyingi lid kartasida shu tildagi offer skriptini oladi",
         "operationId": "AuthController_updateProfile",
         "parameters": [],
         "requestBody": {
@@ -1958,6 +1959,7 @@
                         "isBlocked": false,
                         "authVersion": 1,
                         "totpEnabledAt": null,
+                        "language": "uz",
                         "team": {
                           "id": "3",
                           "supervisorId": "15",
@@ -2119,6 +2121,73 @@
           }
         ],
         "summary": "Foydalanuvchi rolini o‘zgartirish",
+        "tags": [
+          "admin-users"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/language": {
+      "patch": {
+        "operationId": "AdminUsersController_updateLanguage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserLanguageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Yangilangan foydalanuvchi (qisqa ko‘rinish) va tili",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "42",
+                    "name": "Dilnoza",
+                    "phone": "+998901112233",
+                    "email": null,
+                    "role": "OPERATOR_LEAD",
+                    "isActive": true,
+                    "isBlocked": false,
+                    "createdAt": "2026-11-20T08:00:00.000Z",
+                    "updatedAt": "2026-12-19T09:00:00.000Z",
+                    "language": "ru"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Foydalanuvchi profil tilini almashtirish (uz | ru)",
         "tags": [
           "admin-users"
         ]
@@ -22855,7 +22924,7 @@
         ]
       },
       "put": {
-        "description": "Suhbat skripti operator lid kartasida, afzalliklar va «qutida» sotuvchi sahifasida ko‘rinadi. Bo‘sh qatorlar tashlanadi.",
+        "description": "Suhbat skripti operator lid kartasida, afzalliklar va «qutida» sotuvchi sahifasida ko‘rinadi. Bo‘sh qatorlar tashlanadi. BE-90 (OPR-10): `callScript` — o‘zbekcha, `callScriptRu` — ruscha (berilmasa o‘zgarmaydi); operator profil tilidagi skriptni oladi, rus skripti bo‘sh bo‘lsa — o‘zbekcha.",
         "operationId": "AdminOfferContentController_update",
         "parameters": [
           {
@@ -22887,6 +22956,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "`OFFER_SCRIPTS_REQUIRED=on` va offer faol (sotuvchilarga ochiq) — o‘zbek yoki rus skripti bo‘sh (OPR-10)"
           }
         },
         "security": [
@@ -25173,6 +25245,15 @@
             "type": "boolean",
             "example": false
           },
+          "language": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "uz",
+            "description": "BE-90 (OPR-10): profil tili (sukut uz) — operator lid kartasidagi offer skripti shu tilda"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string",
@@ -25193,6 +25274,7 @@
           "avatarUrl",
           "isActive",
           "isDeleted",
+          "language",
           "createdAt",
           "updatedAt"
         ]
@@ -25665,6 +25747,15 @@
             "type": "boolean",
             "example": false
           },
+          "language": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "uz",
+            "description": "BE-90 (OPR-10): profil tili (sukut uz) — operator lid kartasidagi offer skripti shu tilda"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string",
@@ -25712,6 +25803,7 @@
           "avatarUrl",
           "isActive",
           "isDeleted",
+          "language",
           "createdAt",
           "updatedAt",
           "firstName",
@@ -25740,6 +25832,15 @@
             "type": "string",
             "example": "1234",
             "minLength": 4
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "ru",
+            "description": "BE-90 (OPR-10): profil tili — operator lid kartasida shu tildagi offer skriptini oladi (rus skripti bo‘sh — o‘zbekcha)"
           }
         }
       },
@@ -26850,6 +26951,15 @@
             "type": "boolean",
             "example": false
           },
+          "language": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "uz",
+            "description": "BE-90 (OPR-10): profil tili (sukut uz) — operator lid kartasidagi offer skripti shu tilda"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string",
@@ -26907,6 +27017,7 @@
           "avatarUrl",
           "isActive",
           "isDeleted",
+          "language",
           "createdAt",
           "updatedAt",
           "firstName",
@@ -26941,6 +27052,22 @@
         },
         "required": [
           "role"
+        ]
+      },
+      "UpdateUserLanguageDto": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "ru"
+          }
+        },
+        "required": [
+          "language"
         ]
       },
       "ImpersonatedUserDto": {
@@ -44866,7 +44993,26 @@
             "type": "string",
             "example": null,
             "nullable": true,
-            "description": "Offerdagi suhbat skripti (OPR-2, BE-11)"
+            "description": "Offerdagi suhbat skripti (OPR-2, BE-11). BE-90 (OPR-10): lid operatorining profil tilida; rus skripti bo‘sh — o‘zbekcha. Qaysi tilda ekani — `callScriptLanguage`"
+          },
+          "callScriptLanguage": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "ru",
+            "nullable": true,
+            "description": "BE-90: `callScript` qaysi tilda qaytdi; skript yo‘q — null. `operatorLanguage` dan farq qilsa — rus skripti yozilmagan, o‘zbekchasi berildi"
+          },
+          "operatorLanguage": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "ru",
+            "description": "BE-90: lid operatorining profil tili (skript shu bo‘yicha tanlanadi); operatorsiz lid yoki identity javob bermasa — uz"
           },
           "stockShortage": {
             "type": "boolean",
@@ -44936,6 +45082,8 @@
           "price",
           "rejectReason",
           "callScript",
+          "callScriptLanguage",
+          "operatorLanguage",
           "stockShortage",
           "blacklistRejections",
           "attemptsCount",
@@ -47844,7 +47992,26 @@
             "type": "string",
             "example": null,
             "nullable": true,
-            "description": "Offerdagi suhbat skripti (OPR-2, BE-11)"
+            "description": "Offerdagi suhbat skripti (OPR-2, BE-11). BE-90 (OPR-10): lid operatorining profil tilida; rus skripti bo‘sh — o‘zbekcha. Qaysi tilda ekani — `callScriptLanguage`"
+          },
+          "callScriptLanguage": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "ru",
+            "nullable": true,
+            "description": "BE-90: `callScript` qaysi tilda qaytdi; skript yo‘q — null. `operatorLanguage` dan farq qilsa — rus skripti yozilmagan, o‘zbekchasi berildi"
+          },
+          "operatorLanguage": {
+            "type": "string",
+            "enum": [
+              "uz",
+              "ru"
+            ],
+            "example": "ru",
+            "description": "BE-90: lid operatorining profil tili (skript shu bo‘yicha tanlanadi); operatorsiz lid yoki identity javob bermasa — uz"
           },
           "stockShortage": {
             "type": "boolean",
@@ -48026,6 +48193,8 @@
           "price",
           "rejectReason",
           "callScript",
+          "callScriptLanguage",
+          "operatorLanguage",
           "stockShortage",
           "blacklistRejections",
           "attemptsCount",
@@ -48144,7 +48313,18 @@
             "type": "string",
             "example": "Assalomu alaykum! Simsiz quloqchin buyurtmangiz bo‘yicha qo‘ng‘iroq qilyapman…",
             "nullable": true,
-            "description": "Suhbat skripti — operator lid kartasida ko‘radi (OPR-2)"
+            "description": "Suhbat skripti (o‘zbekcha) — operator lid kartasida ko‘radi (OPR-2). BE-90: profil tili uz operatorlar va rus skripti bo‘sh bo‘lganda ru operatorlar ham shuni oladi"
+          },
+          "callScriptRu": {
+            "type": "string",
+            "example": "Здравствуйте! Звоню по вашему заказу беспроводных наушников…",
+            "nullable": true,
+            "description": "BE-90 (OPR-10): suhbat skripti rus tilida — profil tili ru operator lid kartasida oladi; bo‘sh — o‘zbekcha"
+          },
+          "bothScriptsRequired": {
+            "type": "boolean",
+            "example": false,
+            "description": "BE-90 (OPR-10): `OFFER_SCRIPTS_REQUIRED=on` — faol (sotuvchilarga ochiq) offerda ikkala skript majburiy: birortasini bo‘shatib saqlash va ru/uz skriptsiz offerni faollashtirish 400"
           },
           "highlights": {
             "example": [
@@ -48177,6 +48357,8 @@
         "required": [
           "productId",
           "callScript",
+          "callScriptRu",
+          "bothScriptsRequired",
           "highlights",
           "boxContents",
           "updatedAt"
@@ -48186,6 +48368,10 @@
         "type": "object",
         "properties": {
           "callScript": {
+            "type": "string",
+            "nullable": true
+          },
+          "callScriptRu": {
             "type": "string",
             "nullable": true
           },

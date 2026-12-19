@@ -7,7 +7,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { ActivityLog, Role, UpdateUserRoleDto } from '@app/common';
+import {
+  ActivityLog,
+  Role,
+  UpdateUserRoleDto,
+  UserLanguage,
+} from '@app/common';
 import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { AuthSession } from '../entities/auth-session.entity';
@@ -105,6 +110,36 @@ export class AdminUserAccessService {
     });
   }
 
+  /**
+   * BE-90 (OPR-10): admin foydalanuvchi (operator) profil tilini almashtiradi — keyingi lid kartasi shu tilda. Faqat
+   * faol ADMIN/SUPERADMIN (gateway ham tekshiradi); o‘zgarish auditga yoziladi, bir xil til — yozuvsiz.
+   */
+  async updateLanguage(
+    actorId: string,
+    userId: string,
+    language: UserLanguage,
+    ip?: string,
+  ) {
+    if (!Object.values(UserLanguage).includes(language))
+      throw new BadRequestException('language uz yoki ru bo‘lishi kerak');
+    return this.dataSource.transaction(async (manager) => {
+      const users = manager.getRepository(User);
+      await this.assertAdmin(users, actorId);
+      const user = await this.getUser(users, userId);
+      if (user.language === language)
+        return { ...this.view(user), language: user.language };
+      const from = user.language;
+      user.language = language;
+      const saved = await users.save(user);
+      await this.audit(manager, actorId, 'user.language.update', user.id, {
+        from,
+        to: language,
+        ip: ip ?? null,
+      });
+      return { ...this.view(saved), language: saved.language };
+    });
+  }
+
   async impersonate(actorId: string, userId: string, ip?: string) {
     return this.dataSource.transaction(async (manager) => {
       const users = manager.getRepository(User);
@@ -187,6 +222,20 @@ export class AdminUserAccessService {
       },
     });
     if (!actor) throw new ForbiddenException('Faqat SUPERADMIN uchun');
+  }
+
+  /** BE-90: faol admin yoki superadmin. */
+  private async assertAdmin(users: Repository<User>, actorId: string) {
+    const actor = await users.findOne({
+      where: {
+        id: String(actorId),
+        isActive: true,
+        isBlocked: false,
+        isDeleted: false,
+      },
+    });
+    if (actor?.role !== Role.ADMIN && actor?.role !== Role.SUPERADMIN)
+      throw new ForbiddenException('Faqat ADMIN yoki SUPERADMIN uchun');
   }
 
   private async getUser(users: Repository<User>, userId: string) {
