@@ -108,6 +108,9 @@ import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 import { AdminLeadSettingsController } from './admin/admin-lead-settings.controller';
 // BE-67: mijoz shikoyatlari
 import { AdminComplaintsController } from './leads/admin-complaints.controller';
+// BE-100: bazaviy narxni o‘zgartirish so‘rovi (optovik → admin)
+import { WholesalerPriceChangeController } from './wholesaler-cabinet/wholesaler-price-change.controller';
+import { AdminBasePricesController } from './admin/admin-base-prices.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
@@ -297,6 +300,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminLeadSettingsController,
     // BE-67
     AdminComplaintsController,
+    // BE-100
+    WholesalerPriceChangeController,
+    AdminBasePricesController,
   ],
   providers: [
     AppService,
