@@ -32,6 +32,8 @@ export const EVENT_CONSUMERS = {
   // BE-58: o‘sha `inventory.lot.blocked` — partiya egasi optovikka (alohida handler)
   LOT_BLOCKED_WHOLESALER: 'notification.lot-blocked.wholesaler',
   LOT_EXPIRY_WARNING: 'notification.lot-expiry-warning',
+  // BE-98: `inventory.lot.stale-weekly` — optovikka haftasiga bitta (`stale-lots:<optovik>:<hafta>`)
+  LOT_STALE_WEEKLY: 'notification.lot-stale-weekly',
   COD_MISMATCH: 'notification.cod-mismatch',
   ELCHI_CHECK_MISMATCH: 'notification.elchi-check-mismatch',
   ELCHI_STATUS_CONFLICT: 'notification.elchi-status-conflict',
