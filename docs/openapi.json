@@ -24272,6 +24272,438 @@
           "admin-complaints"
         ]
       }
+    },
+    "/api/v1/wholesaler/products/{id}/price-change": {
+      "post": {
+        "description": "`pricing` — yangi bazaviy narx bilan BE-09 hisobi (`GET /wholesaler/products/{id}/pricing` shaklida, `basePrice` — yangi, `currentBasePrice` — joriy): tavsiya narx, chegaralar (`yellowFrom`, `orangeFrom`) va `evaluation.status` — joriy tasdiqlangan mijoz narxining yangi bazaviy narxdagi rangi (tasdiqlangan narx yo‘q — tavsiya narx bo‘yicha). `preview: true` — so‘rov yaratilmaydi, `request: null`, sabab shart emas. So‘rov faqat sotuvdagi mahsulotga (kabinet «Sotuvda» yorlig‘i, to‘xtatilmagan); bir mahsulotga bitta ko‘rib chiqilmagan so‘rov. Tasdiqlanguncha eski narx amal qiladi; tasdiqlansa yangi narx faqat yangi buyurtmalarga, yaratilgan buyurtmalar o‘zgarmaydi.",
+        "operationId": "WholesalerPriceChangeController_request",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BasePriceChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "request": {
+                      "id": "12",
+                      "productId": "42",
+                      "status": "PENDING",
+                      "currentBasePrice": 140000,
+                      "newBasePrice": 150000,
+                      "reason": "Yetkazib beruvchi narxi 7% oshdi",
+                      "requestedAt": "2026-12-25T09:00:00.000Z",
+                      "decidedAt": null,
+                      "decisionNote": null
+                    },
+                    "pricing": {
+                      "productId": "42",
+                      "basePrice": 150000,
+                      "affiliateFee": 65000,
+                      "calculation": {
+                        "basePrice": 140000,
+                        "affiliateFee": 65000,
+                        "recommendedBase": 251000,
+                        "breakevenBase": 240561,
+                        "hardFloorBase": 225206,
+                        "delivery": {
+                          "tariffCenter": 40000,
+                          "tariffAddress": 60000,
+                          "visibleCenter": 30000,
+                          "visibleAddress": 50000,
+                          "hidden": 10000,
+                          "hiddenPriceAdd": 11000
+                        },
+                        "recommended": 262000,
+                        "yellowFrom": 251183,
+                        "orangeFrom": 235828,
+                        "platformSharePercent": 18.3,
+                        "deliveryMode": "PARTIAL"
+                      },
+                      "evaluation": {
+                        "status": "GREEN",
+                        "price": 262000,
+                        "split": {
+                          "wholesaler": 140000,
+                          "affiliate": 65000,
+                          "callCenter": 12000,
+                          "platformService": 34000,
+                          "hiddenDelivery": 11000
+                        },
+                        "platformResult70": 10185,
+                        "platformResult100": 24641,
+                        "affiliateResult": 14580,
+                        "belowRecommended": 0,
+                        "safeAffiliateFee": null
+                      },
+                      "approvedPrice": 262000,
+                      "priceStatus": "GREEN",
+                      "currentBasePrice": 140000
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`newBasePrice` musbat butun emas yoki joriysi bilan bir xil; sabab yo‘q yoki 3 belgidan qisqa (so‘rovda); mahsulotda og‘irlik yo‘q — `details` bilan"
+          },
+          "403": {
+            "description": "Boshqa optovikning mahsuloti; optovik rad etilgan yoki to‘xtatilgan"
+          },
+          "404": {
+            "description": "Mahsulot topilmadi (o‘chirilgan ham) yoki optovik yozuvi yo‘q"
+          },
+          "409": {
+            "description": "Mahsulot sotuvda emas; bu mahsulotda ko‘rib chiqilmagan so‘rov bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bazaviy narxni o‘zgartirish so‘rovi yoki oldindan ko‘rish (OPT-6)",
+        "tags": [
+          "wholesaler"
+        ]
+      },
+      "get": {
+        "description": "Har qanday holatda (`PENDING`, `APPROVED`, `REJECTED`); so‘rov bo‘lmagan — `null`. Rad etilganda sababi `decisionNote` da.",
+        "operationId": "WholesalerPriceChangeController_latest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasePriceRequestViewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Boshqa optovikning mahsuloti"
+          },
+          "404": {
+            "description": "Mahsulot topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mahsulotning oxirgi bazaviy narx so‘rovi (holati va admin izohi)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/base-prices": {
+      "get": {
+        "description": "Eskisi oldin, sahifalashsiz; soni — `GET /admin/moderation/summary` `basePricesPending`. `pricing` — yangi bazaviy narx bilan: tavsiya, chegaralar va sukut tasdiq narxi (`price`: joriy tasdiqlangan, bo‘lmasa yangi tavsiya) rangi; hisoblab bo‘lmasa — null.",
+        "operationId": "AdminBasePricesController_queue",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasePriceQueueDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bazaviy narx navbati: ko‘rib chiqilmagan so‘rovlar",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/base-prices/{requestId}/approve": {
+      "post": {
+        "description": "`price` berilmasa — joriy tasdiqlangan mijoz narxi saqlanadi (bo‘lmasa — yangi tavsiya) [taklif]. Qizil — 400 (`details[price]` da eng kam narx); to‘q sariq — `reason` majburiy, superadminga xabar. Bazaviy va mijoz narxi bitta tranzaksiyada almashadi — yangi buyurtmalarga; yaratilgan buyurtmalar o‘z narx nusxasini saqlaydi (NRX-10). Javob: `request`, `decision` va qarordan KEYINGI narx hisobi (`GET /admin/products/{id}/pricing` shaklida); `preview: true` da hech narsa yozilmaydi, `decision: null`, hisob — yangi bazaviy narx va shu `price` bilan (qizil ham ko‘rinadi).",
+        "operationId": "AdminBasePricesController_approve",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BasePriceApproveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "request": {
+                      "id": "12",
+                      "productId": "42",
+                      "status": "APPROVED",
+                      "currentBasePrice": 140000,
+                      "newBasePrice": 150000,
+                      "reason": "Yetkazib beruvchi narxi 7% oshdi",
+                      "requestedAt": "2026-12-25T09:00:00.000Z",
+                      "decidedAt": "2026-12-25T11:30:00.000Z",
+                      "decisionNote": null
+                    },
+                    "decision": {
+                      "id": "57",
+                      "productId": "42",
+                      "price": 262000,
+                      "basePrice": 140000,
+                      "affiliateFee": 65000,
+                      "recommended": 262000,
+                      "status": "GREEN",
+                      "reason": null,
+                      "decidedBy": "3",
+                      "createdAt": "2026-11-20T09:15:00.000Z"
+                    },
+                    "productId": "42",
+                    "approvalCurrent": true,
+                    "params": {
+                      "kSale70": 29688,
+                      "kSale100": 15232,
+                      "targetMargin": 9000,
+                      "taxRate": 0.04,
+                      "paymentRate": 0.0185,
+                      "callCenterFee": 12000,
+                      "affiliateCoef": 1.29,
+                      "adCost": 50420,
+                      "markupCapPercent": 10,
+                      "deliveryMode": "PARTIAL",
+                      "visibleCenter": 30000,
+                      "visibleAddress": 50000,
+                      "deliveryModeSource": "GLOBAL"
+                    },
+                    "tariff": {
+                      "centerBase": 40000,
+                      "baseWeightGrams": 3000,
+                      "perExtraKg": 4000,
+                      "addressExtra": 20000
+                    },
+                    "recommendedAffiliateFee": 65000,
+                    "calculation": {
+                      "basePrice": 140000,
+                      "affiliateFee": 65000,
+                      "recommendedBase": 251000,
+                      "recommendedBaseExact": 250120,
+                      "breakevenBase": 240561,
+                      "hardFloorBase": 225206,
+                      "delivery": {
+                        "tariffCenter": 40000,
+                        "tariffAddress": 60000,
+                        "visibleCenter": 30000,
+                        "visibleAddress": 50000,
+                        "hidden": 10000,
+                        "hiddenPriceAdd": 11000
+                      },
+                      "recommended": 262000,
+                      "yellowFrom": 251183,
+                      "orangeFrom": 235828,
+                      "platformSharePercent": 18.3
+                    },
+                    "evaluation": {
+                      "status": "GREEN",
+                      "price": 262000,
+                      "split": {
+                        "wholesaler": 140000,
+                        "affiliate": 65000,
+                        "callCenter": 12000,
+                        "platformService": 34000,
+                        "hiddenDelivery": 11000
+                      },
+                      "platformResult70": 10185,
+                      "platformResult100": 24641,
+                      "affiliateResult": 14580,
+                      "belowRecommended": 0,
+                      "safeAffiliateFee": null,
+                      "maxAffiliateFee": null
+                    },
+                    "modes": [
+                      {
+                        "mode": "SEPARATE",
+                        "goodsPrice": 251000,
+                        "delivery": 40000,
+                        "customerTotal": 291000,
+                        "platformResult70": 9828,
+                        "platformResult100": 24284
+                      },
+                      {
+                        "mode": "PARTIAL",
+                        "goodsPrice": 262000,
+                        "delivery": 30000,
+                        "customerTotal": 292000,
+                        "platformResult70": 10185,
+                        "platformResult100": 24641
+                      },
+                      {
+                        "mode": "FREE",
+                        "goodsPrice": 294000,
+                        "delivery": 0,
+                        "customerTotal": 294000,
+                        "platformResult70": 10313,
+                        "platformResult100": 24769
+                      }
+                    ],
+                    "approvedPrice": 262000,
+                    "priceStatus": "GREEN",
+                    "marketTotal": null,
+                    "market": null,
+                    "maxSalePrice": 287000
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Qizil narx; to‘q sariq sababsiz; sotuvchi haqi yo‘q; qiymat noto‘g‘ri"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "So‘rov allaqachon ko‘rib chiqilgan; mahsulot o‘chirilgan; bazaviy narx so‘rovdan keyin o‘zgargan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tasdiqlash: yangi bazaviy narx va yangi narx qarori (NRX-6); `preview: true` — faqat hisob",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/base-prices/{requestId}/reject": {
+      "post": {
+        "description": "Bazaviy va mijoz narxi o‘zgarmaydi; optovikka kabinet xabari.",
+        "operationId": "AdminBasePricesController_reject",
+        "parameters": [
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BasePriceRejectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasePriceRequestViewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sabab yo‘q yoki 3 belgidan qisqa"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "So‘rov allaqachon ko‘rib chiqilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rad etish — sabab majburiy (optovik kabinetida ko‘rinadi)",
+        "tags": [
+          "admin-products"
+        ]
+      }
     }
   },
   "info": {
@@ -37618,6 +38050,11 @@
             "example": 3,
             "description": "Narx qarori kutayotgan CPA mahsulotlari: tasdiqlangan narx yo‘q yoki amalda emas (BE-09)"
           },
+          "basePricesPending": {
+            "type": "number",
+            "example": 1,
+            "description": "BE-100 (OPT-6): «Bazaviy narx» navbati — optovikning ko‘rib chiqilmagan bazaviy narx so‘rovlari (`GET /admin/moderation/base-prices` `total`)"
+          },
           "byStatus": {
             "type": "object",
             "additionalProperties": {
@@ -37650,6 +38087,7 @@
         "required": [
           "productsPending",
           "pricesPending",
+          "basePricesPending",
           "byStatus",
           "outOfStock",
           "expirySoon"
@@ -48580,6 +49018,302 @@
         },
         "required": [
           "comment"
+        ]
+      },
+      "BasePriceChangeDto": {
+        "type": "object",
+        "properties": {
+          "newBasePrice": {
+            "type": "number",
+            "example": 150000,
+            "description": "Yangi bazaviy narx (B), butun so‘m; joriysidan farq qilishi kerak"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Yetkazib beruvchi narxi 7% oshdi",
+            "description": "Sabab, 3–1000 belgi. So‘rovda majburiy; oldindan ko‘rishda (`preview: true`) shart emas"
+          },
+          "preview": {
+            "type": "boolean",
+            "example": false,
+            "description": "true — so‘rov yaratilmaydi, faqat yangi narx bilan hisob (BE-09)"
+          }
+        },
+        "required": [
+          "newBasePrice"
+        ]
+      },
+      "BasePriceRequestViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "productId": {
+            "type": "string",
+            "example": "42"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "currentBasePrice": {
+            "type": "number",
+            "example": 140000,
+            "description": "So‘rov paytidagi bazaviy narx"
+          },
+          "newBasePrice": {
+            "type": "number",
+            "example": 150000
+          },
+          "reason": {
+            "type": "string",
+            "example": "Yetkazib beruvchi narxi 7% oshdi"
+          },
+          "requestedAt": {
+            "type": "string",
+            "example": "2026-12-25T09:00:00.000Z"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "decisionNote": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Rad sababi yoki tasdiq izohi"
+          }
+        },
+        "required": [
+          "id",
+          "productId",
+          "status",
+          "currentBasePrice",
+          "newBasePrice",
+          "reason",
+          "requestedAt",
+          "decidedAt",
+          "decisionNote"
+        ]
+      },
+      "BasePriceQueuePricingDto": {
+        "type": "object",
+        "properties": {
+          "recommended": {
+            "type": "number",
+            "example": 272000,
+            "description": "Yangi tavsiya narx"
+          },
+          "yellowFrom": {
+            "type": "number",
+            "example": 261379
+          },
+          "orangeFrom": {
+            "type": "number",
+            "example": 246025,
+            "description": "Saqlab bo‘ladigan eng kichik narx (undan pasti — qizil)"
+          },
+          "price": {
+            "type": "number",
+            "example": 262000,
+            "description": "Sukut tasdiq narxi: joriy tasdiqlangan narx, bo‘lmasa yangi tavsiya"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "GREEN",
+              "YELLOW",
+              "ORANGE",
+              "RED"
+            ],
+            "example": "YELLOW",
+            "description": "`price` ning yangi bazaviy narxdagi holati (qizil — tasdiqlanmaydi)"
+          }
+        },
+        "required": [
+          "recommended",
+          "yellowFrom",
+          "orangeFrom",
+          "price",
+          "status"
+        ]
+      },
+      "BasePriceQueueItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "productId": {
+            "type": "string",
+            "example": "42"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "currentBasePrice": {
+            "type": "number",
+            "example": 140000,
+            "description": "So‘rov paytidagi bazaviy narx"
+          },
+          "newBasePrice": {
+            "type": "number",
+            "example": 150000
+          },
+          "reason": {
+            "type": "string",
+            "example": "Yetkazib beruvchi narxi 7% oshdi"
+          },
+          "requestedAt": {
+            "type": "string",
+            "example": "2026-12-25T09:00:00.000Z"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "decisionNote": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Rad sababi yoki tasdiq izohi"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Simsiz quloqchin"
+          },
+          "wholesalerId": {
+            "type": "string",
+            "example": "15"
+          },
+          "wholesalerName": {
+            "type": "string",
+            "example": "Gadget Trade MChJ"
+          },
+          "requestedBy": {
+            "type": "string",
+            "example": "7001"
+          },
+          "approvedPrice": {
+            "type": "number",
+            "nullable": true,
+            "example": 262000
+          },
+          "priceStatus": {
+            "type": "string",
+            "enum": [
+              "GREEN",
+              "YELLOW",
+              "ORANGE",
+              "RED"
+            ],
+            "nullable": true,
+            "example": "GREEN"
+          },
+          "affiliateFee": {
+            "type": "number",
+            "nullable": true,
+            "example": 65000
+          },
+          "pricing": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BasePriceQueuePricingDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "productId",
+          "status",
+          "currentBasePrice",
+          "newBasePrice",
+          "reason",
+          "requestedAt",
+          "decidedAt",
+          "decisionNote",
+          "productName",
+          "wholesalerId",
+          "wholesalerName",
+          "requestedBy",
+          "approvedPrice",
+          "priceStatus",
+          "affiliateFee",
+          "pricing"
+        ]
+      },
+      "BasePriceQueueDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BasePriceQueueItemDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "BasePriceApproveDto": {
+        "type": "object",
+        "properties": {
+          "price": {
+            "type": "number",
+            "example": 262000,
+            "description": "Mijoz narxi (yangi narx qarori). Berilmasa — joriy tasdiqlangan narx (mijoz narxi o‘zgarmaydi), u ham bo‘lmasa — yangi tavsiya narx [taklif]"
+          },
+          "affiliateFee": {
+            "type": "number",
+            "example": 65000,
+            "description": "Sotuvchi haqi (NRX-3); berilmasa — mahsulotdagi"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Raqobatchi narxi past, pilot uchun",
+            "description": "Izoh; to‘q sariq holatda majburiy (NRX-6)"
+          },
+          "preview": {
+            "type": "boolean",
+            "example": false,
+            "description": "true — hech narsa saqlanmaydi, yangi bazaviy narx bilan hisob"
+          }
+        }
+      },
+      "BasePriceRejectDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Narx oshishi hujjat bilan tasdiqlanmagan",
+            "description": "Sabab majburiy, 3–1000 belgi (optovik kabinetida ko‘rinadi)"
+          }
+        },
+        "required": [
+          "reason"
         ]
       }
     }
