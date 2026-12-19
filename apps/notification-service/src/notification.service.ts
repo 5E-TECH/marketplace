@@ -47,6 +47,8 @@ export const EVENT_CONSUMERS = {
   // BE-100: `catalog.base-price.reviewed` — optovikka va (narx o‘zgarsa) sotuvchilarga, har biri o‘z belgisi bilan
   BASE_PRICE_WHOLESALER: 'notification.base-price-reviewed.wholesaler',
   BASE_PRICE_SELLERS: 'notification.base-price-reviewed.sellers',
+  // BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga (`problem-orders:<kun>`)
+  PROBLEM_ORDERS_DAILY: 'notification.problem-orders-daily',
 } as const;
 
 interface CreateNotificationInput {

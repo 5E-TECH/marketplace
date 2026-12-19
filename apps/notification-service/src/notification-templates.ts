@@ -191,6 +191,20 @@ export const NOTIFICATION_TEMPLATES = {
     title: 'Partiya sotuvdan chiqishiga {daysLeft} kun qoldi',
     body: '«{productName}» ({sku}), partiya {lotNumber}{batch}, {quantity} dona: {sellableUntil} dan keyin sotuvdan chiqadi (yaroqlilik muddati {expiryDate}). Sotilmasa, qaytarib olishni so‘rang — Qoldiq → Partiyalar.',
   },
+  problem_orders_daily: {
+    name: 'Muammoli buyurtmalar (nazoratchiga, kunlik)',
+    description:
+      'BE-96 (TZ BUY-7): har kuni 08:00 [taklif] — 3 kundan ortiq bir holatda, manzili noto‘g‘ri va mijoz qayta so‘ragan buyurtmalar soni; nazoratchi paneliga, kuniga bir marta',
+    variables: {
+      date: 'Kun (KK.OO.YYYY)',
+      total: 'Muammoli buyurtmalar soni',
+      stale: '3 kundan ortiq bir holatda',
+      address: 'Manzil noto‘g‘ri',
+      reasked: 'Mijoz qayta so‘ragan',
+    },
+    title: 'Muammoli buyurtmalar: {total} ta',
+    body: '{date}: 3 kundan ortiq bir holatda — {stale}, manzil noto‘g‘ri — {address}, mijoz qayta so‘ragan — {reasked}. Ro‘yxat: Nazoratchi → Muammoli buyurtmalar.',
+  },
   price_orange: {
     name: 'To‘q sariq narx tasdiqlandi',
     description:
