@@ -26593,6 +26593,292 @@
           "operator"
         ]
       }
+    },
+    "/api/v1/admin/settings/fraud": {
+      "get": {
+        "description": "Har kalit: `value` (hozir amaldagi), `current`, `scheduled` (eng yaqini birinchi), `history` (≤ 20), `group`, `unit`, `min`, `max`, `defaultValue`. Birinchi 9 kalit — FE-21 ekranidagilar; qolganlari BE-65 detektorlari (bir manzil, bir qurilma, soxta tasdiq) va 30 kunlik ushlangan haq.",
+        "operationId": "AdminFraudSettingsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FraudSettingStateDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Firibgarlik qoidalari: amaldagi, rejalashtirilgan va oldingi qiymatlar, chegaralar",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/fraud/{key}": {
+      "put": {
+        "description": "Yangi qiymat keyingi avtomatik tekshiruvdan (va lid qabulida — bir IP, qora ro‘yxat) qo‘llanadi; ochiq hodisalar va qo‘llangan choralar o‘zgarmaydi. Chegaradan tashqari qiymat — 400, xabar kalit nomi bilan boshlanadi (`details[].field` — kalit). O‘tgan vaqt — 400; shu kalitga shu vaqtga ikkinchi qiymat — 409.",
+        "operationId": "AdminFraudSettingsController_set",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "quality_min_valid_percent",
+                "quality_min_confirm_percent",
+                "quality_min_leads",
+                "quality_window_days",
+                "check_interval_hours",
+                "self_order_lookback_hours",
+                "same_address_min_leads",
+                "same_address_window_days",
+                "same_device_min_leads",
+                "same_device_window_hours",
+                "fee_hold_max_days",
+                "fee_hold_auto_release",
+                "spam_ip_max_leads",
+                "spam_ip_window_minutes",
+                "blacklist_rejections",
+                "fake_confirm_window_days",
+                "fake_confirm_min_orders",
+                "fake_confirm_ratio_percent",
+                "fake_confirm_min_gap_points"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFraudSettingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FraudSettingSetResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Qiymat chegaradan tashqari, vaqt o‘tmishda yoki izoh yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Shu vaqtga allaqachon kiritilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yangi qiymat (kuchga kirish vaqti bilan); izoh majburiy — auditga",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/fraud/{key}/cancel": {
+      "post": {
+        "operationId": "AdminFraudSettingsController_cancel",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "quality_min_valid_percent",
+                "quality_min_confirm_percent",
+                "quality_min_leads",
+                "quality_window_days",
+                "check_interval_hours",
+                "self_order_lookback_hours",
+                "same_address_min_leads",
+                "same_address_window_days",
+                "same_device_min_leads",
+                "same_device_window_hours",
+                "fee_hold_max_days",
+                "fee_hold_auto_release",
+                "spam_ip_max_leads",
+                "spam_ip_window_minutes",
+                "blacklist_rejections",
+                "fake_confirm_window_days",
+                "fake_confirm_min_orders",
+                "fake_confirm_ratio_percent",
+                "fake_confirm_min_gap_points"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelFraudSettingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FraudSettingCancelResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Izoh yo‘q yoki vaqt noto‘g‘ri"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejalashtirilgan qiymat topilmadi yoki allaqachon kuchga kirgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hali kuchga kirmagan rejalashtirilgan qiymatni bekor qilish; izoh majburiy — auditga",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/affiliate/quality": {
+      "get": {
+        "description": "Hamma sahifalar birga, firibgarlik qoidasi davri va ta’rifi bilan (amaldagi sozlama: `rules`). `quality`: NOT_RATED — lid chegaradan kam, LOW — yaroqli yoki tasdiq chegaradan past, OK. Ogohlantirishlar soni, joriy jazo, ushlangan haq (soni va summasi) va oxirgi 10 chora (sabab va sahifa kodi bilan).",
+        "operationId": "AffiliateQualityController_quality",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateQualityDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sifatim: yaroqli %, tasdiq %, ogohlantirishlar va oxirgi choralar",
+        "tags": [
+          "affiliate"
+        ]
+      }
     }
   },
   "info": {
@@ -53635,6 +53921,475 @@
           "reason",
           "source",
           "at"
+        ]
+      },
+      "FraudSettingValueDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number",
+            "example": 60
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-28T00:00:00.000Z"
+          },
+          "changedBy": {
+            "type": "string",
+            "example": "user:1",
+            "nullable": true,
+            "description": "Kim kiritdi (`user:<id>`); null — boshlang‘ich qiymat (migratsiya)"
+          },
+          "changedByName": {
+            "type": "string",
+            "example": "Akmal Sobirov",
+            "nullable": true
+          },
+          "comment": {
+            "type": "string",
+            "example": "Bahorgi aksiya: sifat chegarasini vaqtincha pasaytirish",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-27T10:15:00.000Z"
+          }
+        },
+        "required": [
+          "value",
+          "effectiveFrom",
+          "changedBy",
+          "changedByName",
+          "comment",
+          "createdAt"
+        ]
+      },
+      "FraudSettingStateDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "quality_min_valid_percent",
+              "quality_min_confirm_percent",
+              "quality_min_leads",
+              "quality_window_days",
+              "check_interval_hours",
+              "self_order_lookback_hours",
+              "same_address_min_leads",
+              "same_address_window_days",
+              "same_device_min_leads",
+              "same_device_window_hours",
+              "fee_hold_max_days",
+              "fee_hold_auto_release",
+              "spam_ip_max_leads",
+              "spam_ip_window_minutes",
+              "blacklist_rejections",
+              "fake_confirm_window_days",
+              "fake_confirm_min_orders",
+              "fake_confirm_ratio_percent",
+              "fake_confirm_min_gap_points"
+            ],
+            "example": "quality_min_valid_percent"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "QUALITY",
+              "SELF_ORDER",
+              "FEE_HOLD",
+              "SPAM_IP",
+              "BLACKLIST",
+              "FAKE_CONFIRM"
+            ],
+            "example": "QUALITY"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "PERCENT",
+              "COUNT",
+              "DAYS",
+              "HOURS",
+              "MINUTES",
+              "FLAG"
+            ],
+            "example": "PERCENT"
+          },
+          "min": {
+            "type": "number",
+            "example": 0
+          },
+          "max": {
+            "type": "number",
+            "example": 100
+          },
+          "defaultValue": {
+            "type": "number",
+            "example": 60,
+            "description": "Kod sukuti (TZ qiymati yoki [taklif]) — sozlama qatori bo‘lmasa shu"
+          },
+          "value": {
+            "type": "number",
+            "example": 60,
+            "description": "Hozir amaldagi qiymat"
+          },
+          "current": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FraudSettingValueDto"
+              }
+            ]
+          },
+          "scheduled": {
+            "description": "Kelajakda kuchga kiradiganlar (eng yaqini birinchi)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FraudSettingValueDto"
+            }
+          },
+          "history": {
+            "description": "Oldingi qiymatlar, yangisi birinchi (ko‘pi bilan 20)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FraudSettingValueDto"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "group",
+          "unit",
+          "min",
+          "max",
+          "defaultValue",
+          "value",
+          "current",
+          "scheduled",
+          "history"
+        ]
+      },
+      "UpdateFraudSettingDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number",
+            "example": 55,
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Butun son, kalit birligida. Har kalitning chegarasi `GET` javobida (`min`, `max`); chegaradan tashqari — 400, xabar kalit nomi bilan boshlanadi (masalan `quality_min_valid_percent 0–100 % …`)"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2027-01-15T00:00:00+05:00",
+            "description": "Kuchga kirish vaqti; berilmasa — hozir (keyingi tekshiruvdan). Faqat sana — Toshkent kuni boshi. O‘tmish vaqti — 400. Ochiq hodisalar va qo‘llangan choralar o‘zgarmaydi"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Bahorgi aksiya: sifat chegarasini vaqtincha pasaytirish",
+            "description": "Izoh majburiy: kim so‘radi va sabab (BE-27, ADM-6). FE-21 dizaynida ixtiyoriy — [savol] hujjatda"
+          }
+        },
+        "required": [
+          "value",
+          "comment"
+        ]
+      },
+      "FraudSettingSetResultDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "quality_min_valid_percent",
+              "quality_min_confirm_percent",
+              "quality_min_leads",
+              "quality_window_days",
+              "check_interval_hours",
+              "self_order_lookback_hours",
+              "same_address_min_leads",
+              "same_address_window_days",
+              "same_device_min_leads",
+              "same_device_window_hours",
+              "fee_hold_max_days",
+              "fee_hold_auto_release",
+              "spam_ip_max_leads",
+              "spam_ip_window_minutes",
+              "blacklist_rejections",
+              "fake_confirm_window_days",
+              "fake_confirm_min_orders",
+              "fake_confirm_ratio_percent",
+              "fake_confirm_min_gap_points"
+            ],
+            "example": "quality_min_valid_percent"
+          },
+          "before": {
+            "type": "number",
+            "example": 60,
+            "description": "Yangi qiymat kuchga kiradigan paytdagi oldingi qiymat"
+          },
+          "after": {
+            "type": "number",
+            "example": 55
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2027-01-14T19:00:00.000Z"
+          },
+          "laterScheduled": {
+            "description": "Shu vaqtdan keyin rejalashtirilganlar — ular kuchga kirganda bu qiymatni almashtiradi",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FraudSettingValueDto"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "before",
+          "after",
+          "effectiveFrom",
+          "laterScheduled"
+        ]
+      },
+      "CancelFraudSettingDto": {
+        "type": "object",
+        "properties": {
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2027-01-14T19:00:00.000Z"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Aksiya bekor bo‘ldi — chegara o‘zgarmaydi"
+          }
+        },
+        "required": [
+          "effectiveFrom",
+          "comment"
+        ]
+      },
+      "FraudSettingCancelResultDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number",
+            "example": 60
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "example": "2026-12-28T00:00:00.000Z"
+          },
+          "changedBy": {
+            "type": "string",
+            "example": "user:1",
+            "nullable": true,
+            "description": "Kim kiritdi (`user:<id>`); null — boshlang‘ich qiymat (migratsiya)"
+          },
+          "changedByName": {
+            "type": "string",
+            "example": "Akmal Sobirov",
+            "nullable": true
+          },
+          "comment": {
+            "type": "string",
+            "example": "Bahorgi aksiya: sifat chegarasini vaqtincha pasaytirish",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-27T10:15:00.000Z"
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "quality_min_valid_percent",
+              "quality_min_confirm_percent",
+              "quality_min_leads",
+              "quality_window_days",
+              "check_interval_hours",
+              "self_order_lookback_hours",
+              "same_address_min_leads",
+              "same_address_window_days",
+              "same_device_min_leads",
+              "same_device_window_hours",
+              "fee_hold_max_days",
+              "fee_hold_auto_release",
+              "spam_ip_max_leads",
+              "spam_ip_window_minutes",
+              "blacklist_rejections",
+              "fake_confirm_window_days",
+              "fake_confirm_min_orders",
+              "fake_confirm_ratio_percent",
+              "fake_confirm_min_gap_points"
+            ],
+            "example": "quality_min_valid_percent"
+          },
+          "restoredValue": {
+            "type": "number",
+            "example": 60,
+            "description": "Bekor qilingach o‘sha vaqtda amalda bo‘ladigan qiymat"
+          }
+        },
+        "required": [
+          "value",
+          "effectiveFrom",
+          "changedBy",
+          "changedByName",
+          "comment",
+          "createdAt",
+          "key",
+          "restoredValue"
+        ]
+      },
+      "AffiliateQualityWarningsDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "example": 2,
+            "description": "Hamma ogohlantirishlar (WARN)"
+          },
+          "inPeriod": {
+            "type": "number",
+            "example": 1,
+            "description": "Sifat davri ichidagi ogohlantirishlar (`from` dan)"
+          },
+          "lastAt": {
+            "type": "string",
+            "example": "2027-01-11T11:05:00.000Z",
+            "nullable": true,
+            "description": "Oxirgi ogohlantirish vaqti"
+          }
+        },
+        "required": [
+          "total",
+          "inPeriod",
+          "lastAt"
+        ]
+      },
+      "AffiliateHeldFeesSummaryDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "example": 2,
+            "description": "Haqi ushlangan lidlar"
+          },
+          "amount": {
+            "type": "number",
+            "example": 130000,
+            "description": "Ushlangan lidlarning kutilgan haqi jami, so‘m"
+          }
+        },
+        "required": [
+          "count",
+          "amount"
+        ]
+      },
+      "AffiliateQualityDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-08T00:00:00.000Z",
+            "description": "Davr boshi: hozirdan `rules.windowDays` kun oldin"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-15T00:00:00.000Z",
+            "description": "Hozir"
+          },
+          "rules": {
+            "description": "Amaldagi chegaralar (superadmin sozlamasi, BE-65)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateQualityRulesDto"
+              }
+            ]
+          },
+          "leads": {
+            "type": "number",
+            "example": 120,
+            "description": "Davrdagi natijasi bor lidlar (tekshiruvdagilar kirmaydi)"
+          },
+          "validLeads": {
+            "type": "number",
+            "example": 80,
+            "description": "Lidlar − yaroqsiz − dublikat"
+          },
+          "confirmed": {
+            "type": "number",
+            "example": 26
+          },
+          "validRate": {
+            "type": "number",
+            "example": 67,
+            "nullable": true,
+            "description": "Yaroqli %, butun; lid yo‘q — null"
+          },
+          "confirmRate": {
+            "type": "number",
+            "example": 33,
+            "nullable": true,
+            "description": "Tasdiq % (yaroqlidan), butun; yaroqli yo‘q — null"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "NOT_RATED",
+              "OK",
+              "LOW"
+            ],
+            "description": "NOT_RATED — lid chegaradan kam; LOW — yaroqli yoki tasdiq chegaradan past; OK — yaxshi"
+          },
+          "warnings": {
+            "$ref": "#/components/schemas/AffiliateQualityWarningsDto"
+          },
+          "sanction": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateSanctionDto"
+              }
+            ]
+          },
+          "heldFees": {
+            "$ref": "#/components/schemas/AffiliateHeldFeesSummaryDto"
+          },
+          "measures": {
+            "description": "Oxirgi choralar (yangisi oldin, ko‘pi bilan 10)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffiliateMeasureDto"
+            }
+          },
+          "measuresTotal": {
+            "type": "number",
+            "example": 4,
+            "description": "Hamma choralar soni"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "rules",
+          "leads",
+          "validLeads",
+          "confirmed",
+          "validRate",
+          "confirmRate",
+          "quality",
+          "warnings",
+          "sanction",
+          "heldFees",
+          "measures",
+          "measuresTotal"
         ]
       }
     }

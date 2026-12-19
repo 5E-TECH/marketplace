@@ -29,6 +29,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `fraud.fee.release` | `LEAD_EVENTS.FRAUD_FEE_RELEASE` | lead-service (outbox) | finance-service |
 | `fraud.fee.cancel` | `LEAD_EVENTS.FRAUD_FEE_CANCEL` | lead-service (outbox) | finance-service |
 | `fraud.measure.applied` | `LEAD_EVENTS.FRAUD_MEASURE` | lead-service (outbox) | notification-service (sotuvchi kabineti, BE-66) |
+| `fraud.fee.overdue` | `LEAD_EVENTS.FRAUD_FEE_OVERDUE` | lead-service (outbox) | notification-service (admin va superadmin paneli, BE-65) |
 | `lead.callback.reminder` | `LEAD_EVENTS.CALLBACK_REMINDER` | lead-service (outbox) | notification-service (operator paneli, BE-66) |
 | `order.returned` | `ORDER_EVENTS.RETURNED` | checkout-service (outbox, BE-44) | finance-service |
 | `finance.cod.settled` | — (satr) | 1-versiya: checkout (eski marketplace); 2-versiya: checkout `ElchiLeadWebhookService` (outbox, BE-21) | finance-service |
@@ -104,7 +105,7 @@ marta: hodisa takror kelishi mumkin.
 | Relay | Qachon ishlaydi | Qaysi hodisa → qaysi navbat |
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); `checkout.problem-orders.daily` → notification (BE-96); boshqa nom — `FAILED` |
-| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
+| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms` → notification; `fraud.fee.hold|release|cancel` → finance |
 | inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98) → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
@@ -379,7 +380,8 @@ yo‘q.
 
 - `hold` — admin «haqni ushlash» qarori yoki soatlik tekshiruv sotuvchining o‘z raqamidan buyurtmani topdi; sotuvchi
   haqi tekshiruvgacha ushlanadi;
-- `release` — admin haqni qo‘yib yubordi yoki hodisani yopdi;
+- `release` — admin haqni qo‘yib yubordi yoki hodisani yopdi; BE-65: `fee_hold_auto_release = 1` bo‘lsa — tizim haqni
+  `fee_hold_max_days` (sukut 30) kundan keyin avtomatik qo‘yib yuboradi (choralar tarixida RELEASE_FEE, `actorId: null`);
 - `cancel` — sotuvchi bloklandi; ushlangan hamma haq bekor qilinadi.
 
 **Yuboruvchi:** lead-service, `FraudService` (`holdFee`, `releaseFee`, `decide`; `apps/lead-service/src/fraud.service.ts`).
@@ -428,6 +430,35 @@ consumer `notification.fraud-measure`): takror hodisa ikkinchi xabar yaratmaydi.
 
 Sotuvchi o‘z choralarini kabinetda ham ko‘radi: `GET /affiliate/measures` (tarix) va
 `GET /affiliate/measures/overview` (joriy jazo, ushlangan haq, sahifalar sifati) — BE-66.
+
+### `fraud.fee.overdue`
+
+**Qachon** (BE-65, TC3; EQ-17 [taklif]): sotuvchi haqi `fee_hold_max_days` (sukut 30) kundan ortiq ushlab turildi.
+Soatlik firibgarlik tekshiruvi (`FraudService.checkOverdueHolds`) topadi; har ushlash (`fraud_action` dagi HOLD_FEE
+qatori) bir marta — `lead.fraud_hold_overdue`. Bir tekshiruvda topilganlar bitta hodisaga yig‘iladi (rejim bo‘yicha).
+
+- `REMIND` (sukut, `fee_hold_auto_release = 0`) — haq qo‘yib yuborilmaydi, adminga qaror kerakligi eslatiladi;
+- `RELEASED` (`fee_hold_auto_release = 1`) — haq avtomatik qo‘yib yuborildi (shu tranzaksiyada `fraud.fee.release`
+  ham moliyaga ketadi). Hodisasiz (hodisa ID si yo‘q) ushlash avtomatik qo‘yib yuborilmaydi — eslatma bo‘ladi.
+
+**Yuboruvchi:** lead-service, `FraudService.checkOverdueHolds` (`apps/lead-service/src/fraud.service.ts`). Outbox, agregat
+`fraud`; lead relay orqali `notification_queue_v2` ga.
+
+**Maydonlar** — `FraudFeeOverdueEvent` (`libs/common/src/dto/lead-events.dto.ts`):
+
+| Maydon | Turi | Ma’nosi |
+|---|---|---|
+| `eventId` | string | Hodisa ID si (UUID) |
+| `mode` | `REMIND` \| `RELEASED` | Eslatma yoki avtomatik qo‘yib yuborildi |
+| `maxDays` | number | Amaldagi `fee_hold_max_days` |
+| `holds` | object[] | `leadId`, `affiliateId`, `incidentId` (string \| null), `heldAt` (ISO 8601), `days` |
+| `at` | string | Tekshiruv vaqti, ISO 8601 |
+
+**Qabul qiluvchi:** notification-service, `LeadMessagesController.onFeeOverdue`
+(`apps/notification-service/src/lead-messages.controller.ts`). `processOnce` (consumer `notification.fraud-fee-overdue`):
+har faol ADMIN va SUPERADMIN ga (identity `identity.user.active-by-role`) panel xabari, tur `fraud_fee_overdue`;
+matnda lid raqamlari (ko‘pi bilan 10 ta, qolgani «yana N ta») va kunlar, mijoz ma’lumoti yo‘q; `data` — `mode`,
+`maxDays`, `leadIds`. Faol admin yo‘q — logda; noto‘g‘ri hodisa — logga yoziladi va tashlanadi.
 
 ### `lead.callback.reminder`
 
