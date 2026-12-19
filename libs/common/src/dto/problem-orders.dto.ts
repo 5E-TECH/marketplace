@@ -176,13 +176,18 @@ export class AddressProblemDto {
 export class ProblemOrderCustomerDto {
   @ApiProperty({ example: 'Aziza Karimova' }) name: string;
   @ApiProperty({
+    type: String,
+    nullable: true,
     example: '****4567',
     description: 'Ro‘yxatda telefon niqoblangan (ega qarori 2026-11-23)',
   })
   phoneMasked: string | null;
-  @ApiProperty({ example: '1726' }) regionSoato: string | null;
-  @ApiProperty({ example: '1726266' }) districtSoato: string | null;
+  @ApiProperty({ type: String, nullable: true, example: '1726' })
+  regionSoato: string | null;
+  @ApiProperty({ type: String, nullable: true, example: '1726266' })
+  districtSoato: string | null;
   @ApiProperty({
+    type: String,
     example: 'Navoiy ko‘chasi 12-uy',
     nullable: true,
     description:
@@ -195,17 +200,20 @@ export class ProblemOrderSignalDto {
   @ApiProperty({ enum: ProblemOrderSource }) source: ProblemOrderSource;
   @ApiProperty({ example: '2027-01-08T07:12:00.000Z' }) at: string;
   @ApiProperty({
+    type: String,
     example: 'DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266',
     nullable: true,
   })
   note: string | null;
   @ApiProperty({
+    type: String,
     example: '9120',
     nullable: true,
     description: 'Qayta so‘rov — yangi ariza (lid) ID si',
   })
   leadId: string | null;
   @ApiProperty({
+    type: String,
     example: '41',
     nullable: true,
     description: 'Belgini qo‘ygan xodim',
@@ -246,10 +254,12 @@ export class ProblemOrderDto {
   signalCount: number;
   @ApiProperty({ type: ProblemOrderCustomerDto })
   customer: ProblemOrderCustomerDto;
-  @ApiProperty({ example: '5001' }) leadId: string | null;
+  @ApiProperty({ type: String, nullable: true, example: '5001' })
+  leadId: string | null;
   @ApiProperty({ example: 'LANDING', enum: ['LANDING', 'SITE', 'API'] })
   source: string;
   @ApiProperty({
+    type: String,
     example: '41',
     nullable: true,
     description: 'Tasdiqlagan operator',
@@ -297,7 +307,7 @@ export class ProblemOrderResolutionDto {
   orderStatus: LeadOrderStatus;
   @ApiProperty({ example: '9' }) resolvedBy: string;
   @ApiProperty({ example: 'Nodira S.' }) resolvedByName: string;
-  @ApiProperty({ example: 'SUPERVISOR', nullable: true })
+  @ApiProperty({ type: String, example: 'SUPERVISOR', nullable: true })
   resolvedRole: string | null;
   @ApiProperty({ example: '2027-01-08T06:30:00.000Z' }) resolvedAt: string;
 }
@@ -305,6 +315,7 @@ export class ProblemOrderResolutionDto {
 export class ProblemOrderSignalRowDto extends ProblemOrderSignalDto {
   @ApiProperty({ enum: ProblemOrderReason }) reason: ProblemOrderReason;
   @ApiProperty({
+    type: String,
     example: 'Nodira S.',
     nullable: true,
     description: 'Belgini qo‘ygan xodim ismi',
