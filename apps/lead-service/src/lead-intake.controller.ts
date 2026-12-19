@@ -45,8 +45,8 @@ export class LeadIntakeController {
   }
 
   @MessagePattern({ cmd: 'lead.api-key.create' })
-  createKey(@Payload() input: { affiliateId: string }) {
-    return this.keys.create(input.affiliateId);
+  createKey(@Payload() input: { affiliateId: string; name?: string | null }) {
+    return this.keys.create(input.affiliateId, input.name);
   }
 
   @MessagePattern({ cmd: 'lead.api-key.list' })

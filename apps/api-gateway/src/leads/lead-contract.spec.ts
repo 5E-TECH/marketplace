@@ -4,10 +4,20 @@ import { validate } from 'class-validator';
 import {
   AdminLeadListItemDto,
   AdminLeadsQueryDto,
+  AffiliateApiKeyDto,
+  AffiliateCapiDeliveriesQueryDto,
+  AffiliateCapiEvent,
+  AffiliateDeliveryDetailDto,
+  AffiliateDeliveryRequestDto,
+  AffiliateDeliveryView,
+  AffiliatePostbackEvent,
+  AffiliatePostbacksQueryDto,
+  AffiliatePostbackTestDto,
   AffiliateLeadRowDto,
   AffiliateOfferDto,
   AffiliateStatsRowDto,
   AffiliateStreamDto,
+  CreateAffiliateApiKeyDto,
   CreateLeadDto,
   FraudActionType,
   FraudDecisionDto,
@@ -786,6 +796,165 @@ describe('Lid shartnomasi (BE-25)', () => {
     });
   });
 
+  describe('BE-25 / FE-28: postback va API', () => {
+    const make = () => {
+      const send = jest.fn(() => of({ ok: true }));
+      return { send, aff: new AffiliateStreamsController({ send } as never) };
+    };
+
+    it('sinov, tafsilot va qayta yuborish: sotuvchi ID si tokendan, qator ID si yo‘ldan', async () => {
+      const { send, aff } = make();
+      await aff.testPostback('77', '3301');
+      expect(send).toHaveBeenLastCalledWith(
+        { cmd: 'lead.postback.test' },
+        { affiliateId: '77', streamId: '3301' },
+      );
+      await aff.postback('77', '501');
+      expect(send).toHaveBeenLastCalledWith(
+        { cmd: 'lead.postback.detail' },
+        { affiliateId: '77', id: '501' },
+      );
+      await aff.retryPostback('77', '501');
+      expect(send).toHaveBeenLastCalledWith(
+        { cmd: 'lead.postback.retry' },
+        { affiliateId: '77', id: '501' },
+      );
+      await aff.capiDelivery('77', '601');
+      expect(send).toHaveBeenLastCalledWith(
+        { cmd: 'lead.capi.detail' },
+        { affiliateId: '77', id: '601' },
+      );
+    });
+
+    it('sinov RPC si 10 s dan uzoq kutadi (treker 10 s + baza)', async () => {
+      // Javob 11 s da keladi: umumiy RPC_TIMEOUT_MS (10 s) yetmasdi
+      jest.useFakeTimers();
+      try {
+        const { Subject } = jest.requireActual<typeof import('rxjs')>('rxjs');
+        const reply = new Subject<unknown>();
+        const aff = new AffiliateStreamsController({
+          send: () => reply.asObservable(),
+        } as never);
+        const pending = aff.testPostback('77', '3301');
+        jest.advanceTimersByTime(11_000);
+        reply.next({ id: '9' });
+        reply.complete();
+        await expect(pending).resolves.toEqual({ id: '9' });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('jurnal filtrlari RPC ga o‘tadi; noma’lum parametr yo‘q', async () => {
+      const { send, aff } = make();
+      const filters = {
+        page: 2,
+        limit: 10,
+        streamId: '3301',
+        status: AffiliateDeliveryView.SKIPPED,
+        from: '2027-01-08',
+        to: '2027-01-14',
+        leadId: '1284',
+      };
+      await aff.postbacks('77', {
+        ...filters,
+        event: AffiliatePostbackEvent.TEST,
+      });
+      expect(send).toHaveBeenLastCalledWith(
+        { cmd: 'lead.postback.journal' },
+        { affiliateId: '77', query: { ...filters, event: 'test' } },
+      );
+      await aff.capiDeliveries('77', {
+        ...filters,
+        event: AffiliateCapiEvent.PURCHASE,
+      });
+      expect(send).toHaveBeenLastCalledWith(
+        { cmd: 'lead.capi.journal' },
+        { affiliateId: '77', query: { ...filters, event: 'PURCHASE' } },
+      );
+    });
+
+    it('jurnal so‘rovi tekshiruvi: hodisa jurnal turiga mos, sana YYYY-MM-DD, lid raqami son', async () => {
+      expect(
+        await errorsIn(AffiliatePostbacksQueryDto, {
+          event: 'test',
+          status: 'SKIPPED',
+          from: '2027-01-08',
+          to: '2027-01-14',
+          leadId: '1284',
+        }),
+      ).toEqual([]);
+      expect(
+        await errorsIn(AffiliatePostbacksQueryDto, { event: 'LEAD' }),
+      ).toEqual(['event']);
+      expect(
+        await errorsIn(AffiliateCapiDeliveriesQueryDto, { event: 'test' }),
+      ).toEqual(['event']);
+      expect(
+        await errorsIn(AffiliateCapiDeliveriesQueryDto, { event: 'PURCHASE' }),
+      ).toEqual([]);
+      for (const bad of [
+        { status: 'DONE' },
+        { from: '14.01.2027' },
+        { to: '2027-02-30' },
+        { leadId: 'L-1284' },
+        { search: 'x' },
+      ])
+        expect(await errorsIn(AffiliatePostbacksQueryDto, bad)).toEqual(
+          Object.keys(bad),
+        );
+    });
+
+    it('kalit nomi: 60 belgigacha, chetdagi bo‘shliq olinadi; tanasiz ham ishlaydi', async () => {
+      expect(await errorsIn(CreateAffiliateApiKeyDto, {})).toEqual([]);
+      expect(
+        await errorsIn(CreateAffiliateApiKeyDto, { name: 'Asosiy landing' }),
+      ).toEqual([]);
+      expect(
+        await errorsIn(CreateAffiliateApiKeyDto, {
+          name: `  ${'a'.repeat(60)}  `,
+        }),
+      ).toEqual([]);
+      expect(
+        await errorsIn(CreateAffiliateApiKeyDto, { name: 'a'.repeat(61) }),
+      ).toEqual(['name']);
+      expect(await errorsIn(CreateAffiliateApiKeyDto, { name: 5 })).toEqual([
+        'name',
+      ]);
+      const { send, aff } = make();
+      await aff.createApiKey('77', { name: 'Asosiy landing' });
+      expect(send).toHaveBeenLastCalledWith(
+        { cmd: 'lead.api-key.create' },
+        { affiliateId: '77', name: 'Asosiy landing' },
+      );
+    });
+
+    it('javoblarda sir va token yo‘q: kalit — faqat oxirgi 4 belgi, tafsilot so‘rovi — imzo', () => {
+      expect(swaggerProps(AffiliateApiKeyDto)).toEqual(
+        expect.arrayContaining(['name', 'last4', 'throttledToday']),
+      );
+      expect(swaggerProps(AffiliateApiKeyDto)).not.toContain('key');
+      expect(swaggerProps(AffiliateStreamDto)).toEqual(
+        expect.arrayContaining(['postbackSecretSetAt', 'capiTokenSetAt']),
+      );
+      for (const dto of [
+        AffiliateDeliveryDetailDto,
+        AffiliateDeliveryRequestDto,
+        AffiliatePostbackTestDto,
+      ]) {
+        const props = swaggerProps(dto);
+        for (const hidden of [
+          'secret',
+          'postbackSecret',
+          'capiToken',
+          'token',
+          'phone',
+        ])
+          expect(props).not.toContain(hidden);
+      }
+    });
+  });
+
   describe('BE-43: lid API si', () => {
     it('partner/leads: kalit va Idempotency-Key sarlavhadan; api-keys sotuvchi ID si tokendan', async () => {
       const send = jest.fn(() => of({}));
@@ -811,7 +980,7 @@ describe('Lid shartnomasi (BE-25)', () => {
       await aff.createApiKey('77');
       expect(send).toHaveBeenLastCalledWith(
         { cmd: 'lead.api-key.create' },
-        { affiliateId: '77' },
+        { affiliateId: '77', name: null },
       );
       await aff.revokeApiKey('77', '12');
       expect(send).toHaveBeenLastCalledWith(

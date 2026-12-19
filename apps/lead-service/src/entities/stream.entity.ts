@@ -72,6 +72,18 @@ export class Stream extends BaseEntity {
   @Column({ name: 'capi_token_enc', type: 'text', nullable: true })
   capiTokenEnc: string | null;
 
+  /** Postback siri saqlangan vaqt (FE-28 §7); sir o‘chirilsa bo‘sh. */
+  @Column({
+    name: 'postback_secret_set_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  postbackSecretSetAt: Date | null;
+
+  /** CAPI tokeni saqlangan vaqt (FE-28 §7); token o‘chirilsa bo‘sh. */
+  @Column({ name: 'capi_token_set_at', type: 'timestamptz', nullable: true })
+  capiTokenSetAt: Date | null;
+
   /** Firibgarlik markazi sahifani to‘xtatgan vaqt (BE-35). Sotuvchi bloki olinganda bunday sahifa qayta ochilmaydi. */
   @Column({ name: 'fraud_stopped_at', type: 'timestamptz', nullable: true })
   fraudStoppedAt: Date | null;

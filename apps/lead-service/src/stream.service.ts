@@ -123,14 +123,20 @@ export class StreamService {
       if (patch.postbackUrl) await this.assertPostbackUrl(patch.postbackUrl);
       changes.postbackUrl = patch.postbackUrl || null;
     }
-    if (patch.postbackSecret !== undefined)
+    // FE-28 §7: sir va token saqlangan vaqt; o‘chirilsa — bo‘sh
+    const now = new Date();
+    if (patch.postbackSecret !== undefined) {
       changes.postbackSecretEnc = patch.postbackSecret
         ? encryptSecret(patch.postbackSecret, this.secretKey())
         : null;
-    if (patch.capiToken !== undefined)
+      changes.postbackSecretSetAt = patch.postbackSecret ? now : null;
+    }
+    if (patch.capiToken !== undefined) {
       changes.capiTokenEnc = patch.capiToken
         ? encryptSecret(patch.capiToken, this.secretKey())
         : null;
+      changes.capiTokenSetAt = patch.capiToken ? now : null;
+    }
 
     if (Object.keys(changes).length)
       await this.streams.update(
@@ -238,6 +244,12 @@ export class StreamService {
       postbackUrl: stream.postbackUrl,
       hasPostbackSecret: !!stream.postbackSecretEnc,
       hasCapiToken: !!stream.capiTokenEnc,
+      postbackSecretSetAt: stream.postbackSecretEnc
+        ? (stream.postbackSecretSetAt?.toISOString() ?? null)
+        : null,
+      capiTokenSetAt: stream.capiTokenEnc
+        ? (stream.capiTokenSetAt?.toISOString() ?? null)
+        : null,
       clicks: counts.clicks,
       leads: counts.leads,
       sales: null,

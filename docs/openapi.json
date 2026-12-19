@@ -12177,6 +12177,7 @@
     },
     "/api/v1/affiliate/capi-deliveries": {
       "get": {
+        "description": "FE-28 §5: `event`, `status` (SKIPPED — urinishsiz FAILED), `from`/`to` (Toshkent kuni), `leadId` filtrlari; `summary` — holatlar sanog‘i `status` filtrisiz.",
         "operationId": "AffiliateStreamsController_capiDeliveries",
         "parameters": [
           {
@@ -12208,6 +12209,64 @@
               "example": "3301",
               "type": "string"
             }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: SKIPPED — «O‘tkazib yuborildi» (FAILED, urinish 0); FAILED — urinib, yetib bormagan",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "SENT",
+                "FAILED",
+                "SKIPPED"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: yozuv yaratilgan Toshkent kuni, shu kundan",
+            "schema": {
+              "example": "2027-01-08",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: yozuv yaratilgan Toshkent kuni, shu kun bilan",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          },
+          {
+            "name": "leadId",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: lid raqami («L-1284» qidiruvi)",
+            "schema": {
+              "example": "1284",
+              "type": "string"
+            }
+          },
+          {
+            "name": "event",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: hodisa",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "LEAD",
+                "PURCHASE"
+              ]
+            }
           }
         ],
         "responses": {
@@ -12233,8 +12292,49 @@
         ]
       }
     },
+    "/api/v1/affiliate/capi-deliveries/{id}": {
+      "get": {
+        "description": "Urinishlar (vaqt, javob kodi, xato), yuborilgan so‘rov (token yo‘q, telefon faqat xeshlangan, mijoz IP si yashirilgan) va Meta javobi (1 KB gacha). Faqat o‘z sahifasining qatori.",
+        "operationId": "AffiliateStreamsController_capiDelivery",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateDeliveryDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yozuv yo‘q yoki boshqa sotuvchiniki"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Meta CAPI qatori tafsiloti (FE-28 §2)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
     "/api/v1/affiliate/postbacks": {
       "get": {
+        "description": "FE-28 §4–§5: qatorda `lastError`; `event` (sinov — `test`), `status` (SKIPPED — urinishsiz FAILED), `from`/`to` (Toshkent kuni), `leadId` filtrlari; `summary` — holatlar sanog‘i `status` filtrisiz.",
         "operationId": "AffiliateStreamsController_postbacks",
         "parameters": [
           {
@@ -12266,6 +12366,67 @@
               "example": "3301",
               "type": "string"
             }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: SKIPPED — «O‘tkazib yuborildi» (FAILED, urinish 0); FAILED — urinib, yetib bormagan",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "SENT",
+                "FAILED",
+                "SKIPPED"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: yozuv yaratilgan Toshkent kuni, shu kundan",
+            "schema": {
+              "example": "2027-01-08",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: yozuv yaratilgan Toshkent kuni, shu kun bilan",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          },
+          {
+            "name": "leadId",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: lid raqami («L-1284» qidiruvi)",
+            "schema": {
+              "example": "1284",
+              "type": "string"
+            }
+          },
+          {
+            "name": "event",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: hodisa",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "lead",
+                "confirmed",
+                "rejected",
+                "delivered",
+                "test"
+              ]
+            }
           }
         ],
         "responses": {
@@ -12286,6 +12447,135 @@
           }
         ],
         "summary": "Yuborilganlar jurnali: postback hodisalari va javob kodlari (BE-14)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/postbacks/{id}": {
+      "get": {
+        "description": "Urinishlar (vaqt, javob kodi, xato), so‘rov (makrolar almashgan manzil, User-Agent, X-Elchi-Timestamp, X-Elchi-Signature — imzo, sir emas) va treker javobi (1 KB gacha). So‘rov yuborilmagan qatorda `request` bo‘sh. Faqat o‘z sahifasining qatori.",
+        "operationId": "AffiliateStreamsController_postback",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateDeliveryDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yozuv yo‘q yoki boshqa sotuvchiniki"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Postback qatori tafsiloti (FE-28 §2)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/postbacks/{id}/retry": {
+      "post": {
+        "description": "Faqat 5 urinishdan keyin «Xato» bo‘lgan postback: yangi 5 urinish, birinchisi keyingi navbat aylanishida (30 soniyagacha), imzo yangi vaqt bilan. Javob — PENDING, attempts 0.",
+        "operationId": "AffiliateStreamsController_retryPostback",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliatePostbackDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yozuv yo‘q yoki boshqa sotuvchiniki"
+          },
+          "409": {
+            "description": "Qator «Xato» emas (SENT, PENDING), «O‘tkazib yuborildi», «Sinov» yoki postback manzili o‘chirilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "«Qayta yuborish» (FE-28 §3)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/streams/{id}/postback-test": {
+      "post": {
+        "description": "Lidsiz «test» hodisasi: `{status}` = test, `{lead_id}` va `{click_id}` bo‘sh, sub — sahifa sozlamasidan. Birinchi urinish shu so‘rov ichida (10 soniya), o‘tmasa — odatdagi navbat (1, 2, 4, 8 daqiqa). Jurnalga yoziladi. Ichki manzilga so‘rov yuborilmaydi (SSRF, BE-14). Sahifaga daqiqasiga 5, soatiga 30 ta [taklif].",
+        "operationId": "AffiliateStreamsController_testPostback",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliatePostbackTestDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa bu sotuvchiniki emas"
+          },
+          "409": {
+            "description": "Postback manzili saqlanmagan"
+          },
+          "429": {
+            "description": "Sinov juda tez-tez"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "«Sinov postback» (FE-28 §1)",
         "tags": [
           "affiliate"
         ]
@@ -12321,9 +12611,19 @@
         ]
       },
       "post": {
-        "description": "To‘liq kalit faqat shu javobda ko‘rsatiladi; bazada faqat xeshi saqlanadi.",
+        "description": "To‘liq kalit faqat shu javobda ko‘rsatiladi; bazada faqat xeshi va oxirgi 4 belgisi saqlanadi. FE-28 §6: ixtiyoriy `name` (1–60 belgi); tanasiz so‘rov — nomsiz kalit.",
         "operationId": "AffiliateStreamsController_createApiKey",
         "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAffiliateApiKeyDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "",
@@ -37865,6 +38165,18 @@
             "example": false,
             "description": "CAPI tokeni saqlanganmi"
           },
+          "postbackSecretSetAt": {
+            "type": "string",
+            "example": "2027-01-07T10:15:00.000Z",
+            "nullable": true,
+            "description": "FE-28 §7: postback siri saqlangan vaqt («saqlangan · 07.01.2027»). Bo‘sh — sir yo‘q yoki BE-25 FE-28 dan oldin saqlangan"
+          },
+          "capiTokenSetAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "FE-28 §7: CAPI tokeni saqlangan vaqt. Bo‘sh — token yo‘q yoki BE-25 FE-28 dan oldin saqlangan"
+          },
           "clicks": {
             "type": "number",
             "example": 1240
@@ -37904,6 +38216,8 @@
           "postbackUrl",
           "hasPostbackSecret",
           "hasCapiToken",
+          "postbackSecretSetAt",
+          "capiTokenSetAt",
           "clicks",
           "leads",
           "sales",
@@ -37985,7 +38299,7 @@
           },
           "postbackUrl": {
             "type": "string",
-            "description": "Postback URL (BE-14). Makrolar: {status} (lead, confirmed, rejected, delivered), {lead_id}, {click_id}, {product_id}, {sub1}…{sub5} [taklif]. Ichki tarmoq manzili rad etiladi (SSRF). Siri berilsa so‘rov X-Elchi-Timestamp va X-Elchi-Signature (sha256 HMAC) bilan imzolanadi"
+            "description": "Postback URL (BE-14). Makrolar: {status} (lead, confirmed, rejected, delivered; sinovda test), {lead_id}, {click_id}, {product_id}, {sub1}…{sub5} [taklif]. Ichki tarmoq manzili rad etiladi (SSRF). Siri berilsa so‘rov X-Elchi-Timestamp va X-Elchi-Signature (sha256 HMAC) bilan imzolanadi"
           },
           "postbackSecret": {
             "type": "string",
@@ -38292,6 +38606,28 @@
           "createdAt"
         ]
       },
+      "AffiliateDeliverySummaryDto": {
+        "type": "object",
+        "properties": {
+          "SENT": {
+            "type": "number",
+            "example": 61
+          },
+          "PENDING": {
+            "type": "number",
+            "example": 1
+          },
+          "FAILED": {
+            "type": "number",
+            "example": 2
+          }
+        },
+        "required": [
+          "SENT",
+          "PENDING",
+          "FAILED"
+        ]
+      },
       "AffiliateCapiDeliveriesPageDto": {
         "type": "object",
         "properties": {
@@ -38316,6 +38652,9 @@
           "totalPages": {
             "type": "number",
             "example": 1
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AffiliateDeliverySummaryDto"
           }
         },
         "required": [
@@ -38323,7 +38662,135 @@
           "total",
           "page",
           "limit",
-          "totalPages"
+          "totalPages",
+          "summary"
+        ]
+      },
+      "AffiliateDeliveryAttemptDto": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "number",
+            "example": 1
+          },
+          "at": {
+            "type": "string",
+            "example": "2027-01-14T09:40:00.000Z"
+          },
+          "responseCode": {
+            "type": "number",
+            "example": 503,
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "example": "HTTP 503",
+            "nullable": true
+          }
+        },
+        "required": [
+          "number",
+          "at",
+          "responseCode",
+          "error"
+        ]
+      },
+      "AffiliateDeliveryRequestDto": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST"
+            ],
+            "example": "GET"
+          },
+          "url": {
+            "type": "string",
+            "example": "https://tracker.example.com/pb?status=confirmed&lead=7001",
+            "description": "Postback: makrolar almashgan manzil; CAPI: graph.facebook.com/…/events"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "User-Agent": "Elchi-Postback/1.0",
+              "X-Elchi-Timestamp": "1799999999",
+              "X-Elchi-Signature": "sha256=…"
+            },
+            "description": "Imzo (sir emas) bilan; CAPI: Content-Type"
+          },
+          "body": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "CAPI: JSON (token yo‘q, telefon faqat xeshlangan, mijoz IP si yashirilgan); postback: bo‘sh"
+          }
+        },
+        "required": [
+          "method",
+          "url",
+          "headers",
+          "body"
+        ]
+      },
+      "AffiliateDeliveryResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "number",
+            "example": 200,
+            "nullable": true
+          },
+          "body": {
+            "type": "string",
+            "example": "OK",
+            "nullable": true,
+            "description": "1 KB gacha"
+          }
+        },
+        "required": [
+          "status",
+          "body"
+        ]
+      },
+      "AffiliateDeliveryDetailDto": {
+        "type": "object",
+        "properties": {
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffiliateDeliveryAttemptDto"
+            }
+          },
+          "request": {
+            "nullable": true,
+            "description": "Bo‘sh — so‘rov yuborilmagan («O‘tkazib yuborildi») yoki yozuv BE-25 FE-28 dan oldingi",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateDeliveryRequestDto"
+              }
+            ]
+          },
+          "response": {
+            "nullable": true,
+            "description": "Oxirgi urinish javobi; urinish bo‘lmasa bo‘sh",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateDeliveryResponseDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "attempts",
+          "request",
+          "response"
         ]
       },
       "AffiliatePostbackDto": {
@@ -38335,7 +38802,9 @@
           },
           "leadId": {
             "type": "string",
-            "example": "7001"
+            "example": "7001",
+            "nullable": true,
+            "description": "Bo‘sh — faqat «test» hodisasi (FE-28 §1)"
           },
           "streamCode": {
             "type": "string",
@@ -38347,7 +38816,8 @@
               "lead",
               "confirmed",
               "rejected",
-              "delivered"
+              "delivered",
+              "test"
             ],
             "example": "confirmed"
           },
@@ -38379,6 +38849,12 @@
             "example": null,
             "nullable": true
           },
+          "lastError": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "FE-28 §4: oxirgi urinish xatosi — «Javob kelmadi (10 soniya)», «Domen topilmadi», «HTTP 500»; yuborilgan qatorda bo‘sh"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string",
@@ -38395,6 +38871,7 @@
           "responseCode",
           "deliveredAt",
           "nextAttemptAt",
+          "lastError",
           "createdAt"
         ]
       },
@@ -38422,6 +38899,9 @@
           "totalPages": {
             "type": "number",
             "example": 1
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AffiliateDeliverySummaryDto"
           }
         },
         "required": [
@@ -38429,7 +38909,103 @@
           "total",
           "page",
           "limit",
-          "totalPages"
+          "totalPages",
+          "summary"
+        ]
+      },
+      "AffiliatePostbackTestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "501"
+          },
+          "leadId": {
+            "type": "string",
+            "example": "7001",
+            "nullable": true,
+            "description": "Bo‘sh — faqat «test» hodisasi (FE-28 §1)"
+          },
+          "streamCode": {
+            "type": "string",
+            "example": "k7Qm2x"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "lead",
+              "confirmed",
+              "rejected",
+              "delivered",
+              "test"
+            ],
+            "example": "confirmed"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED"
+            ],
+            "example": "SENT"
+          },
+          "attempts": {
+            "type": "number",
+            "example": 1
+          },
+          "responseCode": {
+            "type": "number",
+            "example": 200,
+            "nullable": true
+          },
+          "deliveredAt": {
+            "type": "string",
+            "example": "2027-01-14T09:40:00.000Z",
+            "nullable": true
+          },
+          "nextAttemptAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "FE-28 §4: oxirgi urinish xatosi — «Javob kelmadi (10 soniya)», «Domen topilmadi», «HTTP 500»; yuborilgan qatorda bo‘sh"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-14T09:39:58.000Z"
+          },
+          "url": {
+            "type": "string",
+            "example": "https://tracker.example.com/pb?status=test&lead=&sub1=kampaniya-1",
+            "description": "Makrolar qiymat bilan almashgan haqiqiy so‘rov manzili"
+          },
+          "responseBody": {
+            "type": "string",
+            "example": "OK",
+            "nullable": true,
+            "description": "Treker javobining boshi, 1 KB gacha; javob kelmasa bo‘sh"
+          }
+        },
+        "required": [
+          "id",
+          "leadId",
+          "streamCode",
+          "event",
+          "status",
+          "attempts",
+          "responseCode",
+          "deliveredAt",
+          "nextAttemptAt",
+          "lastError",
+          "createdAt",
+          "url",
+          "responseBody"
         ]
       },
       "AffiliateApiKeyDto": {
@@ -38463,6 +39039,29 @@
             "type": "string",
             "example": null,
             "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "example": "Asosiy landing",
+            "nullable": true,
+            "description": "FE-28 §6: sotuvchi bergan nom; bo‘sh — «Nomsiz kalit»"
+          },
+          "last4": {
+            "type": "string",
+            "example": "hJ2s",
+            "nullable": true,
+            "description": "FE-28 §6: kalitning oxirgi 4 belgisi («••••hJ2s»). BE-25 FE-28 dan oldin yaratilgan kalitda bo‘sh — to‘liq kalit bazada yo‘q"
+          },
+          "throttledToday": {
+            "type": "number",
+            "example": 0,
+            "description": "FE-28 §6: bugun (Toshkent kuni) daqiqalik chegaradan oshib 429 bilan rad etilgan so‘rovlar"
+          },
+          "lastThrottledAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "FE-28 §6: oxirgi 429 vaqti"
           }
         },
         "required": [
@@ -38471,8 +39070,23 @@
           "rateLimitPerMinute",
           "createdAt",
           "lastUsedAt",
-          "revokedAt"
+          "revokedAt",
+          "name",
+          "last4",
+          "throttledToday",
+          "lastThrottledAt"
         ]
+      },
+      "CreateAffiliateApiKeyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Asosiy landing",
+            "maxLength": 60,
+            "description": "Kalit nomi, 1–60 belgi; chetdagi bo‘shliqlar olinadi, bo‘sh — nomsiz"
+          }
+        }
       },
       "AffiliateApiKeyCreatedDto": {
         "type": "object",
@@ -38506,6 +39120,29 @@
             "example": null,
             "nullable": true
           },
+          "name": {
+            "type": "string",
+            "example": "Asosiy landing",
+            "nullable": true,
+            "description": "FE-28 §6: sotuvchi bergan nom; bo‘sh — «Nomsiz kalit»"
+          },
+          "last4": {
+            "type": "string",
+            "example": "hJ2s",
+            "nullable": true,
+            "description": "FE-28 §6: kalitning oxirgi 4 belgisi («••••hJ2s»). BE-25 FE-28 dan oldin yaratilgan kalitda bo‘sh — to‘liq kalit bazada yo‘q"
+          },
+          "throttledToday": {
+            "type": "number",
+            "example": 0,
+            "description": "FE-28 §6: bugun (Toshkent kuni) daqiqalik chegaradan oshib 429 bilan rad etilgan so‘rovlar"
+          },
+          "lastThrottledAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "FE-28 §6: oxirgi 429 vaqti"
+          },
           "key": {
             "type": "string",
             "example": "elk_7Qm2xK9pL3vN8rT1wY6zB4cD0fG5hJ2s",
@@ -38519,6 +39156,10 @@
           "createdAt",
           "lastUsedAt",
           "revokedAt",
+          "name",
+          "last4",
+          "throttledToday",
+          "lastThrottledAt",
           "key"
         ]
       },

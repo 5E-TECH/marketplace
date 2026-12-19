@@ -29,15 +29,18 @@ const INTERNAL_MESSAGE = 'Ichki xato. Birozdan so‘ng qayta urinib ko‘ring';
  * servis o'chiq bo'lsa RMQ ning "no matching message handler" xabari) — uning
  * matni mijozga ketmaydi: 4xx faqat ataylab qo'yilgan xabarni olib o'tadi,
  * qolgani umumiy xabarga almashtiriladi.
+ *
+ * `timeoutMs` — faqat ichida tashqi so'rov kutadigan RPC uchun (FE-28 «Sinov postback»: treker 10 s, ustiga baza).
  */
 export function sendRpc<T = unknown>(
   client: ClientProxy,
   pattern: unknown,
   data: unknown,
+  timeoutMs: number = RPC_TIMEOUT_MS,
 ): Promise<T> {
   return firstValueFrom(
     client.send<T>(pattern as any, data as any).pipe(
-      timeout(RPC_TIMEOUT_MS),
+      timeout(timeoutMs),
       catchError((err: any) => {
         if (err instanceof TimeoutError) {
           return throwError(

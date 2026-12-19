@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DataSource, EntityManager, In } from 'typeorm';
@@ -7,11 +7,24 @@ import {
   AffiliateCapiDeliveriesPageDto,
   AffiliateCapiDeliveryDto,
   AffiliateCapiEvent,
-  AffiliatePostbackStatus,
+  AffiliateDeliveryDetailDto,
   decryptSecret,
   LeadSource,
 } from '@app/common';
+import {
+  appendAttempt,
+  applyJournalFilters,
+  applyStatusFilter,
+  capBody,
+  DeliveryJournalQuery,
+  deliveryDetail,
+  deliveryStatus,
+  isDeliveryId,
+  journalPaging,
+  journalSummary,
+} from './delivery-journal';
 import { CapiDelivery, Click, Lead, Stream } from './entities';
+import { DeliveryRequestLog } from './entities/delivery.entity';
 import { POSTBACK_RULES, postbackRetryAt } from './postback.service';
 
 /**
@@ -136,6 +149,43 @@ export const sendCapi: CapiSender = async (url, body) => {
 };
 
 const short = (s: string) => (s.length > 500 ? `${s.slice(0, 497)}...` : s);
+
+/**
+ * Jurnalga yoziladigan so‘rov (FE-28 §2): `access_token` YO‘Q, telefon faqat xeshlangan (`ph`, sozlama yoqilganda),
+ * mijoz IP si yashirilgan [taklif] — sotuvchi o‘z brauzer pikselida ham uni ko‘rmaydi.
+ */
+export function capiRequestLog(
+  url: string,
+  body: Record<string, unknown>,
+): DeliveryRequestLog {
+  const { access_token: _token, ...rest } = body;
+  void _token;
+  const data = Array.isArray(rest.data)
+    ? (rest.data as Array<Record<string, unknown>>).map((event) => {
+        const userData = event.user_data as Record<string, unknown> | undefined;
+        return userData?.client_ip_address
+          ? { ...event, user_data: { ...userData, client_ip_address: '***' } }
+          : event;
+      })
+    : rest.data;
+  return {
+    method: 'POST',
+    url,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...rest, data }, null, 2),
+  };
+}
+
+/** Matndagi token (Meta xatosida qaytsa ham) — `***`. */
+const maskToken = (text: string, token: string) =>
+  token ? text.split(token).join('***') : text;
+
+/** Meta javobi (1 KB gacha), tokensiz. */
+function capiResponseText(body: unknown, token: string): string | null {
+  if (body === null || body === undefined) return null;
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return capBody(maskToken(text, token));
+}
 
 /**
  * Meta Conversions API (BE-31; SOT-5). Lead — yangi lid (postback LEAD bilan bir joyda), Purchase — buyurtma
@@ -350,6 +400,7 @@ export class CapiService {
       this.config.get<string>('META_GRAPH_VERSION') ||
       CAPI_RULES.defaultGraphVersion;
     const url = `https://graph.facebook.com/${version}/${stream.metaPixelId}/events`;
+    const request = capiRequestLog(url, body);
 
     const attempts = row.attempts + 1;
     let res: CapiResponse | null = null;
@@ -361,6 +412,7 @@ export class CapiService {
     }
     const received = (res?.body as { events_received?: number } | null)
       ?.events_received;
+    const responseBody = capiResponseText(res?.body, token);
     if (res && res.status >= 200 && res.status < 300 && (received ?? 0) >= 1) {
       await repo.update(row.id, {
         attempts,
@@ -368,6 +420,13 @@ export class CapiService {
         deliveredAt: now,
         nextAttemptAt: null,
         lastError: null,
+        request,
+        responseBody,
+        attemptLog: appendAttempt(row.attemptLog, {
+          at: new Date().toISOString(),
+          responseCode: res.status,
+          error: null,
+        }),
       });
       return true;
     }
@@ -380,10 +439,18 @@ export class CapiService {
         ? `${error.code ?? res?.status}: ${error.message ?? 'Meta xatosi'}`
         : `HTTP ${res?.status}`;
     const permanent = !!error && isPermanentGraphError(error.code);
+    const lastError = short(maskToken(reason, token));
     await repo.update(row.id, {
       attempts,
       responseCode: res?.status ?? null,
-      lastError: short(reason.replace(token, '***')),
+      lastError,
+      request,
+      responseBody,
+      attemptLog: appendAttempt(row.attemptLog, {
+        at: new Date().toISOString(),
+        responseCode: res?.status ?? null,
+        error: lastError,
+      }),
       nextAttemptAt:
         permanent || attempts >= POSTBACK_RULES.maxAttempts
           ? null
@@ -392,34 +459,34 @@ export class CapiService {
     return false;
   }
 
-  /** Sotuvchi jurnali (FE-28): hodisa, holat, urinishlar, javob kodi va xato sababi. */
+  /** Sotuvchi jurnali (FE-28): hodisa, holat, urinishlar, javob kodi va xato sababi; filtrlar va sanoq (§5). */
   async journal(
     affiliateId: string,
-    query: { page?: number; limit?: number; streamId?: string },
+    query: DeliveryJournalQuery,
   ): Promise<AffiliateCapiDeliveriesPageDto> {
-    const page = Math.max(1, Math.trunc(Number(query.page)) || 1);
-    const limit = Math.min(
-      100,
-      Math.max(1, Math.trunc(Number(query.limit)) || 20),
+    const { page, limit } = journalPaging(query);
+    const filtered = applyJournalFilters(
+      this.db.getRepository(CapiDelivery).createQueryBuilder('d'),
+      affiliateId,
+      query,
+      Object.values(AffiliateCapiEvent),
     );
-    const qb = this.db
-      .getRepository(CapiDelivery)
-      .createQueryBuilder('d')
-      .innerJoin(Stream, 's', 's.id = d.stream_id')
-      .where('s.affiliate_id = :affiliateId', { affiliateId });
-    if (query.streamId)
-      qb.andWhere('d.stream_id = :sid', { sid: query.streamId });
-    const [rows, total] = await qb
-      .orderBy('d.id', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getManyAndCount();
+    const [[rows, total], summary] = await Promise.all([
+      applyStatusFilter(filtered.clone(), query.status)
+        .orderBy('d.id', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount(),
+      journalSummary(filtered),
+    ]);
     const codes = new Map(
-      (
-        await this.db.getRepository(Stream).find({
-          where: { id: In([...new Set(rows.map((r) => r.streamId))]) },
-        })
-      ).map((s) => [s.id, s.code]),
+      rows.length
+        ? (
+            await this.db.getRepository(Stream).find({
+              where: { id: In([...new Set(rows.map((r) => r.streamId))]) },
+            })
+          ).map((s) => [s.id, s.code])
+        : [],
     );
     return {
       items: rows.map((r): AffiliateCapiDeliveryDto => ({
@@ -427,11 +494,7 @@ export class CapiService {
         leadId: r.leadId,
         streamCode: codes.get(r.streamId) ?? '',
         event: r.event as AffiliateCapiEvent,
-        status: r.deliveredAt
-          ? AffiliatePostbackStatus.SENT
-          : r.nextAttemptAt
-            ? AffiliatePostbackStatus.PENDING
-            : AffiliatePostbackStatus.FAILED,
+        status: deliveryStatus(r),
         attempts: r.attempts,
         responseCode: r.responseCode,
         lastError: r.lastError,
@@ -444,6 +507,26 @@ export class CapiService {
       page,
       limit,
       totalPages: Math.ceil(total / limit),
+      summary,
     };
+  }
+
+  /** Qator tafsiloti (FE-28 §2): urinishlar, so‘rov (tokensiz), Meta javobi. Faqat o‘z sahifasi, aks holda 404. */
+  async detail(
+    affiliateId: string,
+    id: string,
+  ): Promise<AffiliateDeliveryDetailDto> {
+    if (!isDeliveryId(id)) throw new NotFoundException('Yozuv topilmadi');
+    const row = await this.db
+      .getRepository(CapiDelivery)
+      .createQueryBuilder('d')
+      .innerJoin(Stream, 's', 's.id = d.stream_id')
+      .where('d.id = :id AND s.affiliate_id = :affiliateId', {
+        id,
+        affiliateId,
+      })
+      .getOne();
+    if (!row) throw new NotFoundException('Yozuv topilmadi');
+    return deliveryDetail(row);
   }
 }
