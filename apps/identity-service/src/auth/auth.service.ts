@@ -26,6 +26,7 @@ import {
   RmqClient,
   UpdateProfileDto,
   USER_NAMES_LIMIT,
+  UserLanguage,
   UserNameRow,
   VerifyPhoneDto,
   ErrorCode,
@@ -150,12 +151,13 @@ export class AuthService {
     if (!unique.length) return [];
     const rows = await this.users.find({
       where: { id: In(unique) },
-      select: { id: true, name: true, role: true },
+      select: { id: true, name: true, role: true, language: true },
     });
     return rows.map((u) => ({
       id: String(u.id),
       name: u.name?.trim() || null,
       role: u.role,
+      language: u.language, // BE-90: lid kartasidagi skript tili
     }));
   }
 
@@ -279,6 +281,12 @@ export class AuthService {
     }
     if (dto.name !== undefined) user.name = dto.name.trim();
     if (dto.avatarUrl !== undefined) user.avatarUrl = dto.avatarUrl;
+    // BE-90 (OPR-10): profil tili — keyingi lid kartasi shu tilda (gateway DTO tekshiradi; bu yer — ichki chaqiruvlar uchun)
+    if (dto.language !== undefined) {
+      if (!Object.values(UserLanguage).includes(dto.language))
+        throw new BadRequestException('language uz yoki ru bo‘lishi kerak');
+      user.language = dto.language;
+    }
 
     if (dto.password) {
       user.passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);

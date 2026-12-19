@@ -17,6 +17,7 @@ import { OperatorTeam1800000002000 } from './migrations/1800000002000-operator-t
 import { ActivityLogImmutable1797292800000 } from './migrations/1797292800000-activity-log-immutable';
 import { StaffTwoFactor1797724800000 } from './migrations/1797724800000-staff-two-factor';
 import { IdentityOutbox1800000006800 } from './migrations/1800000006800-identity-outbox';
+import { UserLanguage1800000010090 } from './migrations/1800000010090-user-language';
 import { User } from './entities/user.entity';
 import { AuthSession } from './entities/auth-session.entity';
 import { ActivityLog, OutboxEvent } from '@app/common';
@@ -49,5 +50,6 @@ export const IDENTITY_DB: DatabaseDefinition = {
     PhoneChangeRequest1800000001000,
     OperatorTeam1800000002000,
     IdentityOutbox1800000006800,
+    UserLanguage1800000010090, // BE-90
   ],
 };

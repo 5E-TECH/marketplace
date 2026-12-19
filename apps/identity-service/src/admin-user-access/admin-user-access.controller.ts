@@ -1,6 +1,11 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
-import { Role, RpcHttpExceptionFilter, UpdateUserRoleDto } from '@app/common';
+import {
+  Role,
+  RpcHttpExceptionFilter,
+  UpdateUserRoleDto,
+  UserLanguage,
+} from '@app/common';
 import { AdminUserAccessService } from './admin-user-access.service';
 
 @Controller()
@@ -22,6 +27,25 @@ export class AdminUserAccessController {
       String(data.actorId),
       String(data.userId),
       data.dto,
+      data.ip,
+    );
+  }
+
+  /** BE-90 (OPR-10): admin foydalanuvchi profil tilini almashtiradi. */
+  @MessagePattern({ cmd: 'identity.user.language.update' })
+  updateLanguage(
+    @Payload()
+    data: {
+      actorId: string;
+      userId: string;
+      language: UserLanguage;
+      ip?: string;
+    },
+  ) {
+    return this.access.updateLanguage(
+      String(data.actorId),
+      String(data.userId),
+      data.language,
       data.ip,
     );
   }
