@@ -816,7 +816,13 @@ describeWithPostgres('BE-25 / FE-28: postback va API (PostgreSQL)', () => {
     const stream = await mkStream();
     const { svc } = postbacks([ok()]);
     await svc.test('77', stream.id);
-    await db.undoLastMigration();
+    // FE-28 migratsiyasidan keyin ham lead migratsiyalari bor (BE-65 va keyingilari) — FE-28 nikigacha hammasi orqaga
+    const idx = db.migrations.findIndex(
+      (m) => m.name === 'PostbackTestDetail1800000010310',
+    );
+    expect(idx).toBeGreaterThanOrEqual(0);
+    for (let i = idx; i < db.migrations.length; i++)
+      await db.undoLastMigration();
     const [col] = (await db.query(
       `SELECT is_nullable FROM information_schema.columns
         WHERE table_schema = 'lead' AND table_name = 'postback_delivery' AND column_name = 'lead_id'`,

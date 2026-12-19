@@ -201,7 +201,8 @@ describeWithPostgres('BE-66 lid-sotuv xabarlari (PostgreSQL)', () => {
       data: { leadId: '1277', callbackAt: event.callbackAt },
     });
     expect(all[0].body).toMatch(
-      /^Lid #1277: \d{2}:\d{2} da mijozga qayta qo‘ng‘iroq qilish kerak\.$/,
+      // yarim tunga yaqin yurganda vaqt ertangi kunga o‘tadi — unda sana ham bor («20.12 00:02»)
+      /^Lid #1277: (\d{2}\.\d{2} )?\d{2}:\d{2} da mijozga qayta qo‘ng‘iroq qilish kerak\.$/,
     );
     // operator xabarni umumiy ro‘yxatdan ko‘radi (GET /notifications)
     const list = await new NotificationService(
