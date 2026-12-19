@@ -26,7 +26,7 @@ const row = (
 });
 
 describe('BE-65 firibgarlik sozlamalari (sof qism)', () => {
-  it('19 kalit — enum bilan bir xil, har birida guruh, birlik va sukut chegara ichida', () => {
+  it('21 kalit (BE-53: +2 qurilma) — enum bilan bir xil, har birida guruh, birlik va sukut chegara ichida', () => {
     expect(FRAUD_SETTINGS.map((d) => d.key).sort()).toEqual(
       Object.values(K).sort(),
     );
@@ -50,6 +50,9 @@ describe('BE-65 firibgarlik sozlamalari (sof qism)', () => {
       feeHoldAutoRelease: false,
       spamIpMaxLeads: LEAD_RULES.ipMaxLeads,
       spamIpWindowMinutes: LEAD_RULES.ipWindowMinutes,
+      // BE-53 [taklif]: EQ-17 javobigacha IP qoidasi bilan bir xil — 10 daqiqada 5 tadan ortiq
+      spamDeviceMaxLeads: 5,
+      spamDeviceWindowMinutes: 10,
       blacklistRejections: 2,
       fakeConfirmWindowDays: 30,
       fakeConfirmMinOrders: 20,
@@ -90,6 +93,52 @@ describe('BE-65 firibgarlik sozlamalari (sof qism)', () => {
     expect(() =>
       checkFraudSettingValue(fraudSettingDef(K.FEE_HOLD_AUTO_RELEASE), 2),
     ).toThrow();
+  });
+
+  it('BE-53: qurilma kalitlari SPAM_IP guruhida, chegara IP bilan bir xil (1–1000 ta, 1–1440 daqiqa); vaqt chizig‘idan', () => {
+    const max = fraudSettingDef(K.SPAM_DEVICE_MAX_LEADS);
+    const window = fraudSettingDef(K.SPAM_DEVICE_WINDOW_MINUTES);
+    expect([max.group, max.unit, max.min, max.max]).toEqual([
+      'SPAM_IP',
+      'COUNT',
+      1,
+      1000,
+    ]);
+    expect([window.group, window.unit, window.min, window.max]).toEqual([
+      'SPAM_IP',
+      'MINUTES',
+      1,
+      1440,
+    ]);
+    expect(checkFraudSettingValue(max, 3)).toBe(3);
+    for (const [def, bad] of [
+      [max, 0],
+      [max, 1001],
+      [window, 0],
+      [window, 1441],
+    ] as const)
+      expect(() => checkFraudSettingValue(def, bad)).toThrow(
+        expect.objectContaining({
+          response: expect.objectContaining({
+            details: [expect.objectContaining({ field: def.key })],
+          }),
+        }),
+      );
+    // tartib: IP kalitlaridan keyin (FE-21 «Bir qurilma yoki IP dan ko‘p lid» bloki)
+    const keys = FRAUD_SETTINGS.map((d) => d.key);
+    expect(keys.indexOf(K.SPAM_DEVICE_MAX_LEADS)).toBe(
+      keys.indexOf(K.SPAM_IP_WINDOW_MINUTES) + 1,
+    );
+    const rules = new FraudSettingTimeline([
+      row(K.SPAM_DEVICE_MAX_LEADS, 2, '2026-12-10T00:00:00.000Z'),
+      row(K.SPAM_DEVICE_WINDOW_MINUTES, 30, '2026-12-10T00:00:00.000Z'),
+    ]).at(new Date('2026-12-15T00:00:00Z'));
+    expect(rules).toMatchObject({
+      spamDeviceMaxLeads: 2,
+      spamDeviceWindowMinutes: 30,
+      spamIpMaxLeads: 5,
+      spamIpWindowMinutes: 10,
+    });
   });
 
   it('vaqt chizig‘i: `at` gacha kuchga kirgan eng so‘nggisi; rejalashtirilgani o‘z vaqtida; qator yo‘q — sukut', () => {

@@ -221,6 +221,9 @@ export class LeadAdminService {
           inReview: inReview(r),
           ip: viewer.admin && inReview(r) ? r.ip : null,
           device: viewer.admin && inReview(r) ? deviceOf(r.userAgent) : null,
+          // BE-53: sabab (bir IP yoki bir qurilma) va qurilma ID si — IP kabi faqat admin va faqat tekshiruvda
+          reviewReason: viewer.admin && inReview(r) ? r.reviewReason : null,
+          deviceId: viewer.admin && inReview(r) ? r.deviceId : null,
         };
       }),
       counts,
@@ -578,6 +581,8 @@ export class LeadAdminService {
           status: lead.status,
         };
       const from = lead.status;
+      // BE-53: qaror choralar tarixida qaysi qoida bilan ushlangani bilan (navbatga qo‘yilganda belgi o‘chadi)
+      const heldFor = lead.reviewReason;
       let note = `Spam deb yopildi: ${reason}`;
       if (decision === LeadReviewDecision.QUEUE) {
         // LID-4: navbatdagi yoki operatordagi boshqa lid; tekshiruvdagisi hisobga olinmaydi (ikkalasi bir-birini to‘sardi).
@@ -633,7 +638,7 @@ export class LeadAdminService {
       );
       await this.fraud?.onReviewDecision(
         m,
-        lead,
+        { ...lead, reviewReason: heldFor },
         decision === LeadReviewDecision.QUEUE
           ? FraudActionType.REVIEW_QUEUE
           : FraudActionType.REVIEW_SPAM,

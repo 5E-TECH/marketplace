@@ -1601,7 +1601,7 @@
     },
     "/api/v1/storefront/orders": {
       "post": {
-        "description": "Savatdagi hamma tovar bitta so‘rovda — lid (manba SITE). Ism, telefon, viloyat, tuman, ko‘cha/uy majburiy (BE-38). `confirmMode`: CALL — operator qo‘ng‘iroq qiladi; SMS — havola bosilgach buyurtma operatorsiz. Qora ro‘yxat yoki dublikatda server CALL qiladi (javobdagi `confirmMode`). Muvaffaqiyatda savat bo‘shatiladi.",
+        "description": "Savatdagi hamma tovar bitta so‘rovda — lid (manba SITE). Ism, telefon, viloyat, tuman, ko‘cha/uy majburiy (BE-38). `confirmMode`: CALL — operator qo‘ng‘iroq qiladi; SMS — havola bosilgach buyurtma operatorsiz. Qora ro‘yxat, dublikat yoki tekshiruvga tushgan arizada (bir IP yoki bir qurilmadan — `deviceId`, BE-53 — ko‘p ariza) server CALL qiladi (javobdagi `confirmMode`). Muvaffaqiyatda savat bo‘shatiladi.",
         "operationId": "StorefrontController_order",
         "parameters": [
           {
@@ -1644,7 +1644,7 @@
             }
           },
           "400": {
-            "description": "Maydon noto‘g‘ri (maydon nomi bilan) yoki savat bo‘sh (SITE_CART_EMPTY)"
+            "description": "Maydon noto‘g‘ri, jumladan `deviceId` formati (maydon nomi bilan), yoki savat bo‘sh (SITE_CART_EMPTY)"
           },
           "409": {
             "description": "Savatdagi mahsulot saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE)"
@@ -11930,7 +11930,7 @@
     },
     "/api/v1/leads": {
       "post": {
-        "description": "Ism, telefon, viloyat, tuman, ko‘cha/uy va yetkazish turi majburiy. Javob bazaga yozilgandan keyin (LID-3). Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12).",
+        "description": "Ism, telefon, viloyat, tuman, ko‘cha/uy va yetkazish turi majburiy. Javob bazaga yozilgandan keyin (LID-3). Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12). Bir IP yoki bir qurilmadan (`deviceId`, BE-53) qisqa vaqtda ko‘p ariza — lid tekshiruvga tushadi (javob o‘zgarmaydi, 201).",
         "operationId": "PublicLeadsController_createLead",
         "parameters": [
           {
@@ -11965,7 +11965,7 @@
             }
           },
           "400": {
-            "description": "Telefon yoki manzil noto‘g‘ri; javobda maydon nomlari"
+            "description": "Telefon, manzil yoki `deviceId` formati noto‘g‘ri; javobda maydon nomlari"
           },
           "404": {
             "description": "Bunday sotuvchi sahifasi yo‘q"
@@ -26670,6 +26670,8 @@
                 "fee_hold_auto_release",
                 "spam_ip_max_leads",
                 "spam_ip_window_minutes",
+                "spam_device_max_leads",
+                "spam_device_window_minutes",
                 "blacklist_rejections",
                 "fake_confirm_window_days",
                 "fake_confirm_min_orders",
@@ -26763,6 +26765,8 @@
                 "fee_hold_auto_release",
                 "spam_ip_max_leads",
                 "spam_ip_window_minutes",
+                "spam_device_max_leads",
+                "spam_device_window_minutes",
                 "blacklist_rejections",
                 "fake_confirm_window_days",
                 "fake_confirm_min_orders",
@@ -28403,6 +28407,14 @@
             "type": "string",
             "example": "2026-11-16",
             "description": "Oferta va maxfiylik matni versiyasi"
+          },
+          "deviceId": {
+            "type": "string",
+            "example": "3f9c2b7e-8d41-4c6a-9e0f-52a1d7b4c3e8",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "minLength": 8,
+            "maxLength": 64,
+            "description": "Mijoz qurilmasi identifikatori (BE-53, LID-5): brauzerda bir marta yaratiladi va saqlanadi. 8–64 belgi — lotin harfi, raqam, `-`, `_`. Bir qurilmadan qisqa vaqtda ko‘p ariza (sukut: 10 daqiqada 5 tadan ortiq) — ariza tekshiruvga tushadi (`DEVICE_RATE`), yo‘qolmaydi. Bo‘sh yoki yuborilmasa — qurilma qoidasi qo‘llanmaydi"
           },
           "website": {
             "type": "string",
@@ -30091,7 +30103,7 @@
           "targetType": {
             "type": "string",
             "example": "STREAM",
-            "description": "AFFILIATE, STREAM, LEAD, OPERATOR, PHONE, IP yoki CREATIVE (BE-67)"
+            "description": "AFFILIATE, STREAM, LEAD, OPERATOR, PHONE, IP, DEVICE (BE-53) yoki CREATIVE (BE-67)"
           },
           "target": {
             "type": "string",
@@ -38844,6 +38856,14 @@
             "type": "string",
             "example": "90311",
             "description": "POST /clicks javobi"
+          },
+          "deviceId": {
+            "type": "string",
+            "example": "3f9c2b7e-8d41-4c6a-9e0f-52a1d7b4c3e8",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "minLength": 8,
+            "maxLength": 64,
+            "description": "Mijoz qurilmasi identifikatori (BE-53, LID-5): brauzerda bir marta yaratiladi va saqlanadi. 8–64 belgi — lotin harfi, raqam, `-`, `_`. Bir qurilmadan qisqa vaqtda ko‘p ariza (sukut: 10 daqiqada 5 tadan ortiq) — ariza tekshiruvga tushadi (`DEVICE_RATE`), yo‘qolmaydi. Bo‘sh yoki yuborilmasa — qurilma qoidasi qo‘llanmaydi"
           },
           "website": {
             "type": "string",
@@ -50165,6 +50185,22 @@
             "example": null,
             "nullable": true,
             "description": "Qurilma: faqat admin va faqat tekshiruvdagi arizada"
+          },
+          "reviewReason": {
+            "type": "string",
+            "enum": [
+              "IP_RATE",
+              "DEVICE_RATE"
+            ],
+            "example": null,
+            "nullable": true,
+            "description": "Tekshiruv sababi (BE-53): IP_RATE — bir IP dan, DEVICE_RATE — bir qurilmadan ko‘p ariza. Ikkalasi oshgan bo‘lsa — IP_RATE. Faqat admin va faqat tekshiruvdagi arizada"
+          },
+          "deviceId": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Qurilma identifikatori (`deviceId`, BE-53): faqat admin va faqat tekshiruvdagi arizada; yuborilmagan — null"
           }
         },
         "required": [
@@ -50192,7 +50228,9 @@
           "statusAt",
           "inReview",
           "ip",
-          "device"
+          "device",
+          "reviewReason",
+          "deviceId"
         ]
       },
       "AdminLeadCountsDto": {
@@ -54196,6 +54234,8 @@
               "fee_hold_auto_release",
               "spam_ip_max_leads",
               "spam_ip_window_minutes",
+              "spam_device_max_leads",
+              "spam_device_window_minutes",
               "blacklist_rejections",
               "fake_confirm_window_days",
               "fake_confirm_min_orders",
@@ -54329,6 +54369,8 @@
               "fee_hold_auto_release",
               "spam_ip_max_leads",
               "spam_ip_window_minutes",
+              "spam_device_max_leads",
+              "spam_device_window_minutes",
               "blacklist_rejections",
               "fake_confirm_window_days",
               "fake_confirm_min_orders",
@@ -54431,6 +54473,8 @@
               "fee_hold_auto_release",
               "spam_ip_max_leads",
               "spam_ip_window_minutes",
+              "spam_device_max_leads",
+              "spam_device_window_minutes",
               "blacklist_rejections",
               "fake_confirm_window_days",
               "fake_confirm_min_orders",

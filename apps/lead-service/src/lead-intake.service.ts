@@ -24,7 +24,6 @@ import {
   LandingPageState,
   LeadCreatedDto,
   LeadErrorCode,
-  LeadReviewReason,
   LeadSource,
   LeadStatus,
   LeadVariant,
@@ -50,11 +49,15 @@ import {
 } from './lead-address.service';
 import {
   contactDeadline,
+  deviceWindowStart,
   duplicateDecision,
   duplicateWindowStart,
   ipWindowStart,
   isHoneypotFilled,
+  leadDeviceId,
   phoneOperatorAllowed,
+  rateReview,
+  rateReviewNote,
 } from './lead-rules';
 import { recordOrderReasked } from './order-reasked';
 
@@ -78,19 +81,24 @@ interface LeadForm {
   utmTerm?: string;
   fbclid?: string;
   consentVersion: string | null;
+  /** BE-53: mijoz qurilmasi (sahifa formasi); API lidida yo‘q — qurilma qoidasi qo‘llanmaydi. */
+  deviceId?: string | null;
 }
 
 /** Advisory lock kalit makonlari (ikki argumentli shakl: IP va raqam kalitlari to‘qnashmaydi). */
 /** BE-34: sayt buyurtmasi ham shu IP qulfi bilan (bir IP dan sahifa va sayt arizalari birga sanaladi). */
 export const LOCK_SPACE_IP = 2101;
 export const LOCK_SPACE_LEAD = 2102;
+/** BE-53: bir qurilmadan parallel arizalar ham hisobga tushadi (sahifa va sayt — bitta qulf). */
+export const LOCK_SPACE_DEVICE = 2105;
 
 /** Yashirin maydon to‘ldirilganda qaytadi: lid yozilmagan, sahifa piksel yubormaydi. */
 export const HONEYPOT_LEAD_ID = '0';
 
 /**
  * POST /leads (BE-12): sotuvchi sahifasi formasidan ariza. Javob bazaga yozilgandan keyin (LID-3).
- * Tartib: yashirin maydon → telefon → sahifa holati → manzil (BE-38) → tranzaksiyada dublikat, IP, qora ro‘yxat.
+ * Tartib: yashirin maydon → telefon → sahifa holati → manzil (BE-38) → tranzaksiyada dublikat, IP va qurilma
+ * (BE-53), qora ro‘yxat.
  */
 @Injectable()
 export class LeadIntakeService {
@@ -109,7 +117,7 @@ export class LeadIntakeService {
     @Optional() private readonly fraudSettings?: FraudSettingsService,
   ) {}
 
-  /** BE-65: shu paytda kuchga kirgan firibgarlik qoidalari (bir IP, qora ro‘yxat). Sayt buyurtmasi ham ishlatadi. */
+  /** BE-65: shu paytda kuchga kirgan firibgarlik qoidalari (bir IP, bir qurilma, qora ro‘yxat). Sayt buyurtmasi ham ishlatadi. */
   fraudRules(now: Date): Promise<FraudRules> {
     return fraudRulesAt(this.fraudSettings, now);
   }
@@ -301,12 +309,19 @@ export class LeadIntakeService {
     const leads = manager.getRepository(Lead);
     const history = manager.getRepository(LeadHistory);
 
-    // Qulflar tartibi doim bir xil (IP, keyin raqam + mahsulot) — o‘zaro kutish yo‘q.
+    // Qulflar tartibi doim bir xil (IP, qurilma, keyin raqam + mahsulot) — o‘zaro kutish yo‘q.
     // IP: bir IP dan parallel arizalar ham hisobga tushadi (bot himoyasi).
     if (ctx.ipRule && ctx.ip)
       await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
         LOCK_SPACE_IP,
         ctx.ip,
+      ]);
+    // BE-53: qurilma ID si bor ariza (API lidida yo‘q — qoida qo‘llanmaydi, TC2)
+    const deviceId = leadDeviceId(dto.deviceId);
+    if (deviceId)
+      await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
+        LOCK_SPACE_DEVICE,
+        deviceId,
       ]);
     // Raqam + mahsulot: ikki marta bosilgan forma ikkita yangi lid ochmaydi.
     await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
@@ -350,7 +365,24 @@ export class LeadIntakeService {
             },
           })
         : 0;
-    const heldForReview = ipLeads >= fraudRules.spamIpMaxLeads;
+    // BE-53: bir qurilmadan (sahifa va sayt arizalari birga) — IP qoidasi bilan bir xil sanash
+    const deviceLeads = deviceId
+      ? await leads.count({
+          where: {
+            deviceId,
+            createdAt: MoreThanOrEqual(
+              deviceWindowStart(now, fraudRules.spamDeviceWindowMinutes),
+            ),
+          },
+        })
+      : null;
+    const review = rateReview({
+      ipLeads,
+      ipMaxLeads: fraudRules.spamIpMaxLeads,
+      deviceLeads,
+      deviceMaxLeads: fraudRules.spamDeviceMaxLeads,
+    });
+    const heldForReview = review.reason !== null;
 
     const submission = leads.create({
       source: ctx.source,
@@ -382,9 +414,10 @@ export class LeadIntakeService {
       fbclid: dto.fbclid ?? click?.fbclid ?? null,
       ip: ctx.ip,
       userAgent: ctx.userAgent,
+      deviceId,
       consentVersion: dto.consentVersion,
       consentAt: dto.consentVersion ? now : null,
-      reviewReason: heldForReview ? LeadReviewReason.IP_RATE : null,
+      reviewReason: review.reason,
     });
 
     let resultLead: Lead;
@@ -400,7 +433,7 @@ export class LeadIntakeService {
           fromStatus: null,
           toStatus: LeadStatus.NEW,
           note: heldForReview
-            ? 'Sotuvchi sahifasidan ariza — tekshiruvga: bir IP dan ko‘p ariza'
+            ? `Sotuvchi sahifasidan ariza — ${rateReviewNote(review)}`
             : 'Sotuvchi sahifasidan ariza',
         }),
       );
@@ -444,7 +477,7 @@ export class LeadIntakeService {
         root.status = LeadStatus.NEW;
         // Tekshiruvga tushgan ariza qayta ochilgan lidni ham navbatdan ushlab turadi; oddiy ariza esa avval spam deb
         // yopilgan lidni ham navbatga qaytaradi (belgi qolsa lid hech qachon operatorga tushmasdi).
-        root.reviewReason = heldForReview ? LeadReviewReason.IP_RATE : null;
+        root.reviewReason = review.reason;
         root.attempts = 0;
         root.nextAttemptAt = now;
         root.expiresAt = contactDeadline(now, ctx.contactDays);
@@ -475,13 +508,20 @@ export class LeadIntakeService {
       target = root;
     }
 
-    // BE-35: firibgarlik markazida hodisa «Spam lid» va «Lidlar tekshiruvga olindi»
-    if (heldForReview)
+    // BE-35: firibgarlik markazida hodisa «Spam lid» va «Lidlar tekshiruvga olindi»; ikkala qoida oshsa — ikkala hodisa
+    if (review.ip)
       await this.fraud?.onIpReview(
         manager,
         resultLead,
         ipLeads + 1,
         fraudRules.spamIpWindowMinutes,
+      );
+    if (review.device)
+      await this.fraud?.onDeviceReview(
+        manager,
+        resultLead,
+        deviceLeads! + 1,
+        fraudRules.spamDeviceWindowMinutes,
       );
     await this.markBlacklisted(manager, dto.phone, target);
     // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»

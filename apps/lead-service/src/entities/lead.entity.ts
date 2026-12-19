@@ -21,6 +21,9 @@ import {
 @Index('idx_lead_lead_stream_created', ['streamId', 'createdAt'])
 @Index('idx_lead_lead_affiliate_created', ['affiliateId', 'createdAt'])
 @Index('idx_lead_lead_ip_created', ['ip', 'createdAt'])
+@Index('idx_lead_lead_device_created', ['deviceId', 'createdAt'], {
+  where: '"device_id" IS NOT NULL',
+})
 @Index('idx_lead_lead_operator_status', ['operatorId', 'status'], {
   where: '"operator_id" IS NOT NULL',
 })
@@ -152,6 +155,13 @@ export class Lead extends BaseEntity {
   @Column({ name: 'user_agent', type: 'text', nullable: true })
   userAgent: string | null;
 
+  /**
+   * BE-53 (LID-5): mijoz qurilmasi identifikatori (`deviceId` — sahifa yoki sayt brauzerda yaratadi). Bir qurilmadan
+   * qisqa vaqtda ko‘p ariza — tekshiruvga (`DEVICE_RATE`). API lidida yo‘q.
+   */
+  @Column({ name: 'device_id', type: 'varchar', length: 64, nullable: true })
+  deviceId: string | null;
+
   /** Mijoz rozi bo‘lgan matn versiyasi va server vaqti (BE-12). */
   @Column({
     name: 'consent_version',
@@ -194,7 +204,7 @@ export class Lead extends BaseEntity {
   })
   rejectReason: LeadRejectReason | null;
 
-  /** Tekshiruvga tushgan ariza sababi (BE-12 bot himoyasi); bo‘sh — oddiy lid. */
+  /** Tekshiruvga tushgan ariza sababi (BE-12 bir IP, BE-53 bir qurilma); bo‘sh — oddiy lid. */
   @Column({
     name: 'review_reason',
     type: 'varchar',

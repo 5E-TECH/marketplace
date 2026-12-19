@@ -170,10 +170,49 @@ export class FraudService {
       });
   }
 
+  /**
+   * BE-53 (LID-5) bir qurilmadan ko‘p ariza → tekshiruvga: hodisa `SPAM_IP` qoidasida (FE-21: «Bir qurilma yoki IP dan
+   * ko‘p lid» — bitta qoida), sub’ekt `device:<deviceId>` (bir qurilma — bitta ochiq), «Lidlar tekshiruvga olindi».
+   */
+  async onDeviceReview(
+    m: EntityManager,
+    lead: Pick<Lead, 'id' | 'deviceId' | 'ip' | 'affiliateId' | 'streamId'>,
+    leadsInWindow: number,
+    windowMinutes: number,
+  ): Promise<void> {
+    if (!lead.deviceId) return;
+    const { id, inserted } = await this.upsertOpen(m, {
+      rule: FraudRule.SPAM_IP,
+      subjectKey: `device:${lead.deviceId}`,
+      affiliateId: lead.affiliateId,
+      streamId: lead.streamId,
+      summary: `Bir qurilmadan ${windowMinutes} daqiqada ${leadsInWindow} ta ariza`,
+      evidence: {
+        match: 'DEVICE',
+        deviceId: lead.deviceId,
+        ip: lead.ip,
+        windowMinutes,
+        leadsInWindow,
+        lastLeadId: lead.id,
+      },
+    });
+    if (inserted)
+      await this.record(m, {
+        incidentId: id,
+        action: FraudActionType.REVIEW_HOLD,
+        rule: FraudRule.SPAM_IP,
+        targetType: 'DEVICE',
+        targetId: lead.deviceId,
+        affiliateId: lead.affiliateId,
+        reason: `Bir qurilmadan ${windowMinutes} daqiqada ${leadsInWindow} ta ariza — lidlar tekshiruvga olindi (BE-53)`,
+        evidence: { leadId: lead.id },
+      });
+  }
+
   /** LID-5: tekshiruvdagi ariza bo‘yicha admin qarori choralar tarixida (hodisa o‘zi alohida yopiladi). */
   async onReviewDecision(
     m: EntityManager,
-    lead: Pick<Lead, 'id' | 'ip' | 'affiliateId'>,
+    lead: Pick<Lead, 'id' | 'ip' | 'deviceId' | 'affiliateId' | 'reviewReason'>,
     action: FraudActionType.REVIEW_QUEUE | FraudActionType.REVIEW_SPAM,
     actorId: string,
     reason: string,
@@ -187,7 +226,12 @@ export class FraudService {
       affiliateId: lead.affiliateId,
       actorId,
       reason,
-      evidence: { leadId: lead.id, ip: lead.ip },
+      evidence: {
+        leadId: lead.id,
+        ip: lead.ip,
+        deviceId: lead.deviceId,
+        reviewReason: lead.reviewReason,
+      },
     });
   }
 
@@ -521,10 +565,11 @@ export class FraudService {
   }
 
   /**
-   * BE-65 «Bir qurilmadan ko‘p lid» (TZ 7): bir sotuvchi sahifalariga bir qurilmadan (bir IP va bir xil brauzer
-   * satri) `same_device_window_hours` ichida kamida `same_device_min_leads` xil raqamdan ariza [taklif: 24 soatda 3].
-   * Faqat sahifa formasi (LANDING): API lidida IP — sotuvchi serveriniki. Bir IP dan qisqa vaqtda ko‘p ariza — BE-12
-   * (`SPAM_IP`, qabulda). Hodisa `SELF_ORDER` (`device:<sotuvchi>:<xesh>`), taklif — WARN; pulga avtomatik tegilmaydi.
+   * BE-65 «Bir qurilmadan ko‘p lid» (TZ 7): bir sotuvchi sahifalariga bir qurilmadan `same_device_window_hours` ichida
+   * kamida `same_device_min_leads` xil raqamdan ariza [taklif: 24 soatda 3]. Qurilma — BE-53 dan `device_id` (sahifa
+   * yuborgan bo‘lsa), aks holda bir IP va bir xil brauzer satri. Faqat sahifa formasi (LANDING): API lidida IP —
+   * sotuvchi serveriniki. Bir IP yoki qurilmadan qisqa vaqtda ko‘p ariza — BE-12/BE-53 (`SPAM_IP`, qabulda). Hodisa
+   * `SELF_ORDER` (`device:<sotuvchi>:<xesh>`), taklif — WARN; pulga avtomatik tegilmaydi.
    */
   async detectSameDevice(
     now = new Date(),
@@ -535,15 +580,21 @@ export class FraudService {
     const groups = (await this.db.query(
       `WITH l AS (
          SELECT l.id, l.affiliate_id, l.stream_id, l.phone_e164, l.created_at, host(l.ip) AS ip, l.user_agent,
-                'device:' || l.affiliate_id || ':' || md5(host(l.ip) || '|' || l.user_agent) AS subject
+                l.device_id,
+                -- BE-53: qurilma ID si bor lid — shu bo‘yicha (IP o‘zgarsa ham bitta qurilma); yo‘q — IP + brauzer
+                'device:' || l.affiliate_id || ':' || md5(CASE WHEN l.device_id IS NOT NULL
+                  THEN 'id|' || l.device_id ELSE host(l.ip) || '|' || l.user_agent END) AS subject
            FROM lead.lead l
           WHERE l.created_at >= $1 AND l.created_at < $2 AND l.affiliate_id IS NOT NULL AND l.is_deleted = false
-            AND l.source = $4 AND l.ip IS NOT NULL AND l.user_agent IS NOT NULL AND btrim(l.user_agent) <> ''
+            AND l.source = $4
+            AND (l.device_id IS NOT NULL
+                 OR (l.ip IS NOT NULL AND l.user_agent IS NOT NULL AND btrim(l.user_agent) <> ''))
        ), last AS (
          SELECT subject_key, max(closed_at) AS at FROM lead.fraud_incident
           WHERE rule = 'SELF_ORDER' AND status <> 'OPEN' AND subject_key LIKE 'device:%' GROUP BY subject_key
        )
        SELECT l.subject, l.affiliate_id::text AS "affiliateId", min(l.ip) AS ip, min(l.user_agent) AS "userAgent",
+              min(l.device_id) AS "deviceId",
               count(DISTINCT l.phone_e164)::int AS phones, count(*)::int AS leads,
               (array_agg(l.id::text ORDER BY l.id DESC))[1:${EVIDENCE_LEADS}] AS "leadIds",
               (array_agg(l.stream_id::text ORDER BY l.id DESC))[1] AS "streamId",
@@ -557,8 +608,9 @@ export class FraudService {
     )) as Array<{
       subject: string;
       affiliateId: string;
-      ip: string;
-      userAgent: string;
+      ip: string | null;
+      userAgent: string | null;
+      deviceId: string | null;
       phones: number;
       leads: number;
       leadIds: string[];
@@ -576,8 +628,10 @@ export class FraudService {
           summary: `Bir qurilmadan ${r.sameDeviceWindowHours} soatda ${g.phones} xil raqamdan ${g.leads} ta ariza`,
           evidence: {
             match: 'SAME_DEVICE',
+            // BE-53: qurilma ID si bilan topilgan guruhda — ID; IP va brauzer satri (birinchisi) ma’lumot uchun
+            ...(g.deviceId ? { deviceId: g.deviceId } : {}),
             ip: g.ip,
-            userAgent: g.userAgent.slice(0, 300),
+            userAgent: g.userAgent?.slice(0, 300) ?? null,
             phones: g.phones,
             leads: g.leads,
             leadIds: g.leadIds,
@@ -1601,7 +1655,10 @@ function targetOf(i: FraudIncident): [Target, string] {
   if (i.operatorId) return ['OPERATOR', i.operatorId];
   if (i.affiliateId) return ['AFFILIATE', i.affiliateId];
   const [kind, ...rest] = i.subjectKey.split(':');
-  return [kind === 'phone' ? 'PHONE' : 'IP', rest.join(':')];
+  return [
+    kind === 'phone' ? 'PHONE' : kind === 'device' ? 'DEVICE' : 'IP',
+    rest.join(':'),
+  ];
 }
 
 function toIncidentDto(i: FraudIncident): FraudIncidentDto {

@@ -108,7 +108,7 @@ describeWithPostgres(
     });
     beforeEach(async () => {
       await truncateLead(db);
-      // migratsiya qatorlari qoladi (19 kalit, boshlang‘ich), testlar qo‘shganlari — o‘chadi
+      // migratsiya qatorlari qoladi (21 kalit: BE-65 va BE-53, boshlang‘ich), testlar qo‘shganlari — o‘chadi
       await db.query(
         `DELETE FROM lead.fraud_setting WHERE changed_by IS NOT NULL`,
       );
@@ -126,7 +126,7 @@ describeWithPostgres(
     });
 
     describe('sozlama', () => {
-      it('migratsiya: 19 kalit boshlang‘ich qiymat bilan (kod sukuti), guruh, birlik, chegara', async () => {
+      it('migratsiya: 21 kalit boshlang‘ich qiymat bilan (kod sukuti), guruh, birlik, chegara', async () => {
         const list = await settings.list();
         expect(list.map((s) => s.key)).toEqual(
           FRAUD_SETTINGS.map((d) => d.key),

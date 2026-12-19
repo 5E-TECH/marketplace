@@ -1,9 +1,13 @@
-import { LeadStatus } from '@app/common';
+import { LeadReviewReason, LeadStatus } from '@app/common';
 import {
+  deviceWindowStart,
   duplicateDecision,
   isHoneypotFilled,
   LEAD_RULES,
+  leadDeviceId,
   phoneOperatorAllowed,
+  rateReview,
+  rateReviewNote,
 } from './lead-rules';
 
 const now = new Date('2026-12-10T10:00:00.000Z');
@@ -22,6 +26,8 @@ describe('Lid qoidalari (BE-12; TZ 5-bo‘lim)', () => {
       contactWindowDays: 3,
       ipWindowMinutes: 10,
       ipMaxLeads: 5,
+      deviceWindowMinutes: 10,
+      deviceMaxLeads: 5,
       blacklistRejections: 2,
     });
   });
@@ -69,5 +75,91 @@ describe('Lid qoidalari (BE-12; TZ 5-bo‘lim)', () => {
     expect(phoneOperatorAllowed('+998121234567', [])).toBe(true);
     expect(phoneOperatorAllowed('+998901234567', ['90', '91'])).toBe(true);
     expect(phoneOperatorAllowed('+998121234567', ['90', '91'])).toBe(false);
+  });
+
+  describe('BE-53: bir qurilmadan ko‘p ariza (LID-5)', () => {
+    it('qurilma ID si: 8–64 belgi, lotin harfi, raqam, - va _; bo‘shliq kesiladi; boshqasi — null', () => {
+      expect(leadDeviceId('3f9c2b7e-8d41-4c6a-9e0f-52a1d7b4c3e8')).toBe(
+        '3f9c2b7e-8d41-4c6a-9e0f-52a1d7b4c3e8',
+      );
+      expect(leadDeviceId('  abcd_1234  ')).toBe('abcd_1234');
+      expect(leadDeviceId('a'.repeat(64))).toBe('a'.repeat(64));
+      for (const bad of [
+        undefined,
+        null,
+        '',
+        '   ',
+        'abc1234', // 7 belgi
+        'a'.repeat(65),
+        'qurilma 123',
+        'device.id.123',
+        'qurilma’123',
+        12345678,
+        { id: 'abcd1234' },
+      ])
+        expect(leadDeviceId(bad)).toBeNull();
+    });
+
+    it('oraliq boshi: sozlamadagi daqiqa, sukut — 10', () => {
+      expect(deviceWindowStart(now)).toEqual(
+        new Date(now.getTime() - 10 * 60_000),
+      );
+      expect(deviceWindowStart(now, 30)).toEqual(
+        new Date(now.getTime() - 30 * 60_000),
+      );
+    });
+
+    it('sabab: 5 tadan ortig‘i (6-ariza) tekshiruvga; qurilma ID si yo‘q — qurilma qoidasi qo‘llanmaydi; ikkalasi oshsa — IP_RATE', () => {
+      const base = { ipMaxLeads: 5, deviceMaxLeads: 5 };
+      expect(rateReview({ ...base, ipLeads: 0, deviceLeads: 4 })).toEqual({
+        ip: false,
+        device: false,
+        reason: null,
+      });
+      // TC1: 6-ariza (oldin 5 ta), har xil IP
+      expect(rateReview({ ...base, ipLeads: 1, deviceLeads: 5 })).toEqual({
+        ip: false,
+        device: true,
+        reason: LeadReviewReason.DEVICE_RATE,
+      });
+      // TC2: deviceId siz
+      expect(rateReview({ ...base, ipLeads: 0, deviceLeads: null })).toEqual({
+        ip: false,
+        device: false,
+        reason: null,
+      });
+      expect(rateReview({ ...base, ipLeads: 5, deviceLeads: null })).toEqual({
+        ip: true,
+        device: false,
+        reason: LeadReviewReason.IP_RATE,
+      });
+      expect(rateReview({ ...base, ipLeads: 7, deviceLeads: 9 })).toEqual({
+        ip: true,
+        device: true,
+        reason: LeadReviewReason.IP_RATE,
+      });
+      // sozlamadan chegara: 2 tadan ortig‘i
+      expect(
+        rateReview({
+          ipMaxLeads: 5,
+          deviceMaxLeads: 2,
+          ipLeads: 0,
+          deviceLeads: 2,
+        }).reason,
+      ).toBe(LeadReviewReason.DEVICE_RATE);
+    });
+
+    it('lid tarixi izohi: qaysi qoida(lar) oshgani', () => {
+      expect(rateReviewNote({ ip: false, device: false })).toBeNull();
+      expect(rateReviewNote({ ip: true, device: false })).toBe(
+        'tekshiruvga: bir IP dan ko‘p ariza',
+      );
+      expect(rateReviewNote({ ip: false, device: true })).toBe(
+        'tekshiruvga: bir qurilmadan ko‘p ariza',
+      );
+      expect(rateReviewNote({ ip: true, device: true })).toBe(
+        'tekshiruvga: bir IP dan ko‘p ariza va bir qurilmadan ko‘p ariza',
+      );
+    });
   });
 });

@@ -41,6 +41,7 @@ import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
 import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
+import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 
 describe('BE-31: CAPI hodisasi (sof funksiyalar)', () => {
   const base = {
@@ -223,6 +224,7 @@ describeWithPostgres(
           AdminStreamStop1799539200000,
           BlacklistRelease1800000006400, // BE-64
           PostbackTestDetail1800000010310, // BE-25 / FE-28
+          LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
         ],
         synchronize: false,
         logging: false,

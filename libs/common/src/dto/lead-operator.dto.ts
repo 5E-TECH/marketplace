@@ -17,6 +17,7 @@ import { LeadAttemptCallDto } from './lead-attempt-call.dto';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import {
   IsLeadBigintId,
+  LeadReviewReason,
   LeadSource,
   LeadStatus,
   trimLeadText,
@@ -1052,6 +1053,25 @@ export class AdminLeadListItemDto {
     description: 'Qurilma: faqat admin va faqat tekshiruvdagi arizada',
   })
   device: string | null;
+
+  @ApiProperty({
+    enum: LeadReviewReason,
+    example: null,
+    nullable: true,
+    description:
+      'Tekshiruv sababi (BE-53): IP_RATE — bir IP dan, DEVICE_RATE — bir qurilmadan ko‘p ariza. Ikkalasi oshgan ' +
+      'bo‘lsa — IP_RATE. Faqat admin va faqat tekshiruvdagi arizada',
+  })
+  reviewReason: LeadReviewReason | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'Qurilma identifikatori (`deviceId`, BE-53): faqat admin va faqat tekshiruvdagi arizada; yuborilmagan — null',
+  })
+  deviceId: string | null;
 }
 
 /**

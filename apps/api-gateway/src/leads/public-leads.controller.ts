@@ -89,7 +89,8 @@ export class PublicLeadsController {
     summary: 'Sotuvchi sahifasi formasidan ariza (lid)',
     description:
       'Ism, telefon, viloyat, tuman, ko‘cha/uy va yetkazish turi majburiy. Javob bazaga yozilgandan keyin (LID-3). ' +
-      'Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12).',
+      'Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12). Bir IP yoki bir qurilmadan (`deviceId`, ' +
+      'BE-53) qisqa vaqtda ko‘p ariza — lid tekshiruvga tushadi (javob o‘zgarmaydi, 201).',
   })
   @ApiHeader({
     name: 'user-agent',
@@ -99,7 +100,8 @@ export class PublicLeadsController {
   })
   @ApiCreatedResponse({ type: LeadCreatedDto })
   @ApiBadRequestResponse({
-    description: 'Telefon yoki manzil noto‘g‘ri; javobda maydon nomlari',
+    description:
+      'Telefon, manzil yoki `deviceId` formati noto‘g‘ri; javobda maydon nomlari',
   })
   @ApiNotFoundResponse({ description: 'Bunday sotuvchi sahifasi yo‘q' })
   @ApiConflictResponse({
