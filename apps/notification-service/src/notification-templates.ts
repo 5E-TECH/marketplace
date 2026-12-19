@@ -159,6 +159,38 @@ export const NOTIFICATION_TEMPLATES = {
     title: 'Muddati yaqin tovar sotuvdan chiqdi: {count} partiya',
     body: '{list}. Optovikka qaytarish yoki hisobdan chiqarishni hal qiling.',
   },
+  lot_blocked_wholesaler: {
+    name: 'Partiya sotuvdan chiqdi (optovikka)',
+    description:
+      'BE-58 (TZ OMB-3, 6.12): partiya muddatiga 60 kundan kam qoldi va sotuvdan chiqdi — partiya egasi optovik kabinetiga, har partiyaga bir marta',
+    variables: {
+      productName: 'Mahsulot nomi',
+      sku: 'SKU',
+      lotNumber: 'Partiya (postavka raqami, PS-…)',
+      batch: '«, seriya …» qismi; seriya yo‘q bo‘lsa bo‘sh',
+      expiryDate: 'Yaroqlilik muddati (KK.OO.YYYY)',
+      quantity: 'Soni (dona)',
+    },
+    title: 'Partiya sotuvdan chiqdi',
+    body: '«{productName}» ({sku}), partiya {lotNumber}{batch}: yaroqlilik muddati {expiryDate} — 60 kundan kam qoldi, {quantity} dona sotuvdan chiqarildi. Qaytarib olishni so‘rang — Qoldiq → Partiyalar.',
+  },
+  lot_expiry_warning: {
+    name: 'Partiya sotuvdan chiqishi yaqin (optovikka)',
+    description:
+      'BE-58 (TZ OMB-3, 6.12): sotuvdagi partiyaning sotuvdan chiqishiga 14 kun yoki kam qoldi [taklif] — partiya egasi optovik kabinetiga, har partiyaga bir marta',
+    variables: {
+      productName: 'Mahsulot nomi',
+      sku: 'SKU',
+      lotNumber: 'Partiya (postavka raqami, PS-…)',
+      batch: '«, seriya …» qismi; seriya yo‘q bo‘lsa bo‘sh',
+      expiryDate: 'Yaroqlilik muddati (KK.OO.YYYY)',
+      sellableUntil: 'Oxirgi sotuv kuni (KK.OO.YYYY)',
+      daysLeft: 'Sotuvdan chiqishiga necha kun qoldi',
+      quantity: 'Soni (dona)',
+    },
+    title: 'Partiya sotuvdan chiqishiga {daysLeft} kun qoldi',
+    body: '«{productName}» ({sku}), partiya {lotNumber}{batch}, {quantity} dona: {sellableUntil} dan keyin sotuvdan chiqadi (yaroqlilik muddati {expiryDate}). Sotilmasa, qaytarib olishni so‘rang — Qoldiq → Partiyalar.',
+  },
   price_orange: {
     name: 'To‘q sariq narx tasdiqlandi',
     description:

@@ -2,6 +2,7 @@ import { of } from 'rxjs';
 import {
   INBOUND_DISPUTE_ANSWERED_EVENT,
   INBOUND_DISPUTE_OPENED_EVENT,
+  LOT_EXPIRY_WARNING_EVENT,
   LOT_RETURN_REJECTED_EVENT,
   LOT_RETURN_REQUESTED_EVENT,
   LOT_RETURN_SCHEDULED_EVENT,
@@ -69,7 +70,7 @@ describe('InventoryOutboxRelayService', () => {
     ).rejects.toThrow('notification klienti sozlanmagan');
   });
 
-  it('BE-25 13-tur, BE-57: qabul aktiga e’tiroz, so‘rov qarori va optovikka topshirish akti — notification navbatiga (katalogga emas)', async () => {
+  it('BE-25 13-tur, BE-57, BE-58: qabul aktiga e’tiroz, so‘rov qarori, optovikka topshirish akti va muddat ogohlantirishi — notification navbatiga (katalogga emas)', async () => {
     for (const eventType of [
       INBOUND_DISPUTE_OPENED_EVENT,
       INBOUND_DISPUTE_ANSWERED_EVENT,
@@ -78,6 +79,8 @@ describe('InventoryOutboxRelayService', () => {
       WHOLESALER_RETURN_ACT_READY_EVENT,
       WHOLESALER_RETURN_ACT_HANDED_EVENT,
       WHOLESALER_RETURN_ACT_CANCELLED_EVENT,
+      // BE-58: sotuvdan chiqishi yaqin partiya — optovik kabinetiga
+      LOT_EXPIRY_WARNING_EVENT,
     ]) {
       const event = {
         eventType,

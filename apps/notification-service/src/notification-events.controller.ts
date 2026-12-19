@@ -306,7 +306,10 @@ export class NotificationEventsController {
     return [...recipients.values()];
   }
 
-  /** BE-17 (TZ OMB-3): partiya muddatiga 60 kundan kam qoldi — sotuvdan chiqdi; admin va superadminga. */
+  /**
+   * BE-17 (TZ OMB-3): partiya muddatiga 60 kundan kam qoldi — sotuvdan chiqdi; admin va superadminga. Partiya egasi
+   * optovikka — o‘sha hodisa, alohida handler (`LotExpiryMessagesController.onLotBlocked`, BE-58).
+   */
   @EventPattern(LOT_BLOCKED_EVENT)
   async lotBlocked(@Payload() event: LotBlockedEvent) {
     const recipients = new Map<

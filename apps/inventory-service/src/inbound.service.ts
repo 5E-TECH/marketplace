@@ -58,6 +58,8 @@ import {
   tashkentTime,
 } from './pdf-text';
 import { TODAY_SQL } from './stock-lots';
+import { recordLotExpiryWarnings } from './lot-expiry-warning.service';
+import { shipmentNumber } from './shipment-number';
 
 const ID = /^[1-9]\d{0,18}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -113,10 +115,8 @@ const ITEM_SELECT = `SELECT id::text, shipment_id::text AS "shipmentId", product
   to_char(expiry_date, 'YYYY-MM-DD') AS "expiryDate", cell
   FROM inventory.inbound_shipment_item`;
 
-/** Postavka va akt raqami: `PS-000014`. */
-export function shipmentNumber(id: string): string {
-  return `PS-${String(id).padStart(6, '0')}`;
-}
+// BE-58: alohida modulda (aylana importsiz); eski import yo‘llari uchun shu yerdan ham
+export { shipmentNumber } from './shipment-number';
 
 /**
  * Ombor qabuli (BE-17; TZ 6.6 OMB-1, OMB-2, OMB-3; T4 `inbound_shipment`, `stock_lot`).
@@ -540,6 +540,7 @@ export class InboundService {
     const actorId = this.id(input?.actorId, 'Foydalanuvchi');
     const lines = input?.items ?? [];
     const blockedLots: string[] = [];
+    const newLots: string[] = []; // BE-58: sotuvdagi yangi partiyalar — muddati yaqin bo‘lsa ogohlantirish
     await this.dataSource.transaction(async (manager) => {
       const [shipment] = (await manager.query(
         `${SHIPMENT_SELECT} WHERE id = $1 FOR UPDATE`,
@@ -655,7 +656,8 @@ export class InboundService {
                 good,
               ],
             )) as Array<{ id: string; blocked: boolean }>;
-            if (lot.blocked) blockedLots.push(lot.id); // qabuldayoq 60 kundan kam (TC2) — darhol xabar
+            // qabuldayoq 60 kundan kam (TC2) — darhol xabar; qolgani — sotuvdan chiqishi yaqin bo‘lsa ogohlantirish (BE-58)
+            (lot.blocked ? blockedLots : newLots).push(lot.id);
           }
         }
       }
@@ -687,6 +689,8 @@ export class InboundService {
         receivedQty: lines.reduce((sum, line) => sum + line.receivedQty, 0),
         defectiveQty: lines.reduce((sum, line) => sum + line.defectiveQty, 0),
       });
+      // BE-58: qabuldayoq sotuvdan chiqishiga ≤ 14 kun — optovikka ogohlantirish shu tranzaksiyada (kunlik ishni kutmaydi)
+      if (newLots.length) await recordLotExpiryWarnings(manager, { newLots });
     });
     if (blockedLots.length) await this.notifyBlocked(blockedLots);
     return this.get({ id });
@@ -754,19 +758,28 @@ export class InboundService {
       ),
     ).map((row) => row.id);
     if (!claimed.length) return;
+    // BE-58: partiya egasi (optovik), kabinet partiyasi (postavka qatori) va postavka raqami — optovikka ham xabar
     const lots = (await this.dataSource.query(
       `SELECT l.id::text AS "lotId", i.sku, i.product_name AS "productName", l.batch,
               to_char(l.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
-              to_char(l.sellable_until, 'YYYY-MM-DD') AS "sellableUntil", l.quantity
+              to_char(l.sellable_until, 'YYYY-MM-DD') AS "sellableUntil", l.quantity,
+              s.wholesaler_id::text AS "wholesalerId", i.id::text AS "wholesalerLotId",
+              i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId"
          FROM inventory.stock_lot l
          JOIN inventory.inbound_shipment_item i ON i.id = l.shipment_item_id
-        WHERE l.id = ANY($1::bigint[])`,
+         JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
+        WHERE l.id = ANY($1::bigint[])
+        ORDER BY l.id`,
       [claimed],
-    )) as LotBlockedEvent['lots'];
+    )) as Array<LotBlockedEvent['lots'][number] & { shipmentId: string }>;
     // BE-68: har yuborishga eventId — RMQ qayta yetkazsa notification-service bir marta ishlaydi (`processOnce`)
     const event: LotBlockedEvent = {
       eventId: randomUUID(),
-      lots: lots.map((lot) => ({ ...lot, quantity: Number(lot.quantity) })),
+      lots: lots.map(({ shipmentId, ...lot }) => ({
+        ...lot,
+        quantity: Number(lot.quantity),
+        lotNumber: shipmentNumber(shipmentId),
+      })),
     };
     try {
       await firstValueFrom(

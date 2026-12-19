@@ -109,13 +109,17 @@ export interface StockDepletedEvent {
 /** notification → lead-service: shu mahsulotda sahifasi (oqimi) bor sotuvchilar (BE-47). */
 export const LEAD_OFFER_AFFILIATES_RPC = 'lead.offer.affiliates';
 
-/** inventory → notification: partiya sotuvdan chiqdi (muddatga 60 kundan kam qoldi) — admin va superadminga. */
+/**
+ * inventory → notification: partiya sotuvdan chiqdi (muddatga 60 kundan kam qoldi) — admin va superadminga, BE-58 dan
+ * partiya egasi optovikka ham (faqat o‘z partiyalari).
+ */
 export const LOT_BLOCKED_EVENT = 'inventory.lot.blocked';
 
 export interface LotBlockedEvent {
   /** BE-68: hodisa ID si — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
   eventId?: string;
   lots: Array<{
+    /** Ombor partiyasi (`stock_lot`, admin «Muddat» ro‘yxatidagi `id`). */
     lotId: string;
     sku: string;
     productName: string;
@@ -123,7 +127,49 @@ export interface LotBlockedEvent {
     expiryDate: string;
     sellableUntil: string;
     quantity: number;
+    /** BE-58: partiya egasi optovik. Eski (BE-58 gacha) xabarda yo‘q — optovikka xabar ketmaydi. */
+    wholesalerId?: string;
+    /** BE-58: kabinet partiyasi — postavka qatori ID si (`GET /wholesaler/stock/lots` dagi `id`). */
+    wholesalerLotId?: string;
+    /** BE-58: postavka raqami `PS-…`. */
+    lotNumber?: string;
+    productId?: string;
   }>;
+}
+
+/**
+ * BE-58 (TZ 6.6 OMB-3, 6.12): inventory → notification (outbox) — sotuvdagi partiyaning sotuvdan chiqishiga
+ * `LOT_EXPIRY_WARNING_DAYS` kun (yoki kamroq) qoldi; optovik kabinetiga ogohlantirish. Kunlik ish, partiyaga bir marta
+ * (`stock_lot.expiry_warned_at`); `eventId` barqaror — `lot-expiry-warning:<stockLotId>`.
+ */
+export const LOT_EXPIRY_WARNING_EVENT = 'inventory.lot.expiry-warning';
+
+export interface LotExpiryWarningEvent {
+  /** `lot-expiry-warning:<stockLotId>` — bir partiyaga bitta hodisa. */
+  eventId: string;
+  wholesalerId: string;
+  /** Kabinet partiyasi — postavka qatori ID si (`GET /wholesaler/stock/lots` dagi `id`, qaytarib olish so‘rovi yo‘li). */
+  lotId: string;
+  /** Ombor partiyasi (`stock_lot`). */
+  stockLotId: string;
+  /** Postavka raqami `PS-…`. */
+  lotNumber: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  batch: string | null;
+  /** `YYYY-MM-DD` */
+  expiryDate: string;
+  /** `YYYY-MM-DD` — shu kungacha sotiladi (muddat − 60 kun). */
+  sellableUntil: string;
+  /** Sotuvdan chiqishiga necha kun (`sellableUntil` − bugun, Toshkent), 0…14. */
+  daysLeft: number;
+  quantity: number;
+}
+
+/** BE-58: optovik kabinetidagi «Qaytarib olishni so‘rash» — BE-25/BE-57 yo‘li (`id` — kabinet partiyasi). */
+export function lotReturnRequestPath(wholesalerLotId: string): string {
+  return `/wholesaler/stock/lots/${wholesalerLotId}/return-request`;
 }
 
 const ID = /^[1-9]\d{0,18}$/;
