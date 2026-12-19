@@ -9709,6 +9709,112 @@
         ]
       }
     },
+    "/api/v1/admin/inventory/stale-lots": {
+      "get": {
+        "description": "Optovik kabinetidagi `GET /wholesaler/stock/stale-lots` bilan bir hisob, hamma optovik: sotuvdagi qoldiqli partiya, sotuvsiz kunlar ≥ 90 (bugun − max(qabul kuni, SKU ning oxirgi sotuvi), Toshkent kuni) [taklif]. Eng uzoq sotilmagani tepada, sahifalab (`page`, `limit` ≤ 100). `wholesalerId`, `productId` — ixtiyoriy filtr. `returnRequest` — optovikning ochiq qaytarib olish so‘rovi (`GET …/lot-return-requests` da), `notifiedAt` — partiya kirgan oxirgi haftalik xabar. `wholesalerName` — katalogdan (javob bermasa null).",
+        "operationId": "AdminInventoryController_staleLots",
+        "parameters": [
+          {
+            "name": "wholesalerId",
+            "required": false,
+            "in": "query",
+            "description": "Optovik ID si",
+            "schema": {
+              "example": "15",
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "description": "Mahsulot ID si",
+            "schema": {
+              "example": "511",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStaleLotPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`wholesalerId`, `productId`, `page` yoki `limit` noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "90 kundan beri sotilmagan tovar (OMB-8)",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/stale-lots/notify": {
+      "post": {
+        "description": "Har dushanba 09:00 (Toshkent) avtomatik ishlaydigan ish [taklif]: har optovikka shu haftaning sotilmayotgan partiyalari ro‘yxati (kabinet xabari `lot_stale_weekly`; ochiq qaytarib olish so‘rovi bor partiya kirmaydi). Optovikka haftasiga bitta xabar: shu hafta xabar olgan optovik qayta olmaydi — takroriy chaqiriq `wholesalers: 0`. Boshqa nusxa (cron) ishlayotgan bo‘lsa — `ran: false`. Admin va superadmin (omborchi — 403). Audit `inventory.stale-lots.notify`.",
+        "operationId": "AdminInventoryController_notifyStaleLots",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaleLotsNotifyResultDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Omborchi va boshqa rollar"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotilmagan tovar haftalik xabarini hozir yuborish",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
     "/api/v1/admin/inventory/shipment-disputes": {
       "get": {
         "description": "Filtrsiz — ochiqlari (`OPEN`) tepada, keyin yangisi; `status` berilsa — yangisi tepada. Sahifalab (`page`, `limit` ≤ 100), `wholesalerId` — ixtiyoriy. Har e’tirozda postavka (`shipmentNumber`, holati, akt payti `actAt`, qatorlar yig‘indisi: e’lon, kelgan — brak bilan birga, brak; yaroqli = kelgan − brak), optovik va fayllar (ID — `…/dispute/files/{fileId}/link` uchun). `wholesalerName`, `createdByName`, javob muallifi ismi — katalog va identity dan, to‘liq (javob bermasa null). Omborchi ham ko‘radi.",
@@ -17194,6 +17300,96 @@
           }
         ],
         "summary": "Partiyalar — qabul qilingan postavka qatorlari (FE-23 §8)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/stock/stale-lots": {
+      "get": {
+        "description": "Faqat o‘z partiyalari (`GET /wholesaler/stock/lots` dagi qatorlar), sotuvda (`ON_SALE`) va qoldig‘i bor, sotuvsiz kunlar ≥ 90: bugun − max(qabul kuni, SKU ning oxirgi sotuvi — Elchi’ga topshirish), Toshkent kuni [taklif]. Eng uzoq sotilmagani tepada, 500 tagacha. «Qaytarib olish» — `POST /wholesaler/stock/lots/{id}/return-request` (`id` — shu ro‘yxatdagi `id`, `quantity` 1…`onHand`). `returnRequest` — ochiq so‘rov (bunday partiya haftalik xabarga kirmaydi). `notifiedAt` — partiya kirgan oxirgi haftalik xabar (dushanba 09:00, kabinet xabari `lot_stale_weekly`). Boshqa optovik mahsuloti — bo‘sh ro‘yxat.",
+        "operationId": "WholesalerStockController_staleLots",
+        "parameters": [
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu mahsulot partiyalari. Boshqa optovik mahsuloti — bo‘sh ro‘yxat",
+            "schema": {
+              "example": "511",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerStaleLotsDto"
+                },
+                "example": {
+                  "staleDays": 90,
+                  "items": [
+                    {
+                      "id": "348",
+                      "number": "PS-000120",
+                      "stockLotId": null,
+                      "batch": null,
+                      "productId": "511",
+                      "productName": "Termos 1 l",
+                      "sku": "TRM-1L",
+                      "variantId": "1311",
+                      "receivedAt": "2026-08-20T06:40:00.000Z",
+                      "lastSaleAt": null,
+                      "daysWithoutSale": 121,
+                      "onHand": 40,
+                      "expiryDate": null,
+                      "notifiedAt": "2026-12-14T04:00:00.000Z",
+                      "returnRequest": null
+                    },
+                    {
+                      "id": "352",
+                      "number": "PS-000124",
+                      "stockLotId": "31",
+                      "batch": "VD-2026",
+                      "productId": "42",
+                      "productName": "Vitamin D3",
+                      "sku": "VIT-D3-60",
+                      "variantId": "842",
+                      "receivedAt": "2026-06-02T07:10:00.000Z",
+                      "lastSaleAt": "2026-09-15T11:20:00.000Z",
+                      "daysWithoutSale": 95,
+                      "onHand": 12,
+                      "expiryDate": "2027-11-30",
+                      "notifiedAt": "2026-12-14T04:00:00.000Z",
+                      "returnRequest": {
+                        "id": "RR-000007",
+                        "quantity": 12,
+                        "status": "REQUESTED",
+                        "createdAt": "2026-12-15T08:30:00.000Z",
+                        "pickupDate": null
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`productId` musbat son emas"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "90 kundan beri sotilmagan tovar (OMB-8)",
         "tags": [
           "wholesaler"
         ]
@@ -34289,6 +34485,230 @@
           "limit"
         ]
       },
+      "WholesalerStockLotReturnRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "RR-000001"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 60
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "SCHEDULED",
+              "DONE",
+              "CANCELLED",
+              "REJECTED"
+            ],
+            "example": "REQUESTED",
+            "description": "Faqat ochiq holatlar: `REQUESTED`, `SCHEDULED`"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-07T09:15:00.000Z"
+          },
+          "pickupDate": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Olib ketish kuni (`YYYY-MM-DD`, Toshkent) — `SCHEDULED` da; `REQUESTED` da null"
+          }
+        },
+        "required": [
+          "id",
+          "quantity",
+          "status",
+          "createdAt",
+          "pickupDate"
+        ]
+      },
+      "AdminStaleLotDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "348",
+            "description": "Kabinet partiyasi — postavka qatori ID si (`GET /wholesaler/stock/lots` dagi `id`). «Qaytarib olish» — `POST /wholesaler/stock/lots/{id}/return-request`"
+          },
+          "number": {
+            "type": "string",
+            "example": "PS-000120",
+            "description": "Postavka raqami"
+          },
+          "stockLotId": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Ombor partiyasi (muddat kuzatiladigan tovarda), aks holda null"
+          },
+          "batch": {
+            "type": "string",
+            "nullable": true,
+            "example": "P-2026-08"
+          },
+          "productId": {
+            "type": "string",
+            "example": "511"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Termos 1 l"
+          },
+          "sku": {
+            "type": "string",
+            "example": "TRM-1L"
+          },
+          "variantId": {
+            "type": "string",
+            "example": "1311"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-08-20T06:40:00.000Z"
+          },
+          "lastSaleAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": null,
+            "description": "SKU ning oxirgi sotuvi (Elchi’ga topshirish) — hamma partiyalari bo‘yicha; hali sotilmagan — null"
+          },
+          "daysWithoutSale": {
+            "type": "number",
+            "example": 121,
+            "description": "Sotuvsiz kunlar: bugun − max(qabul kuni, oxirgi sotuv kuni), Toshkent kuni; ro‘yxatda ≥ 90"
+          },
+          "onHand": {
+            "type": "number",
+            "example": 40,
+            "description": "Partiya qoldig‘i — `GET /wholesaler/stock/lots` dagi `onHand` bilan bir hisob (qaytarib olish so‘rovi 1…onHand)"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "notifiedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": "2026-12-14T04:00:00.000Z",
+            "description": "Shu partiya kirgan oxirgi haftalik xabar vaqti; hali xabar bo‘lmagan — null"
+          },
+          "returnRequest": {
+            "nullable": true,
+            "example": null,
+            "description": "Ochiq qaytarib olish so‘rovi (`REQUESTED`/`SCHEDULED`) — «so‘rov yuborilgan»; bunday partiya haftalik xabarga kirmaydi",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerStockLotReturnRequestDto"
+              }
+            ]
+          },
+          "wholesalerId": {
+            "type": "string",
+            "example": "15"
+          },
+          "wholesalerName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Termos Savdo",
+            "description": "Katalogdan; javob bermasa null"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "stockLotId",
+          "batch",
+          "productId",
+          "productName",
+          "sku",
+          "variantId",
+          "receivedAt",
+          "lastSaleAt",
+          "daysWithoutSale",
+          "onHand",
+          "expiryDate",
+          "notifiedAt",
+          "returnRequest",
+          "wholesalerId",
+          "wholesalerName"
+        ]
+      },
+      "AdminStaleLotPageDto": {
+        "type": "object",
+        "properties": {
+          "staleDays": {
+            "type": "number",
+            "example": 90
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminStaleLotDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          }
+        },
+        "required": [
+          "staleDays",
+          "items",
+          "total",
+          "page",
+          "limit"
+        ]
+      },
+      "StaleLotsNotifyResultDto": {
+        "type": "object",
+        "properties": {
+          "ran": {
+            "type": "boolean",
+            "example": true,
+            "description": "false — boshqa nusxa (yoki cron) shu payt ishlayapti, hech narsa yozilmadi"
+          },
+          "weekStart": {
+            "type": "string",
+            "example": "2026-12-14",
+            "description": "Hafta dushanbasi"
+          },
+          "wholesalers": {
+            "type": "number",
+            "example": 2,
+            "description": "Shu ishda xabar yozilgan optovik soni (bu hafta xabar olgani qayta sanalmaydi — 0)"
+          },
+          "lots": {
+            "type": "number",
+            "example": 5,
+            "description": "Shu ishda xabarga kirgan partiya"
+          }
+        },
+        "required": [
+          "ran",
+          "weekStart",
+          "wholesalers",
+          "lots"
+        ]
+      },
       "AdminShipmentDisputeDto": {
         "type": "object",
         "properties": {
@@ -42276,49 +42696,6 @@
           "reason"
         ]
       },
-      "WholesalerStockLotReturnRequestDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "RR-000001"
-          },
-          "quantity": {
-            "type": "number",
-            "example": 60
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "REQUESTED",
-              "SCHEDULED",
-              "DONE",
-              "CANCELLED",
-              "REJECTED"
-            ],
-            "example": "REQUESTED",
-            "description": "Faqat ochiq holatlar: `REQUESTED`, `SCHEDULED`"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "example": "2026-12-07T09:15:00.000Z"
-          },
-          "pickupDate": {
-            "type": "string",
-            "nullable": true,
-            "example": null,
-            "description": "Olib ketish kuni (`YYYY-MM-DD`, Toshkent) — `SCHEDULED` da; `REQUESTED` da null"
-          }
-        },
-        "required": [
-          "id",
-          "quantity",
-          "status",
-          "createdAt",
-          "pickupDate"
-        ]
-      },
       "WholesalerStockLotDto": {
         "type": "object",
         "properties": {
@@ -42465,6 +42842,131 @@
           }
         },
         "required": [
+          "items"
+        ]
+      },
+      "WholesalerStaleLotDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "348",
+            "description": "Kabinet partiyasi — postavka qatori ID si (`GET /wholesaler/stock/lots` dagi `id`). «Qaytarib olish» — `POST /wholesaler/stock/lots/{id}/return-request`"
+          },
+          "number": {
+            "type": "string",
+            "example": "PS-000120",
+            "description": "Postavka raqami"
+          },
+          "stockLotId": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Ombor partiyasi (muddat kuzatiladigan tovarda), aks holda null"
+          },
+          "batch": {
+            "type": "string",
+            "nullable": true,
+            "example": "P-2026-08"
+          },
+          "productId": {
+            "type": "string",
+            "example": "511"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Termos 1 l"
+          },
+          "sku": {
+            "type": "string",
+            "example": "TRM-1L"
+          },
+          "variantId": {
+            "type": "string",
+            "example": "1311"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-08-20T06:40:00.000Z"
+          },
+          "lastSaleAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": null,
+            "description": "SKU ning oxirgi sotuvi (Elchi’ga topshirish) — hamma partiyalari bo‘yicha; hali sotilmagan — null"
+          },
+          "daysWithoutSale": {
+            "type": "number",
+            "example": 121,
+            "description": "Sotuvsiz kunlar: bugun − max(qabul kuni, oxirgi sotuv kuni), Toshkent kuni; ro‘yxatda ≥ 90"
+          },
+          "onHand": {
+            "type": "number",
+            "example": 40,
+            "description": "Partiya qoldig‘i — `GET /wholesaler/stock/lots` dagi `onHand` bilan bir hisob (qaytarib olish so‘rovi 1…onHand)"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "notifiedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": "2026-12-14T04:00:00.000Z",
+            "description": "Shu partiya kirgan oxirgi haftalik xabar vaqti; hali xabar bo‘lmagan — null"
+          },
+          "returnRequest": {
+            "nullable": true,
+            "example": null,
+            "description": "Ochiq qaytarib olish so‘rovi (`REQUESTED`/`SCHEDULED`) — «so‘rov yuborilgan»; bunday partiya haftalik xabarga kirmaydi",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerStockLotReturnRequestDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "stockLotId",
+          "batch",
+          "productId",
+          "productName",
+          "sku",
+          "variantId",
+          "receivedAt",
+          "lastSaleAt",
+          "daysWithoutSale",
+          "onHand",
+          "expiryDate",
+          "notifiedAt",
+          "returnRequest"
+        ]
+      },
+      "WholesalerStaleLotsDto": {
+        "type": "object",
+        "properties": {
+          "staleDays": {
+            "type": "number",
+            "example": 90,
+            "description": "Necha kun sotuvsiz — ro‘yxatga kiradi"
+          },
+          "items": {
+            "description": "Eng uzoq sotilmagani tepada, 500 tagacha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerStaleLotDto"
+            }
+          }
+        },
+        "required": [
+          "staleDays",
           "items"
         ]
       },

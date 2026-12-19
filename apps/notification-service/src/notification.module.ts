@@ -20,6 +20,7 @@ import { SmsAdapter } from './adapters/sms.adapter';
 import { CabinetMessagesController } from './cabinet-messages.controller';
 import { WholesalerReturnMessagesController } from './wholesaler-return-messages.controller';
 import { LotExpiryMessagesController } from './lot-expiry-messages.controller';
+import { StaleLotsMessagesController } from './stale-lots-messages.controller';
 import { LeadMessagesController } from './lead-messages.controller';
 // BE-100: bazaviy narx so‘rovi qarori — optovik va sotuvchilarga
 import { BasePriceMessagesController } from './base-price-messages.controller';
@@ -102,6 +103,8 @@ const entities = NOTIFICATION_DB.entities;
     WholesalerReturnMessagesController,
     // BE-58 (OMB-3): partiya sotuvdan chiqdi va chiqishi yaqin — optovik kabinetiga
     LotExpiryMessagesController,
+    // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — optovik kabinetiga haftalik ro‘yxat
+    StaleLotsMessagesController,
     // BE-66: fraud.measure.applied (sotuvchi kabineti) va lead.callback.reminder (operator paneli)
     LeadMessagesController,
     // BE-100 (OPT-6): bazaviy narx so‘rovi qarori — optovik kabineti va offer sotuvchilari

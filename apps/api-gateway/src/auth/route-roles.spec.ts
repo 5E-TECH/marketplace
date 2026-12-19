@@ -211,6 +211,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/inventory/lots',
     // BE-25 (FE-23 §9): optovik kabinetidan partiyani qaytarib olish so‘rovlari
     'GET /admin/inventory/lot-return-requests',
+    // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — ko‘radi; haftalik xabarni ishga tushirish — admin, superadmin
+    'GET /admin/inventory/stale-lots',
     // BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tirozlarni ko‘radi va fayllarini ochadi; javob — faqat admin, superadmin
     'GET /admin/inventory/shipment-disputes',
     'POST /admin/inventory/shipments/:id/dispute/files/:fileId/link',
@@ -579,6 +581,11 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
     expect(warehouse).not.toContain(
       'POST /admin/inventory/lot-return-requests/:id/reject',
     );
+    // BE-98: sotilmagan tovar ro‘yxati — omborchi ham; haftalik xabarni qo‘lda yuborish — admin va superadmin
+    expect(warehouse).toContain('GET /admin/inventory/stale-lots');
+    expect(warehouse).not.toContain('POST /admin/inventory/stale-lots/notify');
+    expect(admin).toContain('POST /admin/inventory/stale-lots/notify');
+    expect(superadmin).toContain('POST /admin/inventory/stale-lots/notify');
   });
 
   it('ADMIN va SUPERADMIN ro‘yxati qotirilgan (snapshot): yangi yo‘l yoki rol o‘zgarishi ko‘rib chiqiladi', async () => {

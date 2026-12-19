@@ -191,6 +191,20 @@ export const NOTIFICATION_TEMPLATES = {
     title: 'Partiya sotuvdan chiqishiga {daysLeft} kun qoldi',
     body: '«{productName}» ({sku}), partiya {lotNumber}{batch}, {quantity} dona: {sellableUntil} dan keyin sotuvdan chiqadi (yaroqlilik muddati {expiryDate}). Sotilmasa, qaytarib olishni so‘rang — Qoldiq → Partiyalar.',
   },
+  lot_stale_weekly: {
+    name: 'Sotilmayotgan tovar — haftalik ro‘yxat (optovikka)',
+    description:
+      'BE-98 (TZ OMB-8): 90 kundan beri sotilmagan partiyalar — optovik kabinetiga haftasiga bitta (dushanba) [taklif]; qaytarib olish so‘rovi ochiq partiya kirmaydi',
+    variables: {
+      lotCount: 'Partiyalar soni',
+      quantity: 'Jami dona',
+      staleDays: 'Necha kun sotuvsiz (90)',
+      list: 'Birinchi partiyalar: «nom» (PS-…, N dona, K kun); ko‘p bo‘lsa «va yana N ta»',
+      weekStart: 'Hafta dushanbasi (KK.OO.YYYY)',
+    },
+    title: 'Sotilmayotgan tovar: {lotCount} ta partiya',
+    body: '{staleDays} kundan beri sotilmagan {lotCount} ta partiya, jami {quantity} dona: {list}. Qaytarib olishni so‘rashingiz mumkin — Qoldiq → Sotilmayotgan tovar.',
+  },
   price_orange: {
     name: 'To‘q sariq narx tasdiqlandi',
     description:

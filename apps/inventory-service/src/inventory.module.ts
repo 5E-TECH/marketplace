@@ -24,6 +24,8 @@ import { LotExpiryWarningService } from './lot-expiry-warning.service';
 import { LotReturnDecisionService } from './lot-return-decision.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
+import { StaleLotsController } from './stale-lots.controller';
+import { StaleLotsService } from './stale-lots.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
 import { WholesalerOrderReturnsController } from './wholesaler-order-returns.controller';
 import { WholesalerOrderReturnsService } from './wholesaler-order-returns.service';
@@ -95,11 +97,15 @@ const entities = INVENTORY_DB.entities;
     WholesalerReturnController,
     // BE-61 (OPT-3): kabinet «Qaytganlar» — saralash natijasi va OT-aktlar
     WholesalerOrderReturnsController,
+    // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — ro‘yxat va haftalik xabar
+    StaleLotsController,
   ],
   providers: [
     InboundService,
     // BE-58: sotuvdan chiqishi yaqin partiya — optovikka kunlik ogohlantirish (outbox)
     LotExpiryWarningService,
+    // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — optovikka haftalik ro‘yxat (outbox)
+    StaleLotsService,
     ReturnInspectionService,
     WholesalerStockService,
     LotReturnRequestService,
