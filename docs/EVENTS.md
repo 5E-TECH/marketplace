@@ -5,7 +5,9 @@ qiladi. Hamma ma’lumot `dev` dagi koddan olingan (2026-11-23, `211f6c4`; PR 12
 `dev` `4a7b767` (PR 165) dan, 2026-11-27. BE-68 (2026-12-19): notification-service ga ketadigan hodisalar outbox orqali
 va har birida `eventId` — «Outbox» bo‘limi va «Istisnolar». BE-58 (2026-12-19): partiya muddati — optovik kabinetiga
 (`inventory.lot.blocked` ning ikkinchi qabul qiluvchisi, yangi `inventory.lot.expiry-warning`). BE-100 (2026-12-19):
-bazaviy narx so‘rovi qarori — `catalog.base-price.reviewed` (outbox). Yo‘llar repo ildizidan.
+bazaviy narx so‘rovi qarori — `catalog.base-price.reviewed` (outbox). BE-96 (2026-12-19): muammoli buyurtmalar —
+`lead.order.reasked` (lead → checkout) va `checkout.problem-orders.daily` (checkout → notification), ikkalasi outbox.
+Yo‘llar repo ildizidan.
 
 Bu yerda faqat **hodisalar** bor: yuboruvchi `emit` qiladi, qabul qiluvchida `@EventPattern` turadi, javob kutilmaydi.
 So‘rov-javob chaqiriqlari (`send` → `@MessagePattern`, masalan `catalog.pricing.*`, `checkout.warehouse.*`) hodisa
@@ -48,6 +50,8 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
 | `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
 | `catalog.base-price.reviewed` | `BASE_PRICE_REVIEWED_EVENT` | catalog-service (outbox, BE-100) | notification-service (optovik kabineti; narx o‘zgarsa — offer sotuvchilari) |
+| `lead.order.reasked` | `LEAD_EVENTS.ORDER_REASKED` | lead-service (outbox, BE-96) | checkout-service (muammoli buyurtma signali) |
+| `checkout.problem-orders.daily` | `PROBLEM_ORDERS_DAILY_EVENT` | checkout-service (kunlik, outbox, BE-96) | notification-service (nazoratchilar paneli) |
 | `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
 | `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | finance-service (outbox, BE-68: qo‘lda «To‘landi» va kartaga avtomatik — ikkalasi ham `WithdrawalService.writePaid`) | notification-service |
 | `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (outbox, BE-32 → BE-68) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
@@ -64,6 +68,7 @@ Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER
 `libs/common/src/dto/warehouse-inbound.dto.ts`,
 `WHOLESALER_CHANGE_*_EVENT` va `ACCOUNT_PHONE_CHANGED_EVENT` — `libs/common/src/dto/wholesaler-change-request.dto.ts`,
 `BASE_PRICE_REVIEWED_EVENT` — `libs/common/src/dto/base-price-change.dto.ts`,
+`PROBLEM_ORDERS_DAILY_EVENT` — `libs/common/src/dto/problem-orders.dto.ts`,
 `PRICE_ORANGE_EVENT` — `apps/catalog-service/src/pricing.service.ts`, `VERIFICATION_CODE_EVENT` —
 `apps/identity-service/src/verification-code-outbox.ts`, `WITHDRAWAL_*_EVENT` — `libs/common/src/dto/payout-card.dto.ts`.
 
@@ -96,8 +101,8 @@ marta: hodisa takror kelishi mumkin.
 
 | Relay | Qachon ishlaydi | Qaysi hodisa → qaysi navbat |
 |---|---|---|
-| checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); boshqa nom — `FAILED` |
-| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed` → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
+| checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); `checkout.problem-orders.daily` → notification (BE-96); boshqa nom — `FAILED` |
+| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
 | inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58) → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
@@ -769,6 +774,49 @@ Qaror qilgan xodim yo‘q.
   (`lead.offer.affiliates`, BE-47) `offer_price_changed`; consumer `notification.base-price-reviewed.sellers`,
   `dedupeKey` `base-price-request:<requestId>:seller:<userId>`. lead-service javob bermasa — xato (hodisa qayta
   uriniladi, keyin DLQ); optovik xabari qayta yozilmaydi (o‘z consumer belgisi).
+
+### `lead.order.reasked`
+
+**Qachon:** shu telefon raqamida hali yetkazilmagan lid buyurtmasi bor ekan, yangi ariza keldi [taklif, TZ 6.5 BUY-7
+«Mijoz qayta so‘ragan»]: sotuvchi sahifasi (`LeadIntakeService.create`), sotuvchi API si (`createFromApi`) yoki sayt
+(`SiteOrderService.create`); tovari boshqa bo‘lsa ham, dublikat (`MERGED`) bo‘lsa ham — har ariza. «Ochiq» — lidning
+`order_status` i (`order.status.changed` dan, BE-28) `CONFIRMED`…`IN_TRANSIT` yoki hali kelmagan (null). Bir arizada bir
+nechta ochiq buyurtma bo‘lsa — har biriga alohida hodisa. Kiruvchi qo‘ng‘iroqlar hozir manba emas: lead-service faqat
+chiquvchi qo‘ng‘iroqni yozadi (BE-15).
+
+**Yuboruvchi:** lead-service, `recordOrderReasked` (`apps/lead-service/src/order-reasked.ts`) — **outbox**, ariza
+tranzaksiyasida (rollback bo‘lsa hodisa ham yo‘q), agregat `lead` (yangi ariza lidi). `LeadOutboxRelayService` checkout
+navbatiga yuboradi (faqat `LEAD_OUTBOX_RELAY=on`).
+
+**Maydonlar** — `LeadOrderReaskedEvent` (`libs/common/src/dto/problem-orders.dto.ts`): `eventId`
+(`order-reasked:<orderId>:lead:<leadId>` — barqaror, bitta ariza buyurtmaga bir marta), `orderId` (checkout lid
+buyurtmasi), `leadId` (yangi ariza), `orderLeadId` (buyurtma lidi), `occurredAt` (ISO 8601).
+
+**Qabul qiluvchi:** checkout-service, `ProblemOrdersController.onReasked` → `ProblemOrdersService.onReasked`
+(`apps/checkout-service/src/problem-orders.service.ts`): `processOnce` (consumer `checkout.order-reasked`); holat shu
+yerda qayta tekshiriladi — buyurtma topilmadi, ariza buyurtmaning o‘z lidi yoki buyurtma yetkazilgan/yopilgan — signal
+yo‘q. Aks holda `order_problem_signal` ga `CUSTOMER_REASKED` (manba `LEAD`; `(order_id, lead_id)` noyob).
+
+### `checkout.problem-orders.daily`
+
+**Qachon:** har kuni 08:00 da (Toshkent) [taklif], bitta nusxada (`runAsLeader`, qulf `checkout-problem-orders-daily`,
+BE-03): muammoli buyurtmalar ro‘yxati (BE-96, `GET /supervisor/problem-orders`) bo‘sh emas. Kuniga bir marta:
+`problem_order_run` (kun — PK) va hodisa bitta tranzaksiyada; qayta ishga tushsa yoki boshqa nusxa — hech narsa yozilmaydi.
+Muammo yo‘q kun — hodisa yo‘q [taklif].
+
+**Yuboruvchi:** checkout-service, `ProblemOrdersService.runDaily` — **outbox**, agregat `problem_orders` (kun);
+`CheckoutOutboxRelayService` `notification_queue_v2` ga yuboradi.
+
+**Maydonlar** — `ProblemOrdersDailyEvent` (`libs/common/src/dto/problem-orders.dto.ts`): `eventId`
+(`problem-orders:<YYYY-MM-DD>`), `date` (Toshkent kuni), `total` (muammoli buyurtmalar, bir nechta sababli — bir marta),
+`counts` (`STALE_STATUS`, `ADDRESS_INVALID`, `CUSTOMER_REASKED` — tablar soni), `occurredAt`.
+
+**Qabul qiluvchi:** notification-service, `ProblemOrdersMessagesController.onDaily`
+(`apps/notification-service/src/problem-orders-messages.controller.ts`) — har faol nazoratchiga
+(`identity.user.active-by-role`, SUPERVISOR) panel xabari `problem_orders_daily` (BE-47 kanali; SMS va e-mail yo‘q);
+`processOnce` (consumer `notification.problem-orders-daily`), `dedupeKey` `problem-orders:<kun>:user:<userId>`; `data` —
+`date`, `total`, `counts`, `path: '/supervisor/problem-orders'`. Faol nazoratchi yo‘q yoki hodisa buzilgan — xabar yo‘q
+(log); identity javob bermasa — xato (qayta urinish, keyin DLQ).
 
 ### `identity.phone.changed`
 
