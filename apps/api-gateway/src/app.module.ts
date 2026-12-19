@@ -113,6 +113,9 @@ import { WholesalerAnalyticsController } from './wholesaler-cabinet/wholesaler-a
 // BE-100: bazaviy narxni o‘zgartirish so‘rovi (optovik → admin)
 import { WholesalerPriceChangeController } from './wholesaler-cabinet/wholesaler-price-change.controller';
 import { AdminBasePricesController } from './admin/admin-base-prices.controller';
+// BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi ro‘yxati va «Manzil noto‘g‘ri» belgisi
+import { SupervisorProblemOrdersController } from './leads/supervisor-problem-orders.controller';
+import { OperatorOrderAddressController } from './leads/operator-order-address.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
@@ -307,6 +310,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // BE-100
     WholesalerPriceChangeController,
     AdminBasePricesController,
+    // BE-96
+    SupervisorProblemOrdersController,
+    OperatorOrderAddressController,
   ],
   providers: [
     AppService,
