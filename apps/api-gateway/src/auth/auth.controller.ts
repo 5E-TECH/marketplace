@@ -39,6 +39,7 @@ import {
 import {
   ACCESS_TOKEN_COOKIE,
   AFFILIATE_AUTH_RPC,
+  AuthClientInfo,
   TwoFactorChallengeDto,
   TwoFactorChallengeResultDto,
   TwoFactorEnableDto,
@@ -150,6 +151,18 @@ export class AuthController {
       ...options,
       path: AuthController.ACCESS_COOKIE_PATH,
     });
+  }
+
+  /**
+   * BE-25 (FE-15 §7): qurilma — admin kartasidagi «Faol sessiyalar» va «Kirishlar tarixi» uchun identity ga uziladi
+   * (IP — `trust proxy` bilan haqiqiy mijoz manzili; identity tozalaydi va qisqartiradi).
+   */
+  private static clientOf(request: Request): AuthClientInfo {
+    const userAgent = request.headers?.['user-agent'];
+    return {
+      ip: request.ip ?? null,
+      userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 512) : null,
+    };
   }
 
   private clearAuthCookies(request: Request, response: Response): void {
@@ -273,7 +286,11 @@ export class AuthController {
     const result = await sendRpc<
       | { registrationToken: string }
       | { accessToken: string; refreshToken: string }
-    >(this.identity, { cmd: AFFILIATE_AUTH_RPC.OTP_VERIFY }, dto);
+    >(
+      this.identity,
+      { cmd: AFFILIATE_AUTH_RPC.OTP_VERIFY },
+      { ...dto, client: AuthController.clientOf(request) },
+    );
     if (dto.purpose === OtpPurpose.REGISTER || 'registrationToken' in result)
       return result;
     this.setAuthCookies(request, response, result);
@@ -438,7 +455,11 @@ export class AuthController {
     const result = await sendRpc<
       | { user: unknown; accessToken: string; refreshToken: string }
       | TwoFactorChallengeResultDto
-    >(this.identity, { cmd: 'auth.login' }, dto);
+    >(
+      this.identity,
+      { cmd: 'auth.login' },
+      { ...dto, client: AuthController.clientOf(request) },
+    );
 
     // BE-26: admin va moliya (ADMIN_2FA=on) — sessiya yo‘q, keyingi qadam 2FA kodi; cookie yozilmaydi
     if ('challengeToken' in result) return rawResponse(result);
@@ -493,7 +514,11 @@ export class AuthController {
       recoveryCodes: string[];
       accessToken: string;
       refreshToken: string;
-    }>(this.identity, { cmd: 'auth.2fa.enable' }, dto);
+    }>(
+      this.identity,
+      { cmd: 'auth.2fa.enable' },
+      { ...dto, client: AuthController.clientOf(request) },
+    );
     this.setAuthCookies(request, response, result);
     return rawResponse({
       recoveryCodes: result.recoveryCodes,
@@ -520,7 +545,7 @@ export class AuthController {
     const result = await sendRpc<{ accessToken: string; refreshToken: string }>(
       this.identity,
       { cmd: 'auth.2fa.verify' },
-      dto,
+      { ...dto, client: AuthController.clientOf(request) },
     );
     this.setAuthCookies(request, response, result);
     return rawResponse({
@@ -563,7 +588,10 @@ export class AuthController {
       result = await sendRpc(
         this.identity,
         { cmd: 'auth.refresh' },
-        { refreshToken: dto.refreshToken ?? cookie ?? '' },
+        {
+          refreshToken: dto.refreshToken ?? cookie ?? '',
+          client: AuthController.clientOf(req),
+        },
       );
     } catch (error) {
       // HttpOnly cookie'ni JS o'chira olmaydi. Refresh o'lgan bo'lsa eski

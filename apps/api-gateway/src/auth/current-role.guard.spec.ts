@@ -81,4 +81,18 @@ describe('CurrentRoleGuard (C6.5)', () => {
       { userId: '42', role: Role.AFFILIATE, authVersion: 1 },
     );
   });
+  it('BE-25 (FE-15 §7): tokendagi sessiya ID si (`sid`) identity ga uzatiladi — tugatilgan qurilma 401', async () => {
+    const reflector = { getAllAndOverride: jest.fn(() => undefined) };
+    const send = jest.fn(() => of({ authorized: true }));
+    const guard = new CurrentRoleGuard(reflector as never, { send } as never);
+    const sid = '9b1f0c2e-6d4a-4c8e-9f3b-2a7d5e1c4b60';
+
+    await guard.canActivate(
+      context({ sub: '42', role: Role.ADMIN, authVersion: 2, sid }),
+    );
+    expect(send).toHaveBeenCalledWith(
+      { cmd: 'identity.user.authorize-token' },
+      { userId: '42', role: Role.ADMIN, authVersion: 2, sid },
+    );
+  });
 });

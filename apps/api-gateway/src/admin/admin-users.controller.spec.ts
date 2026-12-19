@@ -2,8 +2,9 @@ import { BadRequestException } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { of } from 'rxjs';
+import { Observable, of } from 'rxjs';
 import {
+  AdminTwoFactorResetDto,
   Role,
   ROLES_KEY,
   UpdateProfileDto,
@@ -205,5 +206,75 @@ describe('AdminUsersController (C1.29)', () => {
     );
     await operator.block(admin, '10', '');
     expect(leadSend).not.toHaveBeenCalled();
+  });
+  it('BE-25 (FE-15 §5): blok sababi audit `meta.reason` ga; audit javobdan oldin yoziladi (karta uni ko‘rsin), xatosi yutiladi', async () => {
+    let audited = false;
+    const send = jest.fn((pattern: { cmd: string }) => {
+      if (pattern.cmd !== 'identity.audit.log') return of({ id: '9' });
+      return new Observable((sub) => {
+        setTimeout(() => {
+          audited = true;
+          sub.error(new Error('audit sink yo‘q'));
+        }, 5);
+      });
+    });
+    const ctrl = makeController(send as never);
+    await expect(
+      ctrl.block({ sub: '1', role: Role.ADMIN } as never, '9', '1.2.3.4', {
+        reason: 'Aldovli reklama',
+      }),
+    ).resolves.toEqual({ id: '9' });
+    expect(audited).toBe(true);
+    expect(send).toHaveBeenCalledWith(
+      { cmd: 'identity.audit.log' },
+      expect.objectContaining({
+        action: 'user.block',
+        meta: { reason: 'Aldovli reklama', ip: '1.2.3.4' },
+      }),
+    );
+  });
+
+  it('BE-25 (FE-15 §9): 2FA tiklash sababi audit `user.2fa.reset` `meta.reason` ga; tanasiz ham ishlaydi', async () => {
+    const send = jest.fn(() => of({ reset: true }));
+    const ctrl = makeController(send);
+    const admin = { sub: '1', role: Role.SUPERADMIN } as never;
+    await expect(
+      ctrl.resetTwoFactor(admin, '9', '1.2.3.4', {
+        reason: 'Telefon yo‘qolgan',
+      }),
+    ).resolves.toEqual({ reset: true });
+    expect(send).toHaveBeenCalledWith(
+      { cmd: 'identity.2fa.reset' },
+      { actorId: '1', userId: '9' },
+    );
+    expect(send).toHaveBeenCalledWith(
+      { cmd: 'identity.audit.log' },
+      {
+        actorId: '1',
+        action: 'user.2fa.reset',
+        entityType: 'User',
+        entityId: '9',
+        meta: { reason: 'Telefon yo‘qolgan', ip: '1.2.3.4' },
+      },
+    );
+    await ctrl.resetTwoFactor(admin, '9', '1.2.3.4');
+    expect(send).toHaveBeenLastCalledWith(
+      { cmd: 'identity.audit.log' },
+      expect.objectContaining({ meta: { ip: '1.2.3.4' } }),
+    );
+  });
+
+  it('BE-25 (FE-15 §9): 2FA sababi — ixtiyoriy, 500 belgigacha, bo‘shliqlar kesiladi', () => {
+    const check = (body: object) =>
+      validateSync(plainToInstance(AdminTwoFactorResetDto, body), {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+    expect(check({})).toHaveLength(0);
+    expect(
+      plainToInstance(AdminTwoFactorResetDto, { reason: '  Sabab  ' }).reason,
+    ).toBe('Sabab');
+    expect(check({ reason: 'x'.repeat(501) })).toHaveLength(1);
+    expect(check({ reason: 'a\u0000b' })).toHaveLength(1);
   });
 });
