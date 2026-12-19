@@ -152,6 +152,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'PUT /operator/state',
     // BE-44: mijoz qo‘ng‘iroq qilsa — qaytarish so‘rovini kiritadi
     'POST /admin/orders/:id/returns',
+    // BE-67: mijoz shikoyatini yozadi (lid kartasidan yoki buyurtma bo‘yicha); ro‘yxat va yopish — faqat admin
+    'POST /admin/complaints',
   ],
   // Operator ishi + navbat xulosasi, o‘tkazish va qizil ro‘yxat, lidlar ro‘yxati (qayta ochish — faqat admin).
   // BE-18: buyurtmalar ro‘yxati va kartasi (TC12, FE-26), bekor qilish (BUY-3).
@@ -195,6 +197,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'POST /operator/leads/:id/upsell/decline',
     'POST /supervisor/leads/:id/transfer',
     'PUT /operator/state',
+    // BE-67: nazoratchi shikoyat yozadi (manba — SUPERVISOR); ro‘yxat va yopish — faqat admin
+    'POST /admin/complaints',
   ],
   // Qoldiqni ko‘rish; HQ kirim va tuzatish — BE-16 (to‘liq qabul akti BE-17); yig‘ish, qadoq, yorliq, topshirish — BE-19.
   // BE-17: postavka qabuli, partiyalar, qaytganlarni saralash (qabul va saralash — faqat omborchi va superadmin).
