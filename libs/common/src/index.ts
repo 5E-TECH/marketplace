@@ -189,3 +189,5 @@ export * from './dto/moderation-rules.dto';
 export * from './dto/lead-blacklist.dto';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari (lead)
 export * from './dto/lead-rule-settings.dto';
+// BE-67: mijoz shikoyatlari (lead)
+export * from './dto/complaint.dto';
