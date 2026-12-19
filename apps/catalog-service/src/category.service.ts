@@ -9,6 +9,7 @@ import { QueryFailedError, Repository } from 'typeorm';
 import {
   CategoryTreeDto,
   CreateCategoryDto,
+  isLeadBigintId,
   UpdateCategoryDto,
 } from '@app/common';
 import { Category } from './entities/category.entity';
@@ -79,6 +80,33 @@ export class CategoryService {
       category.expiryTracked = dto.expiryTracked;
 
     return this.save(category);
+  }
+
+  /**
+   * BE-87 (ADM-7): ommaviy xabar segmenti «kategoriya» — shu kategoriya va uning ichki kategoriyalaridagi
+   * o‘chirilmagan mahsulotlar (holatidan qat’i nazar: sotuvchining eski sahifasi ham segmentga kiradi). Kategoriya
+   * yo‘q yoki o‘chirilgan — 404.
+   */
+  async segmentProductIds(input: unknown): Promise<{ productIds: string[] }> {
+    const categoryId = String(
+      (input as { categoryId?: unknown } | null)?.categoryId ?? '',
+    );
+    if (!isLeadBigintId(categoryId))
+      throw new BadRequestException('categoryId musbat son bo‘lsin');
+    await this.getById(categoryId);
+    const rows = (await this.categories.query(
+      `WITH RECURSIVE tree AS (
+         SELECT id FROM catalog.category WHERE id = $1 AND is_deleted = false
+         UNION
+         SELECT c.id FROM catalog.category c JOIN tree t ON c.parent_id = t.id
+          WHERE c.is_deleted = false
+       )
+       SELECT p.id::text AS id FROM catalog.product p
+        WHERE p.is_deleted = false AND p.category_id IN (SELECT id FROM tree)
+        ORDER BY p.id`,
+      [categoryId],
+    )) as Array<{ id: string }>;
+    return { productIds: rows.map((row) => row.id) };
   }
 
   async remove(id: string): Promise<{ id: string; deleted: true }> {

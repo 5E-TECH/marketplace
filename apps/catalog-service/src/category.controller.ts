@@ -3,6 +3,7 @@ import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   CreateCategoryDto,
   RpcHttpExceptionFilter,
+  SELLER_SEGMENT_RPC,
   UpdateCategoryDto,
 } from '@app/common';
 import { CategoryService } from './category.service';
@@ -35,5 +36,11 @@ export class CategoryController {
   @MessagePattern({ cmd: 'category.delete' })
   remove(@Payload() data: { id: string }) {
     return this.categories.remove(data.id);
+  }
+
+  /** BE-87: ommaviy xabar segmenti — kategoriya (va ichki kategoriyalari) mahsulotlari. */
+  @MessagePattern({ cmd: SELLER_SEGMENT_RPC.CATEGORY_PRODUCTS })
+  segmentProducts(@Payload() data: { categoryId: string }) {
+    return this.categories.segmentProductIds(data);
   }
 }
