@@ -108,6 +108,8 @@ import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 import { AdminLeadSettingsController } from './admin/admin-lead-settings.controller';
 // BE-67: mijoz shikoyatlari
 import { AdminComplaintsController } from './leads/admin-complaints.controller';
+// BE-99 (OPT-5): optovik sotuv tahlili
+import { WholesalerAnalyticsController } from './wholesaler-cabinet/wholesaler-analytics.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
@@ -297,6 +299,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminLeadSettingsController,
     // BE-67
     AdminComplaintsController,
+    // BE-99
+    WholesalerAnalyticsController,
   ],
   providers: [
     AppService,
