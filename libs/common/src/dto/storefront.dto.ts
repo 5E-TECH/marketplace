@@ -13,6 +13,7 @@ import {
   Min,
 } from 'class-validator';
 import { MAX_MONEY } from '../database/money.transformer';
+import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import { CheckoutDeliveryDestination } from './cart.dto';
 import { PHONE_UZ_PATTERN, trimLeadText } from './lead.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -340,10 +341,99 @@ export class StorefrontCartLineDto {
   @ApiProperty({ example: 249000 }) lineTotal: number;
 }
 
+/**
+ * BE-131: savat yo‘llari (`GET /storefront/cart`, `POST/PATCH/DELETE …/items`, `DELETE /storefront/cart`) — yetkazish turi
+ * javobdagi `delivery` uchun. Savatda saqlanmaydi: sayt tanlangan turni har so‘rovda yuboradi.
+ */
+export class StorefrontCartQueryDto {
+  @ApiPropertyOptional({
+    enum: CheckoutDeliveryDestination,
+    default: CheckoutDeliveryDestination.CENTER,
+    example: CheckoutDeliveryDestination.CENTER,
+    description:
+      'Yetkazish turi: CENTER — markazgacha (sukut [taklif]), ADDRESS — eshikkacha. Buyurtmadagi `whereDeliver` bilan ' +
+      'bir xil qiymatlar',
+  })
+  @IsOptional()
+  @IsEnum(CheckoutDeliveryDestination)
+  whereDeliver?: CheckoutDeliveryDestination;
+}
+
+/**
+ * BE-131: butun posilka yetkazishi (SF-05 «Jami»). Hisob — buyurtma, operator kartasi va SMS dagi bilan bir xil
+ * (katalog `catalog.order.snapshot-many`): jami og‘irlik bo‘yicha Elchi tarifi, mijozga ko‘rinadigan qismi.
+ */
+export class StorefrontCartDeliveryDto {
+  @ApiProperty({
+    enum: CheckoutDeliveryDestination,
+    example: CheckoutDeliveryDestination.CENTER,
+    description: 'Hisoblangan yetkazish turi (so‘rovdagi `whereDeliver`)',
+  })
+  whereDeliver: CheckoutDeliveryDestination;
+
+  @ApiProperty({
+    example: 34000,
+    description:
+      'Mijozga ko‘rinadigan yetkazish, butun posilka uchun, so‘m; 0 — bepul. Operator kartasidagi `deliveryFee` va SMS ' +
+      'dagi yetkazish bilan bir xil (3 kg dan og‘ir posilkada tarif farqi qo‘shiladi)',
+  })
+  fee: number;
+
+  @ApiProperty({
+    enum: DeliveryDisplayMode,
+    example: DeliveryDisplayMode.PARTIAL,
+    description:
+      'Yetkazish rejimi: SEPARATE — alohida, PARTIAL — qisman, FREE — bepul (posilkadagi hamma tovar bepul bo‘lsa)',
+  })
+  mode: DeliveryDisplayMode;
+
+  @ApiProperty({
+    nullable: true,
+    type: 'object',
+    properties: { CENTER: { type: 'number' }, ADDRESS: { type: 'number' } },
+    additionalProperties: false,
+    example: { CENTER: 34000, ADDRESS: 54000 },
+    description:
+      'Shu posilka uchun ikkala yetkazish turi, so‘m (tanlov tugmalari uchun; tanlangani `fee` ga teng). Katalog ' +
+      'tanlanmagan turni bermasa null',
+  })
+  options: Record<CheckoutDeliveryDestination, number> | null;
+}
+
 /** Mehmon savati (ochiq): ichki maydonlarsiz — optovik, variant va egasi yo‘q. */
 export class StorefrontCartDto {
   @ApiProperty({ type: [StorefrontCartLineDto] })
   items: StorefrontCartLineDto[];
-  @ApiProperty({ example: 249000 }) totalAmount: number;
+  @ApiProperty({
+    example: 249000,
+    description: 'Tovarlar, so‘m (yetkazishsiz)',
+  })
+  totalAmount: number;
   @ApiProperty({ example: 1 }) totalQuantity: number;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 4000,
+    description:
+      'BE-131: posilkaning jami og‘irligi, gramm (BUY-4); bo‘sh savatda 0, katalog javob bermasa null',
+  })
+  weightGrams: number | null;
+
+  @ApiProperty({
+    type: StorefrontCartDeliveryDto,
+    nullable: true,
+    description:
+      'BE-131: butun posilka yetkazishi. Bo‘sh savatda yoki katalog hisoblay olmasa (mahsulot topilmadi, javob yo‘q) null',
+  })
+  delivery: StorefrontCartDeliveryDto | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 283000,
+    description:
+      'BE-131 (SF-05 «Jami»): tovarlar + yetkazish (`totalAmount` + `delivery.fee`), so‘m; `delivery` null bo‘lsa null',
+  })
+  grandTotal: number | null;
 }
