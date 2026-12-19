@@ -12,6 +12,7 @@ import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { Role } from '../enums';
 import { SupervisorTeamRefDto } from './operator-team.dto';
+import { AdminUserBlockInfoDto } from './admin-user-security.dto';
 import { UserLanguage } from './user-names.dto';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
@@ -210,13 +211,24 @@ export class AdminUserDto extends AuthUserDto {
       'BE-55: faqat OPERATOR_LEAD da — operatorlar jamoasi va nazoratchisi; null — jamoasiz',
   })
   team?: SupervisorTeamRefDto | null;
+  @ApiPropertyOptional({
+    type: () => AdminUserBlockInfoDto,
+    nullable: true,
+    description:
+      'BE-25 (FE-15 §5): bloklangan bo‘lsa — oxirgi `user.block` audit yozuvi (vaqt, kim, sabab); bloklanmagan — null',
+  })
+  block?: AdminUserBlockInfoDto | null;
 }
 
 /**
  * BE-25 (QA 2026-11-23, 2-tur): `GET /auth/me` va `PATCH /auth/profile` — identity `sanitize(user)` (parol xeshisiz
- * foydalanuvchi qatori; maydonlar admin kartasi bilan bir xil). `team` (BE-55) faqat admin ro‘yxati va kartasida.
+ * foydalanuvchi qatori; maydonlar admin kartasi bilan bir xil). `team` (BE-55) va `block` (FE-15 §5) faqat admin
+ * ro‘yxati va kartasida.
  */
-export class CurrentUserDto extends OmitType(AdminUserDto, ['team'] as const) {}
+export class CurrentUserDto extends OmitType(AdminUserDto, [
+  'team',
+  'block',
+] as const) {}
 
 export class AuthTokensDto {
   @ApiProperty({ type: AuthUserDto })

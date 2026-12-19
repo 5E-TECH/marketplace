@@ -50,14 +50,25 @@ describe('AuthController — HttpOnly auth cookie’lari', () => {
     await controller.refresh(
       {},
       {
-        headers: { cookie: `accessToken=old; refreshToken=${refreshToken}` },
+        ip: '203.0.113.31',
+        headers: {
+          cookie: `accessToken=old; refreshToken=${refreshToken}`,
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/131.0',
+        },
       } as never,
       res as never,
     );
 
+    // BE-25 (FE-15 §7): qurilma (IP, User-Agent) sessiya qatoriga — «Faol sessiyalar»
     expect(send).toHaveBeenCalledWith(
       { cmd: 'auth.refresh' },
-      { refreshToken },
+      {
+        refreshToken,
+        client: {
+          ip: '203.0.113.31',
+          userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/131.0',
+        },
+      },
     );
     expect(res.cookie).toHaveBeenCalledWith(
       'accessToken',

@@ -93,6 +93,8 @@ export * from './dto/finance-accounts.dto';
 export * from './dto/product-label';
 export * from './dto/elchi-check.dto';
 export * from './dto/user-names.dto';
+// BE-25 (FE-15 §5–§7, §9): admin — xodim sessiyalari, kirishlar tarixi, parolni tiklash
+export * from './dto/admin-user-security.dto';
 
 // So'rov konteksti / kuzatuv
 export * from './context/request-context';

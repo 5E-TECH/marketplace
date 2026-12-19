@@ -3,6 +3,7 @@ import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   AcceptAgreementDto,
   AFFILIATE_AUTH_RPC,
+  AuthClientInfo,
   EnsureWholesalerUserInput,
   PublishLegalDocumentDto,
   RegisterAffiliateDto,
@@ -27,8 +28,9 @@ export class AffiliateAuthController {
     return this.svc.sendOtp(dto);
   }
 
+  /** BE-25 (FE-15 §7): `client` (IP, User-Agent) — gateway qo‘shadi (sessiya va kirishlar jurnali). */
   @MessagePattern({ cmd: AFFILIATE_AUTH_RPC.OTP_VERIFY })
-  verify(@Payload() dto: VerifyOtpDto) {
+  verify(@Payload() dto: VerifyOtpDto & { client?: AuthClientInfo }) {
     return this.svc.verifyOtp(dto);
   }
 

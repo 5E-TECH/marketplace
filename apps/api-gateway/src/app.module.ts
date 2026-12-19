@@ -21,6 +21,8 @@ import { StorefrontController } from './storefront/storefront.controller';
 import { NotificationsController } from './notifications/notifications.controller';
 import { AdminDashboardController } from './admin/admin-dashboard.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
+// BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
+import { AdminUserSecurityController } from './admin/admin-user-security.controller';
 import { AdminSellersController } from './admin/admin-sellers.controller';
 import { AdminStreamsController } from './leads/admin-streams.controller';
 import { AdminOperatorTeamsController } from './admin/admin-operator-teams.controller';
@@ -212,6 +214,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     NotificationsController,
     AdminDashboardController,
     AdminUsersController,
+    AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
     AdminSellersController,
     AdminStreamsController,

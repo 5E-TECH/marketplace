@@ -8,6 +8,7 @@ export interface JwtUser {
   impersonatedBy?: string; // C6.5: foydalanuvchi nomidan kirgan SUPERADMIN id'si
   tokenType?: 'access' | 'impersonation';
   authVersion?: number; // C6.5: eski access tokenni darhol bekor qilish versiyasi
+  sid?: string; // BE-25 (FE-15 §7): sessiya (qurilma) ID si — admin shu sessiyani tugatsa token darhol 401
   iat?: number;
   exp?: number;
 }

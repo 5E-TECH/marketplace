@@ -21,6 +21,8 @@ import {
   ErrorCode,
   LegalDocumentDto,
   LegalDocumentType,
+  LoginMethod,
+  LoginOutcome,
   OTP_TTL_SECONDS,
   OtpPurpose,
   OtpSendResultDto,
@@ -38,6 +40,7 @@ import {
 } from '@app/common';
 import { User } from '../entities/user.entity';
 import { AuthService } from '../auth/auth.service';
+import { recordLoginAttempt } from '../user-security/login-attempts';
 import { legalDocumentPdf } from './legal-document-pdf';
 import { OtpGuardService } from './otp-guard.service';
 import {
@@ -143,8 +146,13 @@ export class AffiliateAuthService {
     return { expiresIn: OTP_TTL_SECONDS, delivery: 'SENT' };
   }
 
+  /**
+   * BE-25 (FE-15 §7): kirish (LOGIN) natijasi kirishlar jurnaliga — usul `SMS`: noto‘g‘ri kod `WRONG_CODE`, bloklangan
+   * hisob `BLOCKED`, muvaffaqiyat `SUCCESS` (faqat raqam ro‘yxatdagi sotuvchi yoki optovikniki bo‘lsa). `client`
+   * (IP, User-Agent) — gateway qo‘shadi, sessiyaga ham yoziladi.
+   */
   async verifyOtp(
-    dto: VerifyOtpDto,
+    dto: VerifyOtpDto & { client?: unknown },
   ): Promise<
     | { registrationToken: string }
     | Awaited<ReturnType<AuthService['buildAuthResult']>>
@@ -156,6 +164,8 @@ export class AffiliateAuthService {
     const result = await this.dataSource.transaction((m) =>
       this.otp.check(m, phone, purpose, code),
     );
+    if (result.kind === 'invalid' && purpose === OtpPurpose.LOGIN)
+      await this.journalLogin(phone, LoginOutcome.WRONG_CODE, dto?.client);
     this.otp.throwUnlessOk(result);
 
     if (purpose === OtpPurpose.REGISTER) {
@@ -176,8 +186,23 @@ export class AffiliateAuthService {
       !OTP_LOGIN_ROLES.has(user.role) ||
       user.isBlocked ||
       !user.isActive
-    )
+    ) {
+      if (user && OTP_LOGIN_ROLES.has(user.role) && user.isBlocked)
+        await recordLoginAttempt(this.dataSource, {
+          userId: user.id,
+          outcome: LoginOutcome.BLOCKED,
+          method: LoginMethod.SMS,
+          client: dto?.client,
+        });
       throw new UnauthorizedException('Hisob faol emas');
+    }
+    const success = () =>
+      recordLoginAttempt(this.dataSource, {
+        userId: user.id,
+        outcome: LoginOutcome.SUCCESS,
+        method: LoginMethod.SMS,
+        client: dto?.client,
+      });
     // Telefoni SMS bilan birinchi marta tasdiqlanmoqda (hisob eski parol yo‘li bilan ochilgan bo‘lishi mumkin):
     // parol almashtiriladi, eski sessiyalar yopiladi — raqam egasi bo‘lmagan odam kirib qolmasin.
     const rotated = (await this.dataSource.query(
@@ -194,9 +219,36 @@ export class AffiliateAuthService {
     if ((changed as unknown[]).length) {
       await this.auth.logout(String(user.id));
       const fresh = await this.users.findOneByOrFail({ id: user.id });
-      return this.auth.buildAuthResult(fresh);
+      const session = await this.auth.buildAuthResult(fresh, {
+        client: dto?.client,
+      });
+      await success();
+      return session;
     }
-    return this.auth.buildAuthResult(user);
+    const session = await this.auth.buildAuthResult(user, {
+      client: dto?.client,
+    });
+    await success();
+    return session;
+  }
+
+  /** BE-25: SMS kod bilan kirish urinishi — raqam sotuvchi yoki optovikniki bo‘lsa jurnalga (noma’lum raqam — yo‘q). */
+  private async journalLogin(
+    phone: string,
+    outcome: LoginOutcome,
+    client: unknown,
+  ): Promise<void> {
+    const user = await this.users.findOne({
+      where: { phone, isDeleted: false },
+      select: { id: true, role: true },
+    });
+    if (user && OTP_LOGIN_ROLES.has(user.role))
+      await recordLoginAttempt(this.dataSource, {
+        userId: user.id,
+        outcome,
+        method: LoginMethod.SMS,
+        client,
+      });
   }
 
   // ------------------------------------------------------------------ ro‘yxat

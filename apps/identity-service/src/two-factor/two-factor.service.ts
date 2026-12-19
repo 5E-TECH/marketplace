@@ -17,12 +17,15 @@ import {
   encryptSecret,
   ErrorCode,
   generateTotpSecret,
+  LoginMethod,
+  LoginOutcome,
   otpauthUrl,
   Role,
   verifyTotp,
 } from '@app/common';
 import { AuthService } from '../auth/auth.service';
 import { User } from '../entities/user.entity';
+import { recordLoginAttempt } from '../user-security/login-attempts';
 import { TWO_FACTOR_ROLES, TwoFactorGate } from './two-factor.gate';
 
 /** Xato kodlar: SMS kod qoidasi bilan bir xil — 3 xato → 15 daqiqa (TZ SOT-1 qiymatlari) [taklif]. */
@@ -72,13 +75,21 @@ export class TwoFactorService {
     return { secret, otpauthUrl: otpauthUrl(secret, user.phone) };
   }
 
-  /** Birinchi kod bilan yoqish → tiklash kodlari (faqat bir marta ko‘rsatiladi) va sessiya. */
-  async enable(challengeToken: string, code: string) {
+  /**
+   * Birinchi kod bilan yoqish → tiklash kodlari (faqat bir marta ko‘rsatiladi) va sessiya. BE-25 (FE-15 §7): bu ham
+   * kirish (parol + kod) — natija kirishlar jurnaliga, `client` sessiyaga.
+   */
+  async enable(challengeToken: string, code: string, client?: unknown) {
     const user = await this.subject(challengeToken);
     if (user.enabledAt) throw new ConflictException('2FA allaqachon ulangan');
     if (!user.secretEnc)
       throw new BadRequestException('Avval 2FA ni ulang (QR)');
-    const step = await this.checkCode(user, code);
+    const step = await this.journaled(
+      user.id,
+      LoginMethod.PASSWORD_CODE,
+      client,
+      () => this.checkCode(user, code),
+    );
     const recoveryCodes = Array.from({ length: RECOVERY_CODES }, () =>
       base32Encode(randomBytes(6)).slice(0, 10),
     );
@@ -98,45 +109,71 @@ export class TwoFactorService {
       ),
     );
     if (!enabled.length) throw new ConflictException('2FA allaqachon ulangan');
-    return { recoveryCodes, ...(await this.session(user.id)) };
+    return {
+      recoveryCodes,
+      ...(await this.session(user.id, LoginMethod.PASSWORD_CODE, client)),
+    };
   }
 
-  /** Kirish: TOTP kodi yoki bir martalik tiklash kodi → sessiya. */
-  async verify(challengeToken: string, code?: string, recoveryCode?: string) {
+  /**
+   * Kirish: TOTP kodi yoki bir martalik tiklash kodi → sessiya. BE-25 (FE-15 §7): natija kirishlar jurnaliga —
+   * noto‘g‘ri yoki ishlatilgan kod `WRONG_CODE` (blokdagi 423 — yozilmaydi, kod tekshirilmagan).
+   */
+  async verify(
+    challengeToken: string,
+    code?: string,
+    recoveryCode?: string,
+    client?: unknown,
+  ) {
     const user = await this.subject(challengeToken);
     if (!user.enabledAt || !user.secretEnc)
       throw new BadRequestException('2FA ulanmagan — avval ulang');
     if (recoveryCode) {
       await this.reserveAttempt(user.id);
-      // atomar: kod bor bo‘lsa olib tashlanadi — bir vaqtda ikki so‘rov bitta kodni ishlata olmaydi
-      const used = rowsOf(
-        await this.dataSource.query(
-          `UPDATE identity.users
-              SET totp_recovery = totp_recovery - $2::text, totp_failed_count = 0, totp_blocked_until = NULL,
-                  updated_at = now()
-            WHERE id = $1 AND totp_recovery ? $2::text
-            RETURNING id`,
-          [user.id, this.recoveryHash(recoveryCode)],
-        ),
+      await this.journaled(
+        user.id,
+        LoginMethod.RECOVERY_CODE,
+        client,
+        async () => {
+          // atomar: kod bor bo‘lsa olib tashlanadi — bir vaqtda ikki so‘rov bitta kodni ishlata olmaydi
+          const used = rowsOf(
+            await this.dataSource.query(
+              `UPDATE identity.users
+                SET totp_recovery = totp_recovery - $2::text, totp_failed_count = 0, totp_blocked_until = NULL,
+                    updated_at = now()
+              WHERE id = $1 AND totp_recovery ? $2::text
+              RETURNING id`,
+              [user.id, this.recoveryHash(recoveryCode)],
+            ),
+          );
+          if (!used.length)
+            throw new UnauthorizedException('Tiklash kodi noto‘g‘ri');
+        },
       );
-      if (!used.length)
-        throw new UnauthorizedException('Tiklash kodi noto‘g‘ri');
-      return this.session(user.id);
+      return this.session(user.id, LoginMethod.RECOVERY_CODE, client);
     }
-    const step = await this.checkCode(user, String(code ?? ''));
-    // shu kodni bir vaqtda ikki so‘rov ishlata olmasin: oraliq faqat oldingisidan katta bo‘lsa yoziladi
-    const claimed = (await this.dataSource.query(
-      `UPDATE identity.users
-          SET totp_last_step = $2, totp_failed_count = 0, totp_blocked_until = NULL, updated_at = now()
-        WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2)
-        RETURNING id`,
-      [user.id, step],
-    )) as unknown[] | [unknown[], number];
-    if (
-      !((Array.isArray(claimed[0]) ? claimed[0] : claimed) as unknown[]).length
-    )
-      throw new UnauthorizedException('2FA kodi allaqachon ishlatilgan');
-    return this.session(user.id);
+    await this.journaled(
+      user.id,
+      LoginMethod.PASSWORD_CODE,
+      client,
+      async () => {
+        const step = await this.checkCode(user, String(code ?? ''));
+        // shu kodni bir vaqtda ikki so‘rov ishlata olmasin: oraliq faqat oldingisidan katta bo‘lsa yoziladi
+        const claimed = (await this.dataSource.query(
+          `UPDATE identity.users
+            SET totp_last_step = $2, totp_failed_count = 0, totp_blocked_until = NULL, updated_at = now()
+          WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2)
+          RETURNING id`,
+          [user.id, step],
+        )) as unknown[] | [unknown[], number];
+        if (
+          !((Array.isArray(claimed[0]) ? claimed[0] : claimed) as unknown[])
+            .length
+        )
+          throw new UnauthorizedException('2FA kodi allaqachon ishlatilgan');
+      },
+    );
+    return this.session(user.id, LoginMethod.PASSWORD_CODE, client);
   }
 
   /** Superadmin xodimning 2FA sini nolga tushiradi (telefon va tiklash kodlari yo‘qolgan) — sessiyalar yopiladi. */
@@ -248,13 +285,49 @@ export class TwoFactorService {
       .digest('hex');
   }
 
-  private async session(userId: string) {
+  private async session(userId: string, method: LoginMethod, client?: unknown) {
     const user = await this.dataSource
       .getRepository(User)
       .findOneByOrFail({ id: userId });
-    if (!user.isActive || user.isBlocked)
+    if (!user.isActive || user.isBlocked) {
+      if (user.isBlocked)
+        await recordLoginAttempt(this.dataSource, {
+          userId,
+          outcome: LoginOutcome.BLOCKED,
+          method,
+          client,
+        });
       throw new UnauthorizedException('Hisob faol emas');
-    return this.auth.buildAuthResult(user, { mfa: true });
+    }
+    const result = await this.auth.buildAuthResult(user, { mfa: true, client });
+    await recordLoginAttempt(this.dataSource, {
+      userId,
+      outcome: LoginOutcome.SUCCESS,
+      method,
+      client,
+    });
+    return result;
+  }
+
+  /** BE-25 (FE-15 §7): kod tekshiruvi — 401 (noto‘g‘ri yoki ishlatilgan kod) kirishlar jurnaliga `WRONG_CODE`. */
+  private async journaled<T>(
+    userId: string,
+    method: LoginMethod,
+    client: unknown,
+    check: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await check();
+    } catch (error) {
+      if (error instanceof UnauthorizedException)
+        await recordLoginAttempt(this.dataSource, {
+          userId,
+          outcome: LoginOutcome.WRONG_CODE,
+          method,
+          client,
+        });
+      throw error;
+    }
   }
 
   /** TOTP sirlari kaliti — alohida sir (JWT sirlari almashtirilsa ham 2FA buzilmasin). */

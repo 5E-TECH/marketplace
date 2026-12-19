@@ -18,6 +18,7 @@ import { ActivityLogImmutable1797292800000 } from './migrations/1797292800000-ac
 import { StaffTwoFactor1797724800000 } from './migrations/1797724800000-staff-two-factor';
 import { IdentityOutbox1800000006800 } from './migrations/1800000006800-identity-outbox';
 import { UserLanguage1800000010090 } from './migrations/1800000010090-user-language';
+import { SessionDeviceLoginAttempt1800000010250 } from './migrations/1800000010250-session-device-login-attempt';
 import { User } from './entities/user.entity';
 import { AuthSession } from './entities/auth-session.entity';
 import { ActivityLog, OutboxEvent } from '@app/common';
@@ -51,5 +52,6 @@ export const IDENTITY_DB: DatabaseDefinition = {
     OperatorTeam1800000002000,
     IdentityOutbox1800000006800,
     UserLanguage1800000010090, // BE-90
+    SessionDeviceLoginAttempt1800000010250, // BE-25 (FE-15 §7)
   ],
 };

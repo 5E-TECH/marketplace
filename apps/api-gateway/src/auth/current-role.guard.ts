@@ -53,6 +53,8 @@ export class CurrentRoleGuard implements CanActivate {
         userId: user.sub,
         role: user.role,
         authVersion: user.authVersion,
+        // BE-25 (FE-15 §7): admin shu sessiyani (qurilmani) tugatgan bo‘lsa — 401
+        ...(user.sid ? { sid: user.sid } : {}),
       },
     );
     return true;

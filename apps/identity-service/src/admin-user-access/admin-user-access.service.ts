@@ -21,6 +21,9 @@ import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
 
 const IMPERSONATION_TTL_SECONDS = 15 * 60;
+/** Tokendagi `sid` — auth_session UUID (boshqa qiymat bazaga yuborilmaydi). */
+const SESSION_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** BE-05: sakkiz rolning istalgani (eski SELLER/BUYER/OPERATOR — 400). */
 const MANAGEABLE_ROLES: readonly Role[] = Object.values(Role);
 /**
@@ -190,10 +193,16 @@ export class AdminUserAccessService {
     });
   }
 
+  /**
+   * BE-25 (FE-15 §7): tokenda `sid` bo‘lsa — admin shu sessiyani (qurilmani) tugatgan bo‘lsa ham 401. Tekshiruv faqat
+   * tugatilgan oilalar qisman indeksidan o‘qiydi (`idx_identity_auth_session_family_ended`); `sid` siz eski tokenlar —
+   * avvalgidek (faqat `authVersion`).
+   */
   async authorizeToken(
     userId: string,
     tokenRole: Role,
     tokenAuthVersion?: number,
+    sid?: string,
   ): Promise<{ authorized: true }> {
     const user = await this.dataSource.getRepository(User).findOne({
       where: { id: String(userId), isDeleted: false },
@@ -202,13 +211,23 @@ export class AdminUserAccessService {
       !user ||
       user.isBlocked ||
       user.role !== tokenRole ||
-      (user.authVersion ?? 1) !== Number(tokenAuthVersion)
+      (user.authVersion ?? 1) !== Number(tokenAuthVersion) ||
+      (await this.sessionEnded(sid))
     ) {
       throw new UnauthorizedException(
         'Token bekor qilingan, qayta tizimga kiring',
       );
     }
     return { authorized: true };
+  }
+
+  private async sessionEnded(sid?: string): Promise<boolean> {
+    if (typeof sid !== 'string' || !SESSION_ID.test(sid)) return false;
+    const rows = (await this.dataSource.query(
+      `SELECT 1 FROM identity.auth_session WHERE family_id = $1 AND ended_at IS NOT NULL LIMIT 1`,
+      [sid.toLowerCase()],
+    )) as unknown[];
+    return rows.length > 0;
   }
 
   private async assertSuperadmin(users: Repository<User>, actorId: string) {
