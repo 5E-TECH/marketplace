@@ -8,6 +8,7 @@ import {
   LOT_RETURN_REJECTED_EVENT,
   LOT_RETURN_REQUESTED_EVENT,
   LOT_EXPIRY_WARNING_EVENT,
+  STALE_LOTS_WEEKLY_EVENT,
   LOT_RETURN_SCHEDULED_EVENT,
   LotReturnRequestedEvent,
   OutboxEvent,
@@ -191,6 +192,8 @@ export const NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   WHOLESALER_RETURN_ACT_CANCELLED_EVENT,
   // BE-58: sotuvdan chiqishi yaqin partiya — optovik kabinetiga
   LOT_EXPIRY_WARNING_EVENT,
+  // BE-98: 90 kun sotilmagan partiyalar — optovik kabinetiga haftalik ro‘yxat
+  STALE_LOTS_WEEKLY_EVENT,
 ]);
 
 /**
