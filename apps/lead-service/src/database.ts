@@ -17,6 +17,7 @@ import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blackl
 import { LeadRuleSetting1800000004800 } from './migrations/1800000004800-lead-rule-setting';
 import { CustomerComplaint1800000006700 } from './migrations/1800000006700-customer-complaint';
 import { RejectedProductIndex1800000009900 } from './migrations/1800000009900-rejected-product-index';
+import { OfferScriptRu1800000010090 } from './migrations/1800000010090-offer-script-ru';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -45,5 +46,6 @@ export const LEAD_DB: DatabaseDefinition = {
     LeadRuleSetting1800000004800, // BE-48
     CustomerComplaint1800000006700, // BE-67
     RejectedProductIndex1800000009900, // BE-99
+    OfferScriptRu1800000010090, // BE-90
   ],
 };

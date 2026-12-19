@@ -1,4 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
@@ -10,8 +17,12 @@ import {
   AffiliateOffersQueryDto,
   CatalogOfferSnapshot,
   LeadStatus,
+  missingOfferScripts,
+  OFFER_SCRIPTS_REQUIRED_ENV,
   OfferContentDto,
   offerResultsPeriod,
+  offerScriptsMissingMessage,
+  offerScriptsRequired,
   UpdateOfferContentDto,
 } from '@app/common';
 import { CatalogOfferClient } from './catalog-offer.client';
@@ -36,6 +47,7 @@ const OFFER_INCOME_TIMEOUT_MS = 3_000;
  */
 @Injectable()
 export class OfferService {
+  private readonly logger = new Logger(OfferService.name);
   private salesCache: {
     at: number;
     value: Map<string, OfferSalesRates>;
@@ -48,6 +60,8 @@ export class OfferService {
     private readonly contents: Repository<OfferContent>,
     private readonly catalog: CatalogOfferClient,
     private readonly stats: PlatformStatsService,
+    // BE-90: OPR-10 bayrog‘i (`OFFER_SCRIPTS_REQUIRED`)
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async listForAffiliate(
@@ -158,11 +172,44 @@ export class OfferService {
     const row = existing ?? this.contents.create({ productId });
     if (dto.callScript !== undefined)
       row.callScript = dto.callScript?.trim() || null;
+    if (dto.callScriptRu !== undefined)
+      row.callScriptRu = dto.callScriptRu?.trim() || null;
+    await this.assertScriptsForActive(productId, row);
     row.highlights = clean(dto.highlights);
     row.boxContents = clean(dto.boxContents);
     row.updatedBy = actorId;
     row.isDeleted = false;
     return this.contentDto(productId, await this.contents.save(row));
+  }
+
+  /** BE-90 (OPR-10): bayroq yoqilgan bo‘lsa. */
+  scriptsRequired(): boolean {
+    return offerScriptsRequired(this.config?.get(OFFER_SCRIPTS_REQUIRED_ENV));
+  }
+
+  /**
+   * BE-90 (OPR-10): bayroq yoqilganda faol (sotuvchilarga ochiq, katalog `cpaAvailable`) offerda skriptni bo‘shatib
+   * bo‘lmaydi — 400. Faol bo‘lmagan offerga skriptlar bosqichma-bosqich yoziladi; faollashtirishda katalog tekshiradi.
+   * Katalog javob bermasa — saqlanadi [taklif]: ru operator baribir o‘zbekchasini oladi, matn yo‘qolmasin.
+   */
+  private async assertScriptsForActive(
+    productId: string,
+    row: Pick<OfferContent, 'callScript' | 'callScriptRu'>,
+  ): Promise<void> {
+    if (!this.scriptsRequired()) return;
+    const missing = missingOfferScripts(row);
+    if (!missing.length) return;
+    let active: boolean;
+    try {
+      active = !!(await this.catalog.get(productId))?.cpaAvailable;
+    } catch (error) {
+      this.logger.warn(
+        `OPR-10: offer ${productId} holati olinmadi — skript tekshiruvisiz saqlandi: ${(error as Error)?.message}`,
+      );
+      return;
+    }
+    if (active)
+      throw new BadRequestException(offerScriptsMissingMessage(missing));
   }
 
   private async approveRates(
@@ -268,6 +315,8 @@ export class OfferService {
     return {
       productId,
       callScript: row?.callScript ?? null,
+      callScriptRu: row?.callScriptRu ?? null,
+      bothScriptsRequired: this.scriptsRequired(),
       highlights: row?.highlights ?? [],
       boxContents: row?.boxContents ?? [],
       updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,

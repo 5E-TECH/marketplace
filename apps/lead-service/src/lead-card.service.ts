@@ -13,6 +13,7 @@ import {
   CatalogOfferQuote,
   CatalogOfferSnapshot,
   CheckoutDeliveryDestination,
+  DEFAULT_USER_LANGUAGE,
   DeliveryDisplayMode,
   LEAD_CATALOG_RPC,
   LeadAddressDto,
@@ -27,6 +28,7 @@ import {
   OperatorLeadListItemDto,
   RmqClient,
   sendRpc,
+  UserNameRow,
 } from '@app/common';
 import { countRejections } from './blacklist';
 import { CatalogOfferClient } from './catalog-offer.client';
@@ -39,6 +41,7 @@ import {
 } from './entities';
 import { LEAD_RULES } from './lead-rules';
 import { reminderHorizon } from './lead-schedule';
+import { pickCallScript } from './offer-script';
 import {
   leadRuleTimeline,
   LeadRuleSettingsService,
@@ -69,7 +72,8 @@ export const maskPhone = (p: string) => `****${p.slice(-4)}`;
 /**
  * Lid kartasi (OPR-2, BE-13; mijoz tarixi BE-42): mahsulot, narx obyekti, suhbat skripti, manzil «formadan»,
  * urinishlar, tarix va shu raqamdagi oldingi lidlar. Variant chiqmaydi (LID-8).
- * Ismlar identity dan (BE-25); identity javob bermasa `#ID`.
+ * Ismlar identity dan (BE-25); identity javob bermasa `#ID`. BE-90 (OPR-10): skript lid operatorining profil tilida
+ * (identity o‘sha so‘rovda beradi; javob bermasa — o‘zbekcha), rus skripti bo‘sh bo‘lsa — o‘zbekcha.
  */
 @Injectable()
 export class LeadCardService {
@@ -210,13 +214,20 @@ export class LeadCardService {
         upsell: line.isUpsell, // BE-45
       };
     });
-    const nameOf = this.names
-      ? await this.names.resolve([
+    // BE-90 (OPR-10): lid operatorining profil tili shu so‘rovda (ismlar bilan) — skript shu tilda
+    const people = this.names
+      ? await this.names.lookup([
           ...attempts.map((a) => a.operatorId),
           ...history.map((h) => h.actorId),
+          lead.operatorId,
         ])
-      : (id: string) => `#${id}`;
+      : new Map<string, UserNameRow>();
+    const nameOf = (id: string) => people.get(String(id))?.name || `#${id}`;
     const actorName = (id: string | null) => (id ? nameOf(id) : 'Tizim');
+    const operatorLanguage =
+      (lead.operatorId && people.get(String(lead.operatorId))?.language) ||
+      DEFAULT_USER_LANGUAGE;
+    const script = pickCallScript(content, operatorLanguage);
     const callOf = await this.calls?.forAttempts(attempts.map((a) => a.callId));
     return {
       id: lead.id,
@@ -239,7 +250,9 @@ export class LeadCardService {
           ? await this.parcelPrice(items, lead.whereDeliver)
           : await this.price(lead, offer, lead.quantity, lead.whereDeliver),
       rejectReason: lead.rejectReason,
-      callScript: content?.callScript ?? null,
+      callScript: script.text,
+      callScriptLanguage: script.language,
+      operatorLanguage,
       stockShortage: !!lead.stockShortageAt,
       blacklistRejections:
         rejections >= LEAD_RULES.blacklistRejections ? rejections : null,
