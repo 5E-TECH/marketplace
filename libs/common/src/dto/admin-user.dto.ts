@@ -12,6 +12,7 @@ import {
 } from 'class-validator';
 import { Role } from '../enums';
 import { IsLeadBigintId } from './lead.dto';
+import { UserLanguage } from './user-names.dto';
 
 /** BE-05: SUPERADMIN foydalanuvchi rolini sakkiz roldan biriga almashtiradi (eski SELLER/BUYER — 400). */
 export class UpdateUserRoleDto {
@@ -24,6 +25,13 @@ export class UpdateUserRoleDto {
   @IsOptional()
   @IsLeadBigintId('teamId')
   teamId?: string | null;
+}
+
+/** BE-90 (OPR-10): admin foydalanuvchi (operator) profil tilini almashtiradi — `PATCH /admin/users/:id/language`. */
+export class UpdateUserLanguageDto {
+  @ApiProperty({ enum: UserLanguage, example: UserLanguage.RU })
+  @IsEnum(UserLanguage)
+  language: UserLanguage;
 }
 
 export class ImpersonatedUserDto {
