@@ -64,7 +64,7 @@ const DEFAULT_LIMIT = 20;
 
 type Target = FraudAction['targetType'];
 
-interface IncidentInput {
+export interface IncidentInput {
   rule: FraudRule;
   subjectKey: string;
   affiliateId?: string | null;
@@ -665,41 +665,7 @@ export class FraudService {
         }
         case FraudActionType.BLOCK_AFFILIATE: {
           const affiliateId = need(incident.affiliateId, 'sotuvchi');
-          const stopped = await m.query(
-            // fraud_stopped_at qo‘yilmaydi: blok olinsa (BE-27) sahifalar qayta ochiladi, alohida to‘xtatilgani — yo‘q
-            `UPDATE lead.stream SET status = $2, updated_at = now()
-              WHERE affiliate_id = $1 AND is_deleted = false RETURNING id::text`,
-            [affiliateId, AffiliateStreamStatus.STOPPED],
-          );
-          const held = await this.activeHolds(m, { affiliateId });
-          await this.record(m, {
-            ...base,
-            action: dto.action,
-            targetType: 'AFFILIATE',
-            targetId: affiliateId,
-            evidence: {
-              streamsStopped: rowsOf(stopped).length,
-              cancelledLeadIds: held,
-            },
-          });
-          if (held.length)
-            await this.outbox(m, LEAD_EVENTS.FRAUD_FEE_CANCEL, incidentId, {
-              eventId: randomUUID(),
-              incidentId,
-              affiliateId,
-              leadIds: held,
-              reason,
-              at: now.toISOString(),
-            } satisfies FraudFeeEvent);
-          await this.measure(
-            m,
-            incidentId,
-            affiliateId,
-            null,
-            dto.action,
-            reason,
-            now,
-          );
+          await this.blockAffiliate(m, { ...base, affiliateId }, now);
           break;
         }
         case FraudActionType.REVOKE_BONUS: {
@@ -757,6 +723,64 @@ export class FraudService {
   }
 
   // ------------------------------------------------------------ yordamchilar
+
+  /**
+   * Sotuvchini bloklash chorasi (TZ 7 jazo zinasining oxiri): hamma sahifasi to‘xtaydi, ushlangan haqi bekor qilinadi
+   * (`fraud.fee.cancel`), choralar tarixida BLOCK_AFFILIATE va sotuvchiga xabar (`fraud.measure.applied`). Akkauntni
+   * bloklash identity da — chaqiruvchi gateway (`identity.user.set-blocked`). Admin qarori (`decide`) va mijoz shikoyati
+   * (BE-67) bir yo‘ldan foydalanadi; tranzaksiyani chaqiruvchi ochadi.
+   */
+  async blockAffiliate(
+    m: EntityManager,
+    b: {
+      incidentId: string;
+      rule: FraudRule | null;
+      affiliateId: string;
+      actorId: string;
+      reason: string;
+    },
+    now = new Date(),
+  ): Promise<void> {
+    const stopped = await m.query(
+      // fraud_stopped_at qo‘yilmaydi: blok olinsa (BE-27) sahifalar qayta ochiladi, alohida to‘xtatilgani — yo‘q
+      `UPDATE lead.stream SET status = $2, updated_at = now()
+        WHERE affiliate_id = $1 AND is_deleted = false RETURNING id::text`,
+      [b.affiliateId, AffiliateStreamStatus.STOPPED],
+    );
+    const held = await this.activeHolds(m, { affiliateId: b.affiliateId });
+    await this.record(m, {
+      incidentId: b.incidentId,
+      rule: b.rule,
+      affiliateId: b.affiliateId,
+      actorId: b.actorId,
+      reason: b.reason,
+      action: FraudActionType.BLOCK_AFFILIATE,
+      targetType: 'AFFILIATE',
+      targetId: b.affiliateId,
+      evidence: {
+        streamsStopped: rowsOf(stopped).length,
+        cancelledLeadIds: held,
+      },
+    });
+    if (held.length)
+      await this.outbox(m, LEAD_EVENTS.FRAUD_FEE_CANCEL, b.incidentId, {
+        eventId: randomUUID(),
+        incidentId: b.incidentId,
+        affiliateId: b.affiliateId,
+        leadIds: held,
+        reason: b.reason,
+        at: now.toISOString(),
+      } satisfies FraudFeeEvent);
+    await this.measure(
+      m,
+      b.incidentId,
+      b.affiliateId,
+      null,
+      FraudActionType.BLOCK_AFFILIATE,
+      b.reason,
+      now,
+    );
+  }
 
   /** Ushlangan haq (oxirgi chorasi HOLD_FEE, keyin qo‘yib yuborilmagan va sotuvchi bloklanmagan) lidlari. */
   async activeHolds(
@@ -934,7 +958,8 @@ export class FraudService {
     );
   }
 
-  private async record(
+  /** Choralar tarixiga yozuv (faqat qo‘shiladi). BE-67: shikoyat choralari ham shu yerdan. */
+  async record(
     m: EntityManager,
     a: {
       incidentId: string | null;
@@ -964,8 +989,11 @@ export class FraudService {
     );
   }
 
-  /** Bir qoida + obyekt uchun bitta ochiq hodisa: bor bo‘lsa dalil yangilanadi (`update = false` — tegilmaydi). */
-  private async upsertOpen(
+  /**
+   * Bir qoida + obyekt uchun bitta ochiq hodisa: bor bo‘lsa dalil yangilanadi (`update = false` — tegilmaydi).
+   * BE-67: mijoz shikoyatlari ham shu yo‘l bilan firibgarlik markaziga tushadi.
+   */
+  async upsertOpen(
     m: EntityManager,
     i: IncidentInput,
     update = true,

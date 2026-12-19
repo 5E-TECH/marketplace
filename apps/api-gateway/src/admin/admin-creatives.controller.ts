@@ -44,6 +44,7 @@ import {
   DeleteCreativeDto,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
+import { deleteCreative, removeCreativeFile } from './creative-delete';
 
 /**
  * Kreativlar kutubxonasi (BE-08; SOT-9, FE-12): admin mahsulotga video va rasm yuklaydi — moderatsiya yo‘q (sotuvchi
@@ -182,12 +183,12 @@ export class AdminCreativesController {
     @CurrentUser() admin: JwtUser,
     @Ip() ip: string,
   ): Promise<{ id: string }> {
-    const deleted = await sendRpc<{
-      id: string;
-      objectKey: string;
-      type?: string;
-    }>(this.catalog, { cmd: CREATIVE_RPC.DELETE }, { productId, creativeId });
-    await this.removeFile(deleted.objectKey);
+    const deleted = await deleteCreative(
+      this.catalog,
+      this.files,
+      { productId, creativeId },
+      this.logger,
+    );
     // BE-25 (FE-12): sabab bilan; mahsulot auditida ko‘rinadi
     this.audit(admin.sub, 'creative.delete', productId, ip, {
       creativeId: deleted.id,
@@ -197,17 +198,8 @@ export class AdminCreativesController {
     return { id: deleted.id };
   }
 
-  private async removeFile(objectKey: string): Promise<void> {
-    await sendRpc(
-      this.files,
-      { cmd: CREATIVE_RPC.REMOVE },
-      { objectKey },
-    ).catch((error) =>
-      // kreativ yozuvida kalit qoladi — qo‘lda tozalash uchun logda
-      this.logger.warn(
-        `Kreativ fayli o‘chirilmadi (${objectKey}): ${(error as Error)?.message}`,
-      ),
-    );
+  private removeFile(objectKey: string): Promise<void> {
+    return removeCreativeFile(this.files, objectKey, this.logger);
   }
 
   /**

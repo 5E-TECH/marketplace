@@ -200,6 +200,8 @@ export enum FraudActionType {
   DISMISS = 'DISMISS',
   /** Admin to‘xtatilgan sahifani sabab bilan qayta ochdi (BE-55; qaror emas — FRAUD_DECISIONS da yo‘q). */
   RESUME_STREAM = 'RESUME_STREAM',
+  /** Mijoz shikoyati bo‘yicha kreativ o‘chirildi — offerdan chiqdi (BE-67; shikoyatni yopishda, FRAUD_DECISIONS da yo‘q). */
+  REMOVE_CREATIVE = 'REMOVE_CREATIVE',
 }
 
 /** Admin qarori bilan qo‘llanadigan choralar. */
@@ -371,7 +373,8 @@ export class FraudActionDto {
   @ApiProperty({ enum: FraudRule, nullable: true }) rule: FraudRule | null;
   @ApiProperty({
     example: 'STREAM',
-    description: 'AFFILIATE, STREAM, LEAD, OPERATOR yoki PHONE',
+    description:
+      'AFFILIATE, STREAM, LEAD, OPERATOR, PHONE, IP yoki CREATIVE (BE-67)',
   })
   targetType: string;
 

@@ -106,6 +106,8 @@ import { AffiliateAdRulesController } from './affiliate-account/affiliate-ad-rul
 import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari
 import { AdminLeadSettingsController } from './admin/admin-lead-settings.controller';
+// BE-67: mijoz shikoyatlari
+import { AdminComplaintsController } from './leads/admin-complaints.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
@@ -293,6 +295,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminBlacklistController,
     // BE-48
     AdminLeadSettingsController,
+    // BE-67
+    AdminComplaintsController,
   ],
   providers: [
     AppService,

@@ -68,6 +68,8 @@ import { LeadSupervisorController } from './lead-supervisor.controller';
 import { LeadSupervisorService } from './lead-supervisor.service';
 import { LeadRuleSettingsController } from './lead-rule-settings.controller';
 import { LeadRuleSettingsService } from './lead-rule-settings.service';
+import { ComplaintController } from './complaint.controller';
+import { ComplaintService } from './complaint.service';
 
 /** Lid xizmati (BE-10). Manzil — BE-38; offer va sahifalar — BE-11; lid qabul qilish — BE-12; operator navbati — BE-13; admin lidlari — BE-42; statistika — BE-28; nazoratchi va firibgarlik — BE-35. */
 @Module({
@@ -163,6 +165,7 @@ import { LeadRuleSettingsService } from './lead-rule-settings.service';
     CallController,
     BlacklistController, // BE-64
     LeadRuleSettingsController, // BE-48
+    ComplaintController, // BE-67
   ],
   providers: [
     TelephonyProvider,
@@ -211,6 +214,7 @@ import { LeadRuleSettingsService } from './lead-rule-settings.service';
     LeadSupervisorService,
     BlacklistService, // BE-64
     LeadRuleSettingsService, // BE-48
+    ComplaintService, // BE-67
   ],
 })
 export class LeadModule {}

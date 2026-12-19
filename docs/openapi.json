@@ -23991,6 +23991,287 @@
           "admin-settings"
         ]
       }
+    },
+    "/api/v1/admin/complaints": {
+      "post": {
+        "description": "Lid (`leadId`) yoki liddan yaratilgan buyurtma (`orderId`) — bittasi. Sotuvchi, sahifa va mahsulot liddan olinadi (sotuvchisiz lid — 409 COMPLAINT_NO_AFFILIATE). Kreativ ixtiyoriy — lid mahsulotiniki bo‘lsin (aks holda 400). Manba rolga qarab: operator — OPERATOR_CALL, nazoratchi — SUPERVISOR, admin — `source` (sukut SUPERVISOR; sayt aloqa formasidan kelganini SITE_FORM bilan kiritadi). Sotuvchi bo‘yicha 30 kunda 3 ta shikoyat — firibgarlik markazida MISLEADING_AD hodisasi (signal) [taklif].",
+        "operationId": "AdminComplaintsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComplaintDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplaintDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Matn yo‘q, leadId/orderId ikkalasi yoki hech biri, kreativ boshqa mahsulotniki"
+          },
+          "403": {
+            "description": "Sotuvchi, ombor, moliya va boshqalar"
+          },
+          "404": {
+            "description": "Lid yoki buyurtma topilmadi"
+          },
+          "409": {
+            "description": "COMPLAINT_NO_AFFILIATE"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Shikoyat yozish (operator lid kartasidan, nazoratchi, admin)",
+        "tags": [
+          "admin-complaints"
+        ]
+      },
+      "get": {
+        "description": "Yangi birinchi. Har qatorda sotuvchi, sahifa (oqim), kreativ va choralar; mijoz raqami niqoblangan (****4567).",
+        "operationId": "AdminComplaintsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "NEW",
+                "IN_REVIEW",
+                "CLOSED"
+              ]
+            }
+          },
+          {
+            "name": "affiliateId",
+            "required": false,
+            "in": "query",
+            "description": "Sotuvchi",
+            "schema": {
+              "example": "42",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Yozilgan kun (Toshkent), shu kundan",
+            "schema": {
+              "example": "2027-01-08",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Yozilgan kun (Toshkent), shu kungacha (kiradi)",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplaintPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Shikoyatlar ro‘yxati: holat, sotuvchi va sana bo‘yicha",
+        "tags": [
+          "admin-complaints"
+        ]
+      }
+    },
+    "/api/v1/admin/complaints/{id}": {
+      "get": {
+        "operationId": "AdminComplaintsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplaintDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Shikoyat topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Shikoyat (mijoz raqami niqoblangan)",
+        "tags": [
+          "admin-complaints"
+        ]
+      }
+    },
+    "/api/v1/admin/complaints/{id}/review": {
+      "post": {
+        "operationId": "AdminComplaintsController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplaintDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Shikoyat topilmadi"
+          },
+          "409": {
+            "description": "COMPLAINT_STATUS_CONFLICT — allaqachon ko‘rilmoqda yoki yopilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "«Ko‘rilmoqda»: yangi shikoyatni ko‘rib chiqishga olish",
+        "tags": [
+          "admin-complaints"
+        ]
+      }
+    },
+    "/api/v1/admin/complaints/{id}/close": {
+      "post": {
+        "description": "Izoh majburiy (izohsiz — 400, hech narsa o‘zgarmaydi). Choralar (bir nechtasi birga, bo‘sh — chorasiz): REMOVE_CREATIVE — kreativ o‘chiriladi va offerdan chiqadi (avval katalogda; o‘chmasa shikoyat yopilmaydi); MISLEADING_AD — firibgarlik markazida hodisa ochiq qoladi (keyingi jazo o‘sha yerda); BLOCK_AFFILIATE — sahifalar to‘xtaydi, ushlangan haq bekor qilinadi, keyin akkaunt bloklanadi (identity; xato bo‘lsa 502). Har chora sotuvchining firibgarlik tarixida (`GET /admin/fraud/actions?affiliateId=`), yopish va choralar auditda.",
+        "operationId": "AdminComplaintsController_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseComplaintDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplaintDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Izoh yo‘q; COMPLAINT_MEASURE_NOT_APPLICABLE — kreativsiz shikoyatda «Kreativni o‘chirish»"
+          },
+          "404": {
+            "description": "Shikoyat topilmadi"
+          },
+          "409": {
+            "description": "COMPLAINT_STATUS_CONFLICT — allaqachon yopilgan"
+          },
+          "502": {
+            "description": "Kreativ o‘chirilmadi (shikoyat ochiq qoladi) yoki shikoyat yopildi, lekin akkaunt bloklanmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Izoh bilan yopish va chora",
+        "tags": [
+          "admin-complaints"
+        ]
+      }
     }
   },
   "info": {
@@ -26787,7 +27068,8 @@
               "REVIEW_SPAM",
               "BLACKLIST",
               "DISMISS",
-              "RESUME_STREAM"
+              "RESUME_STREAM",
+              "REMOVE_CREATIVE"
             ]
           },
           "rule": {
@@ -26807,7 +27089,7 @@
           "targetType": {
             "type": "string",
             "example": "STREAM",
-            "description": "AFFILIATE, STREAM, LEAD, OPERATOR yoki PHONE"
+            "description": "AFFILIATE, STREAM, LEAD, OPERATOR, PHONE, IP yoki CREATIVE (BE-67)"
           },
           "target": {
             "type": "string",
@@ -46945,7 +47227,8 @@
               "REVIEW_SPAM",
               "BLACKLIST",
               "DISMISS",
-              "RESUME_STREAM"
+              "RESUME_STREAM",
+              "REMOVE_CREATIVE"
             ],
             "nullable": true,
             "description": "Qoidaning keyingi chorasi (tizim taklifi)"
@@ -47104,7 +47387,8 @@
               "REVIEW_SPAM",
               "BLACKLIST",
               "DISMISS",
-              "RESUME_STREAM"
+              "RESUME_STREAM",
+              "REMOVE_CREATIVE"
             ],
             "nullable": true,
             "description": "Qoidaning keyingi chorasi (tizim taklifi)"
@@ -48007,6 +48291,295 @@
           "createdAt",
           "key",
           "restoredValue"
+        ]
+      },
+      "CreateComplaintDto": {
+        "type": "object",
+        "properties": {
+          "leadId": {
+            "type": "string",
+            "example": "1242",
+            "description": "Lid (lid kartasidan). `leadId` yoki `orderId` — bittasi"
+          },
+          "orderId": {
+            "type": "string",
+            "example": "8801",
+            "description": "Liddan yaratilgan buyurtma (mijoz yetkazilgandan keyin qo‘ng‘iroq qilsa)"
+          },
+          "creativeId": {
+            "type": "string",
+            "example": "31",
+            "description": "Shikoyat qilingan kreativ (ixtiyoriy) — lid mahsulotining kreativi bo‘lishi kerak"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "OPERATOR_CALL",
+              "SUPERVISOR",
+              "SITE_FORM"
+            ],
+            "description": "Faqat ADMIN/SUPERADMIN uchun (sukut SUPERVISOR). Operator — doim OPERATOR_CALL, nazoratchi — doim SUPERVISOR"
+          },
+          "text": {
+            "type": "string",
+            "example": "Reklamada «3 ta oling — 1 tasi bepul» deyilgan, sahifada bunday taklif yo‘q ekan",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "ComplaintStreamRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "9"
+          },
+          "code": {
+            "type": "string",
+            "example": "k7Qm2x",
+            "description": "Sotuvchi sahifasi kodi"
+          }
+        },
+        "required": [
+          "id",
+          "code"
+        ]
+      },
+      "ComplaintDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "15"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NEW",
+              "IN_REVIEW",
+              "CLOSED"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "OPERATOR_CALL",
+              "SUPERVISOR",
+              "SITE_FORM"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "example": "Reklamada «3 ta oling — 1 tasi bepul» deyilgan, sahifada yo‘q"
+          },
+          "leadId": {
+            "type": "string",
+            "example": "1242"
+          },
+          "orderId": {
+            "type": "string",
+            "example": "8801",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "example": "Aziza"
+          },
+          "customerPhone": {
+            "type": "string",
+            "example": "****4567",
+            "description": "Mijoz raqami — niqoblangan (oxirgi 4 raqam)"
+          },
+          "productId": {
+            "type": "string",
+            "example": "501"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Simsiz quloqchinlar",
+            "nullable": true
+          },
+          "affiliateId": {
+            "type": "string",
+            "example": "42",
+            "description": "Sotuvchi — har shikoyatda bor"
+          },
+          "affiliateName": {
+            "type": "string",
+            "example": "Jasur Tursunov",
+            "nullable": true
+          },
+          "stream": {
+            "nullable": true,
+            "description": "Sotuvchi sahifasi (oqim); API orqali kelgan lidda bo‘sh",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ComplaintStreamRefDto"
+              }
+            ]
+          },
+          "creativeId": {
+            "type": "string",
+            "example": "31",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "41",
+            "description": "Kim yozdi"
+          },
+          "createdByName": {
+            "type": "string",
+            "example": "Dilnoza",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-14T09:20:00.000Z"
+          },
+          "reviewedBy": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "reviewedAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "closedBy": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "closedByName": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "closedAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "closeComment": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Yopish izohi (majburiy)"
+          },
+          "measures": {
+            "type": "array",
+            "example": [],
+            "items": {
+              "type": "string",
+              "enum": [
+                "REMOVE_CREATIVE",
+                "MISLEADING_AD",
+                "BLOCK_AFFILIATE"
+              ]
+            }
+          },
+          "fraudIncidentId": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Firibgarlik markazidagi MISLEADING_AD hodisasi (chora bilan yopilganda)"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "source",
+          "text",
+          "leadId",
+          "orderId",
+          "customerName",
+          "customerPhone",
+          "productId",
+          "productName",
+          "affiliateId",
+          "affiliateName",
+          "stream",
+          "creativeId",
+          "createdBy",
+          "createdByName",
+          "createdAt",
+          "reviewedBy",
+          "reviewedAt",
+          "closedBy",
+          "closedByName",
+          "closedAt",
+          "closeComment",
+          "measures",
+          "fraudIncidentId"
+        ]
+      },
+      "ComplaintPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComplaintDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 8
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "CloseComplaintDto": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "example": "Yozuv tinglandi: reklamadagi aksiya sahifada yo‘q. Kreativ olib tashlandi, sotuvchi ogohlantiriladi",
+            "maxLength": 1000
+          },
+          "measures": {
+            "type": "array",
+            "example": [
+              "REMOVE_CREATIVE"
+            ],
+            "description": "Choralar; bo‘sh yoki berilmasa — chorasiz yopiladi (asossiz yoki tushuntirildi). Har chora firibgarlik tarixida",
+            "items": {
+              "type": "string",
+              "enum": [
+                "REMOVE_CREATIVE",
+                "MISLEADING_AD",
+                "BLOCK_AFFILIATE"
+              ]
+            }
+          }
+        },
+        "required": [
+          "comment"
         ]
       }
     }
