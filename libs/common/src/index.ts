@@ -195,3 +195,5 @@ export * from './dto/lead-blacklist.dto';
 export * from './dto/lead-rule-settings.dto';
 // BE-67: mijoz shikoyatlari (lead)
 export * from './dto/complaint.dto';
+// BE-96: muammoli buyurtmalar — nazoratchiga kunlik ro‘yxat (checkout)
+export * from './dto/problem-orders.dto';
