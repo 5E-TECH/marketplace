@@ -4,7 +4,8 @@ BE-25, TC4. Lid-sotuv modelidagi RabbitMQ hodisalari: nomi, qachon yuboriladi, m
 qiladi. Hamma ma’lumot `dev` dagi koddan olingan (2026-11-23, `211f6c4`; PR 127–149 `dev` da). BE-32 hodisalari —
 `dev` `4a7b767` (PR 165) dan, 2026-11-27. BE-68 (2026-12-19): notification-service ga ketadigan hodisalar outbox orqali
 va har birida `eventId` — «Outbox» bo‘limi va «Istisnolar». BE-58 (2026-12-19): partiya muddati — optovik kabinetiga
-(`inventory.lot.blocked` ning ikkinchi qabul qiluvchisi, yangi `inventory.lot.expiry-warning`). Yo‘llar repo ildizidan.
+(`inventory.lot.blocked` ning ikkinchi qabul qiluvchisi, yangi `inventory.lot.expiry-warning`). BE-100 (2026-12-19):
+bazaviy narx so‘rovi qarori — `catalog.base-price.reviewed` (outbox). Yo‘llar repo ildizidan.
 
 Bu yerda faqat **hodisalar** bor: yuboruvchi `emit` qiladi, qabul qiluvchida `@EventPattern` turadi, javob kutilmaydi.
 So‘rov-javob chaqiriqlari (`send` → `@MessagePattern`, masalan `catalog.pricing.*`, `checkout.warehouse.*`) hodisa
@@ -46,6 +47,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `inventory.inbound.dispute-answered` | `INBOUND_DISPUTE_ANSWERED_EVENT` | inventory-service (outbox, BE-25 13-tur) | notification-service |
 | `catalog.wholesaler.change-requested` | `WHOLESALER_CHANGE_REQUESTED_EVENT` | catalog-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
 | `catalog.wholesaler.change-reviewed` | `WHOLESALER_CHANGE_REVIEWED_EVENT` | catalog-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
+| `catalog.base-price.reviewed` | `BASE_PRICE_REVIEWED_EVENT` | catalog-service (outbox, BE-100) | notification-service (optovik kabineti; narx o‘zgarsa — offer sotuvchilari) |
 | `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
 | `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | finance-service (outbox, BE-68: qo‘lda «To‘landi» va kartaga avtomatik — ikkalasi ham `WithdrawalService.writePaid`) | notification-service |
 | `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (outbox, BE-32 → BE-68) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
@@ -61,6 +63,7 @@ Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER
 `libs/common/src/dto/order-events.dto.ts`, `LOT_BLOCKED_EVENT` va `LOT_EXPIRY_WARNING_EVENT` —
 `libs/common/src/dto/warehouse-inbound.dto.ts`,
 `WHOLESALER_CHANGE_*_EVENT` va `ACCOUNT_PHONE_CHANGED_EVENT` — `libs/common/src/dto/wholesaler-change-request.dto.ts`,
+`BASE_PRICE_REVIEWED_EVENT` — `libs/common/src/dto/base-price-change.dto.ts`,
 `PRICE_ORANGE_EVENT` — `apps/catalog-service/src/pricing.service.ts`, `VERIFICATION_CODE_EVENT` —
 `apps/identity-service/src/verification-code-outbox.ts`, `WITHDRAWAL_*_EVENT` — `libs/common/src/dto/payout-card.dto.ts`.
 
@@ -97,7 +100,7 @@ marta: hodisa takror kelishi mumkin.
 | lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed` → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `lead.site.confirm-sms` → notification; `fraud.fee.*` → finance |
 | inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58) → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
-| catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed` → notification; boshqa nom — `FAILED` |
+| catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
 | identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed` → notification; boshqa nom — `FAILED` |
 | finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch` → notification; boshqa nom — `FAILED` |
 
@@ -543,7 +546,8 @@ method: 'POST', path: '/wholesaler/stock/lots/<lotId>/return-request'}` — BE-2
 
 **Qachon:** admin «to‘q sariq» narxni tasdiqladi (platforma yoki sotuvchi zarar ko‘radi, sabab majburiy).
 
-**Yuboruvchi:** catalog-service, `PricingService.decide` (`apps/catalog-service/src/pricing.service.ts`). **Outbox**
+**Yuboruvchi:** catalog-service, `PricingService.recordDecision` (`apps/catalog-service/src/pricing.service.ts`) — narx
+qarori (`decide`) va BE-100 bazaviy narx so‘rovi tasdig‘i (`BasePriceRequestService.approve`). **Outbox**
 (BE-68): qaror bilan bitta tranzaksiyada `catalog.outbox_event` ga, agregat `product`; `CatalogOutboxRelayService`
 `notification_queue_v2` ga yuboradi. RabbitMQ yoki notification-service ishlamasa hodisa `PENDING` da kutadi.
 
@@ -734,6 +738,32 @@ decision}`. SMS faqat bank hisobi tasdiqlanganda [taklif] — xavfsizlik xabari 
 almashtirildi. Siz so‘ramagan bo‘lsangiz, qo‘llab-quvvatlashga yozing.» kabinet egasining KIRISH raqamiga
 (`identity.user.admin-get`), optovik yozuvidagi aloqa raqamiga emas (u eski yoki boshqa odamniki bo‘lishi mumkin).
 Foydalanuvchi topilmasa (4xx) — faqat kabinet xabari; identity ishlamasa — xato (hodisa DLQ ga, `ops:rmq-dlq-replay`).
+
+### `catalog.base-price.reviewed`
+
+**Qachon:** admin (ADMIN, SUPERADMIN) optovikning bazaviy narx so‘rovini tasdiqladi yoki rad etdi
+(`POST /admin/moderation/base-prices/{requestId}/approve|reject`, BE-100). Tasdiqda yangi bazaviy narx, yangi narx
+qarori va mahsulot narxi shu hodisa bilan bitta tranzaksiyada yozilgan.
+
+**Yuboruvchi:** catalog-service, `BasePriceRequestService` (`apps/catalog-service/src/base-price-request.service.ts`) —
+**outbox** (BE-68), agregat `base_price_request`; `CatalogOutboxRelayService` `notification_queue_v2` ga yuboradi.
+To‘q sariq tasdiqda shu tranzaksiyada `price.decision.orange` ham yoziladi (mavjud mexanizm).
+
+**Maydonlar** — `BasePriceReviewedEvent`: `eventId` (`base-price-request:<requestId>`; so‘rov bir marta yopiladi),
+`requestId`, `productId`, `productName`, `wholesalerId`, `ownerUserId` (kabinet egasi, yo‘q — null), `decision`
+(`APPROVED` | `REJECTED`), `currentBasePrice`, `newBasePrice`, `note` (rad sababi yoki tasdiq izohi, null bo‘lishi
+mumkin), `previousApprovedPrice` va `approvedPrice` (mijoz narxi qarordan oldin va keyin; radda bir xil), `at` (ISO 8601).
+Qaror qilgan xodim yo‘q.
+
+**Qabul qiluvchi:** notification-service, `BasePriceMessagesController.onReviewed`
+(`apps/notification-service/src/base-price-messages.controller.ts`) — faqat kabinet xabari (SMS yo‘q) [taklif]:
+- optovikka (`ownerUserId`; yo‘q — log): `base_price_approved` («Bazaviy narx o‘zgardi … yangi buyurtmalarga») yoki
+  `base_price_rejected` (sabab bilan); consumer `notification.base-price-reviewed.wholesaler`, `dedupeKey`
+  `base-price-request:<requestId>:user:<userId>`;
+- tasdiqda mijoz narxi o‘zgargan bo‘lsa (ikkalasi ham bor va farq qiladi) — shu mahsulotda sahifasi bor sotuvchilarga
+  (`lead.offer.affiliates`, BE-47) `offer_price_changed`; consumer `notification.base-price-reviewed.sellers`,
+  `dedupeKey` `base-price-request:<requestId>:seller:<userId>`. lead-service javob bermasa — xato (hodisa qayta
+  uriniladi, keyin DLQ); optovik xabari qayta yozilmaydi (o‘z consumer belgisi).
 
 ### `identity.phone.changed`
 
