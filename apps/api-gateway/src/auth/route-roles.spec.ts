@@ -311,6 +311,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/finance/elchi-account',
     'GET /admin/finance/elchi-account/parcels',
     'GET /admin/finance/elchi-account/tariff-gaps',
+    // BE-51: oylik operator bonuslari hisoboti (ish haqi uchun) — faqat FINANCE va SUPERADMIN (TC6: operator — 403)
+    'GET /admin/finance/operator-bonuses',
+    'GET /admin/finance/operator-bonuses/csv',
   ],
 };
 

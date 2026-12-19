@@ -125,6 +125,8 @@ import { AdminOfferContentController } from './leads/admin-offer-content.control
 // BE-65: firibgarlik qoidalari sozlamasi va sotuvchi sifati
 import { AdminFraudSettingsController } from './admin/admin-fraud-settings.controller';
 import { AffiliateQualityController } from './leads/affiliate-quality.controller';
+// BE-51: oylik operator bonuslari hisoboti (moliya)
+import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -325,6 +327,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // BE-65
     AdminFraudSettingsController,
     AffiliateQualityController,
+    // BE-51
+    AdminOperatorBonusReportController,
   ],
   providers: [
     AppService,
