@@ -26,6 +26,8 @@ import { CodReconciliation } from './entities/cod-reconciliation.entity';
 import { PayoutSchedule } from './entities/payout-schedule.entity';
 import { OutboxEvent } from '@app/common';
 import { FinanceOutbox1800000006800 } from './migrations/1800000006800-finance-outbox';
+// BE-25 / FE-07: balans harakatlari indekslari
+import { BalanceMovements1800000010407 } from './migrations/1800000010407-balance-movements';
 
 /**
  * finance-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`finance.module.ts`) va migratsiya CLI
@@ -64,5 +66,7 @@ export const FINANCE_DB: DatabaseDefinition = {
     AddElchiCheckProductName1799366400000,
     AddDeliveryRoundingLineKind1799452800000,
     FinanceOutbox1800000006800,
+    // BE-25 / FE-07
+    BalanceMovements1800000010407,
   ],
 };

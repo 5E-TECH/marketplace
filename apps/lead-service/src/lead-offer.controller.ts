@@ -8,6 +8,7 @@ import {
   UpdateAffiliateStreamDto,
   UpdateOfferContentDto,
   LEAD_OFFER_AFFILIATES_RPC,
+  LEAD_STREAM_ID_BY_CODE_RPC,
 } from '@app/common';
 import { LandingService } from './landing.service';
 import { OfferService } from './offer.service';
@@ -49,6 +50,12 @@ export class LeadOfferController {
     @Payload() input: { affiliateId: string; page?: number; limit?: number },
   ) {
     return this.streams.list(input.affiliateId, input.page, input.limit);
+  }
+
+  /** BE-25 / FE-07: gateway — «Balans harakatlari» sahifa filtri (o‘z sahifasi kodi → ID). */
+  @MessagePattern({ cmd: LEAD_STREAM_ID_BY_CODE_RPC })
+  streamIdByCode(@Payload() input: { affiliateId: string; code: string }) {
+    return this.streams.idByCode(input?.affiliateId, input?.code);
   }
 
   @MessagePattern({ cmd: 'lead.stream.update' })

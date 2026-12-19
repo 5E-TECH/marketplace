@@ -79,6 +79,8 @@ export * from './dto/lead-telephony.dto';
 export * from './dto/affiliate-income.dto';
 export * from './dto/withdrawal.dto';
 export * from './dto/payout-card.dto';
+// BE-25 / FE-07: sotuvchi balans harakatlari va kvitansiya (finance)
+export * from './dto/balance-movement.dto';
 export * from './dto/self-employed.dto';
 export * from './dto/finance-settings.dto';
 export * from './dto/ops.dto';

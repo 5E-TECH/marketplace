@@ -46,6 +46,22 @@ export enum WithdrawalBlockReason {
   BELOW_MIN = 'BELOW_MIN',
 }
 
+/**
+ * BE-25 / FE-07 §3: `POST /affiliate/withdrawals` qoida xatolari — 400, har biri o‘z `errorCode` i bilan (ilgari hammasi
+ * `BUSINESS_RULE_VIOLATION`). Matnlar o‘zgarmagan: matn bo‘yicha ajratadigan eski frontend ham ishlaydi. Tekshiruv
+ * tartibi: eng kam summa → maqom → kunlik → yechish mumkin bo‘lgan summa. Moliya yo‘llarida (`To‘landi`) eski kod.
+ */
+export enum WithdrawalRuleCode {
+  /** «Eng kam so‘rov — 50000 so‘m (so‘ralgani 40000)» */
+  BELOW_MIN = 'WITHDRAWAL_BELOW_MIN',
+  /** «O‘zini o‘zi band qilganlik maqomi tasdiqlanmagan — to‘lov qilinmaydi (T01:471)» */
+  NOT_SELF_EMPLOYED = 'WITHDRAWAL_NOT_SELF_EMPLOYED',
+  /** «Bugun so‘rov yuborilgan: kuniga bitta so‘rov» */
+  DAILY_LIMIT = 'WITHDRAWAL_DAILY_LIMIT',
+  /** «Yechish mumkin bo‘lgan summa 692500 so‘m — so‘ralgani 700000» */
+  OVER_AVAILABLE = 'WITHDRAWAL_OVER_AVAILABLE',
+}
+
 export const FINANCE_WITHDRAWAL_RPC = {
   BALANCE: 'finance.withdrawal.balance',
   CREATE: 'finance.withdrawal.create',
@@ -104,6 +120,26 @@ export class AffiliateBalanceDto {
     description: 'Bo‘sh — so‘rov yuborish mumkin',
   })
   blockReason: WithdrawalBlockReason | null;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'BE-25 / FE-07 §7 [taklif]: firibgarlik tekshiruvidagi haq (BE-35), so‘m — «Ushlab turilgan» ning ichida',
+  })
+  review: number;
+
+  @ApiProperty({
+    example: 0,
+    description: 'BE-25 / FE-07 §7 [taklif]: tekshiruvdagi haqli lidlar soni',
+  })
+  reviewLeads: number;
+
+  @ApiProperty({
+    example: 1,
+    description:
+      'BE-25 / FE-07 §7 [taklif]: haqi teskari yozilgan (qaytarilgan) buyurtmalar soni, hamma vaqt',
+  })
+  returnedOrders: number;
 }
 
 export class CreateWithdrawalDto {
@@ -147,6 +183,23 @@ export class WithdrawalDto {
 
   @ApiProperty({ example: null, nullable: true, type: String })
   rejectReason: string | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: Date,
+    description: 'BE-25 / FE-07 §4: rad etilgan vaqt (`REJECTED` da)',
+  })
+  rejectedAt: Date | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'BE-25 / FE-07 §4: rad etgan moliya xodimi ID si (`paidBy` kabi)',
+  })
+  rejectedBy: string | null;
 
   @ApiProperty({ example: '2026-12-21T08:00:00.000Z' }) createdAt: Date;
 

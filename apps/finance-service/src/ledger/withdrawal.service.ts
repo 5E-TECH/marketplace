@@ -22,6 +22,7 @@ import {
   WithdrawalPaidEvent,
   WithdrawalPayoutMode,
   WithdrawalQueryDto,
+  WithdrawalRuleCode,
   WithdrawalStatus,
 } from '@app/common';
 import { Line, LedgerService } from './ledger.service';
@@ -58,11 +59,12 @@ export function withdrawalTax(amount: number): number {
   return Math.ceil((amount * WITHDRAWAL_TAX_PERCENT) / 100);
 }
 
-const rule = (message: string) =>
-  new BadRequestException({
-    message,
-    errorCode: ErrorCode.BUSINESS_RULE_VIOLATION,
-  });
+const rule = (
+  message: string,
+  errorCode: string = ErrorCode.BUSINESS_RULE_VIOLATION,
+) => new BadRequestException({ message, errorCode });
+/** BE-25 / FE-07 §3: sotuvchi so‘rovidagi qoida xatosi — o‘z kodi bilan, matn o‘zgarmagan. */
+const DAILY_LIMIT_MESSAGE = 'Bugun so‘rov yuborilgan: kuniga bitta so‘rov';
 const state = (message: string) =>
   new ConflictException({ message, errorCode: ErrorCode.INVALID_STATE });
 
@@ -75,6 +77,8 @@ export interface RequestRow {
   status: WithdrawalStatus;
   requiredApprovals: number;
   rejectReason: string | null;
+  rejectedAt: Date | null;
+  rejectedBy: string | null;
   createdAt: Date;
   paidAt: Date | null;
   paidBy: string | null;
@@ -88,7 +92,8 @@ export interface RequestRow {
 
 const SELECT = `SELECT r.id::text, r.affiliate_id AS "affiliateId", r.amount::text, r.tax_amount::text AS "taxAmount",
        r.net_amount::text AS "netAmount", r.status, r.required_approvals AS "requiredApprovals",
-       r.reject_reason AS "rejectReason", r.created_at AS "createdAt", r.paid_at AS "paidAt", r.paid_by AS "paidBy",
+       r.reject_reason AS "rejectReason", r.rejected_at AS "rejectedAt", r.rejected_by AS "rejectedBy",
+       r.created_at AS "createdAt", r.paid_at AS "paidAt", r.paid_by AS "paidBy",
        r.payout_mode AS "payoutMode", r.card_mask AS "cardMask", r.payout_sent_at AS "payoutSentAt",
        r.fail_reason AS "failReason", r.failed_at AS "failedAt", r.payout_conflict AS "payoutConflict"
   FROM finance.withdrawal_request r`;
@@ -192,8 +197,11 @@ export class WithdrawalService {
   async balance(input: { affiliateId: string }): Promise<AffiliateBalanceDto> {
     const affiliateId = validId(input?.affiliateId, 'affiliateId');
     const m = this.db.manager;
-    const s = await this.snapshot(m, affiliateId);
-    const minAmount = await this.minAmount(m);
+    const [s, minAmount, extra] = await Promise.all([
+      this.snapshot(m, affiliateId),
+      this.minAmount(m),
+      this.reviewAndReturns(m, affiliateId),
+    ]);
     return {
       hold: s.hold,
       available: s.available,
@@ -210,6 +218,44 @@ export class WithdrawalService {
           : s.withdrawable < minAmount
             ? WithdrawalBlockReason.BELOW_MIN
             : null,
+      ...extra,
+    };
+  }
+
+  /**
+   * BE-25 / FE-07 §7 [taklif]: tekshiruvdagi haq — firibgarlik tekshiruvida (BE-35 `fee_hold` HELD) ushlangan sotuvchi
+   * yozuvlari (HOLD; «Ushlab turilgan» ichida) va shunday lidlar soni; qaytarilgan buyurtmalar — haqi teskari yozilgan
+   * jurnallar soni (hamma vaqt). Ikkalasi indeksli: `fee_hold(affiliate_id, status)` va teskari yozuvlar indeksi.
+   */
+  private async reviewAndReturns(
+    m: EntityManager,
+    affiliateId: string,
+  ): Promise<{ review: number; reviewLeads: number; returnedOrders: number }> {
+    const [row] = (await m.query(
+      `WITH acc AS (SELECT id FROM finance.account WHERE type = 'AFFILIATE' AND owner_id = $1)
+       SELECT (SELECT COALESCE(SUM(e.amount), 0) FROM finance.fee_hold fh
+                 JOIN finance.journal j ON j.lead_id = fh.lead_id AND j.kind = 'ORDER_DELIVERED'
+                 JOIN finance.ledger_entry e ON e.journal_id = j.id AND e.state = 'HOLD'
+                  AND e.account_id = (SELECT id FROM acc)
+                WHERE fh.affiliate_id = $1 AND fh.status = 'HELD')::text AS review,
+              (SELECT count(DISTINCT fh.lead_id) FROM finance.fee_hold fh
+                 JOIN finance.journal j ON j.lead_id = fh.lead_id AND j.kind = 'ORDER_DELIVERED'
+                 JOIN finance.ledger_entry e ON e.journal_id = j.id AND e.state = 'HOLD'
+                  AND e.account_id = (SELECT id FROM acc)
+                WHERE fh.affiliate_id = $1 AND fh.status = 'HELD')::int AS "reviewLeads",
+              (SELECT count(DISTINCT e.journal_id) FROM finance.ledger_entry e
+                WHERE e.account_id = (SELECT id FROM acc) AND e.reverses_entry_id IS NOT NULL
+                  AND e.line_kind IN ('AFFILIATE_FEE', 'AFFILIATE_MARKUP'))::int AS "returnedOrders"`,
+      [affiliateId],
+    )) as Array<{
+      review: string;
+      reviewLeads: number;
+      returnedOrders: number;
+    }>;
+    return {
+      review: moneyFromDb(row?.review),
+      reviewLeads: row?.reviewLeads ?? 0,
+      returnedOrders: row?.returnedOrders ?? 0,
     };
   }
 
@@ -231,17 +277,22 @@ export class WithdrawalService {
       await affiliatePayoutLock(m, affiliateId);
       const min = await this.minAmount(m);
       if (amount < min)
-        throw rule(`Eng kam so‘rov — ${min} so‘m (so‘ralgani ${amount})`);
+        throw rule(
+          `Eng kam so‘rov — ${min} so‘m (so‘ralgani ${amount})`,
+          WithdrawalRuleCode.BELOW_MIN,
+        );
       const s = await this.snapshot(m, affiliateId);
       if (!s.selfEmployed)
         throw rule(
           'O‘zini o‘zi band qilganlik maqomi tasdiqlanmagan — to‘lov qilinmaydi (T01:471)',
+          WithdrawalRuleCode.NOT_SELF_EMPLOYED,
         );
       if (s.todayRequested)
-        throw rule('Bugun so‘rov yuborilgan: kuniga bitta so‘rov');
+        throw rule(DAILY_LIMIT_MESSAGE, WithdrawalRuleCode.DAILY_LIMIT);
       if (amount > s.withdrawable)
         throw rule(
           `Yechish mumkin bo‘lgan summa ${s.withdrawable} so‘m — so‘ralgani ${amount}`,
+          WithdrawalRuleCode.OVER_AVAILABLE,
         );
       const tax = withdrawalTax(amount);
       try {
@@ -261,7 +312,7 @@ export class WithdrawalService {
         return row.id;
       } catch (err) {
         if ((err as { code?: string }).code === '23505')
-          throw rule('Bugun so‘rov yuborilgan: kuniga bitta so‘rov');
+          throw rule(DAILY_LIMIT_MESSAGE, WithdrawalRuleCode.DAILY_LIMIT);
         throw err;
       }
     });
@@ -611,6 +662,8 @@ export class WithdrawalService {
         .filter((a) => a.requestId === r.id)
         .map((a) => ({ approvedBy: a.approvedBy, approvedAt: a.approvedAt })),
       rejectReason: r.rejectReason,
+      rejectedAt: r.rejectedAt ?? null,
+      rejectedBy: r.rejectedBy ?? null,
       createdAt: r.createdAt,
       paidAt: r.paidAt,
       paidBy: r.paidBy,
