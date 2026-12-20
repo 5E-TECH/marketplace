@@ -16539,6 +16539,64 @@
         ]
       }
     },
+    "/api/v1/admin/finance/dashboard": {
+      "get": {
+        "description": "`days` — davrdagi har Toshkent kuni (bo‘sh kun — nollar): Elchi o‘tkazmalari (sverka `elchiTotal`, rad to‘lovi ayirilgan) va rad to‘lovi — o‘tkazma kuni; sotuvchilarga (kartaga), soliq (1%) va optoviklarga to‘lov — «To‘landi» kuni; `net` = Elchi − sotuvchilar − optoviklar (soliq kirmaydi [taklif]); sverka farqi va yechish medianasi — 9-bo‘lim (`GET /admin/metrics`) bilan bir xil. `balances` — hisob turi bo‘yicha joriy HOLD/AVAILABLE (BE-62 `accounts` bilan bir xil); `elchiAwaiting` — hozir Elchi’dan kutilayotgan pul (BE-62 `elchi-account`). Ikkalasi davrga bog‘liq emas.",
+        "operationId": "AdminFinanceDashboardController_dashboard",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr ≤ 366 kun",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceDashboardDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` sana emas, `from > to` yoki 366 kundan uzun"
+          },
+          "403": {
+            "description": "FINANCE va SUPERADMIN dan boshqa rol"
+          },
+          "503": {
+            "description": "O‘qish 8 s dan oshdi — `errorCode` RECONCILIATION_TIMEOUT: «Sverka so‘rovi juda uzoq davom etdi — birozdan so‘ng qayta urinib ko‘ring»"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Moliya paneli: kunlik pul oqimi, qoldiqlar, Elchi’dan kutilayotgan",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
     "/api/v1/wholesaler/settlements": {
       "get": {
         "operationId": "WholesalerSettlementsController_list",
@@ -44757,6 +44815,266 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "FinanceDashboardDayDto": {
+        "type": "object",
+        "properties": {
+          "elchiReceived": {
+            "type": "number",
+            "example": 2719000,
+            "description": "Elchi o‘tkazmalari: shu kuni kelgan o‘tkazma (yetkazilgan) − rad to‘lovi (Elchi sverkasi `elchiTotal`, FE-19), so‘m"
+          },
+          "elchiOrders": {
+            "type": "number",
+            "example": 3,
+            "description": "Shu kungi Elchi sverkasidagi buyurtmalar (posilkalar) soni — FE-19 kun qatori `orders` bilan bir xil (kutilayotganlar ham)"
+          },
+          "refusalFee": {
+            "type": "number",
+            "example": 80000,
+            "description": "Rad xarajati: Elchi o‘tkazmadan ushlagan rad to‘lovi (o‘tkazma kuni bo‘yicha), so‘m"
+          },
+          "affiliatePayouts": {
+            "type": "number",
+            "example": 1287000,
+            "description": "Sotuvchilarga to‘lov: kartaga o‘tkazilgan (soliqsiz, WITHDRAWAL_NET), «To‘landi» kuni bo‘yicha, so‘m"
+          },
+          "tax": {
+            "type": "number",
+            "example": 13000,
+            "description": "Soliq: pul yechishdan ushlangan 1% (WITHDRAWAL_TAX), «To‘landi» kuni bo‘yicha, so‘m"
+          },
+          "wholesalerPayouts": {
+            "type": "number",
+            "example": 4200000,
+            "description": "Optoviklarga to‘lov: akt bo‘yicha «To‘landi» (WHOLESALER_PAYOUT), so‘m"
+          },
+          "net": {
+            "type": "number",
+            "example": -2768000,
+            "description": "Sof pul oqimi = elchiReceived − affiliatePayouts − wholesalerPayouts (rad to‘lovi elchiReceived ichida ayirilgan; soliq ushlangan, hali o‘tkazilmagan — kirmaydi [taklif]), so‘m"
+          },
+          "reconciliationDiff": {
+            "type": "number",
+            "example": -4000,
+            "description": "Sverka farqi (hal qilinmagan, Elchi − tizim) — 9-bo‘lim `reconciliationDiff` bilan bir xil, so‘m"
+          },
+          "withdrawalMedianHours": {
+            "type": "number",
+            "nullable": true,
+            "example": 18.5,
+            "description": "Pul yechish (so‘rovdan to‘lovgacha) medianasi, soat — 9-bo‘lim `withdrawalMedianHours` bilan bir xil"
+          },
+          "day": {
+            "type": "string",
+            "example": "2027-01-13"
+          }
+        },
+        "required": [
+          "elchiReceived",
+          "elchiOrders",
+          "refusalFee",
+          "affiliatePayouts",
+          "tax",
+          "wholesalerPayouts",
+          "net",
+          "reconciliationDiff",
+          "withdrawalMedianHours",
+          "day"
+        ]
+      },
+      "FinanceDashboardFlowDto": {
+        "type": "object",
+        "properties": {
+          "elchiReceived": {
+            "type": "number",
+            "example": 2719000,
+            "description": "Elchi o‘tkazmalari: shu kuni kelgan o‘tkazma (yetkazilgan) − rad to‘lovi (Elchi sverkasi `elchiTotal`, FE-19), so‘m"
+          },
+          "elchiOrders": {
+            "type": "number",
+            "example": 3,
+            "description": "Shu kungi Elchi sverkasidagi buyurtmalar (posilkalar) soni — FE-19 kun qatori `orders` bilan bir xil (kutilayotganlar ham)"
+          },
+          "refusalFee": {
+            "type": "number",
+            "example": 80000,
+            "description": "Rad xarajati: Elchi o‘tkazmadan ushlagan rad to‘lovi (o‘tkazma kuni bo‘yicha), so‘m"
+          },
+          "affiliatePayouts": {
+            "type": "number",
+            "example": 1287000,
+            "description": "Sotuvchilarga to‘lov: kartaga o‘tkazilgan (soliqsiz, WITHDRAWAL_NET), «To‘landi» kuni bo‘yicha, so‘m"
+          },
+          "tax": {
+            "type": "number",
+            "example": 13000,
+            "description": "Soliq: pul yechishdan ushlangan 1% (WITHDRAWAL_TAX), «To‘landi» kuni bo‘yicha, so‘m"
+          },
+          "wholesalerPayouts": {
+            "type": "number",
+            "example": 4200000,
+            "description": "Optoviklarga to‘lov: akt bo‘yicha «To‘landi» (WHOLESALER_PAYOUT), so‘m"
+          },
+          "net": {
+            "type": "number",
+            "example": -2768000,
+            "description": "Sof pul oqimi = elchiReceived − affiliatePayouts − wholesalerPayouts (rad to‘lovi elchiReceived ichida ayirilgan; soliq ushlangan, hali o‘tkazilmagan — kirmaydi [taklif]), so‘m"
+          },
+          "reconciliationDiff": {
+            "type": "number",
+            "example": -4000,
+            "description": "Sverka farqi (hal qilinmagan, Elchi − tizim) — 9-bo‘lim `reconciliationDiff` bilan bir xil, so‘m"
+          },
+          "withdrawalMedianHours": {
+            "type": "number",
+            "nullable": true,
+            "example": 18.5,
+            "description": "Pul yechish (so‘rovdan to‘lovgacha) medianasi, soat — 9-bo‘lim `withdrawalMedianHours` bilan bir xil"
+          }
+        },
+        "required": [
+          "elchiReceived",
+          "elchiOrders",
+          "refusalFee",
+          "affiliatePayouts",
+          "tax",
+          "wholesalerPayouts",
+          "net",
+          "reconciliationDiff",
+          "withdrawalMedianHours"
+        ]
+      },
+      "FinanceDashboardBalanceDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "PLATFORM_SERVICE",
+              "CALL_CENTER",
+              "WHOLESALER",
+              "AFFILIATE",
+              "ELCHI",
+              "TAX",
+              "COD_CLEARING"
+            ]
+          },
+          "hold": {
+            "type": "number",
+            "example": 2420000,
+            "description": "HOLD, so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": 20080000,
+            "description": "AVAILABLE, so‘m"
+          },
+          "balance": {
+            "type": "number",
+            "example": 22500000,
+            "description": "hold + available, so‘m"
+          },
+          "technical": {
+            "type": "boolean",
+            "description": "Texnik hisob (COD_CLEARING — mijoz puli kliringi) [taklif]: usiz Σ balans 0 bo‘lmaydi"
+          }
+        },
+        "required": [
+          "type",
+          "hold",
+          "available",
+          "balance",
+          "technical"
+        ]
+      },
+      "FinanceDashboardAwaitingDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "example": 12,
+            "description": "Puli kelmagan posilkalar soni"
+          },
+          "amount": {
+            "type": "number",
+            "example": 1155000,
+            "description": "Elchi’dan kutilayotgan pul, so‘m"
+          },
+          "lateCount": {
+            "type": "number",
+            "example": 2,
+            "description": "Shundan kechikkanlar soni (sverka `/late` bilan bir xil)"
+          },
+          "lateAmount": {
+            "type": "number",
+            "example": 251000,
+            "description": "Kechikkanlar summasi, so‘m"
+          }
+        },
+        "required": [
+          "count",
+          "amount",
+          "lateCount",
+          "lateAmount"
+        ]
+      },
+      "FinanceDashboardDto": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2027-01-14T09:00:00.000Z"
+          },
+          "from": {
+            "type": "string",
+            "example": "2027-01-01"
+          },
+          "to": {
+            "type": "string",
+            "example": "2027-01-14"
+          },
+          "days": {
+            "description": "Har kun (bo‘sh kun ham — nollar bilan), eskisi birinchi",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceDashboardDayDto"
+            }
+          },
+          "totals": {
+            "description": "Davr jami (median — davr bo‘yicha)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FinanceDashboardFlowDto"
+              }
+            ]
+          },
+          "balances": {
+            "description": "Joriy qoldiqlar hisob turi va holat bo‘yicha — real vaqtda (hisob keshi, BE-62); davrga bog‘liq emas",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceDashboardBalanceDto"
+            }
+          },
+          "elchiAwaiting": {
+            "description": "Elchi’dan kutilayotgan pul — hozirgi holat (Elchi hisobi, BE-62); davrga bog‘liq emas",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FinanceDashboardAwaitingDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "generatedAt",
+          "from",
+          "to",
+          "days",
+          "totals",
+          "balances",
+          "elchiAwaiting"
         ]
       },
       "WholesalerProfileDto": {
