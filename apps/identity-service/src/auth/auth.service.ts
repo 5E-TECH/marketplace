@@ -44,6 +44,10 @@ import {
 } from '../verification-code-outbox';
 import { normalizeClient } from '../user-security/client-info';
 import { recordLoginAttempt } from '../user-security/login-attempts';
+import {
+  endOtherDevices,
+  isSingleDeviceRole,
+} from '../user-security/single-device';
 import { withBlockInfo } from '../user-security/user-block-info';
 
 const BCRYPT_ROUNDS = 10;
@@ -671,19 +675,25 @@ export class AuthService {
       },
     );
     const decoded = this.jwt.decode(refreshToken) as { exp: number };
-    await this.sessions.save(
-      this.sessions.create({
-        id: sessionId,
-        userId: user.id,
-        tokenHash: this.hashToken(refreshToken),
-        expiresAt: new Date(decoded.exp * 1000),
-        revokedAt: null,
-        familyId,
-        startedAt: opts.family?.startedAt ?? new Date(),
-        ...normalizeClient(opts.client),
-        endedAt: null,
-      }),
-    );
+    const client = normalizeClient(opts.client);
+    const session = this.sessions.create({
+      id: sessionId,
+      userId: user.id,
+      tokenHash: this.hashToken(refreshToken),
+      expiresAt: new Date(decoded.exp * 1000),
+      revokedAt: null,
+      familyId,
+      startedAt: opts.family?.startedAt ?? new Date(),
+      ...client,
+      endedAt: null,
+    });
+    // BE-94: operator yangi qurilmada kirsa — oldingi qurilmalari shu tranzaksiyada tugatiladi (refresh — o‘sha oila)
+    if (!opts.family && isSingleDeviceRole(user.role))
+      await this.dataSource.transaction(async (m) => {
+        await m.getRepository(AuthSession).save(session);
+        await endOtherDevices(m, user.id, familyId, client.ip);
+      });
+    else await this.sessions.save(session);
     return { user: this.sanitize(user), accessToken, refreshToken };
   }
 
