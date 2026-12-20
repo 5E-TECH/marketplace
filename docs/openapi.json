@@ -29347,6 +29347,11 @@
             "nullable": true,
             "description": "O‘rtacha chek: tovar narxi (yetkazishsiz), so‘m"
           },
+          "upsellRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "Upsell foizi (BE-106, 9-bo‘lim, OPR-7): davrda tasdiqlangan buyurtmalardan operator qo‘shimcha tovar qo‘shganlari (BE-45 `is_upsell`), %. Operator kesimida — o‘zi tasdiqlaganlari (BE-28 operator statistikasi bilan bir xil)"
+          },
           "affiliateIncome": {
             "type": "number",
             "nullable": true,
@@ -29377,6 +29382,7 @@
           "lostLeadRate",
           "firstCallMedianMinutes",
           "averageCheck",
+          "upsellRate",
           "affiliateIncome",
           "epc"
         ]
@@ -30805,6 +30811,11 @@
             "nullable": true,
             "description": "O‘rtacha chek: tovar narxi (yetkazishsiz), so‘m"
           },
+          "upsellRate": {
+            "type": "number",
+            "nullable": true,
+            "description": "Upsell foizi (BE-106, 9-bo‘lim, OPR-7): davrda tasdiqlangan buyurtmalardan operator qo‘shimcha tovar qo‘shganlari (BE-45 `is_upsell`), %. Operator kesimida — o‘zi tasdiqlaganlari (BE-28 operator statistikasi bilan bir xil)"
+          },
           "affiliateIncome": {
             "type": "number",
             "nullable": true,
@@ -30840,6 +30851,7 @@
           "lostLeadRate",
           "firstCallMedianMinutes",
           "averageCheck",
+          "upsellRate",
           "affiliateIncome",
           "epc",
           "name"
