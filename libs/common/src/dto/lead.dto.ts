@@ -279,6 +279,31 @@ export class LandingPageDto {
 
   @ApiProperty({ example: null, nullable: true, type: String })
   tiktokPixelId: string | null;
+
+  /**
+   * BE-116 (LID-7): sotuvchining tasdiqlangan landing bloklari (matn va rasm); tasdiqlangan versiya yo‘q — null.
+   * Narx, yetkazish va forma bloklarga bog‘liq emas.
+   */
+  @ApiProperty({
+    nullable: true,
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', enum: ['TEXT', 'IMAGE'] },
+        text: { type: 'string' },
+        imageUrl: { type: 'string' },
+        caption: { type: 'string' },
+      },
+    },
+    example: [{ type: 'TEXT', text: 'Nega aynan shu kostyum?' }],
+  })
+  blocks: Array<{
+    type: 'TEXT' | 'IMAGE';
+    text?: string;
+    imageUrl?: string;
+    caption?: string;
+  }> | null;
 }
 
 /** Reklama parametrlari: klik va lid uchun bir xil (LID-3, T02:39). */
