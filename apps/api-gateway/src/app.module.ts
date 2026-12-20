@@ -73,6 +73,7 @@ import { AdminSettlementsController } from './withdrawals/admin-settlements.cont
 import { AdminReconciliationController } from './withdrawals/admin-reconciliation.controller';
 import { AdminActResponsesController } from './withdrawals/admin-act-responses.controller';
 import { WholesalerSettlementsController } from './withdrawals/wholesaler-settlements.controller';
+import { AdminFinanceDashboardController } from './admin/admin-finance-dashboard.controller'; // BE-105
 import { AdminWholesalerCabinetController } from './wholesaler-cabinet/admin-wholesaler-cabinet.controller';
 import { SignedFilesController } from './wholesaler-cabinet/signed-files.controller';
 import { SignedLinkService } from './wholesaler-cabinet/signed-link';
@@ -273,6 +274,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    // BE-105: moliya paneli
+    AdminFinanceDashboardController,
     WholesalerSettlementsController,
     // BE-30: optovik kabineti
     WholesalerCabinetController,
