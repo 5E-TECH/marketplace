@@ -89,6 +89,8 @@ const ELCHI_ACTOR: LeadOrderActor = {
  * - Holat faqat oldinga: T5 grafida joriy holatdan maqsadgacha Elchi qadamlari bilan yo‘l bo‘lsa, har qadam alohida
  *   o‘tish (jurnal, `order.status.changed`); yo‘l bo‘lmasa — holat o‘zgarmaydi, jurnalga «rad etildi», Elchi’ga 200.
  *   Elchi yetkazilgan sotuvni bekor qilsa — moliya va nazoratchiga xabar (pul HOLD da, qo‘lda hal qilinadi).
+ * - «Yopildi» (SETTLED, BE-69) ni webhook qo‘ymaydi va undan chiqarmaydi: Elchi `paid` — «Pul o‘tkazildi», yopilish —
+ *   qaytarish muddati tugagach (`LeadOrderSettleService`).
  * - Pul: `paid` / `partly_paid` va rad etilgan posilkadagi `extra_cost` — `finance.cod.settled` 2-versiya (BE-22).
  * - Hammasi bitta tranzaksiyada, moliya hodisalari outbox orqali (T9-3); takror — `event_id` bo‘yicha bir marta.
  */
@@ -258,9 +260,12 @@ export class ElchiLeadWebhookService {
   ): LeadOrderStatus | null {
     // qaytarish so‘rovi ochiq (BE-44): buyurtma allaqachon yetkazilgan, keyingi holatni xodim qarori belgilaydi —
     // «sotildi»/«to‘landi» holatni o‘zgartirmaydi (zid emas, xabar yo‘q), lekin pul moliyaga yoziladi (recordMoney):
-    // mijoz pulni yetkazishda to‘lagan, qaytarish tasdiqlansa moliya `order.returned` bilan qaytaradi
+    // mijoz pulni yetkazishda to‘lagan, qaytarish tasdiqlansa moliya `order.returned` bilan qaytaradi.
+    // BE-69: «Yopildi» (SETTLED) — yakuniy holat: kech yoki takror «sotildi»/«to‘landi» ham holatni o‘zgartirmaydi va
+    // ziddiyat emas (NOOP, pul moliyaga — bir xil summa takrori mos); «bekor»/«qaytdi» esa ziddiyat (REJECTED, xabar)
     if (
-      current === LeadOrderStatus.RETURN_REQUESTED &&
+      (current === LeadOrderStatus.RETURN_REQUESTED ||
+        current === LeadOrderStatus.SETTLED) &&
       SALE_OR_MONEY.has(elchiStatus)
     )
       return null;
