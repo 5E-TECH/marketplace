@@ -30,6 +30,8 @@ import { FinanceSettingsController } from './ledger/finance-settings.controller'
 import { FinanceSettingsService } from './ledger/finance-settings.service';
 import { SettlementService } from './ledger/settlement.service';
 import { WholesalerBalanceService } from './ledger/wholesaler-balance.service';
+import { FinanceDashboardController } from './ledger/finance-dashboard.controller'; // BE-105
+import { FinanceDashboardService } from './ledger/finance-dashboard.service'; // BE-105
 import { WholesalerSalesExportController } from './ledger/wholesaler-sales-export.controller';
 import { WholesalerSalesExportService } from './ledger/wholesaler-sales-export.service';
 import { PlatformMetricsService } from './ledger/platform-metrics.service';
@@ -134,6 +136,7 @@ import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
     PayoutController,
     FinanceAccountsController, // BE-62
     BalanceMovementsController, // BE-25 / FE-07
+    FinanceDashboardController, // BE-105
   ],
   providers: [
     FinanceService,
@@ -166,6 +169,8 @@ import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
     // BE-25 / FE-07
     BalanceMovementsService,
     WithdrawalReceiptService,
+    // BE-105
+    FinanceDashboardService,
   ],
 })
 export class FinanceModule {}
