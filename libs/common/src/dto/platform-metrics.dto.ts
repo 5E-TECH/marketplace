@@ -162,6 +162,13 @@ export class PlatformLeadMetricsRowDto {
     nullable: true,
     type: Number,
     description:
+      'Upsell foizi (BE-106, 9-bo‘lim, OPR-7): davrda tasdiqlangan buyurtmalardan operator qo‘shimcha tovar qo‘shganlari (BE-45 `is_upsell`), %. Operator kesimida — o‘zi tasdiqlaganlari (BE-28 operator statistikasi bilan bir xil)',
+  })
+  upsellRate: number | null;
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    description:
       'Sotuvchi daromadi, so‘m — ledgerdan (BE-28 bilan bir xil): yetkazilgan kunda +, qaytarilgan kunda −; asosiy sayt sotuvi kirmaydi',
   })
   affiliateIncome: number | null;

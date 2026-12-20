@@ -48,6 +48,7 @@ const metricsRow = (key: string) => ({
   lostLeadRate: null,
   firstCallMedianMinutes: 3,
   averageCheck: null,
+  upsellRate: null,
   affiliateIncome: null,
   epc: null,
 });
