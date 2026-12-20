@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # BE-134: `dev` ga to‘g‘ridan-to‘g‘ri push (merge) ham tekshiriladi — joriy `dev` doim CI dan o‘tgan bo‘lsin.
+    # Deploy faqat `main` da (pastdagi `deploy-production` sharti o‘zgarmadi).
+    branches: [main, dev]
   pull_request:
 
 permissions:
@@ -10,7 +12,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # BE-134: `dev` push’ida har commit o‘z natijasini oladi (bekor qilinmaydi); PR va `main` — avvalgidek
+  cancel-in-progress: ${{ github.ref != 'refs/heads/dev' || github.event_name == 'pull_request' }}
 
 jobs:
   lint-build-test:
