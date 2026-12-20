@@ -245,6 +245,11 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/inventory/stock',
     'POST /admin/inventory/adjust',
     'POST /admin/inventory/inbound',
+    // BE-97 (OMB-7): inventarizatsiya — vazifani ochish va sanaganni kiritish (yopish — admin)
+    'GET /admin/inventory/counts',
+    'GET /admin/inventory/counts/:id',
+    'POST /admin/inventory/counts',
+    'POST /admin/inventory/counts/:id/lines',
     'GET /warehouse/handover-acts',
     'GET /warehouse/handover-acts/:id',
     'GET /warehouse/handover-acts/:id/pdf',
