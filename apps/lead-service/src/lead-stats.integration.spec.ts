@@ -777,6 +777,52 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
       });
     });
 
+    it('BE-69 «Yopildi» (SETTLED): lidda oxirgi holat, sotuvchi lidlarida orderStatus SETTLED; yetkazildi kuni va statistika o‘zgarmaydi', async () => {
+      const s = await mkStream('k7Qm2x');
+      const l = await mkLead(s, '2026-12-01T05:00:00.000Z');
+      await confirm(l, '2026-12-02T05:00:00.000Z');
+      for (const [status, at] of [
+        [LeadOrderStatus.DELIVERED, '2026-12-03T05:00:00.000Z'],
+        [LeadOrderStatus.REMITTED, '2026-12-04T05:00:00.000Z'],
+        [LeadOrderStatus.SETTLED, '2026-12-13T05:00:00.000Z'],
+      ] as const)
+        await orders().onOrderStatusChanged(event(l, status, at));
+      expect(await reload(l.id)).toMatchObject({
+        orderStatus: LeadOrderStatus.SETTLED,
+        orderStatusAt: new Date('2026-12-13T05:00:00.000Z'),
+        deliveredAt: new Date('2026-12-03T05:00:00.000Z'),
+        refusedAt: null,
+      });
+      ledger['42'] = [
+        income(l, '2026-12-03', 65000, {
+          column: 'AVAILABLE',
+          state: 'AVAILABLE',
+        }),
+      ];
+      const page = await stats().affiliateLeads({
+        affiliateId: '42',
+        query: { from: '2026-12-01', to: '2026-12-01' },
+      });
+      expect(page.items).toEqual([
+        expect.objectContaining({
+          id: l.id,
+          orderStatus: LeadOrderStatus.SETTLED,
+          commission: 65000,
+          commissionState: AffiliateCommissionState.AVAILABLE,
+        }),
+      ]);
+      const res = await stats().affiliateStats({
+        affiliateId: '42',
+        query: { from: '2026-12-01', to: '2026-12-13' },
+      });
+      expect(res.totals).toMatchObject({
+        confirmed: 1,
+        delivered: 1,
+        refused: 0,
+        incomeAvailable: 65000,
+      });
+    });
+
     it('asosiy sayt (lid yo‘q), noto‘g‘ri hodisa va boshqa buyurtma e’tiborsiz; xato tashlanmaydi', async () => {
       const s = await mkStream('k7Qm2x');
       const l = await mkLead(s, '2026-12-01T05:00:00.000Z');

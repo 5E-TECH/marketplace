@@ -42,6 +42,7 @@ import { ReturnPhotoService } from './return-photo.service';
 import { LeadOrderController } from './lead-order.controller';
 import { LeadOrderService } from './lead-order.service';
 import { LeadOrderStatusService } from './lead-order-status.service';
+import { LeadOrderSettleService } from './lead-order-settle.service';
 import { FulfillmentController } from './fulfillment.controller';
 import { WarehouseReturnsController } from './warehouse-returns.controller';
 import { WarehouseReturnsService } from './warehouse-returns.service';
@@ -181,6 +182,8 @@ import {
     CheckoutOutboxRelayService,
     LeadOrderService,
     LeadOrderStatusService,
+    // BE-69: «Pul o‘tkazildi» → «Yopildi» qaytarish muddati tugagach (soatlik, yetakchi qulf bilan)
+    LeadOrderSettleService,
     FulfillmentService,
     ElchiParcelEventsService,
     ElchiCheckParcelsService,

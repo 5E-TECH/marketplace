@@ -253,6 +253,8 @@ hamma ma’lumot bor — ular checkout bazasiga murojaat qilmaydi.
 
 Elchi holatlari (`IN_TRANSIT`, `DELIVERED`, `REMITTED`, `REFUSED`, `RETURNING`) — Elchi webhooki (BE-21), pastda.
 Qaytarish so‘rovi (`RETURN_REQUESTED` → `RETURNING` yoki `DELIVERED`) — BE-44.
+«Yopildi» (`REMITTED` → `SETTLED`) — qaytarish muddati (`RETURN_WINDOW_DAYS`) tugagach checkout’ning soatlik jarayoni
+(BE-69, `LeadOrderSettleService`, aktor `SYSTEM`; `docs/BE-69-YOPILDI.md`).
 
 **Maydonlar** — `OrderStatusChangedEvent` (`libs/common/src/dto/order-events.dto.ts`):
 
