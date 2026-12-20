@@ -11224,6 +11224,304 @@
         ]
       }
     },
+    "/api/v1/admin/inventory/counts": {
+      "post": {
+        "description": "`FULL` — ombordagi hamma SKU (oyiga bir), `SAMPLE` — eng uzoq sanalmagan `size` ta SKU (sukut 20) [taklif]. Har qatorda yacheyka va qoldiq snapshoti; qoldiq qulflanmaydi — band qilish va topshirish sanash paytida ham ishlaydi. Har kuni 07:00 (Toshkent) avtomatik vazifa ochiladi: 1-kuni `FULL`, boshqa kunlari `SAMPLE` (ochiq vazifa bo‘lsa — ochilmaydi). Omborda bir vaqtda bitta ochiq vazifa (409). Audit `inventory.count.create`.",
+        "operationId": "AdminStockCountController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStockCountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockCountDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Omborda ochiq inventarizatsiya bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Inventarizatsiya vazifasini ochish",
+        "tags": [
+          "admin-inventory"
+        ]
+      },
+      "get": {
+        "description": "Yangisi tepada; `status` filtri, sahifa (`limit` ≤ 100). Har vazifada jami: qatorlar, sanalgan, farq va `overLimit` (SKU yoki jami farq 0,5% dan oshdi).",
+        "operationId": "AdminStockCountController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED",
+                "CANCELLED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockCountPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Inventarizatsiyalar ro‘yxati",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/counts/{id}": {
+      "get": {
+        "description": "Qatorlar yacheyka bo‘yicha. `expected` — kiritish paytidagi tizim qoldig‘i (snapshot + keyingi harakatlar, `movedSinceSnapshot`), `diff` = sanalgan − kutilgan, `overLimit` — |farq| / kutilgan > 0,5%.",
+        "operationId": "AdminStockCountController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockCountDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Inventarizatsiya topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Inventarizatsiya qatorlari",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/counts/{id}/lines": {
+      "post": {
+        "description": "Vazifa ochiq ekan qayta kiritish mumkin (ustiga yoziladi). Hamma qator sanalgach farq 0,5% dan oshsa — admin va superadminga kabinet xabari `stock_count_discrepancy` (vazifaga bir marta). Audit `inventory.count.record`.",
+        "operationId": "AdminStockCountController_record",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordStockCountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockCountDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "SKU bu vazifada yo‘q yoki takror qator"
+          },
+          "409": {
+            "description": "Vazifa yopilgan yoki bekor qilingan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sanalgan miqdorni kiritish",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/counts/{id}/close": {
+      "post": {
+        "description": "Hamma qator sanalgan bo‘lishi shart. Farqli har SKU ga `ADJUST` harakati (miqdor = farq, sabab: «Inventarizatsiya INV-…: <reason>»); kamomad yaxshi tovardan yoziladi [taklif]. Band qilingandan kam qoldiq bo‘lib qolsa yoki sanalmagan SKU bo‘lsa — 409, hech bir qator ikki marta tuzatilmaydi (qayta yopish mumkin). Admin va superadmin (omborchi — 403). Audit `inventory.count.close`.",
+        "operationId": "AdminStockCountController_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseStockCountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockCountDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Omborchi va boshqa rollar"
+          },
+          "409": {
+            "description": "Sanalmagan SKU, band qilingandan kam qoldiq yoki vazifa yopilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Farqni tasdiqlab yopish",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
+    "/api/v1/admin/inventory/counts/{id}/cancel": {
+      "post": {
+        "description": "Qoldiq o‘zgarmaydi. Admin va superadmin. Audit `inventory.count.cancel`.",
+        "operationId": "AdminStockCountController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseStockCountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockCountDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Omborchi va boshqa rollar"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Inventarizatsiyani bekor qilish",
+        "tags": [
+          "admin-inventory"
+        ]
+      }
+    },
     "/api/v1/admin/returns": {
       "get": {
         "operationId": "AdminReturnsController_list",
@@ -37729,6 +38027,359 @@
           "limit",
           "totalPages",
           "warnings"
+        ]
+      },
+      "CreateStockCountDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "FULL",
+              "SAMPLE"
+            ]
+          },
+          "size": {
+            "type": "number",
+            "description": "Faqat SAMPLE: nechta SKU (sukut 20) [taklif]",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "StockCountTotalsDto": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "number"
+          },
+          "countedLines": {
+            "type": "number"
+          },
+          "expected": {
+            "type": "number"
+          },
+          "counted": {
+            "type": "number"
+          },
+          "diffQuantity": {
+            "type": "number",
+            "description": "Σ|farq|"
+          },
+          "diffPercent": {
+            "type": "number",
+            "nullable": true
+          },
+          "linesOverLimit": {
+            "type": "number"
+          },
+          "overLimit": {
+            "type": "boolean",
+            "description": "SKU yoki jami farq 0,5% dan oshdi"
+          }
+        },
+        "required": [
+          "lines",
+          "countedLines",
+          "expected",
+          "counted",
+          "diffQuantity",
+          "diffPercent",
+          "linesOverLimit",
+          "overLimit"
+        ]
+      },
+      "StockCountLineDto": {
+        "type": "object",
+        "properties": {
+          "variantId": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string",
+            "nullable": true
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true
+          },
+          "cell": {
+            "type": "string",
+            "nullable": true
+          },
+          "snapshotOnHand": {
+            "type": "number",
+            "description": "Vazifa ochilgandagi qoldiq"
+          },
+          "counted": {
+            "type": "number",
+            "nullable": true
+          },
+          "expected": {
+            "type": "number",
+            "nullable": true,
+            "description": "Kiritish paytidagi tizim qoldig‘i (snapshot + keyingi harakatlar)"
+          },
+          "movedSinceSnapshot": {
+            "type": "number",
+            "nullable": true,
+            "description": "Snapshotdan kiritishgacha qoldiq o‘zgarishi"
+          },
+          "diff": {
+            "type": "number",
+            "nullable": true,
+            "description": "sanalgan − kutilgan"
+          },
+          "diffPercent": {
+            "type": "number",
+            "nullable": true
+          },
+          "overLimit": {
+            "type": "boolean"
+          },
+          "countedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "adjusted": {
+            "type": "number",
+            "nullable": true,
+            "description": "Yopishda yozilgan ADJUST miqdori"
+          }
+        },
+        "required": [
+          "variantId",
+          "sku",
+          "productName",
+          "cell",
+          "snapshotOnHand",
+          "counted",
+          "expected",
+          "movedSinceSnapshot",
+          "diff",
+          "diffPercent",
+          "overLimit",
+          "countedAt",
+          "adjusted"
+        ]
+      },
+      "StockCountDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string",
+            "example": "INV-000001"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "FULL",
+              "SAMPLE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "CANCELLED"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true,
+            "description": "null — avtomatik"
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "closedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "closeReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "notifiedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "totals": {
+            "$ref": "#/components/schemas/StockCountTotalsDto"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockCountLineDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "status",
+          "createdAt",
+          "createdBy",
+          "closedAt",
+          "closedBy",
+          "closeReason",
+          "notifiedAt",
+          "totals",
+          "lines"
+        ]
+      },
+      "StockCountSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string",
+            "example": "INV-000001"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "FULL",
+              "SAMPLE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "CANCELLED"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true,
+            "description": "null — avtomatik"
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "closedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "closeReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "notifiedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "totals": {
+            "$ref": "#/components/schemas/StockCountTotalsDto"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "status",
+          "createdAt",
+          "createdBy",
+          "closedAt",
+          "closedBy",
+          "closeReason",
+          "notifiedAt",
+          "totals"
+        ]
+      },
+      "StockCountPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockCountSummaryDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "StockCountRecordLineDto": {
+        "type": "object",
+        "properties": {
+          "variantId": {
+            "type": "string",
+            "example": "901"
+          },
+          "counted": {
+            "type": "number",
+            "minimum": 0,
+            "example": 12
+          }
+        },
+        "required": [
+          "variantId",
+          "counted"
+        ]
+      },
+      "RecordStockCountDto": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockCountRecordLineDto"
+            }
+          }
+        },
+        "required": [
+          "lines"
+        ]
+      },
+      "CloseStockCountDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Farqni tasdiqlash sababi (ADJUST harakatiga yoziladi)",
+            "example": "Oylik inventarizatsiya, farq qayta sanab tasdiqlandi"
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "ReturnRequestItemDto": {
