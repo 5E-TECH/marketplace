@@ -25040,6 +25040,517 @@
         ]
       }
     },
+    "/api/v1/admin/moderation/banned-goods": {
+      "get": {
+        "description": "Faol yozuvlar, qo‘shilgan vaqti bo‘yicha.",
+        "operationId": "AdminModerationListsController_listBannedGoods",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedGoodsListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqiqlangan tovarlar (FE-45 §1)",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "post": {
+        "description": "`reason` — nega taqiqlanganligi (yozuvga va auditga). Toifa berilsa, shu va ichki toifalardagi mahsulot moderatsiyada belgi bilan chiqadi.",
+        "operationId": "AdminModerationListsController_createBannedGoods",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBannedGoodsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedGoodsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR — name, basis, scope, reason"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Toifa topilmadi"
+          },
+          "409": {
+            "description": "Shu nomli (yoki shu toifali) faol yozuv bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqiqlangan tovar qo‘shish (FE-45 §1)",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/banned-goods/{id}": {
+      "patch": {
+        "description": "`reason` majburiy — auditga.",
+        "operationId": "AdminModerationListsController_updateBannedGoods",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBannedGoodsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BannedGoodsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yozuv yoki toifa topilmadi"
+          },
+          "409": {
+            "description": "O‘chirilgan yozuv; shu nomli boshqa faol yozuv bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqiqlangan tovarni tahrirlash (FE-45 §1)",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "description": "Tana `{ reason }`. Yumshoq o‘chirish: yozuv tarixda qoladi (`GET /admin/moderation/banned?includeDeleted=true`).",
+        "operationId": "AdminModerationListsController_deleteBannedGoods",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationChangeReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationListDeletedDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yozuv topilmadi"
+          },
+          "409": {
+            "description": "Yozuv allaqachon o‘chirilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqiqlangan tovarni o‘chirish (FE-45 §1)",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/ad-rules": {
+      "get": {
+        "description": "Faol qoidalar, `position` bo‘yicha. Tizim qoidasi — `code` bilan (hozir `NOT_MEDICINE`).",
+        "operationId": "AdminModerationListsController_listAdRules",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdRuleListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reklama qoidalari — moderatsiya tekshiruv bandlari (FE-45 §2)",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "post": {
+        "description": "`reason` — auditga.",
+        "operationId": "AdminModerationListsController_createAdRule",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdRuleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdRuleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR — title, description, places, reason"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reklama qoidasi qo‘shish (FE-45 §2)",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
+    "/api/v1/admin/moderation/ad-rules/{id}": {
+      "patch": {
+        "description": "`reason` majburiy — auditga. Tizim qoidasining `badOnly` i o‘zgarmaydi (409).",
+        "operationId": "AdminModerationListsController_updateAdRule",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAdRuleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdRuleDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Qoida topilmadi"
+          },
+          "409": {
+            "description": "O‘chirilgan qoida yoki tizim qoidasining doirasi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reklama qoidasini tahrirlash (FE-45 §2)",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "description": "Tana `{ reason }`. Tizim qoidasi o‘chirilmaydi (409).",
+        "operationId": "AdminModerationListsController_deleteAdRule",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationChangeReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationListDeletedDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Qoida topilmadi"
+          },
+          "409": {
+            "description": "Tizim qoidasi yoki allaqachon o‘chirilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reklama qoidasini o‘chirish (FE-45 §2)",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
     "/api/v1/affiliate/ad-rules": {
       "get": {
         "description": "Faqat o‘qish. Talablar — admin mahsulot tasdig‘ida tekshiradigan bandlar (`BAD` — faqat BAD mahsulot reklamasida); taqiqlangan ro‘yxat yuristdan (EQ-10) kelguncha bo‘sh bo‘lishi mumkin.",
@@ -52028,6 +52539,17 @@
             "example": "EQ-10, 2-band",
             "description": "Manba hujjati (qonun, yurist xulosasi va h.k.)"
           },
+          "scope": {
+            "type": "string",
+            "example": "Sigaret, vape va suyuqliklari",
+            "nullable": true,
+            "description": "BE-25 (FE-45): «Nimalar kiradi» (ixtiyoriy)"
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "7",
+            "nullable": true
+          },
           "categoryId": {
             "type": "string",
             "example": "12",
@@ -52065,6 +52587,8 @@
           "name",
           "reason",
           "sourceDocument",
+          "scope",
+          "createdBy",
           "categoryId",
           "categoryName",
           "isDeleted",
@@ -52102,6 +52626,13 @@
             "type": "string",
             "example": "EQ-10, 2-band"
           },
+          "scope": {
+            "type": "string",
+            "example": "Sigaret, vape va suyuqliklari",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "BE-25 (FE-45): «Nimalar kiradi»"
+          },
           "categoryId": {
             "type": "string",
             "example": "12",
@@ -52129,6 +52660,13 @@
           "sourceDocument": {
             "type": "string",
             "example": "EQ-10, 2-band"
+          },
+          "scope": {
+            "type": "string",
+            "example": "Sigaret, vape va suyuqliklari",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "BE-25 (FE-45): «Nimalar kiradi»"
           },
           "categoryId": {
             "type": "string",
@@ -52177,6 +52715,26 @@
             "example": 0,
             "description": "Tartib (kichigi oldin)"
           },
+          "places": {
+            "type": "array",
+            "example": [
+              "PRODUCT"
+            ],
+            "description": "BE-25 (FE-45): qayerda tekshiriladi; mahsulot tasdig‘ida faqat `PRODUCT` li bandlar majburiy",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PRODUCT",
+                "CREATIVE",
+                "LANDING"
+              ]
+            }
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "7",
+            "nullable": true
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string",
@@ -52195,6 +52753,8 @@
           "description",
           "scope",
           "sortOrder",
+          "places",
+          "createdBy",
           "createdAt",
           "updatedAt"
         ]
@@ -52237,6 +52797,21 @@
             "example": 0,
             "minimum": 0,
             "maximum": 1000
+          },
+          "places": {
+            "type": "array",
+            "example": [
+              "PRODUCT"
+            ],
+            "description": "BE-25 (FE-45): berilmasa — `[PRODUCT]`",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PRODUCT",
+                "CREATIVE",
+                "LANDING"
+              ]
+            }
           }
         },
         "required": [
@@ -52268,8 +52843,367 @@
             "example": 0,
             "minimum": 0,
             "maximum": 1000
+          },
+          "places": {
+            "type": "array",
+            "example": [
+              "PRODUCT"
+            ],
+            "description": "BE-25 (FE-45): berilmasa — `[PRODUCT]`",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PRODUCT",
+                "CREATIVE",
+                "LANDING"
+              ]
+            }
           }
         }
+      },
+      "BannedGoodsDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "name": {
+            "type": "string",
+            "example": "Tamaki va elektron sigaretlar"
+          },
+          "scope": {
+            "type": "string",
+            "example": "Sigaret, vape va suyuqliklari",
+            "nullable": true,
+            "description": "«Nimalar kiradi»"
+          },
+          "basis": {
+            "type": "string",
+            "example": "Reklama to‘g‘risidagi qonun, 18-modda",
+            "description": "«Asos»"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "nullable": true
+          },
+          "categoryName": {
+            "type": "string",
+            "example": "Tamaki mahsulotlari",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-20T09:00:00.000Z"
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "7",
+            "nullable": true
+          },
+          "createdByName": {
+            "type": "string",
+            "example": "Dilshod U.",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-20T09:00:00.000Z",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "basis",
+          "categoryId",
+          "categoryName",
+          "createdAt",
+          "createdBy",
+          "createdByName",
+          "updatedAt"
+        ]
+      },
+      "BannedGoodsListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Faol yozuvlar, `createdAt` bo‘yicha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BannedGoodsDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateBannedGoodsDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Yurist xulosasi, 2026-12-20",
+            "maxLength": 500
+          },
+          "name": {
+            "type": "string",
+            "example": "Tamaki va elektron sigaretlar",
+            "maxLength": 200
+          },
+          "scope": {
+            "type": "string",
+            "example": "Sigaret, vape va suyuqliklari",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "basis": {
+            "type": "string",
+            "example": "Reklama to‘g‘risidagi qonun, 18-modda",
+            "maxLength": 300
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "nullable": true
+          }
+        },
+        "required": [
+          "reason",
+          "name",
+          "basis"
+        ]
+      },
+      "UpdateBannedGoodsDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Yurist xulosasi, 2026-12-20",
+            "maxLength": 500
+          },
+          "name": {
+            "type": "string",
+            "example": "Tamaki va elektron sigaretlar",
+            "maxLength": 200
+          },
+          "scope": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "basis": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "nullable": true
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ModerationChangeReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Yurist xulosasi, 2026-12-20",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ModerationListDeletedDto": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "AdRuleDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "1"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "NOT_MEDICINE"
+            ],
+            "nullable": true,
+            "example": "NOT_MEDICINE",
+            "description": "Tizim qoidasi (o‘chirilmaydi, `badOnly` o‘zgarmaydi); qo‘lda qo‘shilgan — null"
+          },
+          "title": {
+            "type": "string",
+            "example": "Kasallikni davolash va’dasi yo‘q"
+          },
+          "description": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "places": {
+            "type": "array",
+            "example": [
+              "PRODUCT"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "PRODUCT",
+                "CREATIVE",
+                "LANDING"
+              ]
+            }
+          },
+          "badOnly": {
+            "type": "boolean",
+            "example": false,
+            "description": "Faqat BAD toifasidagi tovarlarga"
+          },
+          "position": {
+            "type": "number",
+            "example": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-20T09:00:00.000Z"
+          },
+          "createdByName": {
+            "type": "string",
+            "example": "Dilshod U.",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-20T09:00:00.000Z",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "title",
+          "description",
+          "places",
+          "badOnly",
+          "position",
+          "createdAt",
+          "createdByName",
+          "updatedAt"
+        ]
+      },
+      "AdRuleListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Faol qoidalar, `position` bo‘yicha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdRuleDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateAdRuleDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Yurist xulosasi, 2026-12-20",
+            "maxLength": 500
+          },
+          "title": {
+            "type": "string",
+            "example": "Kasallikni davolash va’dasi yo‘q",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "places": {
+            "type": "array",
+            "example": [
+              "PRODUCT"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "PRODUCT",
+                "CREATIVE",
+                "LANDING"
+              ]
+            }
+          },
+          "badOnly": {
+            "type": "boolean",
+            "example": false
+          }
+        },
+        "required": [
+          "reason",
+          "title",
+          "places"
+        ]
+      },
+      "UpdateAdRuleDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Yurist xulosasi, 2026-12-20",
+            "maxLength": 500
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PRODUCT",
+                "CREATIVE",
+                "LANDING"
+              ]
+            }
+          },
+          "badOnly": {
+            "type": "boolean",
+            "example": false
+          }
+        },
+        "required": [
+          "reason"
+        ]
       },
       "AdRuleCheckDto": {
         "type": "object",
