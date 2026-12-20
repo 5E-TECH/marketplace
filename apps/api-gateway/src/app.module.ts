@@ -51,6 +51,8 @@ import { RegionsController } from './geo/regions.controller';
 import { ReadinessService } from './readiness.service';
 import { CurrentRoleGuard } from './auth/current-role.guard';
 import { AdminInventoryController } from './admin/admin-inventory.controller';
+// BE-97 (OMB-7): inventarizatsiya
+import { AdminStockCountController } from './admin/admin-stock-count.controller';
 import { AdminVariantReportController } from './leads/admin-variant-report.controller';
 import { AdminReturnsController } from './admin/admin-returns.controller';
 import { AdminOrderReturnsController } from './admin/admin-order-returns.controller';
@@ -245,6 +247,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminContentController,
     RegionsController,
     AdminInventoryController,
+    AdminStockCountController,
     AdminReturnsController,
     AdminOrderReturnsController,
     AdminVariantReportController,

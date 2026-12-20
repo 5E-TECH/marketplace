@@ -26,6 +26,8 @@ import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
 import { StaleLotsController } from './stale-lots.controller';
 import { StaleLotsService } from './stale-lots.service';
+import { StockCountController } from './stock-count.controller';
+import { StockCountService } from './stock-count.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
 import { WholesalerOrderReturnsController } from './wholesaler-order-returns.controller';
 import { WholesalerOrderReturnsService } from './wholesaler-order-returns.service';
@@ -99,6 +101,8 @@ const entities = INVENTORY_DB.entities;
     WholesalerOrderReturnsController,
     // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — ro‘yxat va haftalik xabar
     StaleLotsController,
+    // BE-97 (OMB-7): inventarizatsiya — vazifa, sanash, farqni tasdiqlash
+    StockCountController,
   ],
   providers: [
     InboundService,
@@ -106,6 +110,8 @@ const entities = INVENTORY_DB.entities;
     LotExpiryWarningService,
     // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — optovikka haftalik ro‘yxat (outbox)
     StaleLotsService,
+    // BE-97 (OMB-7): inventarizatsiya — kunlik avtomatik vazifa, 0,5% xabari (outbox)
+    StockCountService,
     ReturnInspectionService,
     WholesalerStockService,
     LotReturnRequestService,
