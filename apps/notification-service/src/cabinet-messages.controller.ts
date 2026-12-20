@@ -18,6 +18,8 @@ import {
   sendRpc,
   SETTLEMENT_PAID_EVENT,
   SettlementPaidEvent,
+  STOCK_COUNT_DISCREPANCY_EVENT,
+  StockCountDiscrepancyEvent,
   STOCK_DEPLETED_EVENT,
   StockDepletedEvent,
   WHOLESALER_CHANGE_REQUESTED_EVENT,
@@ -267,6 +269,35 @@ export class CabinetMessagesController {
           wholesalerId: event.wholesalerId,
         },
         dedupeKey: `lot-return-request:${event.requestId}:user:${userId}`,
+      });
+  }
+
+  /**
+   * BE-97 (OMB-7): inventarizatsiya farqi 0,5% dan oshdi — admin va superadminga kabinet xabari (SMS yo‘q) [taklif].
+   * Vazifaga har qabul qiluvchiga bitta; `data` — vazifa sahifasiga havola uchun.
+   */
+  @EventPattern(STOCK_COUNT_DISCREPANCY_EVENT)
+  async onStockCountDiscrepancy(
+    @Payload() event: StockCountDiscrepancyEvent,
+  ): Promise<void> {
+    if (!event?.countId || !event.number) return;
+    const staff = await this.activeStaff();
+    if (!staff.size) {
+      this.logger.warn(`Inventarizatsiya ${event.number}: faol admin yo‘q`);
+      return;
+    }
+    const percent =
+      event.diffPercent === null || event.diffPercent === undefined
+        ? ''
+        : ` (${String(event.diffPercent).replace('.', ',')}%)`;
+    for (const userId of staff)
+      await this.notifications.create({
+        recipient: { userId, channels: [] },
+        type: 'stock_count_discrepancy',
+        title: 'Inventarizatsiyada farq',
+        body: `${event.number}: ${event.linesOverLimit} ta SKU da farq 0,5% dan oshdi, jami farq ${event.diffQuantity} dona${percent}. Ombor → Inventarizatsiya: farqni tekshirib tasdiqlang.`,
+        data: { countId: String(event.countId), number: event.number },
+        dedupeKey: `stock-count:${event.countId}:discrepancy:user:${userId}`,
       });
   }
 

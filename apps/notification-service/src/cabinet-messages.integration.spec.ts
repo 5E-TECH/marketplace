@@ -7,6 +7,8 @@ import {
   OrderStatusChangedEvent,
   WholesalerChangeDecision,
   WholesalerChangeKind,
+  StockCountDiscrepancyEvent,
+  StockCountKind,
 } from '@app/common';
 import { NotificationChannel } from './entities/notification-delivery.entity';
 import { NotificationDelivery } from './entities/notification-delivery.entity';
@@ -363,6 +365,35 @@ describeWithPostgres('BE-47 kabinet xabarlari (PostgreSQL)', () => {
     expect((await rowsOf('3'))[0].body).toMatch(/^Optovik #15: /);
     // bo‘sh hodisa — jim
     await cabinet.onLotReturnRequested({} as never);
+  });
+
+  it('BE-97: inventarizatsiya farqi — admin va superadminga bitta kabinet xabari, takror hodisa ikkinchisini bermaydi', async () => {
+    const event: StockCountDiscrepancyEvent = {
+      eventId: 'stock-count:4:discrepancy',
+      countId: '4',
+      number: 'INV-000004',
+      kind: StockCountKind.FULL,
+      linesOverLimit: 2,
+      diffQuantity: 12,
+      diffPercent: 0.86,
+    };
+    await cabinet.onStockCountDiscrepancy(event);
+    await cabinet.onStockCountDiscrepancy(event);
+    const rows = (await ds.query(
+      `SELECT user_id::text AS "userId", title, body, data FROM notification.notification
+        WHERE type = 'stock_count_discrepancy' ORDER BY user_id`,
+    )) as Array<{ userId: string; title: string; body: string; data: unknown }>;
+    expect(rows).toEqual(
+      ['1', '2'].map((userId) => ({
+        userId,
+        title: 'Inventarizatsiyada farq',
+        body: 'INV-000004: 2 ta SKU da farq 0,5% dan oshdi, jami farq 12 dona (0,86%). Ombor → Inventarizatsiya: farqni tekshirib tasdiqlang.',
+        data: { countId: '4', number: 'INV-000004' },
+      })),
+    );
+    expect(sms.send).not.toHaveBeenCalled();
+    // bo‘sh hodisa — jim
+    await cabinet.onStockCountDiscrepancy({} as never);
   });
 
   it('TC5: boshqa foydalanuvchi xabarini «o‘qildi» qilish — 404; o‘zinikini o‘qigach o‘qilmaganlar soni kamaydi', async () => {
