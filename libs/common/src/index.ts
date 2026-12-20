@@ -158,6 +158,9 @@ export * from './dto/wholesaler-change-request.dto';
 export * from './dto/wholesaler.dto';
 export * from './dto/wholesaler-cabinet.dto';
 export * from './dto/warehouse-inbound.dto';
+// BE-25 (FE-18 §3–§4): Elchi’dan qabul akti, saralanganlar, brak aktlari va rasmlari
+export * from './dto/warehouse-return-receipt.dto';
+export * from './dto/warehouse-graded-returns.dto';
 // BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz (admin DTO lari — postavka holati bilan, alohida faylda)
 export * from './dto/inbound-dispute.dto';
 export * from './dto/admin-inbound-dispute.dto';
