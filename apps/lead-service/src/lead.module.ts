@@ -21,6 +21,8 @@ import { API_KEY_RATE_LIMITER, ApiKeyService } from './api-key.service';
 import { OperatorWorkplaceService } from './operator-workplace.service';
 import { CatalogOfferClient } from './catalog-offer.client';
 import { LandingService } from './landing.service';
+import { LandingBuilderController } from './landing-builder.controller';
+import { LandingBuilderService } from './landing-builder.service';
 import { LeadAddressController } from './lead-address.controller';
 import { LeadAdminController } from './lead-admin.controller';
 import { LeadAdminService } from './lead-admin.service';
@@ -176,6 +178,7 @@ import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
     ComplaintController, // BE-67
     WholesalerAnalyticsController, // BE-99
     FraudSettingsController, // BE-65
+    LandingBuilderController, // BE-116
   ],
   providers: [
     TelephonyProvider,
@@ -188,6 +191,7 @@ import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
     AdminStreamService,
     AdminStreamListService,
     LandingService,
+    LandingBuilderService, // BE-116
     LeadIntakeService,
     SiteOrderService,
     LeadQueueService,

@@ -23,6 +23,7 @@ import { FraudSetting1800000010650 } from './migrations/1800000010650-fraud-sett
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { LEAD_ENTITIES } from './entities';
+import { LandingVersion1800000010700 } from './migrations/1800000010700-landing-version';
 
 /**
  * lead-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`lead.module.ts`) va migratsiya CLI
@@ -55,5 +56,6 @@ export const LEAD_DB: DatabaseDefinition = {
     FraudSetting1800000010650, // BE-65
     OperatorSaleBonus1800000010651, // BE-51
     LeadDeviceId1800000010653, // BE-53
+    LandingVersion1800000010700, // BE-116
   ],
 };

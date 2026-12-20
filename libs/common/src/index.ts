@@ -188,6 +188,7 @@ export * from './dto/pricing.dto';
 export * from './dto/base-price-change.dto';
 // BE-98: 90 kun sotilmagan tovar — optovikka haftalik ro‘yxat (OMB-8)
 export * from './dto/stale-lots.dto';
+export * from './dto/landing-builder.dto';
 export * from './dto/order-sms.dto';
 export * from './dto/return-photo.dto';
 // PDF: Unicode shrift (kirill, ʻ/ʼ) — hamma PDF generatorlar

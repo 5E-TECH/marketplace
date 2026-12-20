@@ -56,6 +56,9 @@ import { AdminReturnsController } from './admin/admin-returns.controller';
 import { AdminOrderReturnsController } from './admin/admin-order-returns.controller';
 import { PublicLeadsController } from './leads/public-leads.controller';
 import { AffiliateStreamsController } from './leads/affiliate-streams.controller';
+// BE-116 (LID-7): landing konstruktori va moderatsiyasi
+import { AffiliateLandingController } from './leads/affiliate-landing.controller';
+import { AdminLandingController } from './admin/admin-landing.controller';
 import { AffiliateMeasuresController } from './leads/affiliate-measures.controller';
 import { AffiliateWithdrawalsController } from './withdrawals/affiliate-withdrawals.controller';
 import { AdminWithdrawalsController } from './withdrawals/admin-withdrawals.controller';
@@ -250,6 +253,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminVariantReportController,
     PublicLeadsController,
     AffiliateStreamsController,
+    AffiliateLandingController,
+    AdminLandingController,
     AffiliateMeasuresController, // BE-66: sotuvchining o‘z choralari
     AffiliateOfferCreativesController, // BE-25 (FE-05): kreativlar ZIP
     // BE-23: pul yechish
