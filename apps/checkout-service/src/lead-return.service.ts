@@ -30,6 +30,11 @@ import {
   assertReturnId,
   ReturnRequestQueryService,
 } from './return-request-query.service';
+import {
+  firstDeliveredAtSql,
+  isReturnWindowOver,
+  returnWindowDays,
+} from './return-window';
 
 const ID = /^[1-9]\d{0,18}$/;
 const S = ReturnRequestStatus;
@@ -83,9 +88,12 @@ export class LeadReturnService {
     private readonly queries: ReturnRequestQueryService,
   ) {}
 
-  /** Qaytarish muddati, kun — yetkazilgan paytdan (EQ-10; eski xaridor so‘rovlari bilan bir sozlama). */
+  /**
+   * Qaytarish muddati, kun — yetkazilgan paytdan (EQ-10; eski xaridor so‘rovlari va BE-69 «Yopildi» bilan bir manba —
+   * `return-window.ts`).
+   */
   windowDays(): number {
-    return Number(this.config.get('RETURN_WINDOW_DAYS') ?? 10);
+    return returnWindowDays(this.config);
   }
 
   async create(input: {
@@ -384,15 +392,13 @@ export class LeadReturnService {
     orderId: string,
   ): Promise<void> {
     const [row] = (await manager.query(
-      // birinchi yetkazilish (rad etilgan so‘rovdan DELIVERED ga qaytish muddatni yangilamasin)
-      `SELECT min(created_at) AS at FROM checkout.order_status_history
-        WHERE order_id = $1 AND to_status = 'DELIVERED' AND accepted = TRUE
-          AND from_status IS DISTINCT FROM 'RETURN_REQUESTED'`,
+      // birinchi yetkazilish (rad etilgan so‘rovdan DELIVERED ga qaytish muddatni yangilamasin) — BE-69 bilan bir ta’rif
+      `SELECT ${firstDeliveredAtSql('$1')} AS at`,
       [orderId],
     )) as Array<{ at: Date | null }>;
     if (!row?.at) throw new BadRequestException('Yetkazilgan vaqti topilmadi');
     const days = this.windowDays();
-    if (Date.now() > new Date(row.at).getTime() + days * 24 * 60 * 60 * 1000)
+    if (isReturnWindowOver(new Date(row.at), days, new Date()))
       throw new BadRequestException(`Qaytarish muddati (${days} kun) o‘tgan`);
   }
 

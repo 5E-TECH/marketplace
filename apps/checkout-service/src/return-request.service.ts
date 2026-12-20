@@ -13,6 +13,7 @@ import {
 } from './return-request-query.service';
 import { ReturnNotifierService } from './return-notifier.service';
 import { ReturnActor, writeReturnHistory } from './return-history';
+import { returnWindowDays } from './return-window';
 
 interface TransitionRule {
   to: ReturnRequestStatus;
@@ -62,9 +63,9 @@ export class ReturnRequestService {
     private readonly notifier: ReturnNotifierService,
   ) {}
 
-  /** Qaytarish muddati (kun) — posilka DELIVERED bo'lgan paytdan. */
+  /** Qaytarish muddati (kun) — posilka DELIVERED bo'lgan paytdan (yagona manba: `return-window.ts`). */
   get windowDays(): number {
-    return Number(this.config.get('RETURN_WINDOW_DAYS') ?? 10);
+    return returnWindowDays(this.config);
   }
 
   /**
