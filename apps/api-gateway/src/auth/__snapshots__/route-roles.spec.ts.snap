@@ -256,6 +256,7 @@ exports[`BE-05: gateway yo‘llari va rollar ADMIN va SUPERADMIN ro‘yxati qoti
     "GET /admin/finance/act-responses/disputes",
     "GET /admin/finance/cod-reconciliation",
     "GET /admin/finance/commissions",
+    "GET /admin/finance/dashboard",
     "GET /admin/finance/elchi-account",
     "GET /admin/finance/elchi-account/parcels",
     "GET /admin/finance/elchi-account/tariff-gaps",
