@@ -106,6 +106,8 @@ import { AdminLeadsController } from './leads/admin-leads.controller';
 import { AdminFraudController } from './leads/admin-fraud.controller';
 // BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati, sotuvchi reklama qoidalari, qora ro‘yxat
 import { AdminModerationRulesController } from './admin/admin-moderation-rules.controller';
+// BE-25 (FE-45 §1–§2): taqiqlangan tovarlar va reklama qoidalari — frontend nomlari bilan
+import { AdminModerationListsController } from './admin/admin-moderation-lists.controller';
 import { AffiliateAdRulesController } from './affiliate-account/affiliate-ad-rules.controller';
 import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari
@@ -310,6 +312,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminFraudController,
     // BE-64
     AdminModerationRulesController,
+    AdminModerationListsController,
     AffiliateAdRulesController,
     AdminBlacklistController,
     // BE-48
