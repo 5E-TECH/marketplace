@@ -233,6 +233,17 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /warehouse/returns',
     'GET /warehouse/returns/:orderId/defect-act.pdf',
     'POST /warehouse/returns/:orderId/grade',
+    // BE-25 (FE-18 §3–§4): saralanganlar, brak aktlari va rasmlari, Elchi’dan qabul akti, ro‘yxatda yo‘q posilka xabari
+    'GET /warehouse/returns/graded',
+    'POST /warehouse/returns/:orderId/photos',
+    'POST /warehouse/returns/alerts',
+    'GET /warehouse/defect-acts',
+    'GET /warehouse/return-receipts',
+    'POST /warehouse/return-receipts',
+    'POST /warehouse/return-receipts/:id/scans',
+    'POST /warehouse/return-receipts/:id/finish',
+    'POST /warehouse/return-receipts/:id/cancel',
+    'GET /warehouse/return-receipts/:id/pdf',
     // BE-57 (OMB-6): brak va qaytarib olinadigan partiyani optovikka OT-akt bilan topshirish (kun belgilash va rad
     // etish — faqat admin, superadmin)
     'GET /warehouse/wholesaler-returns',
@@ -605,6 +616,10 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       'POST /warehouse/wholesaler-returns/acts/:id/signed',
     );
     expect(admin).toContain('POST /warehouse/wholesaler-returns/acts');
+    // BE-25 (FE-18): qabul akti va brak rasmi — jismoniy ish (omborchi, superadmin); admin faqat ko‘radi
+    expect(admin).not.toContain('POST /warehouse/return-receipts/:id/scans');
+    expect(admin).not.toContain('POST /warehouse/returns/:orderId/photos');
+    expect(admin).toContain('GET /warehouse/return-receipts/:id/pdf');
     expect(admin).toContain(
       'POST /admin/inventory/lot-return-requests/:id/schedule',
     );

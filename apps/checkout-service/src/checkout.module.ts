@@ -45,6 +45,9 @@ import { LeadOrderStatusService } from './lead-order-status.service';
 import { LeadOrderSettleService } from './lead-order-settle.service';
 import { FulfillmentController } from './fulfillment.controller';
 import { WarehouseReturnsController } from './warehouse-returns.controller';
+import { ReturnReceiptController } from './return-receipt.controller';
+import { ReturnReceiptService } from './return-receipt.service';
+import { ReturnReceiptViews } from './return-receipt.views';
 import { WarehouseReturnsService } from './warehouse-returns.service';
 import { WholesalerOrdersController } from './wholesaler-orders.controller';
 import { WholesalerOrdersService } from './wholesaler-orders.service';
@@ -150,6 +153,7 @@ import {
     LeadOrderController,
     FulfillmentController,
     WarehouseReturnsController,
+    ReturnReceiptController,
     ElchiCheckController,
     ProductOpenOrdersController,
     WholesalerSalesController,
@@ -161,6 +165,8 @@ import {
   ],
   providers: [
     WarehouseReturnsService,
+    ReturnReceiptService,
+    ReturnReceiptViews,
     AdminOrdersService,
     UserNamesClient,
     SellerOrdersService,

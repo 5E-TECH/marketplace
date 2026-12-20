@@ -24,6 +24,8 @@ import { LotExpiryWarningService } from './lot-expiry-warning.service';
 import { LotReturnDecisionService } from './lot-return-decision.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
+import { ReturnReviewController } from './return-review.controller';
+import { ReturnReviewService } from './return-review.service';
 import { StaleLotsController } from './stale-lots.controller';
 import { StaleLotsService } from './stale-lots.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
@@ -99,6 +101,8 @@ const entities = INVENTORY_DB.entities;
     WholesalerOrderReturnsController,
     // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — ro‘yxat va haftalik xabar
     StaleLotsController,
+    // BE-25 (FE-18 §3.2–§3.4): saralanganlar, brak aktlari va brak rasmlari
+    ReturnReviewController,
   ],
   providers: [
     InboundService,
@@ -107,6 +111,7 @@ const entities = INVENTORY_DB.entities;
     // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — optovikka haftalik ro‘yxat (outbox)
     StaleLotsService,
     ReturnInspectionService,
+    ReturnReviewService,
     WholesalerStockService,
     LotReturnRequestService,
     LotReturnDecisionService,

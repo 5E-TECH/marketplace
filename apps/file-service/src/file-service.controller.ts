@@ -5,6 +5,7 @@ import {
   CREATIVE_RPC,
   CreativeType,
   INBOUND_DISPUTE_RPC,
+  RETURN_INSPECTION_RPC,
   RETURN_PHOTO_RPC,
   RpcHttpExceptionFilter,
   UploadFileCommand,
@@ -113,6 +114,19 @@ export class FileServiceController {
   @MessagePattern({ cmd: RETURN_PHOTO_RPC.REMOVE })
   removeReturnPhoto(@Payload() data: { objectKey: string }) {
     return this.privateFiles.removeReturnPhoto(data);
+  }
+
+  /** BE-25 (FE-18 §3.3): brak aktiga rasm (yopiq). */
+  @MessagePattern({ cmd: RETURN_INSPECTION_RPC.PHOTO_STORE })
+  storeReturnDefectPhoto(
+    @Payload() data: { orderId: string; base64: string; deadline: number },
+  ) {
+    return this.privateFiles.storeReturnDefectPhoto(data);
+  }
+
+  @MessagePattern({ cmd: RETURN_INSPECTION_RPC.PHOTO_REMOVE })
+  removeReturnDefectPhoto(@Payload() data: { objectKey: string }) {
+    return this.privateFiles.removeReturnDefectPhoto(data);
   }
 
   /** BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz va javob fayllari (yopiq). */
