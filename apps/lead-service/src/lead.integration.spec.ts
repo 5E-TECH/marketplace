@@ -83,6 +83,7 @@ import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-post
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { LandingVersion1800000010700 } from './migrations/1800000010700-landing-version';
+import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -152,6 +153,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         OperatorSaleBonus1800000010651, // BE-51: operator statistikasi sotuv bonusini o‘qiydi
         LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
         LandingVersion1800000010700, // BE-116: ochiq sahifa tasdiqlangan landing bloklarini o‘qiydi
+        DeliveryTest1800000010760, // BE-102: Lead entity’dagi sinov va `platform_income` ustunlari
       ],
       synchronize: false,
       logging: false,

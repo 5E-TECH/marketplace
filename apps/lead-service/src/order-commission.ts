@@ -35,3 +35,46 @@ export function expectedAffiliateCommission(
   }
   return Number.isSafeInteger(total) ? total : null;
 }
+
+/**
+ * BE-102: platforma ulushi, so‘m — finance taqsimoti (BE-22 `split.ts`) dagi PLATFORM_SERVICE qatorlari sotuvchi
+ * sahifasi buyurtmasida: (tasdiqlangan − bazaviy) × son − sotuvchi haqi − qo‘ng‘iroq markazi − yashirilgan yetkazish,
+ * qo‘shilgan ustamaning platformaga qolgan qismi. Sinov hisobotidagi «platforma natijasi» [taklif]. Ma’lumot
+ * noto‘g‘ri bo‘lsa — null.
+ */
+export function expectedPlatformIncome(
+  items: OrderStatusChangedEvent['items'] | undefined,
+): number | null {
+  if (!Array.isArray(items) || !items.length) return null;
+  const whole = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  let total = 0;
+  for (const item of items) {
+    const q = item?.quantity;
+    const {
+      salePrice: sale,
+      approvedPrice: approved,
+      basePrice: base,
+    } = item ?? ({} as Partial<typeof item>);
+    const split = item?.split;
+    if (
+      ![q, sale, approved, base].every(whole) ||
+      !split ||
+      ![split.affiliateFee, split.callCenterFee, split.hiddenDelivery].every(
+        whole,
+      ) ||
+      q! < 1 ||
+      sale! < approved!
+    )
+      return null;
+    const markup = (sale! - approved!) * q!;
+    total +=
+      (approved! - base!) * q! -
+      split.affiliateFee -
+      split.callCenterFee -
+      split.hiddenDelivery +
+      markup -
+      Math.floor((markup * MARKUP_AFFILIATE_PERCENT) / 100);
+  }
+  return Number.isSafeInteger(total) ? total : null;
+}

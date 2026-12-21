@@ -4,6 +4,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, Repository } from 'typeorm';
 import {
+  DeliveryDisplayMode,
   CatalogDisplayLookupRequest,
   CatalogDisplayLookupResult,
   CatalogOfferListQuery,
@@ -209,13 +210,14 @@ export class CatalogOfferService {
     productId: string,
     quantity: number,
     whereDeliver: string,
+    deliveryMode?: DeliveryDisplayMode | null,
   ): Promise<CatalogOrderSnapshot | null> {
     if (!/^\d+$/.test(String(productId ?? ''))) return null;
     const product = await this.orderBase()
       .where('product.id = :id', { id: String(productId) })
       .getOne();
     if (!product) return null;
-    return this.snapshotOf(product, quantity, whereDeliver);
+    return this.snapshotOf(product, quantity, whereDeliver, deliveryMode);
   }
 
   /**
@@ -223,7 +225,12 @@ export class CatalogOfferService {
    * posilka yetkazishi jami og‘irlik bo‘yicha (`PricingService.combinedDelivery`).
    */
   async orderSnapshotMany(
-    items: Array<{ productId: string; quantity: number }>,
+    items: Array<{
+      productId: string;
+      quantity: number;
+      /** BE-102: sinovdagi lid tovari — shu rejimda. */
+      deliveryMode?: DeliveryDisplayMode | null;
+    }>,
     whereDeliver: string,
   ): Promise<CatalogOrderSnapshotMany> {
     const list = Array.isArray(items) ? items : [];
@@ -241,7 +248,12 @@ export class CatalogOfferService {
       const product = byId.get(String(item?.productId ?? ''));
       snapshots.push(
         product
-          ? await this.snapshotOf(product, Number(item.quantity), whereDeliver)
+          ? await this.snapshotOf(
+              product,
+              Number(item.quantity),
+              whereDeliver,
+              item.deliveryMode,
+            )
           : null,
       );
     }
@@ -251,6 +263,7 @@ export class CatalogOfferService {
             list.map((item) => ({
               product: byId.get(String(item.productId))!,
               quantity: Number(item.quantity),
+              deliveryMode: item.deliveryMode,
             })),
             whereDeliver,
           )
@@ -262,6 +275,7 @@ export class CatalogOfferService {
     product: Product,
     quantity: number,
     whereDeliver: string,
+    deliveryMode?: DeliveryDisplayMode | null,
   ): Promise<CatalogOrderSnapshot> {
     const variant = await this.variants.findOne({
       where: {
@@ -275,6 +289,7 @@ export class CatalogOfferService {
       product,
       quantity,
       whereDeliver,
+      deliveryMode,
     );
     return {
       productId: String(product.id),
@@ -688,6 +703,8 @@ export function toSnapshot(
     affiliateFee: product.affiliateFee,
     centerDeliveryFee: pricing?.centerDeliveryFee ?? 0,
     addressDeliveryFee: pricing?.addressDeliveryFee ?? 0,
+    // BE-102: yetkazish rejimi sinovi — har rejimda narx farqi va ko‘rinadigan yetkazish
+    deliveryModes: pricing?.deliveryModes ?? null,
     stock, // BE-16: HQ ombordagi bo‘sh (band qilinmagan) qoldiq
     // BE-08: admin yuklagan kreativlar (SOT-9), tartib bilan
     creatives,

@@ -260,6 +260,12 @@ export class LandingPagePriceDto {
     description: 'Eshikkacha yetkazish, so‘m (BE-09)',
   })
   addressDeliveryFee: number;
+  @ApiPropertyOptional({
+    enum: DeliveryDisplayMode,
+    description:
+      'BE-102: sahifa yetkazish rejimi sinovida bo‘lsa — shu sahifaning rejimi (narx va yetkazish shunga mos); sinovsiz — maydon yo‘q',
+  })
+  deliveryMode?: DeliveryDisplayMode;
 }
 
 /** GET /landing/:code — sotuvchi sahifasi uchun ochiq javob (BE-11). Bazaviy narx, haq va optovik ma’lumoti yo‘q. */
@@ -662,7 +668,10 @@ export const LEAD_CATALOG_RPC = {
    * katalog faqat sotuvchilarga ochiqlarini qaytarishi mumkin; lead-service baribir qayta saralaydi.
    */
   OFFER_LIST: 'catalog.offer.list',
-  /** { productId, quantity, whereDeliver } → { deliveryFee } — og‘irlikka qarab ko‘rinadigan yetkazish (BE-09; FE-09 TC3) */
+  /**
+   * { productId, quantity, whereDeliver, deliveryMode? } → { deliveryFee } — og‘irlikka qarab ko‘rinadigan yetkazish
+   * (BE-09; FE-09 TC3); `deliveryMode` — BE-102 sinovidagi lid rejimi.
+   */
   OFFER_QUOTE: 'catalog.offer.quote',
 } as const;
 
@@ -708,7 +717,21 @@ export interface CatalogOfferSnapshot {
   }>;
   /** BE-45: admin belgilagan upsell juftligi (operator qo‘ng‘iroqda taklif qiladi); yo‘q — null. Eski katalogda yo‘q. */
   upsellProductId?: string | null;
+  /**
+   * BE-102: yetkazish rejimi sinovi uchun har rejimda sahifa qiymatlari (narx tasdiqlangan bo‘lsa). `priceAdd` — tovar
+   * narxiga qo‘shiladigan farq (yashirilgan yetkazish o‘zgargani, manfiy bo‘lishi mumkin). Eski katalogda yo‘q.
+   */
+  deliveryModes?: Partial<
+    Record<DeliveryDisplayMode, CatalogDeliveryModeView>
+  > | null;
   createdAt: string;
+}
+
+/** BE-102: bitta rejimdagi sahifa qiymatlari (bir dona). */
+export interface CatalogDeliveryModeView {
+  priceAdd: number;
+  centerDeliveryFee: number;
+  addressDeliveryFee: number;
 }
 
 export interface CatalogOfferListQuery {
