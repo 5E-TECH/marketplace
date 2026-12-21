@@ -149,6 +149,7 @@ export * from './activity-log/activity-log.entity';
 export * from './activity-log/activity-log.service';
 // BE-39: S1 va S3 sinovi hisoboti
 export * from './dto/lead-report.dto';
+export * from './dto/delivery-test.dto'; // BE-102
 
 // BE-04: migratsiya CLI va servis bazasi ta’rifi
 export * from './database/migrate-cli';

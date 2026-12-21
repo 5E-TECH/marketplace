@@ -52,6 +52,7 @@ import { ReadinessService } from './readiness.service';
 import { CurrentRoleGuard } from './auth/current-role.guard';
 import { AdminInventoryController } from './admin/admin-inventory.controller';
 import { AdminVariantReportController } from './leads/admin-variant-report.controller';
+import { AdminDeliveryTestsController } from './leads/admin-delivery-tests.controller';
 import { AdminReturnsController } from './admin/admin-returns.controller';
 import { AdminOrderReturnsController } from './admin/admin-order-returns.controller';
 import { PublicLeadsController } from './leads/public-leads.controller';
@@ -248,6 +249,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminReturnsController,
     AdminOrderReturnsController,
     AdminVariantReportController,
+    AdminDeliveryTestsController, // BE-102
     PublicLeadsController,
     AffiliateStreamsController,
     AffiliateMeasuresController, // BE-66: sotuvchining o‘z choralari
