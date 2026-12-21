@@ -39,7 +39,7 @@ describeWithPostgres('AdminIntegrationQueryService PostgreSQL (C6.7)', () => {
       type: 'postgres',
       url: testDatabaseUrl,
       schema: 'checkout',
-      // BE-70: hamma migratsiya — `sales_order_seller` ko‘rinishi yo‘q, posilka `parcel` jadvalida
+      // BE-70: hamma migratsiya — eski ko‘rinish yo‘q, posilka `parcel` jadvalida
       migrations: CHECKOUT_DB.migrations,
       migrationsRun: true,
       synchronize: false,

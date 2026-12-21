@@ -306,9 +306,12 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     await db.undoLastMigration(); // eski do‘kon nomlari (BE-70)
     expect(
       await db.query(
-        `SELECT to_regclass('checkout.sales_order_seller')::text AS v, to_regclass('checkout.parcel_history') AS h`,
+        `SELECT to_regclass('checkout.parcel_history') AS h,
+                EXISTS (SELECT 1 FROM information_schema.columns
+                         WHERE table_schema = 'checkout' AND table_name = 'sales_order_item'
+                           AND column_name = 'parcel_id') AS c`,
       ),
-    ).toEqual([{ v: 'checkout.sales_order_seller', h: null }]);
+    ).toEqual([{ h: null, c: false }]);
     await db.undoLastMigration(); // muammoli buyurtmalar (BE-96)
     expect(
       await db.query(
