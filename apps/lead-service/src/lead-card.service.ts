@@ -362,7 +362,8 @@ export class LeadCardService {
 
   /** Narx obyekti (FE-09): yetkazish og‘irlikka qarab katalogdan (BE-09); bitta dona — sahifadagi ko‘rinadigan yetkazish. */
   async price(
-    lead: Pick<Lead, 'productId' | 'salePrice'>,
+    lead: Pick<Lead, 'productId' | 'salePrice'> &
+      Partial<Pick<Lead, 'deliveryTestMode'>>,
     offer: CatalogOfferSnapshot | null,
     quantity: number,
     whereDeliver: CheckoutDeliveryDestination,
@@ -374,11 +375,19 @@ export class LeadCardService {
       quote = await sendRpc<CatalogOfferQuote>(
         this.catalogClient,
         { cmd: LEAD_CATALOG_RPC.OFFER_QUOTE },
-        { productId: lead.productId, quantity, whereDeliver },
+        {
+          productId: lead.productId,
+          quantity,
+          whereDeliver,
+          // BE-102: sinovdagi lid — o‘z rejimida (narx nusxasi bilan bir xil)
+          ...(lead.deliveryTestMode
+            ? { deliveryMode: lead.deliveryTestMode }
+            : {}),
+        },
       );
       deliveryFee = quote.deliveryFee;
     } catch {
-      if (offer && quantity === 1)
+      if (offer && quantity === 1 && !lead.deliveryTestMode)
         deliveryFee =
           whereDeliver === CheckoutDeliveryDestination.CENTER
             ? offer.centerDeliveryFee
@@ -445,16 +454,26 @@ export class LeadCardService {
     };
   }
 
+  /** BE-102: lid muhrlangan sinov rejimi (sinovsiz — null). */
+  async testModeOf(leadId: string): Promise<Lead['deliveryTestMode']> {
+    const lead = await this.leads.findOne({
+      where: { id: leadId },
+      select: { id: true, deliveryTestMode: true },
+    });
+    return lead?.deliveryTestMode ?? null;
+  }
+
   /** POST /operator/leads/:id/quote: miqdor yoki yetkazish turi o‘zgarganda (FE-09 TC2, TC3). Bo‘sh — hisoblab bo‘lmadi. */
   async priceFor(
     productId: string,
     salePrice: number,
     quantity: number,
     whereDeliver: CheckoutDeliveryDestination,
+    deliveryTestMode: Lead['deliveryTestMode'] = null,
   ): Promise<LeadPriceDto | null> {
     const offer = await this.catalog.get(productId).catch(() => null);
     return this.price(
-      { productId, salePrice: String(salePrice) },
+      { productId, salePrice: String(salePrice), deliveryTestMode },
       offer,
       quantity,
       whereDeliver,

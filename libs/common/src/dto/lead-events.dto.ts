@@ -1,5 +1,6 @@
 import { CheckoutDeliveryDestination } from './cart.dto';
 import { LeadSource } from './lead.dto';
+import { DeliveryDisplayMode } from '../pricing/price-calculator';
 
 // Lid-sotuv RabbitMQ hodisalari (BE-25 TC4: maydonlar, yuboruvchi va qabul qiluvchi).
 // Qoidalar (T02:122): hodisa o‘z tranzaksiyasidagi outbox orqali yuboriladi; qabul qiluvchi
@@ -154,6 +155,11 @@ export interface LeadConfirmedEvent {
   addressConfirmedBy: string | null;
   /** ISO 8601 */
   confirmedAt: string;
+  /**
+   * BE-102: yetkazish rejimi sinovidagi lid — sahifa rejimi; buyurtma narx nusxasi (lid tovari) shu rejimda
+   * (NRX-10). Yo‘q — mahsulotning sukut rejimi.
+   */
+  deliveryMode?: DeliveryDisplayMode;
 }
 
 export enum OrderCreateFailedReason {

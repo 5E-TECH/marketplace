@@ -55,6 +55,7 @@ import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blackl
 import { OfferScriptRu1800000010090 } from './migrations/1800000010090-offer-script-ru';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
+import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 /** lead.integration.spec.ts dagi bilan bir xil: lead sxemasini DROP/CREATE qiladigan spec’lar ketma-ket. */
@@ -164,6 +165,7 @@ describeWithPostgres('BE-35 nazoratchi va firibgarlik (PostgreSQL)', () => {
         OfferScriptRu1800000010090, // BE-90: offer_content.call_script_ru
         PostbackTestDetail1800000010310, // BE-25 / FE-28
         LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
+        DeliveryTest1800000010760, // BE-102: Lead entity’dagi sinov va `platform_income` ustunlari
       ],
       synchronize: false,
       logging: false,

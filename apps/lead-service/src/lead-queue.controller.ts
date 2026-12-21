@@ -102,6 +102,7 @@ export class LeadQueueController {
       card.product.salePrice,
       input.quantity,
       input.whereDeliver,
+      await this.cards.testModeOf(input.leadId),
     );
   }
 
