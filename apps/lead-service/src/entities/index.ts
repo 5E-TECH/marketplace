@@ -4,6 +4,11 @@ import { BlacklistRelease } from './blacklist-release.entity';
 import { Call, OperatorPhone } from './call.entity';
 import { Click } from './click.entity';
 import { CapiDelivery, PostbackDelivery } from './delivery.entity';
+import {
+  DeliveryTest,
+  DeliveryTestArm,
+  DeliveryTestPage,
+} from './delivery-test.entity';
 import { FraudAction, FraudIncident } from './fraud.entity';
 import { LeadAttempt } from './lead-attempt.entity';
 import { LeadHistory } from './lead-history.entity';
@@ -19,6 +24,9 @@ export {
   Call,
   CapiDelivery,
   Click,
+  DeliveryTest,
+  DeliveryTestArm,
+  DeliveryTestPage,
   FraudAction,
   FraudIncident,
   Lead,
@@ -51,4 +59,6 @@ export const LEAD_ENTITIES = [
   OperatorPhone,
   OutboxEvent,
   BlacklistRelease, // BE-64
+  DeliveryTest, // BE-102
+  DeliveryTestPage, // BE-102
 ];

@@ -11847,6 +11847,307 @@
         ]
       }
     },
+    "/api/v1/admin/delivery-tests": {
+      "get": {
+        "operationId": "AdminDeliveryTestsController_list",
+        "parameters": [
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "501",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryTestListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sinovlar ro‘yxati (yangilari oldin)",
+        "tags": [
+          "admin-delivery-tests"
+        ]
+      },
+      "post": {
+        "description": "Mahsulotning faol sahifalari ID tartibida navbat bilan A va B ga bo‘linadi; sinov davomida ochilgan sahifa kam sahifali guruhga tushadi. Har sahifa narxi va yetkazishi o‘z rejimida, lid shu rejim bilan muhrlanadi (buyurtma narx nusxasi ham, NRX-10). O‘tgan boshlanish vaqti — hozirdan.",
+        "operationId": "AdminDeliveryTestsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDeliveryTestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryTestDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejimlar bir xil, davr noto‘g‘ri yoki maydon xato"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DELIVERY_TEST_OVERLAP — shu mahsulotda davri kesishgan sinov bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sinovni boshlash: mahsulot, ikki rejim, boshlanish va tugash",
+        "tags": [
+          "admin-delivery-tests"
+        ]
+      }
+    },
+    "/api/v1/admin/delivery-tests/{id}": {
+      "get": {
+        "operationId": "AdminDeliveryTestsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryTestDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sinov topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bitta sinov",
+        "tags": [
+          "admin-delivery-tests"
+        ]
+      }
+    },
+    "/api/v1/admin/delivery-tests/{id}/report": {
+      "get": {
+        "description": "Ulushlar — ikki proporsiya z-testi (p-qiymat va farqning 95% oralig‘i); platforma natijasi — bir lidga o‘rtachalar farqi. p < 0.05 — SIGNIFICANT, aks holda INSUFFICIENT («yetarli emas») [taklif].",
+        "operationId": "AdminDeliveryTestsController_report",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryTestReportDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sinov topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hisobot: lid, tasdiq %, sotilish %, platforma natijasi va farqning ishonchliligi",
+        "tags": [
+          "admin-delivery-tests"
+        ]
+      }
+    },
+    "/api/v1/admin/delivery-tests/{id}/stop": {
+      "post": {
+        "description": "Sahifalar darhol sukut rejimiga qaytadi; yozilgan lidlar hisobotda qoladi.",
+        "operationId": "AdminDeliveryTestsController_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryTestDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sinov topilmadi"
+          },
+          "409": {
+            "description": "DELIVERY_TEST_CLOSED — sinov allaqachon tugagan yoki to‘xtatilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sinovni muddatidan oldin to‘xtatish",
+        "tags": [
+          "admin-delivery-tests"
+        ]
+      }
+    },
     "/api/v1/landing/{code}": {
       "get": {
         "description": "Mahsulot, kreativlar, ko‘rinadigan narx va yetkazish, shablon, piksel va sahifa holati. Bazaviy narx, sotuvchi haqi va optovik ma’lumoti qaytmaydi (BE-11).",
@@ -38453,6 +38754,337 @@
           "note"
         ]
       },
+      "DeliveryTestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7"
+          },
+          "productId": {
+            "type": "string",
+            "example": "501"
+          },
+          "modeA": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ]
+          },
+          "modeB": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ]
+          },
+          "startsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stoppedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "SCHEDULED",
+              "RUNNING",
+              "FINISHED",
+              "STOPPED"
+            ]
+          },
+          "pagesA": {
+            "type": "number",
+            "example": 5,
+            "description": "A guruhidagi sahifalar"
+          },
+          "pagesB": {
+            "type": "number",
+            "example": 5,
+            "description": "B guruhidagi sahifalar"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "productId",
+          "modeA",
+          "modeB",
+          "startsAt",
+          "endsAt",
+          "stoppedAt",
+          "state",
+          "pagesA",
+          "pagesB",
+          "createdAt"
+        ]
+      },
+      "DeliveryTestListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryTestDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreateDeliveryTestDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "example": "501"
+          },
+          "modeA": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ],
+            "example": "PARTIAL"
+          },
+          "modeB": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ],
+            "example": "FREE"
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2027-01-10T00:00:00+05:00",
+            "description": "Boshlanish (ISO 8601); o‘tgan vaqt — hozirdan boshlanadi"
+          },
+          "endsAt": {
+            "type": "string",
+            "example": "2027-02-10T00:00:00+05:00",
+            "description": "Tugash (ISO 8601); shu vaqtdan sahifalar sukut rejimiga qaytadi"
+          }
+        },
+        "required": [
+          "productId",
+          "modeA",
+          "modeB",
+          "startsAt",
+          "endsAt"
+        ]
+      },
+      "DeliveryTestArmDto": {
+        "type": "object",
+        "properties": {
+          "arm": {
+            "type": "string",
+            "example": "A",
+            "enum": [
+              "A",
+              "B"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ]
+          },
+          "pages": {
+            "type": "number",
+            "example": 5
+          },
+          "leads": {
+            "type": "number",
+            "example": 500,
+            "description": "Yaroqli asosiy lidlar (dublikat, yaroqsiz, tekshiruvdagi kirmaydi)"
+          },
+          "confirmed": {
+            "type": "number",
+            "example": 250
+          },
+          "confirmRate": {
+            "type": "number",
+            "example": 50,
+            "nullable": true,
+            "description": "Tasdiq %: tasdiqlangan / lidlar"
+          },
+          "delivered": {
+            "type": "number",
+            "example": 180,
+            "description": "Mijoz olgan (yetkazilgan)"
+          },
+          "refused": {
+            "type": "number",
+            "example": 40,
+            "description": "Rad etilgan (yetkazilmasdan)"
+          },
+          "saleRate": {
+            "type": "number",
+            "example": 81.8,
+            "nullable": true,
+            "description": "Sotilish %: yetkazilgan / (yetkazilgan + rad), TZ 1-bo‘lim"
+          },
+          "platformResult": {
+            "type": "number",
+            "example": 3600000,
+            "description": "Platforma natijasi, so‘m: qaytarilmagan yetkazilgan buyurtmalarda platforma xizmati + ustamaning platforma ulushi [taklif]"
+          },
+          "platformResultPerLead": {
+            "type": "number",
+            "example": 7200,
+            "nullable": true,
+            "description": "Bir lidga platforma natijasi, so‘m"
+          }
+        },
+        "required": [
+          "arm",
+          "mode",
+          "pages",
+          "leads",
+          "confirmed",
+          "confirmRate",
+          "delivered",
+          "refused",
+          "saleRate",
+          "platformResult",
+          "platformResultPerLead"
+        ]
+      },
+      "DeliveryTestDifferenceDto": {
+        "type": "object",
+        "properties": {
+          "difference": {
+            "type": "number",
+            "example": 0.1,
+            "nullable": true,
+            "description": "A − B (ulushda 0..1, natijada so‘m)"
+          },
+          "ciLow": {
+            "type": "number",
+            "nullable": true,
+            "description": "95% oraliq quyi chegarasi"
+          },
+          "ciHigh": {
+            "type": "number",
+            "nullable": true,
+            "description": "95% oraliq yuqori chegarasi"
+          },
+          "z": {
+            "type": "number",
+            "nullable": true
+          },
+          "pValue": {
+            "type": "number",
+            "nullable": true,
+            "example": 0.0015
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "SIGNIFICANT",
+              "INSUFFICIENT"
+            ]
+          }
+        },
+        "required": [
+          "difference",
+          "ciLow",
+          "ciHigh",
+          "z",
+          "pValue",
+          "verdict"
+        ]
+      },
+      "DeliveryTestComparisonDto": {
+        "type": "object",
+        "properties": {
+          "confirmRate": {
+            "description": "Ikki proporsiya z-testi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryTestDifferenceDto"
+              }
+            ]
+          },
+          "saleRate": {
+            "description": "Ikki proporsiya z-testi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryTestDifferenceDto"
+              }
+            ]
+          },
+          "platformResultPerLead": {
+            "description": "Bir lidga platforma natijasi — o‘rtachalar farqi (Welch, normal yaqinlashuv)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryTestDifferenceDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "confirmRate",
+          "saleRate",
+          "platformResultPerLead"
+        ]
+      },
+      "DeliveryTestReportDto": {
+        "type": "object",
+        "properties": {
+          "test": {
+            "$ref": "#/components/schemas/DeliveryTestDto"
+          },
+          "arms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryTestArmDto"
+            }
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/DeliveryTestComparisonDto"
+          },
+          "balanced": {
+            "type": "boolean",
+            "description": "Sahifalar teng bo‘lingan (guruhlar farqi ko‘pi bilan 1)"
+          },
+          "generatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "description": "Usul izohi"
+          }
+        },
+        "required": [
+          "test",
+          "arms",
+          "comparison",
+          "balanced",
+          "generatedAt"
+        ]
+      },
       "LandingPageCreativeDto": {
         "type": "object",
         "properties": {
@@ -38621,6 +39253,15 @@
             "type": "number",
             "example": 50000,
             "description": "Eshikkacha yetkazish, so‘m (BE-09)"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "enum": [
+              "SEPARATE",
+              "PARTIAL",
+              "FREE"
+            ],
+            "description": "BE-102: sahifa yetkazish rejimi sinovida bo‘lsa — shu sahifaning rejimi (narx va yetkazish shunga mos); sinovsiz — maydon yo‘q"
           }
         },
         "required": [
