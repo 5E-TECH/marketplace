@@ -120,6 +120,12 @@ Kod joylari: gateway shablonlari — `apps/api-gateway/src/legal-documents/`, ma
 - Superadmin o‘tgan sana bilan hisob-kitobni qo‘lda ishga tushirsa, o‘tgan davrga yangi (READY) akt qo‘shilishi mumkin —
   hisobot yana `READY_ACTS` bo‘ladi.
 
+## Tezlik
+
+Sintetik baza: 300 000 buyurtma (2 500/kun, 1,8 mln ledger yozuvi), PostgreSQL 16, lokal: Elchi akti (oy) — 0,35 s;
+komissioner hisoboti (1 optovik, 4 oy) — 0,2 s; ESF jami, hamma optovik: 1 oy (70 000 qator) — 0,4 s, 294 000 qator —
+1,7 s; ESF bo‘lagi (1 000 qator) — 0,06 s gacha. O‘qish muddati — 8 s, oshsa 503 «davrni qisqartiring».
+
 ## Testlar
 
 - `apps/finance-service/src/ledger/legal-documents.integration.spec.ts` (Postgres) — TC1, TC2, qabul mezoni, qaytarish,
