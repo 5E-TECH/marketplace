@@ -41,6 +41,7 @@ export * from './dto/notification.dto';
 export * from './dto/admin-shop.dto';
 export * from './dto/admin-dashboard.dto';
 export * from './dto/platform-metrics.dto';
+export * from './dto/metrics-gates.dto'; // BE-123
 export * from './dto/admin-user.dto';
 export * from './dto/admin-order.dto';
 export * from './dto/admin-notification.dto';

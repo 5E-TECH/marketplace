@@ -20154,6 +20154,60 @@
         ]
       }
     },
+    "/api/v1/admin/metrics/gates": {
+      "get": {
+        "description": "To‘liq haftalar (Dush–Yak, Toshkent), eskidan yangiga. Har mezon: oxirgi hafta qiymati, holati (MET / NOT_MET / NO_DATA), ketma-ket haftalar soni va tarixi. «Hissa» va «oylik operatsion foyda» xarajat kiritilmaguncha (EQ-21) — NO_DATA: bajarilmagan deb hisoblanmaydi va ketma-ketlikni buzmaydi, lekin darvoza `passed` bo‘lmaydi.",
+        "operationId": "AdminGatesController_gates",
+        "parameters": [
+          {
+            "name": "weeks",
+            "required": false,
+            "in": "query",
+            "description": "Nechta to‘liq hafta (Dush–Yak, Toshkent), sukutda 8",
+            "schema": {
+              "minimum": 1,
+              "maximum": 26,
+              "example": 8,
+              "type": "number"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Oxirgi hafta shu kundan kech tugamaydi (Toshkent kuni). Sukutda — kechagi kun: joriy (tugamagan) hafta kirmaydi",
+            "schema": {
+              "example": "2026-12-20",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsGatesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "SUPERADMIN dan boshqa rol"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Darvozalar (TZ 10): A va B mezonlari haftalik, ketma-ket haftalar",
+        "tags": [
+          "admin-metrics"
+        ]
+      }
+    },
     "/api/v1/admin/metrics/export": {
       "get": {
         "description": "Qatorlar va jami — `GET /admin/metrics` shu `from`/`to`/`groupBy` bilan qaytaradigan qiymatlar (bitta funksiya). Kesimda null bo‘lgan ustunlar faylga kirmaydi; kun kesimida moliya ustunlari (hissa, platforma ulushi, sverka farqi, pul yechish muddati) kun qatorida. Sotuvchi va operator kesimida — ism (identity), offer kesimida — mahsulot nomi (catalog); topilmasa `#ID`. PDF — ko‘pi bilan 1000 qator (oshsa 400). Auditga yoziladi: `metrics.export` (davr, kesim, format, qatorlar soni, IP).",
@@ -48136,6 +48190,189 @@
           "groupBy",
           "leads",
           "finance"
+        ]
+      },
+      "GateWeekDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-14",
+            "description": "Dushanba (kiradi)"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-20",
+            "description": "Yakshanba (kiradi)"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "GateCriterionWeekDto": {
+        "type": "object",
+        "properties": {
+          "week": {
+            "type": "string",
+            "example": "2026-12-14",
+            "description": "Hafta dushanbasi"
+          },
+          "value": {
+            "type": "number",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "MET",
+              "NOT_MET",
+              "NO_DATA"
+            ]
+          }
+        },
+        "required": [
+          "week",
+          "value",
+          "status"
+        ]
+      },
+      "GateCriterionDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "A_APPROVE_RATE"
+          },
+          "metric": {
+            "type": "string",
+            "example": "approveRate"
+          },
+          "title": {
+            "type": "string",
+            "example": "Tasdiq foizi"
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              ">=",
+              "<=",
+              ">"
+            ]
+          },
+          "threshold": {
+            "type": "number",
+            "example": 45
+          },
+          "unit": {
+            "type": "string",
+            "example": "%"
+          },
+          "value": {
+            "type": "number",
+            "nullable": true,
+            "description": "Oxirgi hafta qiymati"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "MET",
+              "NOT_MET",
+              "NO_DATA"
+            ],
+            "description": "Oxirgi hafta holati"
+          },
+          "consecutiveWeeks": {
+            "type": "number",
+            "description": "Oxirgi haftadan orqaga ketma-ket bajarilgan haftalar; «ma’lumot yo‘q» haftasi sanalmaydi va ketma-ketlikni buzmaydi [taklif]"
+          },
+          "history": {
+            "description": "Eskidan yangiga",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GateCriterionWeekDto"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "metric",
+          "title",
+          "operator",
+          "threshold",
+          "unit",
+          "value",
+          "status",
+          "consecutiveWeeks",
+          "history"
+        ]
+      },
+      "GateDto": {
+        "type": "object",
+        "properties": {
+          "gate": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B"
+            ]
+          },
+          "consecutiveWeeks": {
+            "type": "number",
+            "description": "Ketma-ket haftalar: haftada hech bir mezon «bajarilmadi» emas va kamida bittasi bajarilgan («ma’lumot yo‘q» mezon ketma-ketlikni buzmaydi) [taklif]"
+          },
+          "requiredWeeks": {
+            "type": "number",
+            "example": 4
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Darvozadan o‘tildi: ketma-ket haftalar ≥ talab va oxirgi haftada barcha mezonlar o‘lchangan (`missingData` bo‘sh)"
+          },
+          "missingData": {
+            "description": "Oxirgi haftada «ma’lumot yo‘q» mezonlar kalitlari",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GateCriterionDto"
+            }
+          }
+        },
+        "required": [
+          "gate",
+          "consecutiveWeeks",
+          "requiredWeeks",
+          "passed",
+          "missingData",
+          "criteria"
+        ]
+      },
+      "MetricsGatesDto": {
+        "type": "object",
+        "properties": {
+          "weeks": {
+            "description": "Eskidan yangiga",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GateWeekDto"
+            }
+          },
+          "gates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GateDto"
+            }
+          }
+        },
+        "required": [
+          "weeks",
+          "gates"
         ]
       },
       "WholesalerSalesExportRequestDto": {
