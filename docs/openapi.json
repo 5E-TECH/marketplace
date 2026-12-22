@@ -27514,6 +27514,7 @@
                 "quality_min_confirm_percent",
                 "quality_min_leads",
                 "quality_window_days",
+                "quality_min_sale_percent",
                 "check_interval_hours",
                 "self_order_lookback_hours",
                 "same_address_min_leads",
@@ -27609,6 +27610,7 @@
                 "quality_min_confirm_percent",
                 "quality_min_leads",
                 "quality_window_days",
+                "quality_min_sale_percent",
                 "check_interval_hours",
                 "self_order_lookback_hours",
                 "same_address_min_leads",
@@ -27692,7 +27694,7 @@
     },
     "/api/v1/affiliate/quality": {
       "get": {
-        "description": "Hamma sahifalar birga, firibgarlik qoidasi davri va ta’rifi bilan (amaldagi sozlama: `rules`). `quality`: NOT_RATED — lid chegaradan kam, LOW — yaroqli yoki tasdiq chegaradan past, OK. Ogohlantirishlar soni, joriy jazo, ushlangan haq (soni va summasi) va oxirgi 10 chora (sabab va sahifa kodi bilan).",
+        "description": "Hamma sahifalar birga, firibgarlik qoidasi davri va ta’rifi bilan (amaldagi sozlama: `rules`). `quality`: NOT_RATED — lid chegaradan kam, LOW — yaroqli yoki tasdiq chegaradan past, OK. Ogohlantirishlar soni, joriy jazo, ushlangan haq (soni va summasi) va oxirgi 10 chora (sabab va sahifa kodi bilan). BE-83 (SOT-8): `rating` — oxirgi kunlik reyting (yaroqli %, tasdiq %, sotilish %, lid soni; har kuni yangilanadi, NOT_RATED — «hisoblanmagan»), `ratingHistory` — oxirgi 30 kun. Faqat o‘z ma’lumoti (ID tokendan).",
         "operationId": "AffiliateQualityController_quality",
         "parameters": [],
         "responses": {
@@ -41996,13 +41998,20 @@
           "confirmPercent": {
             "type": "number",
             "example": 25
+          },
+          "salePercent": {
+            "type": "number",
+            "example": null,
+            "nullable": true,
+            "description": "BE-83: sotilish % chegarasi; null — chegara yo‘q (sukut, superadmin kiritsagina ishlaydi)"
           }
         },
         "required": [
           "windowDays",
           "minLeads",
           "validPercent",
-          "confirmPercent"
+          "confirmPercent",
+          "salePercent"
         ]
       },
       "AffiliateMeasuresOverviewDto": {
@@ -56144,6 +56153,7 @@
               "quality_min_confirm_percent",
               "quality_min_leads",
               "quality_window_days",
+              "quality_min_sale_percent",
               "check_interval_hours",
               "self_order_lookback_hours",
               "same_address_min_leads",
@@ -56279,6 +56289,7 @@
               "quality_min_confirm_percent",
               "quality_min_leads",
               "quality_window_days",
+              "quality_min_sale_percent",
               "check_interval_hours",
               "self_order_lookback_hours",
               "same_address_min_leads",
@@ -56383,6 +56394,7 @@
               "quality_min_confirm_percent",
               "quality_min_leads",
               "quality_window_days",
+              "quality_min_sale_percent",
               "check_interval_hours",
               "self_order_lookback_hours",
               "same_address_min_leads",
@@ -56463,6 +56475,116 @@
         "required": [
           "count",
           "amount"
+        ]
+      },
+      "AffiliateQualityDayDto": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "example": "2027-01-14",
+            "description": "Kun (Toshkent)"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-07T19:00:00.000Z"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-14T19:00:00.000Z"
+          },
+          "leads": {
+            "type": "number",
+            "example": 120,
+            "description": "Natijasi bor lidlar"
+          },
+          "validLeads": {
+            "type": "number",
+            "example": 80
+          },
+          "confirmed": {
+            "type": "number",
+            "example": 26
+          },
+          "delivered": {
+            "type": "number",
+            "example": 18,
+            "description": "Davrda yetkazilgan buyurtmalar"
+          },
+          "refused": {
+            "type": "number",
+            "example": 6,
+            "description": "Davrda rad etilgan buyurtmalar"
+          },
+          "validRate": {
+            "type": "number",
+            "example": 67,
+            "nullable": true
+          },
+          "confirmRate": {
+            "type": "number",
+            "example": 33,
+            "nullable": true
+          },
+          "saleRate": {
+            "type": "number",
+            "example": 75,
+            "nullable": true,
+            "description": "Sotilish %: yetkazilgan / (yetkazilgan + rad); yo‘q — null"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "NOT_RATED",
+              "OK",
+              "LOW"
+            ],
+            "description": "NOT_RATED — «hisoblanmagan» (lid chegaradan kam); LOW — past; OK — yaxshi"
+          },
+          "lowReasons": {
+            "type": "array",
+            "description": "Past bo‘lsa — qaysi ko‘rsatkich chegaradan past",
+            "items": {
+              "type": "string",
+              "enum": [
+                "VALID",
+                "CONFIRM",
+                "SALE"
+              ]
+            }
+          },
+          "rules": {
+            "description": "Hisob paytidagi chegaralar",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateQualityRulesDto"
+              }
+            ]
+          },
+          "computedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-15T00:20:00.000Z"
+          }
+        },
+        "required": [
+          "day",
+          "from",
+          "to",
+          "leads",
+          "validLeads",
+          "confirmed",
+          "delivered",
+          "refused",
+          "validRate",
+          "confirmRate",
+          "saleRate",
+          "quality",
+          "lowReasons",
+          "rules",
+          "computedAt"
         ]
       },
       "AffiliateQualityDto": {
@@ -56549,6 +56671,23 @@
             "type": "number",
             "example": 4,
             "description": "Hamma choralar soni"
+          },
+          "rating": {
+            "nullable": true,
+            "description": "BE-83: oxirgi kunlik reyting (har kuni yangilanadi); hali hisoblanmagan bo‘lsa — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateQualityDayDto"
+              }
+            ]
+          },
+          "ratingHistory": {
+            "description": "BE-83: kunlik reyting tarixi (oxirgi 30 kun, yangisi oldin)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffiliateQualityDayDto"
+            }
           }
         },
         "required": [
@@ -56565,7 +56704,9 @@
           "sanction",
           "heldFees",
           "measures",
-          "measuresTotal"
+          "measuresTotal",
+          "rating",
+          "ratingHistory"
         ]
       },
       "OperatorBonusReportRowDto": {
