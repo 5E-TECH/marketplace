@@ -1,0 +1,136 @@
+# BE-74 TC1: `promtool test rules alert-rules.test.yml`. Sanoqlar 1 daqiqada: jami 20 so'rov.
+rule_files:
+  - alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # POST /leads ga 500 ms kechikish: hamma so'rov 0.3 dan sekin, 0.75 dan tez
+  - name: lid qabul sekin — 5 daqiqadan keyin yonadi
+    interval: 1m
+    input_series:
+      - series: 'up{job="api-gateway"}'
+        values: '1x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="0.3"}'
+        values: '0x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="0.5"}'
+        values: '0x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="0.75"}'
+        values: '0+20x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="+Inf"}'
+        values: '0+20x20'
+      # 429 lar tez va ko'p — p95 ni pasaytirmaydi
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="4xx", le="0.3"}'
+        values: '0+2000x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="4xx", le="+Inf"}'
+        values: '0+2000x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LeadCreateSlow
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: LeadCreateSlow
+        exp_alerts:
+          - exp_labels:
+              monitor: lead_p95
+            exp_annotations:
+              summary: 'POST /leads p95 737.5ms (maqsad 300 ms)'
+
+  # Maqsad bajarilgan: 95% dan ko'pi 300 ms ichida — bir nechta sekin so'rov ogohlantirmaydi
+  - name: lid qabul maqsadda — yonmaydi
+    interval: 1m
+    input_series:
+      - series: 'up{job="api-gateway"}'
+        values: '1x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="0.3"}'
+        values: '0+96x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="10"}'
+        values: '0+100x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="+Inf"}'
+        values: '0+100x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LeadCreateSlow
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: GatewayMetricsDown
+        exp_alerts: []
+
+  # Tunda bitta sekin lid: 5 daqiqalik oynadan chiqib ketadi — yonmaydi
+  - name: bitta sekin so'rov — yonmaydi
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="0.3"}'
+        values: '0x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="2xx", le="+Inf"}'
+        values: '0x3 1x16'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: LeadCreateSlow
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: LeadCreateSlow
+        exp_alerts: []
+
+  # Mijozlar kutmay uzyapti (`aborted`) — javob berilmagan sekin so'rovlar ham hisobda
+  - name: uzilgan so'rovlar — yonadi
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="aborted", le="5"}'
+        values: '0x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="aborted", le="10"}'
+        values: '0+20x20'
+      - series: 'http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status="aborted", le="+Inf"}'
+        values: '0+20x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LeadCreateSlow
+        exp_alerts:
+          - exp_labels:
+              monitor: lead_p95
+            exp_annotations:
+              summary: 'POST /leads p95 9.75s (maqsad 300 ms)'
+
+  # Operator ekrani: bitta sekin so'rov turi tez va ko'p so'rovlar orasida yashirinmaydi; boshqa marshrut kirmaydi
+  - name: operator ekrani — sekin marshrut alohida
+    interval: 1m
+    input_series:
+      - series: 'http_request_duration_seconds_bucket{method="GET", route="/api/v1/operator/leads/:id", status="2xx", le="1"}'
+        values: '0x20'
+      - series: 'http_request_duration_seconds_bucket{method="GET", route="/api/v1/operator/leads/:id", status="2xx", le="2"}'
+        values: '0+20x20'
+      - series: 'http_request_duration_seconds_bucket{method="GET", route="/api/v1/operator/leads/:id", status="2xx", le="+Inf"}'
+        values: '0+20x20'
+      - series: 'http_request_duration_seconds_bucket{method="GET", route="/api/v1/operator/state", status="2xx", le="1"}'
+        values: '0+2000x20'
+      - series: 'http_request_duration_seconds_bucket{method="GET", route="/api/v1/operator/state", status="2xx", le="+Inf"}'
+        values: '0+2000x20'
+      - series: 'http_request_duration_seconds_bucket{method="GET", route="/api/v1/operator/shifts/report", status="2xx", le="1"}'
+        values: '0x20'
+      - series: 'http_request_duration_seconds_bucket{method="GET", route="/api/v1/operator/shifts/report", status="2xx", le="+Inf"}'
+        values: '0+20x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OperatorScreenSlow
+        exp_alerts:
+          - exp_labels:
+              monitor: operator_p95
+              method: GET
+              route: /api/v1/operator/leads/:id
+            exp_annotations:
+              summary: 'GET /api/v1/operator/leads/:id p95 1.95s (maqsad 1 s)'
+
+  - name: gateway metrikasi o'qilmasa — alohida ogohlantirish
+    interval: 1m
+    input_series:
+      - series: 'up{job="api-gateway"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GatewayMetricsDown
+        exp_alerts:
+          - exp_labels:
+              job: api-gateway
+              monitor: gateway_metrics
+            exp_annotations:
+              summary: 'Gateway metrikasi o‘qilmayapti — p95 tezlik kuzatilmayapti (MONITOR_TOKEN yoki gateway)'
