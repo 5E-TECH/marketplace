@@ -114,6 +114,24 @@ export function shiftTimes(
   return { startsAt, endsAt };
 }
 
+/** Auditdagi smena ko‘rinishi (o‘zgarishdan oldin / o‘chirilgan). */
+export interface ShiftAuditView {
+  operatorId: string;
+  date: string;
+  start: string;
+  end: string;
+}
+
+const dayBefore = (date: string) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+
+const auditView = (row: OperatorShift): ShiftAuditView => ({
+  operatorId: String(row.operatorId),
+  date: row.shiftDate,
+  start: hhmm(row.startsAt),
+  end: hhmm(row.endsAt),
+});
+
 const hhmm = (at: Date) => {
   const p = tashkentParts(at);
   return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
@@ -217,19 +235,43 @@ export class OperatorShiftService {
     const date = checkDate('date', input?.date);
     const { startsAt, endsAt } = shiftTimes(date, input?.start, input?.end);
     const repo = this.db.getRepository(OperatorShift);
+    const row = await this.saveChecked(
+      repo.create({
+        operatorId,
+        shiftDate: date,
+        startsAt,
+        endsAt,
+        comment: input?.comment?.trim() || null,
+        createdBy: actorId || null,
+        updatedBy: actorId || null,
+      }),
+    );
+    return this.view(row, await this.namer([operatorId]));
+  }
+
+  /**
+   * Saqlash: bir operatorga bir kunda bitta smena (409) va smenalar vaqti kesishmaydi (409) — tungi smena ertasi kungi
+   * smena bilan ustma-ust tushsa tanaffus va ish vaqti ikki marta hisoblanardi. Operator qulfi ostida tekshiriladi.
+   */
+  private async saveChecked(row: OperatorShift): Promise<OperatorShift> {
     try {
-      const row = await repo.save(
-        repo.create({
-          operatorId,
-          shiftDate: date,
-          startsAt,
-          endsAt,
-          comment: input?.comment?.trim() || null,
-          createdBy: actorId || null,
-          updatedBy: actorId || null,
-        }),
-      );
-      return this.view(row, await this.namer([operatorId]));
+      return await this.db.transaction(async (manager) => {
+        await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+          `operator-shift:${row.operatorId}`,
+        ]);
+        const [overlap]: Array<{ date: string }> = await manager.query(
+          `SELECT to_char(shift_date, 'YYYY-MM-DD') AS date FROM lead.operator_shift
+            WHERE operator_id = $1 AND ($2::bigint IS NULL OR id <> $2)
+              AND starts_at < $4 AND ends_at > $3
+            LIMIT 1`,
+          [row.operatorId, row.id ?? null, row.startsAt, row.endsAt],
+        );
+        if (overlap)
+          throw new ConflictException(
+            `Smena shu operatorning ${overlap.date} kungi smenasi bilan vaqt bo‘yicha kesishadi`,
+          );
+        return manager.getRepository(OperatorShift).save(row);
+      });
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException(DUPLICATE);
       throw error;
@@ -252,8 +294,9 @@ export class OperatorShiftService {
     id: string,
     input: UpdateOperatorShiftDto,
     scope: ShiftScope,
-  ): Promise<OperatorShiftDto> {
+  ): Promise<OperatorShiftDto & { before: ShiftAuditView }> {
     const row = await this.find(id, scope);
+    const before = auditView(row);
     const date =
       input?.date !== undefined ? checkDate('date', input.date) : row.shiftDate;
     const start = input?.start ?? hhmm(row.startsAt);
@@ -265,22 +308,19 @@ export class OperatorShiftService {
     if (input?.comment !== undefined)
       row.comment = input.comment?.trim() || null;
     row.updatedBy = actorId || null;
-    try {
-      const saved = await this.db.getRepository(OperatorShift).save(row);
-      return this.view(saved, await this.namer([row.operatorId]));
-    } catch (error) {
-      if (isUniqueViolation(error)) throw new ConflictException(DUPLICATE);
-      throw error;
-    }
+    const saved = await this.saveChecked(row);
+    // `before` — faqat gateway auditi uchun (javobdan olib tashlanadi)
+    return { ...this.view(saved, await this.namer([row.operatorId])), before };
   }
 
   async remove(
     id: string,
     scope: ShiftScope,
-  ): Promise<{ id: string; deleted: true }> {
+  ): Promise<{ id: string; deleted: true; before: ShiftAuditView }> {
     const row = await this.find(id, scope);
     await this.db.getRepository(OperatorShift).delete({ id: row.id });
-    return { id: String(row.id), deleted: true };
+    // `before` — o‘chirilgan smena auditda qolsin (gateway javobdan olib tashlaydi)
+    return { id: String(row.id), deleted: true, before: auditView(row) };
   }
 
   /** Operatorlar holati jurnali: oynadagi yozuvlar va oynadan oldingi oxirgisi (oyna boshidagi holat). */
@@ -326,8 +366,22 @@ export class OperatorShiftService {
     const base = { ...period, lateThresholdMinutes: timeline.valueAt(K, now) };
     if (operators && !operators.length) return { ...base, operators: [] };
 
-    const rows = await this.shifts(period, operators);
+    // oldingi kun ham o‘qiladi: tungi smena tugashi keyingi smena kelish oynasining boshi (o‘tgan smena ONLINE i
+    // «kelish» bo‘lib o‘tmasin); smena ≤ 16 soat — undan oldingisi bugungi kunga yetmaydi
+    const all = await this.shifts(
+      { from: dayBefore(period.from), to: period.to },
+      operators,
+    );
+    const rows = all.filter((r) => r.shiftDate >= period.from);
     if (!rows.length) return { ...base, operators: [] };
+    const previousEnd = new Map<string, Date>();
+    for (const row of [...all].sort(
+      (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+    )) {
+      const prev = previousEnd.get(`last:${row.operatorId}`);
+      if (prev) previousEnd.set(String(row.id), prev);
+      previousEnd.set(`last:${row.operatorId}`, row.endsAt);
+    }
     const ids = [...new Set(rows.map((r) => String(r.operatorId)))];
     const windowFrom = tashkentDayStart(period.from);
     const windowTo = new Date(Math.max(...rows.map((r) => r.endsAt.getTime())));
@@ -342,7 +396,12 @@ export class OperatorShiftService {
       const threshold = timeline.valueAt(K, row.startsAt);
       const calc = calcShift(
         {
-          dayStart: tashkentDayStart(row.shiftDate),
+          arrivalFrom: new Date(
+            Math.max(
+              tashkentDayStart(row.shiftDate).getTime(),
+              previousEnd.get(String(row.id))?.getTime() ?? 0,
+            ),
+          ),
           startsAt: row.startsAt,
           endsAt: row.endsAt,
         },

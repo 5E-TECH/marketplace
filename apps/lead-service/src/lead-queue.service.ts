@@ -114,6 +114,10 @@ export class LeadQueueService {
     state: OperatorWorkState,
   ): Promise<OperatorStateDto> {
     const row = await this.db.transaction(async (manager) => {
+      // BE-88: «Keyingi lid» va masofaviy ruxsat (BE-78) bilan bir qulf — holat va jurnal bir xil tartibda yoziladi
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `operator:${operatorId}`,
+      ]);
       const repo = manager.getRepository(OperatorState);
       const current =
         (await repo.findOne({ where: { operatorId } })) ??

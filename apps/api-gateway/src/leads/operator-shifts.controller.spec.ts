@@ -146,6 +146,69 @@ describe('BE-88 smena jadvali (gateway)', () => {
       );
     });
 
+    it('o‘zgartirish va o‘chirish: doira lead ga; auditda oldingi smena, javobda `before` yo‘q', async () => {
+      const before = {
+        operatorId: '61',
+        date: '2026-12-23',
+        start: '09:00',
+        end: '18:00',
+      };
+      lead.send.mockImplementation(({ cmd }: { cmd: string }) =>
+        of(
+          cmd === OPERATOR_SHIFT_RPC.DELETE
+            ? { id: '7', deleted: true, before }
+            : {
+                id: '7',
+                operatorId: '61',
+                date: '2026-12-23',
+                start: '10:00',
+                end: '18:00',
+                before,
+              },
+        ),
+      );
+      const updated = await controller().update(
+        supervisor,
+        '7',
+        { start: '10:00' },
+        '10.0.0.1',
+      );
+      expect(updated).not.toHaveProperty('before');
+      expect(lead.send).toHaveBeenCalledWith(
+        { cmd: OPERATOR_SHIFT_RPC.UPDATE },
+        {
+          actorId: '5',
+          id: '7',
+          shift: { start: '10:00' },
+          scope: ['61', '62'],
+        },
+      );
+      expect(identity.send).toHaveBeenCalledWith(
+        { cmd: 'identity.audit.log' },
+        expect.objectContaining({
+          action: 'operator.shift.update',
+          meta: expect.objectContaining({
+            before,
+            after: { date: '2026-12-23', start: '10:00', end: '18:00' },
+          }),
+        }),
+      );
+      await expect(
+        controller().remove(supervisor, '7', '10.0.0.1'),
+      ).resolves.toEqual({ id: '7', deleted: true });
+      expect(lead.send).toHaveBeenLastCalledWith(
+        { cmd: OPERATOR_SHIFT_RPC.DELETE },
+        { id: '7', scope: ['61', '62'] },
+      );
+      expect(identity.send).toHaveBeenLastCalledWith(
+        { cmd: 'identity.audit.log' },
+        expect.objectContaining({
+          action: 'operator.shift.delete',
+          meta: expect.objectContaining({ before }),
+        }),
+      );
+    });
+
     it('CSV: API mijozidan; audit yozilmasa fayl yo‘q', async () => {
       const res = { set: jest.fn() };
       const req = (headers: Record<string, string>) => ({ headers }) as never;

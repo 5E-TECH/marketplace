@@ -8,7 +8,7 @@ const S = OperatorWorkState;
 const at = (hour: number, minute = 0, day = 23) =>
   fromTashkent(2026, 12, day, hour, minute);
 const window = {
-  dayStart: at(0),
+  arrivalFrom: at(0),
   startsAt: at(9),
   endsAt: at(18),
 };
@@ -117,6 +117,32 @@ describe('BE-88 smena hisobi — sof qism', () => {
     const r = calcShift(window, [ev(S.ONLINE, 23, 0, 22)], 10, evening);
     expect(r.arrivedAt).toEqual(at(0));
     expect(r.late).toBe(false);
+  });
+
+  it('review: ketma-ket tungi smenalar — oldingi smenadan qolgan ONLINE kelish emas (22:45 → 45 daqiqa kechikish)', () => {
+    // 22–23 kechasi 22:00–06:00 ishladi, 23-kuni 22:00–06:00 smenaga 22:45 da keldi
+    const night = {
+      arrivalFrom: at(6), // max(23-kun boshi, oldingi smena tugashi 06:00)
+      startsAt: at(22),
+      endsAt: at(6, 0, 24),
+    };
+    const r = calcShift(
+      night,
+      [ev(S.ONLINE, 22, 0, 22), ev(S.OFFLINE, 6), ev(S.ONLINE, 22, 45)],
+      10,
+      at(7, 0, 24),
+    );
+    expect(r.arrivedAt).toEqual(at(22, 45));
+    expect(r).toMatchObject({ late: true, lateMinutes: 45 });
+    // oyna kun boshidan bo‘lganda xato edi: kelish 00:00 deb olinardi
+    expect(
+      calcShift(
+        { ...night, arrivalFrom: at(0) },
+        [ev(S.ONLINE, 22, 0, 22), ev(S.OFFLINE, 6), ev(S.ONLINE, 22, 45)],
+        10,
+        at(7, 0, 24),
+      ).late,
+    ).toBe(false);
   });
 
   it('smena vaqtlari: tungi smena ertasi kunga; 1–16 soatdan tashqari — 400', () => {

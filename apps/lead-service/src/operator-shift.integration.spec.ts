@@ -253,10 +253,99 @@ describeWithPostgres(
       await expect(shifts.remove(created.id, null)).resolves.toEqual({
         id: created.id,
         deleted: true,
+        before: {
+          operatorId: '61',
+          date: '2026-12-23',
+          start: '22:00',
+          end: '06:00',
+        },
       });
       await expect(shifts.remove(created.id, null)).rejects.toBeInstanceOf(
         NotFoundException,
       );
+    });
+
+    it('review: smenalar vaqti kesishmaydi (409); ketma-ket tungi smenada kechikish oldingi smenadan yashirilmaydi', async () => {
+      await shifts.create(
+        '5',
+        { operatorId: '61', date: '2026-12-22', start: '22:00', end: '06:00' },
+        null,
+      );
+      // 23-kun 02:00–10:00 — 22-kungi tungi smena bilan ustma-ust
+      await expect(
+        shifts.create(
+          '5',
+          {
+            operatorId: '61',
+            date: '2026-12-23',
+            start: '02:00',
+            end: '10:00',
+          },
+          null,
+        ),
+      ).rejects.toThrow(ConflictException);
+      const next = await shifts.create(
+        '5',
+        { operatorId: '61', date: '2026-12-23', start: '22:00', end: '06:00' },
+        null,
+      );
+      // o‘zgartirish ham tekshiriladi (o‘zini hisobga olmaydi)
+      await expect(
+        shifts.update('5', next.id, { start: '05:00', end: '12:00' }, null),
+      ).rejects.toThrow(ConflictException);
+      await expect(
+        shifts.update('5', next.id, { start: '22:30', end: '06:00' }, null),
+      ).resolves.toMatchObject({
+        start: '22:30',
+        before: {
+          operatorId: '61',
+          date: '2026-12-23',
+          start: '22:00',
+          end: '06:00',
+        },
+      });
+      await shifts.update('5', next.id, { start: '22:00' }, null);
+
+      await stateAt('61', S.ONLINE, at(22, 0, 22));
+      await stateAt('61', S.OFFLINE, at(6));
+      await stateAt('61', S.ONLINE, at(22, 45));
+      jest.setSystemTime(at(7, 0, 24));
+      // davr faqat 23-kun: 22-kungi smena oyna boshini beradi, lekin hisobotga kirmaydi
+      const [op] = (
+        await shifts.report({ from: '2026-12-23', to: '2026-12-23' }, null)
+      ).operators;
+      expect(op.items).toHaveLength(1);
+      expect(op.items[0]).toMatchObject({
+        arrivedAt: at(22, 45).toISOString(),
+        late: true,
+        lateMinutes: 45,
+      });
+    });
+
+    it('review: parallel holat o‘zgarishi va masofaviy ruxsat — jurnalning oxirgi holati joriy holat bilan bir xil', async () => {
+      jest.useRealTimers();
+      for (let i = 0; i < 10; i++) {
+        await queue().setState('63', S.BREAK);
+        await Promise.all([
+          queue().setState('63', S.ONLINE),
+          new OperatorReleaseService(db).release('63', '1'),
+          queue().setState('63', S.BREAK),
+        ]);
+        const [{ state }] = await db.query(
+          `SELECT state FROM lead.operator_state WHERE operator_id = 63`,
+        );
+        const [last] = await db.query(
+          `SELECT state FROM lead.operator_state_log WHERE operator_id = 63 ORDER BY changed_at DESC, id DESC LIMIT 1`,
+        );
+        expect(last.state).toBe(state);
+      }
+      // birinchi holat bir vaqtda ikki so‘rovdan — 500 emas
+      await expect(
+        Promise.all([
+          queue().setState('64', S.ONLINE),
+          queue().setState('64', S.ONLINE),
+        ]),
+      ).resolves.toHaveLength(2);
     });
 
     it('davr: 62 kundan uzun yoki teskari — 400', async () => {

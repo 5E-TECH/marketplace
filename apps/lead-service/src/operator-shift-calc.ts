@@ -3,8 +3,9 @@ import { OperatorShiftStatus, OperatorWorkState } from '@app/common';
 /**
  * BE-88 (TZ OPR-9): smena hisobi — sof qism (bazaga tegmaydi).
  *
- * - Kelish — smena kunidagi (Toshkent kuni 00:00 dan smena oxirigacha) birinchi «Ishda» (ONLINE) lahzasi. Operator kun
- *   boshida allaqachon ONLINE bo‘lsa — kun boshi [taklif].
+ * - Kelish — smena kunidagi (Toshkent kuni 00:00 dan smena oxirigacha) birinchi «Ishda» (ONLINE) lahzasi. Oyna boshi —
+ *   kun boshi yoki shu operatorning oldingi smenasi tugashi (qaysi kech bo‘lsa): tungi smenadan qolgan ONLINE keyingi
+ *   smenaga «kelish» bo‘lib o‘tmasin. Oyna boshida allaqachon ONLINE bo‘lsa — oyna boshi [taklif].
  * - Kechikish = kelish − smena boshi (butun daqiqa, pastga). Faqat chegaradan OSHSA hisoblanadi (aynan chegara —
  *   kechikish emas) [taklif]; oshsa — to‘liq farq (TC1: 09:00 / 09:12, chegara 10 → 12).
  * - Tanaffus — smena oralig‘i [boshi, oxiri] ichidagi BREAK oraliqlari (chetlari kesiladi); tugamagan tanaffus
@@ -18,8 +19,8 @@ export interface StateEvent {
 }
 
 export interface ShiftWindow {
-  /** Smena kuni boshi (Toshkent 00:00). */
-  dayStart: Date;
+  /** Kelish oynasi boshi: smena kuni boshi (Toshkent 00:00) yoki oldingi smena tugashi — qaysi kech bo‘lsa. */
+  arrivalFrom: Date;
   startsAt: Date;
   endsAt: Date;
 }
@@ -85,12 +86,11 @@ export function calcShift(
         : OperatorShiftStatus.FINISHED;
   const segments = stateSegments(events, now);
 
-  const dayStart = window.dayStart.getTime();
+  const from = window.arrivalFrom.getTime();
   const arrival = segments.find(
-    (s) =>
-      s.state === OperatorWorkState.ONLINE && overlap(s, dayStart, end) > 0,
+    (s) => s.state === OperatorWorkState.ONLINE && overlap(s, from, end) > 0,
   );
-  const arrivedAt = arrival ? new Date(Math.max(arrival.from, dayStart)) : null;
+  const arrivedAt = arrival ? new Date(Math.max(arrival.from, from)) : null;
 
   const diff = arrivedAt
     ? Math.floor((arrivedAt.getTime() - start) / MINUTE)

@@ -56,6 +56,14 @@ import {
 } from '../exports/from-api-client';
 import { ParseLeadIdPipe } from './lead-id.pipe';
 
+/** lead javobidagi audit qismi (o‘zgarishdan oldin / o‘chirilgan smena). */
+interface ShiftAuditView {
+  operatorId: string;
+  date: string;
+  start: string;
+  end: string;
+}
+
 const TEAM_UNAVAILABLE =
   'Jamoa ma’lumoti olinmadi — smenalar hozir ochilmaydi, qayta urinib ko‘ring';
 const OTHER_OPERATOR =
@@ -147,14 +155,17 @@ export class SupervisorShiftsController {
     summary: 'Smena qo‘shish',
     description:
       'Operator, kun, boshlanish/tugash (HH:mm, Toshkent). Tugash ≤ boshlanish — ertasi kuni (tungi smena); 1–16 soat. ' +
-      'Bir operatorga bir kunda bitta smena. Auditda: `operator.shift.create`.',
+      'Bir operatorga bir kunda bitta smena; smenalar vaqti kesishmaydi (409). Auditda: `operator.shift.create`.',
   })
   @ApiOkResponse({ type: OperatorShiftDto })
   @ApiBadRequestResponse({
     description: 'Sana/vaqt noto‘g‘ri yoki davomiylik 1–16 soatdan tashqari',
   })
   @ApiForbiddenResponse({ description: 'Operator nazoratchi jamoasida emas' })
-  @ApiConflictResponse({ description: 'Bu operatorga shu kunga smena bor' })
+  @ApiConflictResponse({
+    description:
+      'Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi',
+  })
   async create(
     @CurrentUser() user: JwtUser,
     @Body() shift: CreateOperatorShiftDto,
@@ -178,26 +189,32 @@ export class SupervisorShiftsController {
   @ApiOperation({
     summary: 'Smenani o‘zgartirish (kun, vaqt, izoh)',
     description:
-      'Yuborilmagan maydon o‘zgarmaydi. Auditda: `operator.shift.update` (oldin/keyin).',
+      'Yuborilmagan maydon o‘zgarmaydi. Boshqa smenasi bilan vaqt kesishsa — 409. Auditda: `operator.shift.update` (oldin/keyin).',
   })
   @ApiOkResponse({ type: OperatorShiftDto })
   @ApiBadRequestResponse({ description: 'Sana/vaqt noto‘g‘ri' })
   @ApiForbiddenResponse({ description: 'Operator nazoratchi jamoasida emas' })
   @ApiNotFoundResponse({ description: 'Smena topilmadi' })
-  @ApiConflictResponse({ description: 'Bu operatorga shu kunga smena bor' })
+  @ApiConflictResponse({
+    description:
+      'Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi',
+  })
   async update(
     @CurrentUser() user: JwtUser,
     @Param('id', ParseLeadIdPipe) id: string,
     @Body() shift: UpdateOperatorShiftDto,
     @Ip() ip: string,
   ): Promise<OperatorShiftDto> {
-    const updated = await sendRpc<OperatorShiftDto>(
+    const { before, ...updated } = await sendRpc<
+      OperatorShiftDto & { before?: ShiftAuditView }
+    >(
       this.lead,
       { cmd: OPERATOR_SHIFT_RPC.UPDATE },
       { actorId: user.sub, id, shift, scope: await this.scope(user) },
     );
     await this.audit(user, OPERATOR_SHIFT_AUDIT.UPDATE, id, ip, {
       operatorId: updated.operatorId,
+      before: before ?? null,
       after: { date: updated.date, start: updated.start, end: updated.end },
     });
     return updated;
@@ -206,7 +223,8 @@ export class SupervisorShiftsController {
   @Delete(':id')
   @ApiOperation({
     summary: 'Smenani o‘chirish',
-    description: 'Auditda: `operator.shift.delete`.',
+    description:
+      'Auditda: `operator.shift.delete` (o‘chirilgan smena — operator, kun, vaqt).',
   })
   @ApiOkResponse({ description: '`{ id, deleted: true }`' })
   @ApiForbiddenResponse({ description: 'Operator nazoratchi jamoasida emas' })
@@ -216,12 +234,19 @@ export class SupervisorShiftsController {
     @Param('id', ParseLeadIdPipe) id: string,
     @Ip() ip: string,
   ): Promise<{ id: string; deleted: true }> {
-    const result = await sendRpc<{ id: string; deleted: true }>(
+    const { before, ...result } = await sendRpc<{
+      id: string;
+      deleted: true;
+      before?: ShiftAuditView;
+    }>(
       this.lead,
       { cmd: OPERATOR_SHIFT_RPC.DELETE },
       { id, scope: await this.scope(user) },
     );
-    await this.audit(user, OPERATOR_SHIFT_AUDIT.DELETE, id, ip, {});
+    // o‘chirilgan smena (operator, kun, vaqt) auditda qoladi
+    await this.audit(user, OPERATOR_SHIFT_AUDIT.DELETE, id, ip, {
+      before: before ?? null,
+    });
     return result;
   }
 

@@ -22,7 +22,7 @@ Ega qarori 2026-12-22 (https://trello.com/c/Y1uRhzgd, 6-savol): EQ-25 kutilmaydi
 
 | Ko‘rsatkich | Qoida |
 |---|---|
-| Kelish | Smena kunidagi (Toshkent 00:00 dan smena oxirigacha) birinchi «Ishda» (ONLINE) lahzasi |
+| Kelish | Smena kunidagi birinchi «Ishda» (ONLINE) lahzasi. Oyna: `max(Toshkent 00:00, oldingi smena tugashi)` dan smena oxirigacha — tungi smenadan qolgan ONLINE keyingi smenaga kelish bo‘lib o‘tmaydi |
 | Kechikish | `kelish − smena boshi` (butun daqiqa, pastga), faqat chegaradan **oshsa**; oshsa — to‘liq farq (TC1: 09:00/09:12, chegara 10 → 12) |
 | Kelmadi | Smena tugagan, kelish yo‘q |
 | Tanaffus | Smena oralig‘i ichidagi «Tanaffus» (BREAK) oraliqlari, chetlari kesiladi; tugamagan — hozirgacha (TC2: 15 + 20 → 35) |
@@ -34,12 +34,15 @@ Ega qarori 2026-12-22 (https://trello.com/c/Y1uRhzgd, 6-savol): EQ-25 kutilmaydi
 1. Kechikish chegarasi **10 daqiqa**, sozlama chegarasi 0–120 daqiqa.
 2. Aynan chegarada kelish (09:10, chegara 10) — kechikish **emas**; chegaradan oshsa — to‘liq farq (chegara ayirilmaydi).
 3. Bir operatorga **bir kunda bitta smena**; davomiyligi **1–16 soat**; tugash ≤ boshlanish bo‘lsa — ertasi kuni (tungi smena).
-4. Operator kun boshida (00:00) allaqachon «Ishda» bo‘lsa (oflayn qilmay ketgan) — kelish kun boshi deb olinadi.
+   Bir operator smenalari **vaqt bo‘yicha kesishmaydi** (409) — aks holda tanaffus va ish vaqti ikki marta hisoblanardi.
+4. Kelish oynasi boshida operator allaqachon «Ishda» bo‘lsa (oflayn qilmay ketgan) — kelish oyna boshi deb olinadi (kun boshi
+   yoki oldingi smena tugashi).
 5. Smenadan oldin/keyin olingan tanaffus hisobga kirmaydi (faqat smena ichidagi qismi).
 6. Hisobot/ro‘yxat davri ko‘pi bilan **62 kun**.
 7. Nazoratchi faqat **o‘z jamoasi** operatorlari smenasini ko‘radi va rejalashtiradi (BE-55 qoidasi); jamoa olinmasa — 503.
-   ADMIN va SUPERADMIN — hammasini.
-8. Smena o‘chirilsa — qattiq o‘chiriladi (audit qoladi).
+   ADMIN va SUPERADMIN — hammasini. Doira — **hozirgi** jamoa: operator boshqa jamoaga o‘tsa, uning eski smenalari ham yangi
+   nazoratchiga o‘tadi (tarixiy jamoa a’zoligi saqlanmaydi) — ega tasdig‘i kerak.
+8. Smena o‘chirilsa — qattiq o‘chiriladi; auditda o‘chirilgan smena (operator, kun, vaqt) qoladi. O‘zgartirish auditida — oldin/keyin.
 9. Operator mavjudligi/roli smena qo‘shilganda tekshirilmaydi (identity ga qo‘shimcha so‘rov yo‘q) — ekran ro‘yxatni
    jamoadan (`GET /supervisor/team`) yoki foydalanuvchilar ro‘yxatidan oladi.
 10. Holat jurnali bu PR dan boshlab yoziladi — undan oldingi kunlar uchun tarix yo‘q (faqat joriy holat boshlang‘ich qator).
@@ -62,3 +65,11 @@ Ega qarori 2026-12-22 (https://trello.com/c/Y1uRhzgd, 6-savol): EQ-25 kutilmaydi
 
 `apps/lead-service/src/migrations/1800000010880-operator-shift.ts` — `lead.operator_shift`, `lead.operator_state_log`
 (+ joriy holatlardan boshlang‘ich qatorlar). `down` — ikkala jadvalni tashlaydi.
+
+## Review (adversarial) dan keyingi tuzatishlar
+
+- Ketma-ket tungi smenada kechikish yashirilardi (kelish 00:00 deb olinardi) — kelish oynasi oldingi smena tugashidan.
+- `PUT /operator/state` operator qulfi (`operator:<id>`, «Keyingi lid» va BE-78 bilan bir) ostida — holat va jurnal
+  tartibi buzilmaydi, birinchi holatdagi parallel so‘rov 500 bermaydi.
+- Bir operator smenalari vaqt bo‘yicha kesishmaydi (409).
+- Audit: o‘zgartirishda oldingi qiymat, o‘chirishda o‘chirilgan smena.
