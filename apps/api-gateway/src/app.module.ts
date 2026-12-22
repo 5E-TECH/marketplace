@@ -128,6 +128,11 @@ import { AdminBasePricesController } from './admin/admin-base-prices.controller'
 import { SupervisorProblemOrdersController } from './leads/supervisor-problem-orders.controller';
 import { OperatorOrderAddressController } from './leads/operator-order-address.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
+// BE-88 (OPR-9): smena jadvali va ish vaqti hisoboti
+import {
+  OperatorShiftsController,
+  SupervisorShiftsController,
+} from './leads/operator-shifts.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 // BE-65: firibgarlik qoidalari sozlamasi va sotuvchi sifati
 import { AdminFraudSettingsController } from './admin/admin-fraud-settings.controller';
@@ -323,6 +328,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminLeadsController,
     AdminOfferContentController,
     SupervisorLeadsController,
+    SupervisorShiftsController, // BE-88
+    OperatorShiftsController, // BE-88
     AdminFraudController,
     // BE-64
     AdminModerationRulesController,
