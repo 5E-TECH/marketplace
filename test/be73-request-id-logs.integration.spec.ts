@@ -227,16 +227,27 @@ describeWithInfra(
       start('lead-service', { LEAD_OUTBOX_RELAY: 'on' });
       start('checkout-service');
       start('api-gateway', { API_GATEWAY_PORT: String(port) });
-      for (const service of ['lead-service', 'checkout-service', 'api-gateway'])
+      for (const service of ['lead-service', 'checkout-service'])
         await waitFor(
           `${service} ishga tushishi`,
           () =>
             logs.some(
               (line) =>
-                line.service === service && line.context === 'Bootstrap',
+                line.service === service &&
+                line.msg.includes('RMQ tinglayapti'),
             ),
           120_000,
         );
+      // Log emas, haqiqiy javob: gateway port ochilishidan oldin ham «Bootstrap» qatorini yozadi (CORS ogohlantirishi)
+      await waitFor(
+        'api-gateway ishga tushishi',
+        () =>
+          fetch(`http://127.0.0.1:${port}/api/v1/health`).then(
+            (response) => response.ok,
+            () => false,
+          ),
+        120_000,
+      );
 
       await db.query(
         `INSERT INTO lead.stream (id, code, affiliate_id, product_id, sale_price)
