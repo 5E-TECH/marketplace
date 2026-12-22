@@ -40,6 +40,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `elchi.status.conflict` | `ELCHI_STATUS_CONFLICT_EVENT` | checkout-service (outbox, BE-21 → BE-68) | notification-service |
 | `finance.cod.reconciliation.mismatch` | `COD_RECONCILIATION_MISMATCH_EVENT` | finance-service (outbox, BE-21 → BE-68) | notification-service |
 | `finance.elchi.check.mismatch` | `ELCHI_CHECK_MISMATCH_EVENT` | finance-service (outbox, BE-46 → BE-68) | notification-service |
+| `finance.balance-check.mismatch` | `BALANCE_CHECK_MISMATCH_EVENT` | finance-service (kechki, outbox, BE-74) | notification-service (moliya va superadmin paneli) |
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
@@ -112,7 +113,7 @@ marta: hodisa takror kelishi mumkin.
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
 | identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed` → notification; boshqa nom — `FAILED` |
-| finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch` → notification; boshqa nom — `FAILED` |
+| finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch`, `finance.balance-check.mismatch` (BE-74) → notification; boshqa nom — `FAILED` |
 
 - checkout, elchi, catalog, identity va finance relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat
   hodisalari tartib bilan ketadi (oldingisi `PENDING` bo‘lsa keyingisi kutadi), `emit` 5 s da tugamasa qayta urinish.
@@ -1216,6 +1217,23 @@ nazoratchilarga (shablon `elchi_check_mismatch`); bir hodisaga bir marta (`proce
 **RPC (bu tekshiruv uchun):** finance → checkout `checkout.elchi-check.parcels` (Elchi’ga topshirilgan lid
 posilkalari); finance → elchi-integration `integration.shipments.status` (100 tagacha, Elchi
 `POST /partner/shipments/status`).
+
+### `finance.balance-check.mismatch`
+
+**Qachon:** kechki balans tekshiruvi (finance, 03:00 Toshkent [taklif], BE-22) farq topdi: hisobdagi balans yozuvlar
+yig‘indisiga teng emas, jurnal yig‘indisi 0 emas yoki jurnal qatorlari sotuv summasiga mos emas (BE-74, T8 «Pul»).
+
+**Yuboruvchi:** finance-service, `BalanceCheckService` (`apps/finance-service/src/ledger/balance-check.service.ts`) —
+`finance.balance_check` qatori bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat `balance_check`). **Outbox**.
+
+**Maydonlar** — `BalanceCheckMismatchEvent` (`libs/common/src/dto/balance-check.dto.ts`): `eventId`
+(`balance-check:<tekshiruv ID>`), `checkId`, `date`, `diffAbsTotal` (so‘m), `accountCount`, `unbalancedJournalCount`,
+`grossMismatchCount`.
+
+**Qabul qiluvchi:** notification-service, `NotificationEventsController.balanceCheckMismatch` — faol moliya xodimlari va
+superadminlarga (shablon `balance_check_mismatch`); `processOnce` (consumer `notification.balance-check-mismatch`) va
+kuniga bir marta (`dedupeKey` `balance-check:<kun>:<xodim>`). Navbatchiga xabar hodisadan emas — monitor
+`GET /health/ops` dan o‘qiydi (`docs/BE-74-METRIKALAR.md`).
 
 ## Elchi webhooki (BE-21, PR 128 — `dev` da)
 
