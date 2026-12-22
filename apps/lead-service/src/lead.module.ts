@@ -33,6 +33,8 @@ import { LeadUpsellService } from './lead-upsell.service';
 import { OperatorBonusService } from './operator-bonus.service';
 import { LeadQueueScheduler } from './lead-queue.scheduler';
 import { LeadQueueService } from './lead-queue.service';
+import { OperatorReleaseController } from './operator-release.controller';
+import { OperatorReleaseService } from './operator-release.service';
 import { LeadIntakeController } from './lead-intake.controller';
 import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
@@ -179,6 +181,7 @@ import { DeliveryTestService } from './delivery-test.service';
     WholesalerAnalyticsController, // BE-99
     FraudSettingsController, // BE-65
     DeliveryTestController, // BE-102
+    OperatorReleaseController, // BE-78
   ],
   providers: [
     TelephonyProvider,
@@ -194,6 +197,7 @@ import { DeliveryTestService } from './delivery-test.service';
     LeadIntakeService,
     SiteOrderService,
     LeadQueueService,
+    OperatorReleaseService, // BE-78
     LeadCardService,
     LeadUpsellService,
     OperatorBonusService,
