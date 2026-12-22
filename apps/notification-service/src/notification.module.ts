@@ -34,6 +34,7 @@ import { OrderSmsJournalService } from './order-sms-journal.service';
 import { SiteOrderSmsController } from './site-order-sms.controller';
 import { NoAnswerSmsController } from './no-answer-sms.controller';
 import { TelegramAdapter } from './adapters/telegram.adapter';
+import { TelegramModule } from './telegram/telegram.module'; // BE-84
 import { DeliveryRetryService } from './delivery-retry.service';
 import { NotificationAdminController } from './notification-admin.controller';
 import { NotificationTemplateService } from './notification-template.service';
@@ -98,6 +99,7 @@ const entities = NOTIFICATION_DB.entities;
       },
     }),
     TypeOrmModule.forFeature(entities),
+    TelegramModule, // BE-84 (SOT-10): Telegram bot
   ],
   controllers: [
     NotificationController,
