@@ -55,6 +55,12 @@ import { FulfillmentService } from './fulfillment.service';
 import { ElchiParcelEventsService } from './elchi-parcel-events.service';
 import { ProblemOrdersController } from './problem-orders.controller';
 import { ProblemOrdersService } from './problem-orders.service';
+import { ElchiForecastController } from './elchi-forecast.controller';
+import { ElchiForecastService } from './elchi-forecast.service';
+import {
+  ELCHI_FORECAST_CHANNEL,
+  elchiForecastChannelFactory,
+} from './elchi-forecast.channel';
 
 import {
   ElchiCheckController,
@@ -157,6 +163,8 @@ import {
     WholesalerHandoverController,
     // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi ro‘yxati, «Hal qilindi», qayta so‘rov hodisasi
     ProblemOrdersController,
+    // BE-101 (ELC-7): Elchi quvvat prognozi — admin ko‘rinishi va yuborish tarixi
+    ElchiForecastController,
   ],
   providers: [
     WarehouseReturnsService,
@@ -190,6 +198,12 @@ import {
     WholesalerOrdersService,
     WholesalerHandoverService,
     ProblemOrdersService,
+    ElchiForecastService,
+    {
+      provide: ELCHI_FORECAST_CHANNEL,
+      inject: [ConfigService],
+      useFactory: elchiForecastChannelFactory,
+    },
   ],
 })
 export class CheckoutModule {}
