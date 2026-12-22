@@ -1,3 +1,7 @@
+import {
+  MarketingConsentFlagField,
+  MarketingConsentVersionField,
+} from './marketing-consent-fields';
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
@@ -457,6 +461,12 @@ export class CreateLeadDto extends LeadTrackingDto {
   @IsNotEmpty()
   @MaxLength(32)
   consentVersion: string;
+
+  @MarketingConsentFlagField()
+  marketingConsent?: boolean;
+
+  @MarketingConsentVersionField()
+  marketingConsentVersion?: string;
 
   @ApiPropertyOptional({
     enum: ['CALL', 'SMS'],

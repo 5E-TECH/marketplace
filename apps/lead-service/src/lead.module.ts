@@ -38,6 +38,8 @@ import { LeadQueueService } from './lead-queue.service';
 import { OperatorReleaseController } from './operator-release.controller';
 import { OperatorReleaseService } from './operator-release.service';
 import { LeadIntakeController } from './lead-intake.controller';
+import { MarketingConsentController } from './marketing-consent.controller'; // BE-108
+import { MarketingConsentService } from './marketing-consent.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
 import { LeadOfferController } from './lead-offer.controller';
@@ -176,6 +178,7 @@ import { DeliveryTestService } from './delivery-test.service';
     LeadOfferController,
     AdminStreamController,
     LeadIntakeController,
+    MarketingConsentController, // BE-108
     VariantReportController,
     LeadQueueController,
     LeadUpsellController,
@@ -205,6 +208,7 @@ import { DeliveryTestService } from './delivery-test.service';
     LandingService,
     LeadIntakeService,
     SiteOrderService,
+    MarketingConsentService, // BE-108
     LeadQueueService,
     OperatorReleaseService, // BE-78
     LeadCardService,

@@ -1,3 +1,7 @@
+import {
+  MarketingConsentFlagField,
+  MarketingConsentVersionField,
+} from './marketing-consent-fields';
 import { Transform, Type } from 'class-transformer';
 import {
   Allow,
@@ -263,6 +267,12 @@ export class SiteOrderDto {
   @IsNotEmpty()
   @MaxLength(32)
   consentVersion: string;
+
+  @MarketingConsentFlagField()
+  marketingConsent?: boolean;
+
+  @MarketingConsentVersionField()
+  marketingConsentVersion?: string;
 
   /** BE-53: bir qurilmadan ko‘p buyurtma — tekshiruvga (sotuvchi sahifasi bilan bitta hisob). */
   @LeadDeviceIdField()

@@ -1,0 +1,147 @@
+import { Client } from 'pg';
+import { DataSource } from 'typeorm';
+import { CUSTOMER_MARKETING_NOTIFICATION_TYPE } from '@app/common';
+import {
+  DeliveryStatus,
+  NotificationChannel,
+  NotificationDelivery,
+} from './entities/notification-delivery.entity';
+import { Notification } from './entities/notification.entity';
+import { NOTIFICATION_DB } from './database';
+import { NotificationService } from './notification.service';
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+/** notification sxemasini DROP/CREATE qiladigan spec’lar bilan bir qulf (ketma-ket). */
+const NOTIFICATION_SCHEMA_TEST_LOCK = 2_304_024;
+const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
+
+const PHONE = '+998901234567';
+/** Toshkent vaqti (UTC+5) → Date. */
+const tashkent = (iso: string) => new Date(`${iso}+05:00`);
+
+/**
+ * BE-108 (SAYT-4, 8-bo‘lim) — notification-service tomoni, haqiqiy PostgreSQL: mijozga reklama SMS i
+ * (`customer_marketing`) 09:00–18:00 (Toshkent) dan tashqarida ketmaydi — keyingi 09:00 ga suriladi (TC3).
+ * Tranzaksion SMS (boshqa tur) kechasi ham ketadi.
+ */
+describeWithPostgres('BE-108 reklama SMS yuborish oynasi (PostgreSQL)', () => {
+  let ds: DataSource;
+  let schemaLock: Client;
+  let sms: {
+    channel: NotificationChannel;
+    isConfigured: () => boolean;
+    send: jest.Mock;
+  };
+  let notifications: NotificationService;
+  let now: Date;
+
+  const deliveries = () =>
+    ds.getRepository(NotificationDelivery).find({ order: { id: 'ASC' } });
+  const runRetry = async (at: Date) => {
+    now = at;
+    await ds.query(
+      `UPDATE notification.notification_delivery SET next_retry_at = now() - interval '1 second'
+        WHERE status IN ('PENDING', 'RETRY') AND next_retry_at <= $1`,
+      [at],
+    );
+    return notifications.retryDue();
+  };
+  const send = (type = CUSTOMER_MARKETING_NOTIFICATION_TYPE) =>
+    notifications.create({
+      recipient: {
+        userId: null,
+        phone: PHONE,
+        channels: [NotificationChannel.SMS],
+      },
+      type,
+      title: 'Aksiya',
+      body: 'Elchi Market: chegirma! Obunadan chiqish: https://elchi.example/u/1.x',
+    });
+
+  beforeAll(async () => {
+    if (!new URL(testDatabaseUrl!).pathname.toLowerCase().includes('test'))
+      throw new Error('TEST_DATABASE_URL nomida "test" bo‘lishi kerak');
+    schemaLock = new Client({ connectionString: testDatabaseUrl });
+    await schemaLock.connect();
+    await schemaLock.query('SELECT pg_advisory_lock($1)', [
+      NOTIFICATION_SCHEMA_TEST_LOCK,
+    ]);
+    const admin = new Client({ connectionString: testDatabaseUrl });
+    await admin.connect();
+    await admin.query('DROP SCHEMA IF EXISTS notification CASCADE');
+    await admin.query('CREATE SCHEMA notification');
+    await admin.end();
+    ds = await new DataSource({
+      type: 'postgres',
+      url: testDatabaseUrl,
+      schema: 'notification',
+      entities: NOTIFICATION_DB.entities,
+      migrations: NOTIFICATION_DB.migrations,
+      migrationsRun: true,
+      synchronize: false,
+      logging: false,
+    }).initialize();
+  }, 120_000);
+
+  afterAll(async () => {
+    if (ds?.isInitialized) {
+      await ds.query('DROP SCHEMA IF EXISTS notification CASCADE');
+      await ds.destroy();
+    }
+    await schemaLock.query('SELECT pg_advisory_unlock($1)', [
+      NOTIFICATION_SCHEMA_TEST_LOCK,
+    ]);
+    await schemaLock.end();
+  });
+
+  beforeEach(async () => {
+    await ds.query(
+      'TRUNCATE notification.notification_delivery, notification.notification, notification.processed_event CASCADE',
+    );
+    sms = {
+      channel: NotificationChannel.SMS,
+      isConfigured: () => true,
+      send: jest.fn(async () => undefined),
+    };
+    notifications = new NotificationService(
+      ds.getRepository(Notification),
+      ds.getRepository(NotificationDelivery),
+      [sms as never],
+    );
+    notifications.clock = () => now;
+  });
+
+  it('TC3: 18:30 da yuborildi — SMS ketmaydi, ertasi 09:00 ga suriladi va o‘shanda ketadi', async () => {
+    now = tashkent('2026-12-22T18:30:00');
+    await send();
+    expect(sms.send).not.toHaveBeenCalled();
+    const [queued] = await deliveries();
+    expect(queued).toMatchObject({
+      status: DeliveryStatus.PENDING,
+      attempts: 0,
+    });
+    expect(queued.nextRetryAt?.toISOString()).toBe(
+      tashkent('2026-12-23T09:00:00').toISOString(),
+    );
+    await runRetry(tashkent('2026-12-23T08:59:00'));
+    expect(sms.send).not.toHaveBeenCalled();
+    await runRetry(tashkent('2026-12-23T09:00:00'));
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    expect((await deliveries())[0].status).toBe(DeliveryStatus.SENT);
+  });
+
+  it('17:59 da — darhol ketadi; 18:00 ning o‘zi — tinch oyna', async () => {
+    now = tashkent('2026-12-22T17:59:00');
+    await send();
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    now = tashkent('2026-12-22T18:00:00');
+    await send();
+    expect(sms.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('tranzaksion SMS (boshqa tur) 18:30 da ham darhol ketadi', async () => {
+    now = tashkent('2026-12-22T18:30:00');
+    await send('order_status');
+    expect(sms.send).toHaveBeenCalledTimes(1);
+  });
+});
