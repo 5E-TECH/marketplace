@@ -31015,6 +31015,255 @@
         ]
       }
     },
+    "/api/v1/customer/auth/otp": {
+      "post": {
+        "description": "Har raqamga kod yuboriladi va javob bir xil — raqamning buyurtmasi bor-yo‘qligi bilinmaydi. Bitta raqamga daqiqasiga 1 ta, sutkasiga 10 ta kod.",
+        "operationId": "CustomerAuthController_sendOtp",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerOtpSendDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtpSendResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Raqam formati noto‘g‘ri yoki O‘zbekiston mobil operatoriniki emas (PHONE_OPERATOR_INVALID)"
+          },
+          "423": {
+            "description": "OTP_BLOCKED — 3 xatodan keyin 15 daqiqa; `retryAfterSeconds`, `Retry-After`"
+          },
+          "429": {
+            "description": "RATE_LIMITED — raqam yoki IP chegarasi; raqam chegarasida `retryAfterSeconds`, `Retry-After`"
+          }
+        },
+        "summary": "Mijoz kabineti: SMS kod yuborish (kod 5 daqiqa)",
+        "tags": [
+          "customer"
+        ]
+      }
+    },
+    "/api/v1/customer/auth/verify": {
+      "post": {
+        "operationId": "CustomerAuthController_verify",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerOtpVerifyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "OTP_INVALID — kod noto‘g‘ri; `attemptsLeft`"
+          },
+          "410": {
+            "description": "OTP_EXPIRED — kod muddati o‘tgan yoki so‘ralmagan"
+          },
+          "423": {
+            "description": "OTP_BLOCKED — 3 xato, 15 daqiqa; `retryAfterSeconds`, `Retry-After`"
+          },
+          "429": {
+            "description": "RATE_LIMITED — IP chegarasi"
+          }
+        },
+        "summary": "Mijoz kabineti: SMS kodni tekshirish → mijoz tokeni (1 soat)",
+        "tags": [
+          "customer"
+        ]
+      }
+    },
+    "/api/v1/customer/orders": {
+      "get": {
+        "description": "Shu telefondagi sotuvchi sahifasi va sayt buyurtmalari, hali tasdiqlanmagan arizalar ham (`PENDING`).",
+        "operationId": "CustomerOrdersController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 1000,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 50,
+              "default": 20,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOrdersPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mijoz tokeni yo‘q, noto‘g‘ri yoki muddati tugagan (yoki boshqa rol tokeni)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Buyurtmalarim: holat, trek va summa (yangisi tepada)",
+        "tags": [
+          "customer"
+        ]
+      }
+    },
+    "/api/v1/customer/orders/{id}": {
+      "get": {
+        "operationId": "CustomerOrdersController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOrderDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Mijoz tokeni yo‘q, noto‘g‘ri yoki muddati tugagan (yoki boshqa rol tokeni)"
+          },
+          "404": {
+            "description": "Buyurtma yo‘q yoki boshqa telefonniki (javob bir xil)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bitta buyurtma",
+        "tags": [
+          "customer"
+        ]
+      }
+    },
+    "/api/v1/customer/orders/{id}/repeat": {
+      "post": {
+        "description": "Joriy sayt narxida, `POST /storefront/orders` qoidalari bilan (dublikat, qora ro‘yxat, SMS yoki qo‘ng‘iroq). `contact` berilmasa o‘sha buyurtmadagi manzil olinadi va operator qo‘ng‘iroq qilib tekshiradi.",
+        "operationId": "CustomerOrdersController_repeat",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user-agent",
+            "required": false,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepeatCustomerOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOrderRepeatedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Maydon noto‘g‘ri yoki avvalgi buyurtma manzilini ishlatib bo‘lmaydi (`details[].field` = `contact`)"
+          },
+          "401": {
+            "description": "Mijoz tokeni yo‘q, noto‘g‘ri yoki muddati tugagan (yoki boshqa rol tokeni)"
+          },
+          "404": {
+            "description": "Buyurtma yo‘q yoki boshqa telefonniki"
+          },
+          "409": {
+            "description": "Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE) yoki shu tovar bo‘yicha ariza 3 kun ichida rad etilgan (ORDER_RECENTLY_REJECTED)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "«Qayta buyurtma»: o‘sha tovarlar bilan yangi sayt buyurtmasi",
+        "tags": [
+          "customer"
+        ]
+      }
+    },
     "/api/v1/marketing-consent": {
       "get": {
         "description": "Sotuvchi sahifasi va sayt formasidagi ixtiyoriy katakcha matni. Forma `marketingConsent: true` bilan shu `version` ni `marketingConsentVersion` da yuboradi. `provisional: true` — vaqtinchalik matn (yurist matni EQ-29 kelguncha) [taklif].",
@@ -63043,6 +63292,325 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "CustomerOtpSendDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          }
+        },
+        "required": [
+          "phone"
+        ]
+      },
+      "CustomerOtpVerifyDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          },
+          "code": {
+            "type": "string",
+            "example": "305918"
+          }
+        },
+        "required": [
+          "phone",
+          "code"
+        ]
+      },
+      "CustomerSessionDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "Mijoz tokeni — faqat `/customer/*` yo‘llarida (`Authorization: Bearer`). Boshqa yo‘llarda 401"
+          },
+          "expiresIn": {
+            "type": "number",
+            "example": 3600,
+            "description": "Token necha soniya amal qiladi. Yangilash yo‘q — muddat tugasa SMS kod bilan qayta kiriladi"
+          }
+        },
+        "required": [
+          "accessToken",
+          "expiresIn"
+        ]
+      },
+      "CustomerOrderItemDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "example": "12"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "example": "Simsiz quloqchin X1",
+            "description": "null — nom hozir olinmadi (faqat `orderNumber` null bo‘lganda)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 1
+          },
+          "unitPrice": {
+            "type": "number",
+            "example": 249000,
+            "description": "Bir dona narxi, so‘m"
+          },
+          "lineTotal": {
+            "type": "number",
+            "example": 249000
+          }
+        },
+        "required": [
+          "productId",
+          "name",
+          "quantity",
+          "unitPrice",
+          "lineTotal"
+        ]
+      },
+      "CustomerOrderParcelDto": {
+        "type": "object",
+        "properties": {
+          "trackingNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "880145",
+            "description": "Elchi trek raqami (SMS dagi bilan bir xil); null — posilka hali ochilmagan"
+          },
+          "trackingUrl": {
+            "type": "string",
+            "nullable": true,
+            "example": "https://elchi.uz/track/880145"
+          }
+        },
+        "required": [
+          "trackingNumber",
+          "trackingUrl"
+        ]
+      },
+      "CustomerOrderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7001",
+            "description": "Ariza raqami — `POST /storefront/orders` javobidagi `leadId` bilan bir xil; `:id` shu"
+          },
+          "orderNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "L-1284",
+            "description": "Buyurtma raqami (SMS dagi); null — buyurtma hali ochilmagan"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-22T10:00:00.000Z"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "PREPARING",
+              "IN_TRANSIT",
+              "DELIVERED",
+              "RETURN_REQUESTED",
+              "RETURNED",
+              "CANCELLED",
+              "NO_CONTACT"
+            ],
+            "example": "IN_TRANSIT"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerOrderItemDto"
+            }
+          },
+          "itemsAmount": {
+            "type": "number",
+            "example": 249000,
+            "description": "Tovarlar jami, so‘m (yetkazishsiz)"
+          },
+          "deliveryFee": {
+            "type": "number",
+            "nullable": true,
+            "example": 30000,
+            "description": "Yetkazish, so‘m; null — buyurtma hali ochilmagan"
+          },
+          "totalAmount": {
+            "type": "number",
+            "nullable": true,
+            "example": 279000,
+            "description": "Jami to‘lanadigan summa, so‘m; null — buyurtma hali ochilmagan"
+          },
+          "parcels": {
+            "description": "Posilkalar (og‘ir buyurtmada ikkita bo‘lishi mumkin); buyurtma ochilmagan bo‘lsa bo‘sh",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerOrderParcelDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "orderNumber",
+          "createdAt",
+          "status",
+          "items",
+          "itemsAmount",
+          "deliveryFee",
+          "totalAmount",
+          "parcels"
+        ]
+      },
+      "CustomerOrdersPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerOrderDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 2
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "CustomerRepeatContactDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Aziza"
+          },
+          "regionSoato": {
+            "type": "string",
+            "example": "1726",
+            "description": "Viloyat SOATO kodi"
+          },
+          "districtSoato": {
+            "type": "string",
+            "example": "1726266",
+            "description": "Tuman yoki shahar SOATO kodi"
+          },
+          "addressLine": {
+            "type": "string",
+            "example": "Turkiston ko‘chasi, 27-uy",
+            "description": "Ko‘cha, uy; faqat bo‘shliq — bo‘sh hisoblanadi (TC2: 400, maydon nomi bilan)"
+          },
+          "whereDeliver": {
+            "type": "string",
+            "enum": [
+              "ADDRESS",
+              "CENTER"
+            ],
+            "example": "ADDRESS"
+          }
+        },
+        "required": [
+          "name",
+          "regionSoato",
+          "districtSoato",
+          "addressLine",
+          "whereDeliver"
+        ]
+      },
+      "RepeatCustomerOrderDto": {
+        "type": "object",
+        "properties": {
+          "confirmMode": {
+            "type": "string",
+            "enum": [
+              "CALL",
+              "SMS"
+            ],
+            "example": "CALL",
+            "description": "CALL — operator qo‘ng‘iroq qiladi; SMS — havola bosilgach buyurtma operatorsiz. Qora ro‘yxat yoki dublikat bo‘lsa server CALL qiladi"
+          },
+          "consentVersion": {
+            "type": "string",
+            "example": "2026-11-16",
+            "description": "Oferta va maxfiylik matni versiyasi"
+          },
+          "deviceId": {
+            "type": "string",
+            "example": "3f9c2b7e-8d41-4c6a-9e0f-52a1d7b4c3e8",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "minLength": 8,
+            "maxLength": 64,
+            "description": "Mijoz qurilmasi identifikatori (BE-53, LID-5): brauzerda bir marta yaratiladi va saqlanadi. 8–64 belgi — lotin harfi, raqam, `-`, `_`. Bir qurilmadan qisqa vaqtda ko‘p ariza (sukut: 10 daqiqada 5 tadan ortiq) — ariza tekshiruvga tushadi (`DEVICE_RATE`), yo‘qolmaydi. Bo‘sh yoki yuborilmasa — qurilma qoidasi qo‘llanmaydi"
+          },
+          "contact": {
+            "description": "Ism va manzil. Berilmasa — o‘sha buyurtmadagi manzil olinadi va tasdiqlash doim CALL: operator manzilni mijoz bilan tekshiradi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CustomerRepeatContactDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "confirmMode",
+          "consentVersion"
+        ]
+      },
+      "CustomerOrderRepeatedDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7050",
+            "description": "Ariza raqami — `GET /customer/orders/:id` uchun"
+          },
+          "confirmMode": {
+            "type": "string",
+            "enum": [
+              "CALL",
+              "SMS"
+            ],
+            "description": "Haqiqiy tasdiqlash usuli (BE-34 qoidalari)"
+          },
+          "merged": {
+            "type": "boolean",
+            "example": false,
+            "description": "true — ochiq ariza yoki buyurtma bor: yangisi ochilmadi, `id` — o‘shaniki; yuborilgan `contact` unga qo‘llanmaydi"
+          }
+        },
+        "required": [
+          "id",
+          "confirmMode",
+          "merged"
         ]
       },
       "MarketingConsentTextDto": {
