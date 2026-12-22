@@ -21583,7 +21583,7 @@
             "description": "Raqam yo‘q"
           },
           "409": {
-            "description": "PHONE_NUMBER_REPLACED — almashtirilgan raqam o‘zgartirilmaydi"
+            "description": "PHONE_NUMBER_REPLACED — almashtirilgan raqam o‘zgartirilmaydi; PHONE_NUMBER_REPLACING — hozir almashtirilmoqda"
           }
         },
         "security": [
@@ -21597,7 +21597,7 @@
         ]
       },
       "delete": {
-        "description": "Eski qo‘ng‘iroqlar hisobotda qoladi; raqamni keyin qayta qo‘shish mumkin.",
+        "description": "Eski qo‘ng‘iroqlar hisobotda qoladi; raqamni keyin qayta qo‘shish mumkin. O‘chirilgan raqam `TELEPHONY_CALLER_ID` da yozilgan bo‘lsa ham qo‘ng‘iroqlarda ishlatilmaydi.",
         "operationId": "AdminPhoneNumbersController_remove",
         "parameters": [
           {
@@ -21626,7 +21626,7 @@
             "description": "Raqam yo‘q"
           },
           "409": {
-            "description": "PHONE_NUMBER_REPLACED"
+            "description": "PHONE_NUMBER_REPLACED yoki PHONE_NUMBER_REPLACING"
           }
         },
         "security": [
@@ -51769,7 +51769,7 @@
             "type": "number",
             "example": 60,
             "nullable": true,
-            "description": "Javob foizi: answered / reached × 100, 0,1 aniqlikda; reached = 0 — null"
+            "description": "Javob foizi: answered / reached × 100, 0,1 gacha pastga yaxlitlanadi; reached = 0 — null"
           },
           "averageDurationSeconds": {
             "type": "number",
@@ -51836,7 +51836,7 @@
             "type": "number",
             "example": 60,
             "nullable": true,
-            "description": "Javob foizi: answered / reached × 100, 0,1 aniqlikda; reached = 0 — null"
+            "description": "Javob foizi: answered / reached × 100, 0,1 gacha pastga yaxlitlanadi; reached = 0 — null"
           },
           "averageDurationSeconds": {
             "type": "number",
