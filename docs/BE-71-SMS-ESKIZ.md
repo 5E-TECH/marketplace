@@ -79,6 +79,9 @@ TC1 va «haqiqiy raqamga boradi» mezoni faqat shu yerda tekshiriladi:
 Noma’lum qiymat yoki `eskiz` chala bo‘lsa faqat **notification-service ko‘tarilmaydi** [taklif]: hodisalar RabbitMQ da kutadi va
 tuzatilgach yuboriladi. Jim o‘chiq qolganda SMS lar `SKIPPED` bo‘lib yo‘qolardi.
 
+**Test muhiti (staging, BE-129).** SMS stubga boradi, `SMS_PROVIDER` yozilmaydi. `eskiz` yoqilsa va `notify.eskiz.uz`
+`STAGING_SANDBOX_HOSTS` ga ataylab qo‘shilmagan bo‘lsa, servislar ko‘tarilmaydi: sinov buyurtmasi haqiqiy odamga SMS yubormasin.
+
 **Zaxira (Play Mobile).** Joy tayyor, kod yo‘q: `SmsProvider` interfeysi (`sms/sms-provider.ts`) amalga oshiriladi va
 `create-sms-provider.ts` ga bitta `case` qo‘shiladi. Avtomatik o‘tish yo‘q — provayder qo‘lda almashtiriladi [taklif].
 

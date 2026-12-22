@@ -17,6 +17,7 @@ const text = (value: unknown): string =>
 export const PROVIDER_URL_KEYS = [
   'ELCHI_PARTNER_API_URL',
   'SMS_WEBHOOK_URL',
+  'ESKIZ_API_URL',
   'EMAIL_WEBHOOK_URL',
   'TELEPHONY_API_URL',
   'PAYOUT_API_URL',
@@ -42,6 +43,14 @@ const FIXED_HOST_PROVIDERS: ReadonlyArray<{
     // boshqa manzil berilgan bo‘lsa — `TELEGRAM_API_URL` PROVIDER_URL_KEYS bilan tekshiriladi
     enabled: (env) =>
       Boolean(text(env.TELEGRAM_BOT_TOKEN)) && !text(env.TELEGRAM_API_URL),
+  },
+  {
+    // BE-71: Eskiz — haqiqiy raqamlarga SMS
+    key: 'SMS_PROVIDER',
+    host: 'notify.eskiz.uz',
+    enabled: (env) =>
+      text(env.SMS_PROVIDER).toLowerCase() === 'eskiz' &&
+      !text(env.ESKIZ_API_URL),
   },
   {
     key: 'LEAD_CAPI',
