@@ -876,7 +876,6 @@ Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
 |---|---|---|
 | [#216](https://github.com/5E-TECH/marketplace/pull/216) BE-112 | Vaqt nuqtasiga tiklash (sukutda o‘chiq) | 4.6: yo‘qotish 24 soatdan ~10 daqiqagacha kamayadi |
 | [#214](https://github.com/5E-TECH/marketplace/pull/214) BE-130 | Sirlar ro‘yxati va almashtirish tartibi | 6-bo‘limdan havola |
-| [#215](https://github.com/5E-TECH/marketplace/pull/215) BE-129 | Sinov (staging) muhiti | 7-bo‘limdagi mashqlar o‘sha yerda o‘tkaziladi |
 | [#181](https://github.com/5E-TECH/marketplace/pull/181) BE-97 | Ogohlantirish `stock_count_discrepancy` | 5-bo‘limga bitta qator, omborga |
 
 ## 7. Mashqlar
@@ -887,6 +886,10 @@ Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
 | **Telefoniya → qo‘lda rejim** (TC3) | O‘tdi. Provayder o‘chiq: qo‘ng‘iroq 502, «Javob bermadi» 409 → 4.3 bo‘yicha o‘tildi: `callEnabled: false`, «Javob bermadi» 200 → manzil qaytarildi: qo‘ng‘iroq 201 | Dilshod va nazoratchi bilan, qilinmagan |
 | **Bazani tiklash** | O‘tdi: 4.6, 1–6-qadamlar va bekor qilish; panel yopiq qoldi, `readiness` 200. Bo‘sh bazada. Solishtirish (7–10-qadamlar) sinalmagan | [C4.6](../C4.6-RUNBOOK.md) TC2 |
 | **Oldingi image** | O‘tdi: 4.8, B yo‘l, teg oldindan qo‘yilgan holda | Dilshod bilan, qilinmagan |
+
+**Test (staging) muhiti** ([BE-129](../BE-129-STAGING.md)) yoqilgan bo‘lsa, mashqlar avval o‘sha yerda o‘tkaziladi. Bitta
+serverda ham u alohida: `/srv/marketplace-staging`, konteynerlar `elchi-staging-…`, buyruqlar faqat
+`sh scripts/staging/compose.sh …` bilan. Undan ogohlantirish kelmaydi; `docker ps` dagi `elchi-staging-…` prod emas.
 
 Mashqlar `dev` `b8ad117b` holatida o‘tkazilgan, ya’ni BE-84, 86, 93, 107, 111, 127 va 138 dan oldin. Lokal mashqda prod
 compose fayli, haqiqiy PostgreSQL va RabbitMQ ishlatildi. MinIO, Elchi, telefoniya va ogohlantirish kanali — o‘rinbosar.
@@ -914,6 +917,7 @@ sinov lidida «Javob bermadi» kiriting, qayting. Sana, kim va natija kartaga yo
 - [BE-73](../BE-73-LOGLAR.md) — log shakli, niqob, so‘rov ID si, markaziy qidiruv (Grafana) va saqlash muddati.
 - [BE-74](../BE-74-METRIKALAR.md) — tezlik, tashqi uptime, balans, zaxira va disk ogohlantirishlari: o‘rnatish, chegaralar.
 - [BE-75](../BE-75-ZAXIRA.md) — fayllar zaxirasi, shifrlash kaliti, oylik tiklash mashqi, fayllarni tiklash.
+- [BE-129](../BE-129-STAGING.md) — test (staging) muhiti: deploy, provayder stublari, kirish.
 - [BE-40](../BE-40-ISHGA-TUSHIRISH.md) — ishga tushirish, toza baza, yangi bazadan qaytish.
 - BE-02 — ishonchli navbatlar va DLQ. Alohida hujjati yo‘q: [EVENTS](../EVENTS.md) («Yetkazish qoidalari»),
   `scripts/rmq-dlq-replay.mjs` va `scripts/rmq-migrate-v2.mjs` boshidagi izohlar.
