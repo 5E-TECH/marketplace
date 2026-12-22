@@ -37,6 +37,14 @@ const leadQueueMaxAge = positiveInt(
   process.env.MONITOR_LEAD_QUEUE_MAX_AGE_MIN,
   10,
 );
+// BE-74 (T8 «Tezlik»): p95 qoidalari Prometheus'da (deploy/monitoring/alert-rules.yml), xabar esa shu monitor orqali —
+// alohida Alertmanager kerak emas. Bo'sh — tekshirilmaydi (Prometheus `monitoring` profili bilan yoqiladi).
+const prometheusUrl = process.env.MONITOR_PROMETHEUS_URL;
+/** Prometheus'dan kelgan ogohlantirish nomlari: ro'yxatdan chiqsa — «hal bo'ldi». */
+const prometheusConditions = new Set();
+let prometheusFailures = 0;
+/** BE-74 (T8 «Pul»): 03:00 cron + 2 soat zaxira — finance `BALANCE_CHECK_STALE_MS` bilan bir xil [taklif]. */
+const BALANCE_CHECK_MAX_AGE_HOURS = 26;
 /** Ochiq ko'rsatkich ogohlantirishlari: nom → true (takror yuborilmaydi, me'yorga qaytsa «hal bo'ldi»). */
 const openConditions = new Map();
 /** `health/ops` ketma-ket o'qilmagan marta (noto'g'ri token — 404, gateway yo'q): chegaradan keyin ogohlantirish. */
@@ -232,6 +240,25 @@ export async function checkOps() {
       `Navbatda lid ${queue.oldestMinutes} daqiqadan beri qo‘ng‘iroqsiz (kutyapti: ${queue.waiting}; chegara ${leadQueueMaxAge} daq)`,
       'Lid navbati me’yorda',
     );
+  // BE-74: moliya xodimlariga xabarni finance-service o'zi yuboradi, bu — navbatchiga
+  const balance = data?.balanceCheck;
+  if (balance) {
+    await condition(
+      'balance_check',
+      balance.ok === false,
+      `Kechki balans tekshiruvida farq ${balance.diffAbsTotal} so‘m (${balance.checkedAt})`,
+      'Balans tekshiruvi: farq 0',
+    );
+    const ageHours = balance.checkedAt
+      ? (Date.now() - Date.parse(balance.checkedAt)) / 3_600_000
+      : Infinity;
+    await condition(
+      'balance_check_stale',
+      ageHours > BALANCE_CHECK_MAX_AGE_HOURS,
+      `Kechki balans tekshiruvi ${BALANCE_CHECK_MAX_AGE_HOURS} soatdan beri o‘tmagan (oxirgisi: ${balance.checkedAt ?? 'yo‘q'})`,
+      'Kechki balans tekshiruvi o‘tdi',
+    );
+  }
   // BE-36: REDIS_URL berilgan, lekin Redis'ga ulanmagan — limit nusxalar orasida bo'linmaydi. Gateway (so'rov tushgan
   // nusxa) va lead-service (lid API kaliti). Qayta ulanishdagi bir necha soniya ogohlantirmasin — ketma-ket
   // `threshold` marta buzilsa (MONITOR_FAILURE_THRESHOLD, API uzilishi kabi). Javob bo'lmagan maydon (servis javob
@@ -257,8 +284,48 @@ export async function checkOps() {
   );
 }
 
+/** BE-74: Prometheus qoidalaridan yonganlari. O'qilmasa ochiq ogohlantirishlar o'zgarmaydi (noma'lum — «hal bo'ldi» emas). */
+export async function checkPrometheus() {
+  if (!prometheusUrl) return;
+  let alerts;
+  try {
+    const response = await fetchOk(`${prometheusUrl}/api/v1/alerts`);
+    alerts = (await response.json()).data.alerts;
+  } catch (error) {
+    prometheusFailures += 1;
+    await condition(
+      'prometheus_unavailable',
+      prometheusFailures >= threshold,
+      `Prometheus javob bermadi (${prometheusFailures} marta) — p95 tezlik kuzatilmayapti: ${String(error)}`,
+      'Prometheus tiklandi',
+    );
+    return;
+  }
+  prometheusFailures = 0;
+  await condition('prometheus_unavailable', false, '', 'Prometheus tiklandi');
+  const firing = new Map();
+  for (const { state, labels, annotations } of alerts) {
+    if (state !== 'firing') continue;
+    const name = labels.monitor ?? labels.alertname;
+    // bitta qoida bir nechta marshrutda yonishi mumkin — bitta xabar
+    firing.set(name, [
+      ...(firing.get(name) ?? []),
+      annotations?.summary ?? name,
+    ]);
+    prometheusConditions.add(name);
+  }
+  for (const name of prometheusConditions)
+    await condition(
+      name,
+      firing.has(name),
+      firing.get(name)?.join('; '),
+      `${name}: me’yorda`,
+    );
+}
+
 export async function tick() {
   await checkOps();
+  await checkPrometheus();
   let healthError;
   let deadLetters = null;
   try {

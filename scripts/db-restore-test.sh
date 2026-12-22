@@ -1,12 +1,26 @@
 #!/bin/sh
 set -eu
 
+# BE-74: tiklash sinovi yiqilsa (nusxa yo'q, checksum, pg_restore, jadvallar) — navbatchiga xabar.
+script_dir=$(dirname "$0")
+container="marketplace-restore-test-$$"
+on_exit() {
+  code=$?
+  docker rm -f "$container" >/dev/null 2>&1 || true
+  if [ "$code" -ne 0 ]; then
+    sh "$script_dir/ops-alert.sh" restore_test_failed "Zaxirani tiklash sinovi yiqildi (${backup:-nusxa topilmadi}, chiqish kodi $code)" || true
+  fi
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+backup=${1:-}
 ready_attempts=${RESTORE_READY_ATTEMPTS:-60}
 case "$ready_attempts" in
   ''|*[!0-9]*|0) printf 'RESTORE_READY_ATTEMPTS musbat butun son bo‘lishi kerak\n' >&2; exit 1 ;;
 esac
 
-backup=${1:-}
 if [ -z "$backup" ]; then
   backup=$(find "${BACKUP_DIR:-backups}" -type f -name 'elchi-marketplace-*.dump' | sort | tail -n 1)
 fi
@@ -15,12 +29,6 @@ test -s "$backup"
 test -f "$backup.sha256"
 # checksum fayl nomi bilan yozilgan (db-backup.sh) — nusxa katalogida tekshiriladi
 (cd "$(dirname "$backup")" && sha256sum -c "$(basename "$backup").sha256")
-
-container="marketplace-restore-test-$$"
-cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; }
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
 docker run -d --name "$container" -e POSTGRES_PASSWORD=restore_test -e POSTGRES_DB=restore_test postgres:16-alpine >/dev/null
 attempt=0

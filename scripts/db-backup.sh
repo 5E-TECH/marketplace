@@ -7,6 +7,20 @@ ENV_FILE=${APP_ENV_FILE:-.env.production}
 BACKUP_DIR=${BACKUP_DIR:-backups}
 KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
 
+# BE-74: har qanday xato (env yo'q, pg_dump, tashqi serverga yuborish — kodlar pastda) — navbatchiga xabar.
+script_dir=$(dirname "$0")
+partial=''
+on_exit() {
+  code=$?
+  if [ -n "$partial" ]; then rm -f "$partial"; fi
+  if [ "$code" -ne 0 ]; then
+    sh "$script_dir/ops-alert.sh" backup_failed "Zaxira nusxa olinmadi (db-backup.sh, chiqish kodi $code)" || true
+  fi
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 test -f "$ENV_FILE"
 case "$ENV_FILE" in
   /*|./*|../*) env_path=$ENV_FILE ;;
@@ -20,10 +34,6 @@ timestamp=$(date -u +%Y%m%dT%H%M%SZ)-$$
 target="$BACKUP_DIR/elchi-marketplace-$timestamp.dump"
 
 partial="$target.partial"
-cleanup() { rm -f "$partial"; }
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
 docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
   pg_dump -U "${DB_USERNAME:?DB_USERNAME is required}" -d "${DB_NAME:?DB_NAME is required}" \
