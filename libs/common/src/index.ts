@@ -215,3 +215,5 @@ export * from './dto/warehouse-sku.dto';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 export * from './dto/operator-remote-access.dto';
 export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
+export * from './dto/pii-retention.dto'; // BE-127: shaxsiy ma’lumotni saqlash muddati
+export * from './security/pii-mask'; // BE-127
