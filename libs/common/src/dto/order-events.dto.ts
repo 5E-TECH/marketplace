@@ -35,13 +35,17 @@ export const ORDER_EVENTS = {
  */
 export const ELCHI_ORDER_REF_PREFIX = 'mp-order:';
 
-export function elchiOrderRef(orderId: string): string {
-  return `${ELCHI_ORDER_REF_PREFIX}${orderId}`;
+export function elchiOrderRef(orderId: string, parcelSeq = 1): string {
+  // BE-95: bo‘lingan buyurtmaning 2-posilkasi — `mp-order:<id>-p2` (Elchi takrorni shu kalit bo‘yicha tekshiradi);
+  // 1-posilka va bo‘linmagan buyurtma kaliti o‘zgarmaydi
+  return `${ELCHI_ORDER_REF_PREFIX}${orderId}${parcelSeq > 1 ? `-p${parcelSeq}` : ''}`;
 }
 
 /** Elchi `external_order_id` dan lid buyurtmasi raqami (BE-21); eski do‘kon buyurtmasi yoki noto‘g‘ri — null. */
 export function leadOrderIdFromElchiRef(ref: string): string | null {
-  const match = /^mp-order:([1-9]\d{0,18})$/.exec(String(ref ?? ''));
+  const match = /^mp-order:([1-9]\d{0,18})(?:-p[2-9])?$/.exec(
+    String(ref ?? ''),
+  );
   return match ? match[1] : null;
 }
 
@@ -147,8 +151,25 @@ export interface OrderStatusChangedEvent {
    * yaratilguncha null. BE-24 kuzatuv SMS i uchun.
    */
   parcel: { shipmentId: string; trackingUrl: string | null } | null;
+  /**
+   * BE-95 (BUY-5): og‘ir buyurtma ikki posilkaga bo‘lingan — har posilkaning tovarlari va COD i (Elchi har biriga
+   * alohida posilka yaratadi). Bo‘linmagan buyurtmada yo‘q; `items` va `codAmount` — har doim butun buyurtma.
+   */
+  parcels?: OrderParcelPart[];
   /** ISO 8601 */
   occurredAt: string;
+}
+
+/** BE-95: bo‘lingan buyurtmaning bitta posilkasi (`order.status.changed.parcels`). */
+export interface OrderParcelPart {
+  /** Tartib raqami: 1 yoki 2 (yorliqda «1/2»). */
+  seq: number;
+  count: number;
+  items: OrderStatusChangedEvent['items'];
+  /** Shu posilkada kuryer oladigan summa (yetkazish haqi 1-posilkada). */
+  codAmount: number;
+  /** Shu posilkadagi yetkazish haqi (chek uchun). */
+  deliveryCost: number;
 }
 
 /**
@@ -188,6 +209,8 @@ export interface OrderReturnedEvent {
 export interface ElchiParcelCreatedEvent {
   eventId: string;
   orderId: string;
+  /** BE-95: bo‘lingan buyurtmada posilka tartib raqami (2 — ikkinchi posilka); yo‘q — 1. */
+  parcelSeq?: number;
   shipmentId: string;
   qrCodeToken: string | null;
   trackingUrl: string | null;
@@ -201,6 +224,8 @@ export interface ElchiParcelCreatedEvent {
 export interface ElchiParcelFailedEvent {
   eventId: string;
   orderId: string;
+  /** BE-95: bo‘lingan buyurtmada posilka tartib raqami (2 — ikkinchi posilka); yo‘q — 1. */
+  parcelSeq?: number;
   reason: 'DISTRICT_NOT_FOUND' | 'ELCHI_REJECTED' | 'INVALID_EVENT';
   message: string;
   /** ISO 8601 */
@@ -211,6 +236,8 @@ export interface ElchiParcelFailedEvent {
 export interface ElchiParcelCancelResultEvent {
   eventId: string;
   orderId: string;
+  /** BE-95: bo‘lingan buyurtmada posilka tartib raqami (2 — ikkinchi posilka); yo‘q — 1. */
+  parcelSeq?: number;
   shipmentId: string | null;
   /** cancel-failed da Elchi javobi. */
   message: string | null;

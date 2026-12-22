@@ -47,9 +47,10 @@ export class ElchiWebhookDto {
   @ApiProperty({
     example: 'mp-order:55',
     description:
-      'Lid buyurtmasi — `mp-order:<buyurtma>` (BE-20); eski do‘kon buyurtmasi — posilka raqami',
+      'Lid buyurtmasi — `mp-order:<buyurtma>` (BE-20), bo‘lingan buyurtmaning 2-posilkasi — `mp-order:<buyurtma>-p2` ' +
+      '(BE-95); eski do‘kon buyurtmasi — posilka raqami',
   })
-  @Matches(/^(mp-order:)?[1-9]\d{0,18}$/)
+  @Matches(/^(mp-order:[1-9]\d{0,18}(-p[2-9])?|[1-9]\d{0,18})$/)
   externalOrderId: string;
 
   @ApiProperty({ enum: ELCHI_WEBHOOK_STATUSES, example: 'sold' })
