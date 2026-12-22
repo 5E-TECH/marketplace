@@ -31760,7 +31760,7 @@
           "template": {
             "type": "string",
             "example": "order_confirmed",
-            "description": "Qaysi SMS: shablon kodi (`order_confirmed | order_in_transit | order_delivered`) yoki jurnaldagi `title`"
+            "description": "Qaysi SMS: shablon kodi (`order_confirmed | order_in_transit | order_delivered | order_cancelled | order_return_requested`) yoki jurnaldagi `title`"
           }
         },
         "required": [
@@ -31775,7 +31775,9 @@
             "enum": [
               "order_confirmed",
               "order_in_transit",
-              "order_delivered"
+              "order_delivered",
+              "order_cancelled",
+              "order_return_requested"
             ],
             "example": "order_confirmed"
           },
