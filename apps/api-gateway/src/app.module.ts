@@ -94,6 +94,7 @@ import { AdminOperatorBonusController } from './leads/admin-operator-bonus.contr
 import { OperatorCallsController } from './leads/operator-calls.controller';
 import { AdminOperatorPhoneController } from './calls/admin-operator-phone.controller';
 import { CallRecordingsController } from './calls/call-recordings.controller';
+import { CallRecordingCopyService } from './calls/call-recording-copy.service';
 import { CallsController } from './calls/calls.controller';
 import { ExportLinkService } from './exports/export-link.service';
 // BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
@@ -136,6 +137,7 @@ import { AffiliateQualityController } from './leads/affiliate-quality.controller
 import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
+import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -348,6 +350,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminOperatorBonusReportController,
     // BE-78
     AdminOperatorRemoteAccessController,
+    // BE-101
+    AdminElchiForecastController,
   ],
   providers: [
     AppService,
@@ -355,6 +359,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     SignedLinkService, // BE-30: yopiq hujjatlarga imzolangan havola
     ExportLinkService, // BE-25 (FE-26): CSV eksport chiptasi
     RecordingLinkService, // BE-15: qo‘ng‘iroq yozuviga imzolangan havola
+    CallRecordingCopyService, // BE-52: nizoli yozuvning o‘z shifrlangan nusxasi
     WholesalerAttentionService, // BE-25 (FE-25): optoviklar «Diqqat talab qiladi» va aktlar
     CreativeArchiveService, // BE-25 (FE-05): kreativlar ZIP — MinIO dan o‘qish
     LandingRevalidateService, // BE-55 (SF-03): sahifa holati o‘zgarsa landing keshini yangilash

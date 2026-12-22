@@ -118,6 +118,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
       integration as never,
       lead as never,
       names,
+      new OutboxService(db.getRepository(OutboxEvent)),
     );
 
   interface OrderOver {
@@ -312,6 +313,12 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
                            AND column_name = 'parcel_id') AS c`,
       ),
     ).toEqual([{ h: null, c: false }]);
+    await db.undoLastMigration(); // Elchi quvvat prognozi (BE-101)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.elchi_forecast_dispatch') AS t`,
+      ),
+    ).toEqual([{ t: null }]);
     await db.undoLastMigration(); // muammoli buyurtmalar (BE-96)
     expect(
       await db.query(
@@ -754,6 +761,33 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     await expect(
       service().openDisputeFor(id, '7', 'qayta', NOW),
     ).resolves.toMatchObject({ reason: 'qayta' });
+    // BE-52: har ochilgan nizo — lead-service ga hodisa (rad etilgan takror — yo‘q)
+    const [{ leadId }] = (await db.query(
+      `SELECT lead_id::text AS "leadId" FROM checkout.sales_order WHERE id = $1`,
+      [id],
+    )) as Array<{ leadId: string | null }>;
+    const events = (await db.query(
+      `SELECT payload FROM checkout.outbox_event WHERE event_type = 'order.dispute.opened' AND aggregate_id = $1 ORDER BY id`,
+      [id],
+    )) as Array<{ payload: Record<string, unknown> }>;
+    expect(events.map((e) => e.payload)).toEqual([
+      {
+        eventId: expect.any(String),
+        orderId: id,
+        leadId,
+        openedAt: NOW.toISOString(),
+      },
+      {
+        eventId: expect.any(String),
+        orderId: id,
+        leadId,
+        openedAt: NOW.toISOString(),
+      },
+    ]);
+    // boshqa testlar outbox ni bo‘sh deb sanaydi
+    await db.query(
+      `DELETE FROM checkout.outbox_event WHERE event_type = 'order.dispute.opened'`,
+    );
     await expect(
       service().openDisputeFor('999999', '7', 'x', NOW),
     ).rejects.toMatchObject({ status: 404 });
