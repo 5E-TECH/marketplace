@@ -271,5 +271,6 @@ Backend birinchi deploy bo‘lishi kerak: `elchi_staging_edge` tarmog‘ini u ya
 | TC3: parolsiz ochilmaydi | 5 host, haqiqiy Caddy; `check-gate.mjs` | tashqi tarmoqdan `curl -I https://staging-api.<domen>/api/v1/health` → 401, beshala host |
 | TC4: prod ma’lumoti yo‘q | begona bazada seed to‘xtaydi | deploy yashil |
 
-Lokal sinovda stack tayyor `dist` dan yig‘ilgan image bilan ko‘tarilgan; haqiqiy `Dockerfile` bu
-sinovga kirmagan. MinIO — manbadan qurilgan. FrontEnd, sayt va landing konteynerlari yo‘q edi: ularning hostlari paroldan keyin 502 berdi.
+Lokal sinovda stack tayyor `dist` dan yig‘ilgan image bilan ko‘tarilgan. Haqiqiy `Dockerfile` alohida qurildi (o‘tdi; sinov
+muhitining TLS sertifikati qo‘shilgan nusxasi), lekin stack u bilan ko‘tarilmagan. MinIO — manbadan qurilgan. FrontEnd,
+sayt va landing konteynerlari yo‘q edi: ularning hostlari paroldan keyin 502 berdi.
