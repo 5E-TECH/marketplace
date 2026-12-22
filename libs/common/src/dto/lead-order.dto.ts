@@ -1,4 +1,5 @@
 import { LeadOrderStatus } from './order-events.dto';
+import { CatalogRepeatQuote } from './repeat-purchase.dto';
 
 /**
  * Lid buyurtmasi (BE-18): holatlar mashinasi, narx nusxasi va ichki RPC lar.
@@ -157,6 +158,8 @@ export interface CatalogOrderSnapshot {
   };
   /** BE-41 (EQ-09): fiskal chek qatori uchun nusxa — buyurtma paytidagi kodlar (eski katalog javobida yo‘q). */
   fiscal?: OrderItemFiscal;
+  /** BE-110: so‘rovda `repeat: true` va takroriy narx taklifi bor bo‘lsa (aks holda yo‘q yoki null). */
+  repeat?: CatalogRepeatQuote | null;
 }
 
 /**

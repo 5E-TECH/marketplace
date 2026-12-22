@@ -106,6 +106,8 @@ export const envValidationSchema = Joi.object({
   OFFER_SCRIPTS_REQUIRED: Joi.string()
     .valid('on', 'off', 'true', 'false', '')
     .optional(),
+  // BE-110 (SAYT-5, EQ-29 — 2 yoki 3 tanlanmagan): takroriy xarid ulushi, % (catalog-service). 0 — o‘chiq (sukut).
+  REPEAT_PURCHASE_SHARE_PERCENT: Joi.number().min(0).less(100).optional(),
 
   // Integratsiya kalitlari shifri (AES)
   INTEGRATION_CREDENTIAL_SECRET: Joi.string().min(16).required(),

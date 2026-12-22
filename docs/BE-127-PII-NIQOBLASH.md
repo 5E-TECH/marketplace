@@ -80,7 +80,7 @@ Ochiq lid va yakunlanmagan buyurtma hech qachon niqoblanmaydi (eski saytdagi to�
 | Firibgarlik detektorlari (manzil, qurilma, o‘z buyurtmasi) | yo‘q: sozlamadagi eng uzun oyna 90 kun |
 | Darvoza B «takroriy xarid ulushi» (BE-123) | yo‘q: niqob bir raqam uchun doim bir xil, hisob ikki yo‘nalishda ham solishtiradi |
 | Qora ro‘yxat (2 marta rad) | **bor**: niqoblangan rad etish endi sanalmaydi — 2-taklif |
-| BE-110 «olib kelgan sotuvchi» ulushi (PR #197, hali `dev` da emas) | **bor**: birinchi buyurtma niqoblansa, sotuvchi topilmaydi — 3-taklif |
+| BE-110 «olib kelgan sotuvchi» ulushi (`findRepeatSeller`) | **bor**: birinchi buyurtma niqoblansa, mijozning keyingi xaridida sotuvchi topilmaydi — 3-taklif. Yozilib bo‘lgan ulushlar o‘zgarmaydi |
 | Admin lid va buyurtma qidiruvi | niqoblangani ism bo‘yicha topilmaydi; raqami va sahifa kodi bilan topiladi |
 | Lid kartasidagi «shu raqamdan boshqa lidlar» soni | qaytgan mijozda niqoblangan lidlar sanalmaydi |
 | Operator «dublikat» belgisi | asosiy lid niqoblangan bo‘lsa — 400 (raqam mos kelmaydi) |
@@ -93,9 +93,9 @@ Ochiq lid va yakunlanmagan buyurtma hech qachon niqoblanmaydi (eski saytdagi to�
    **yuristga aytilsin**. Kalit almashtirilsa, eski va yangi niqoblar mos kelmaydi (faqat takroriy xarid ulushiga ta’sir qiladi).
 2. **Qora ro‘yxat unutadi**: muddati o‘tgan rad etish sanalmaydi. Muqobil — niqob bo‘yicha sanashda davom etish (kichik
    o‘zgarish, ma’lumot yo‘qolmaydi).
-3. **BE-110 merge bo‘lgach**: `findRepeatSeller` raqam bilan birga niqobni ham qidirsin
+3. **BE-110 bilan bog‘lash**: `findRepeatSeller` raqam bilan birga niqobni ham qidirsin
    (`customer_phone = ANY([raqam, piiPhoneToken(raqam)])`), aks holda sotuvchi muddat o‘tgach ulushini yo‘qotadi. **Yoqishdan
-   oldin qilinishi shart.**
+   oldin hal qilinishi shart** (kichik ish; pul qoidasi bo‘lgani uchun bu PR da o‘zgartirilmadi).
 4. **Ikki alohida muddat** (lid va buyurtma): asoslari har xil, yurist har xil muddat aytishi mumkin. Biri `null` bo‘lsa — shu
    qism ishlamaydi.
 5. **Muddat chegarasi 90–3650 kun**: 90 — telefon va manzil bo‘yicha qidiradigan eng uzun qoida oynasi.

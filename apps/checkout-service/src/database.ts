@@ -28,6 +28,8 @@ import { ProblemOrders1800000009600 } from './migrations/1800000009600-problem-o
 import { DropLegacySellerOrder1800000011700 } from './migrations/1800000011700-drop-legacy-seller-order';
 import { ElchiForecast1800000010100 } from './migrations/1800000010100-elchi-forecast';
 import { Be95ParcelSplit1800000095100 } from './migrations/1800000095100-be95-parcel-split';
+// BE-110: takroriy xarid belgisi
+import { Be110RepeatPurchase1800000011810 } from './migrations/1800000011810-be110-repeat-purchase';
 import { Be127OrderPiiMask1800000127001 } from './migrations/1800000127001-be127-order-pii-mask';
 import { Cart } from './entities/cart.entity';
 import { CartItem } from './entities/cart-item.entity';
@@ -69,6 +71,7 @@ export const CHECKOUT_DB: DatabaseDefinition = {
     DropLegacySellerOrder1800000011700,
     ElchiForecast1800000010100,
     Be95ParcelSplit1800000095100,
+    Be110RepeatPurchase1800000011810,
     Be127OrderPiiMask1800000127001, // BE-127
   ],
 };
