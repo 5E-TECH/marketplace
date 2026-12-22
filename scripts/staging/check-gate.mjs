@@ -6,7 +6,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { pathToFileURL } from 'node:url';
-import { runMain, StagingError } from './client.mjs';
+import { runMain, StagingError, waitFor } from './client.mjs';
 
 const HOST_KEYS = [
   'DOMAIN',
@@ -68,6 +68,12 @@ export async function main(env) {
     checked += 1;
     const site = siteTarget(env[key]);
     try {
+      // Birinchi deployda (tunnelsiz) sertifikat hali olinmagan bo'lishi mumkin — ulanish xatosida kutamiz
+      await waitFor(
+        'Caddy javobi',
+        () => probe(site, gate).catch(() => null),
+        Number(env.STAGING_GATE_WAIT_MS ?? 90_000),
+      );
       for (const authorization of [undefined, bad]) {
         const denied = await probe(site, gate, authorization);
         if (denied.status !== 401 || denied.cookie.includes('staging_gate'))

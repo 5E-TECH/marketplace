@@ -18,6 +18,12 @@ value() {
 }
 
 [ -f "$env_file" ] || fail "$env_file topilmadi (namuna: .env.staging.example)"
+# Faqat oddiy KALIT=qiymat: `export`, boshidagi bo'shliq va qator oxiridagi izohni compose boshqacha o'qiydi — pastdagi
+# solishtirishlar undan boshqa qiymatni ko'rgan bo'lardi
+bad_lines=$(grep -nEv '^[[:space:]]*(#.*)?$|^[A-Z][A-Z0-9_]*=([^[:space:]#].*)?$' "$env_file" | cut -d: -f1 | tr '\n' ' ')
+[ -z "$bad_lines" ] || fail "KALIT=qiymat shaklida emas, qatorlar: $bad_lines"
+bad_values=$(grep -nE '^[A-Z][A-Z0-9_]*=.*([[:space:]]#|[[:space:]]$|\$)' "$env_file" | cut -d: -f2 | cut -d= -f1 | tr '\n' ' ')
+[ -z "$bad_values" ] || fail "qiymatda izoh, \$ yoki oxirgi bo‘shliq bor: $bad_values"
 if grep -Eq '^[A-Z_]+=.*(REPLACE_WITH|example\.com)' "$env_file"; then
   fail "to‘ldirilmagan qiymat: $(grep -E '^[A-Z_]+=.*(REPLACE_WITH|example\.com)' "$env_file" | cut -d= -f1 | tr '\n' ' ')"
 fi
@@ -51,16 +57,17 @@ if [ -n "$(value "$env_file" TUNNEL_TOKEN)" ]; then
   done
 fi
 
+# Prod bilan bir xil kalit bo'lmasin. TUNNEL_TOKEN eng xavflisi: Cloudflare prod so'rovlarini stagingga ham yuborardi
 if [ -r "$prod_env" ]; then
-  for key in TUNNEL_TOKEN DB_PASSWORD RABBITMQ_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY JWT_SECRET JWT_REFRESH_SECRET \
-    INTEGRATION_CREDENTIAL_SECRET SELF_EMPLOYED_SECRET_KEY TWO_FACTOR_SECRET_KEY ELCHI_PARTNER_API_KEY \
-    ELCHI_WEBHOOK_SECRET TELEPHONY_API_TOKEN TELEPHONY_WEBHOOK_SECRET PAYOUT_API_TOKEN PAYOUT_WEBHOOK_SECRET \
-    PAYOUT_SECRET_KEY TELEGRAM_BOT_TOKEN SEED_ADMIN_PASSWORD; do
+  for key in $(sed -nE 's/^([A-Z][A-Z0-9_]*(PASSWORD|SECRET|KEY|TOKEN))=.*/\1/p' "$env_file" | sort -u); do
     staging_value=$(value "$env_file" "$key")
     if [ -n "$staging_value" ] && [ "$staging_value" = "$(value "$prod_env" "$key")" ]; then
       fail "$key prod bilan bir xil — staging uchun yangi qiymat kerak"
     fi
   done
+elif [ -d "$(dirname "$prod_env")" ]; then
+  printf 'OGOHLANTIRISH: %s o‘qilmadi — kalitlar prodnikidan farqi TEKSHIRILMADI (ayniqsa TUNNEL_TOKEN).\n' "$prod_env" >&2
+  printf '  Bir marta uni o‘qiy oladigan foydalanuvchi bilan: sudo sh scripts/staging/validate-env.sh %s\n' "$env_file" >&2
 fi
 
 printf 'Staging env joyida: %s\n' "$env_file"

@@ -2,7 +2,7 @@
 # BE-129: staging stackni yangilash. Serverda, staging katalogida (/srv/marketplace-staging) yuradi:
 # .github/workflows/deploy-staging.yml yoki qo'lda `sh scripts/staging/deploy.sh`.
 #
-# Prodga tegmaydi: loyiha nomi va compose fayli shu yerda qat'iy, prod katalogida ishga tushsa — to'xtaydi,
+# Prodga tegmaydi: loyiha, compose fayli va muhit compose.sh da qat'iy, prod katalogida ishga tushsa — to'xtaydi,
 # tozalash faqat staging image'lariga.
 set -eu
 
@@ -13,26 +13,37 @@ fail() {
   printf 'Staging deploy: %s\n' "$1" >&2
   exit 1
 }
-
-# Prod katalogi belgisi — .env.production (u yerda staging fayllari ham bor: butun repo rsync bilan boradi)
-[ ! -e .env.production ] || fail "$root — prod katalogi (.env.production bor), to‘xtatildi"
-
-# Muhitdan kelgan qiymatlar loyiha yoki faylni almashtirib qo'ymasin
-unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
-sh scripts/staging/validate-env.sh .env.staging
-
 compose() {
-  docker compose -p elchi-staging --env-file .env.staging -f docker-compose.staging.yml "$@"
+  sh scripts/staging/compose.sh "$@"
 }
+
+[ ! -e .env.production ] || fail "$root — prod katalogi (.env.production bor), to‘xtatildi"
+sh scripts/staging/validate-env.sh .env.staging
 
 # Kirish darvozasi xato bo'lsa — ishlab turgan stackka tegmasdan to'xtaymiz
 compose config --quiet
 compose run --rm --no-deps -T caddy validate
 
 compose build
-compose up -d --remove-orphans
+
+# TC4: servislar bazaga tegishidan oldin. Begona ma'lumot (prod nusxasi) topilsa — staging to'liq to'xtatiladi: servislar
+# uni qayta ishlamasin (postback, SMS) va u ochiq turmasin. Kod 3 — faqat shu holat.
+code=0
+compose run --rm -T tools node scripts/staging/seed.mjs --check || code=$?
+if [ "$code" -eq 3 ]; then
+  compose stop
+  fail 'bazada begona ma’lumot bor — staging to‘xtatildi'
+fi
+[ "$code" -eq 0 ] || fail 'baza tekshiruvi bajarilmadi'
+
+up_failed() {
+  compose ps
+  compose logs --tail=50
+  fail 'servislar tayyor bo‘lmadi'
+}
+compose up -d --remove-orphans || up_failed
 # Caddyfile, darvoza skripti va stub image ichida emas, fayl sifatida ulangan: o'zgarganini `up` sezmaydi
-compose up -d --no-deps --force-recreate caddy provider-stub
+compose up -d --no-deps --force-recreate caddy provider-stub || up_failed
 
 ready=false
 for _ in $(seq 1 "${STAGING_READY_ATTEMPTS:-36}"); do
@@ -43,11 +54,7 @@ for _ in $(seq 1 "${STAGING_READY_ATTEMPTS:-36}"); do
   fi
   sleep 5
 done
-if [ "$ready" != true ]; then
-  compose ps
-  compose logs --tail=50
-  fail 'servislar tayyor bo‘lmadi'
-fi
+[ "$ready" = true ] || up_failed
 
 compose run --rm --no-deps -T tools node scripts/staging/seed.mjs
 compose run --rm --no-deps -T tools node scripts/staging/check-gate.mjs

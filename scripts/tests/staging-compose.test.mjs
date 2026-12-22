@@ -147,6 +147,19 @@ test('stub va staging skriptlari prod image va prod compose’da yo‘q', () => 
   );
 });
 
+test(
+  'cloudflared faqat Caddy ko‘rinadigan tarmoqda — hostname adashsa ham parolsiz yo‘l yo‘q',
+  { skip },
+  (t) => {
+    const { services } = loadCompose(t, 'staging');
+    const inTunnel = Object.entries(services)
+      .filter(([, service]) => 'tunnel' in (service.networks ?? {}))
+      .map(([name]) => name);
+    assert.deepEqual(inTunnel.sort(), ['caddy', 'cloudflared']);
+    assert.deepEqual(Object.keys(services.cloudflared.networks), ['tunnel']);
+  },
+);
+
 test('.env.staging.example: hamma provayder stubga qaragan, kalit qiymatlari yo‘q', () => {
   const env = Object.fromEntries(
     readFileSync('.env.staging.example', 'utf8')

@@ -72,6 +72,43 @@ describe('stagingGuardProblems — BE-129', () => {
     },
   );
 
+  it('staging: Telegram va Meta CAPI — faqat ro‘yxatga ataylab qo‘shilsa; CAPI test kodi bilan', () => {
+    const capi = {
+      ...staging,
+      LEAD_CAPI: 'on',
+      LEAD_CAPI_TEST_EVENT_CODE: 'T1',
+    };
+    expect(
+      stagingGuardProblems({ ...staging, TELEGRAM_BOT_TOKEN: '1:x' }),
+    ).toEqual([expect.stringContaining('api.telegram.org')]);
+    expect(stagingGuardProblems(capi)).toEqual([
+      expect.stringContaining('graph.facebook.com'),
+    ]);
+    const STAGING_SANDBOX_HOSTS = 'api.telegram.org,graph.facebook.com';
+    expect(
+      stagingGuardProblems({
+        ...capi,
+        TELEGRAM_BOT_TOKEN: '1:x',
+        STAGING_SANDBOX_HOSTS,
+      }),
+    ).toEqual([]);
+    expect(
+      stagingGuardProblems({
+        ...capi,
+        LEAD_CAPI_TEST_EVENT_CODE: '',
+        STAGING_SANDBOX_HOSTS,
+      }),
+    ).toEqual([expect.stringContaining('LEAD_CAPI_TEST_EVENT_CODE')]);
+    // prodda ikkalasi ham odatdagidek
+    expect(
+      stagingGuardProblems({
+        ...prod,
+        LEAD_CAPI: 'on',
+        TELEGRAM_BOT_TOKEN: '1:x',
+      }),
+    ).toEqual([]);
+  });
+
   it('prod env’ga APP_ENV=staging yozib himoyani o‘chirib bo‘lmaydi: baza nomi va haqiqiy manzil to‘xtatadi', () => {
     expect(
       stagingGuardProblems({

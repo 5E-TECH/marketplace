@@ -36,8 +36,11 @@ function workspace(t, env = filled) {
   writeFileSync(
     join(dir, 'bin/docker'),
     `#!/bin/sh
-printf '%s\\n' "$*" >> "$DOCKER_CALLS"
-case "$*" in *"\${DOCKER_FAIL:-hech-qachon}"*) exit 1 ;; esac
+env | sed 's/^/env /' >> "${dir}/env"
+printf '%s\\n' "$*" >> "${dir}/calls"
+if [ -f "${dir}/fail" ]; then
+  while read -r code pattern; do case "$*" in *"$pattern"*) exit "$code" ;; esac; done < "${dir}/fail"
+fi
 `,
     { mode: 0o755 },
   );
@@ -50,7 +53,6 @@ function run(dir, script, args = [], env = {}) {
     encoding: 'utf8',
     env: {
       PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
-      DOCKER_CALLS: calls,
       PROD_ENV_FILE: join(dir, 'prod.env'),
       STAGING_READY_ATTEMPTS: '1',
       ...env,
@@ -64,13 +66,26 @@ function run(dir, script, args = [], env = {}) {
   };
 }
 const deploy = (dir, env) => run(dir, 'scripts/staging/deploy.sh', [], env);
+/** Berilgan docker buyrug'i xato kodi bilan tugaydi. */
+const deployFailing = (t, pattern, code = 1) => {
+  const dir = workspace(t);
+  writeFileSync(join(dir, 'fail'), `${code} ${pattern}\n`);
+  return deploy(dir);
+};
 
 test('deploy.sh: har docker buyrug‘i faqat elchi-staging loyihasida, tartib to‘g‘ri', (t) => {
-  // Muhitdan kelgan prod nomi va fayli ta'sir qilmaydi
-  const result = deploy(workspace(t), {
+  // Prod sozlamasi yuklangan terminaldan ishga tushsa ham hech biri docker compose'ga yetmaydi
+  const dir = workspace(t);
+  const result = deploy(dir, {
     COMPOSE_PROJECT_NAME: 'marketplace',
     COMPOSE_FILE: 'docker-compose.prod.yml',
+    TUNNEL_TOKEN: 'prod-tunnel',
+    DB_NAME: 'elchi_marketplace',
   });
+  const leaked = readFileSync(join(dir, 'env'), 'utf8').match(
+    /prod-tunnel|docker-compose\.prod|=marketplace$/gm,
+  );
+  assert.equal(leaked?.length ?? 0, 3, 'faqat oxirgi `docker image prune` da');
   assert.equal(result.status, 0, result.stderr);
   const prefix =
     'compose -p elchi-staging --env-file .env.staging -f docker-compose.staging.yml ';
@@ -90,6 +105,7 @@ test('deploy.sh: har docker buyrug‘i faqat elchi-staging loyihasida, tartib to
     'config --quiet',
     'run --rm --no-deps -T caddy validate',
     'build',
+    'run --rm -T tools node scripts/staging/seed.mjs --check',
     'up -d --remove-orphans',
     'up -d --no-deps --force-recreate caddy provider-stub',
     'exec -T api-gateway',
@@ -117,11 +133,30 @@ test('deploy.sh: prod katalogida yoki .env.staging siz — docker umuman chaqiri
 });
 
 test('deploy.sh: darvoza sozlamasi xato bo‘lsa stackka tegilmaydi; seed yoki darvoza tekshiruvi yiqilsa — deploy qizil', (t) => {
-  const gate = deploy(workspace(t), { DOCKER_FAIL: 'caddy validate' });
+  const started = ({ calls }) => calls.some((call) => / up /.test(call));
+  const gate = deployFailing(t, 'caddy validate');
   assert.notEqual(gate.status, 0);
-  assert.ok(!gate.calls.some((call) => / (build|up) ?/.test(call)));
-  for (const DOCKER_FAIL of ['seed.mjs', 'check-gate.mjs', 'exec -T'])
-    assert.notEqual(deploy(workspace(t), { DOCKER_FAIL }).status, 0);
+  assert.ok(!started(gate) && !gate.calls.some((call) => / build$/.test(call)));
+
+  // begona baza (kod 3): servislar ko'tarilmaydi, ishlab turgani to'xtatiladi; boshqa xatoda — tegilmaydi
+  const foreign = deployFailing(t, 'seed.mjs --check', 3);
+  assert.notEqual(foreign.status, 0);
+  assert.ok(!started(foreign));
+  assert.ok(foreign.calls.at(-1).endsWith(' stop'));
+  const broken = deployFailing(t, 'seed.mjs --check', 1);
+  assert.notEqual(broken.status, 0);
+  assert.ok(!started(broken));
+  assert.ok(!broken.calls.some((call) => call.endsWith(' stop')));
+
+  for (const pattern of ['up -d --remove', 'exec -T']) {
+    const result = deployFailing(t, pattern);
+    assert.notEqual(result.status, 0);
+    assert.ok(
+      result.calls.some((call) => call.includes('logs --tail')),
+      'sababi ko‘rinsin',
+    );
+  }
+  assert.notEqual(deployFailing(t, 'check-gate.mjs').status, 0);
 });
 
 test('validate-env.sh: to‘ldirilgan fayl o‘tadi, xavflilari — yo‘q; qiymat chiqarilmaydi', (t) => {
@@ -153,10 +188,26 @@ test('validate-env.sh: to‘ldirilgan fayl o‘tadi, xavflilari — yo‘q; qiym
     assert.match(result.stderr, message);
   }
 
+  for (const line of [
+    'export TUNNEL_TOKEN=x',
+    ' TUNNEL_TOKEN=x',
+    'TUNNEL_TOKEN= x',
+    'TUNNEL_TOKEN=x # izoh',
+    'TUNNEL_TOKEN=$PROD',
+  ]) {
+    const result = check(`${filled}\n${line}\n`);
+    assert.notEqual(result.status, 0, line);
+    assert.match(result.stderr, /KALIT=qiymat|TUNNEL_TOKEN/);
+  }
+
+  // prod fayli o'qilmasa — jim emas
+  const unread = check(filled);
+  assert.match(unread.stderr, /TEKSHIRILMADI/);
+
   // prod bilan bir xil kalit — tunnel tokeni ham (aks holda prod trafik stagingga kelardi)
-  for (const key of ['JWT_SECRET', 'TUNNEL_TOKEN']) {
+  for (const key of ['JWT_SECRET', 'TUNNEL_TOKEN', 'OTP_HASH_SECRET']) {
     const result = check(
-      withValue(key, 'umumiy-qiymat'),
+      `${filled}\n${key}=umumiy-qiymat\n`,
       `${key}="umumiy-qiymat"\n`,
     );
     assert.notEqual(result.status, 0, key);
@@ -209,16 +260,27 @@ test('seed: faqat staging bayroqlari bilan; belgisiz to‘la baza (prod nusxasi)
   ])
     assert.throws(() => assertStaging({ ...env, ...over }));
 
-  const db = (marker, counts) => ({
-    query: async (sql) => ({
-      rows: /contract_number/.test(sql) ? marker : [counts],
-    }),
+  const schema = ['identity.users', 'catalog.shop', 'lead.lead'];
+  const db = ({ tables = schema, marker = [], counts = {} } = {}) => ({
+    query: async (sql) => {
+      if (sql.includes('information_schema'))
+        return {
+          rows: tables.map((table) => ({ table, names: ['contract_number'] })),
+        };
+      if (sql.includes('contract_number')) return { rows: marker };
+      const table = /FROM (\S+)/.exec(sql)[1];
+      return { rows: [{ n: counts[table] ?? 0 }] };
+    },
   });
-  const empty = { users: 0, wholesalers: 0, leads: 0, orders: 0 };
-  assert.equal(await checkDatabase(db([], empty), ''), null);
-  assert.equal(await checkDatabase(db([{ id: 4 }], empty), ''), '4');
+  assert.equal(await checkDatabase(db({ tables: [] }), ''), null);
+  assert.equal(await checkDatabase(db(), ''), null);
+  assert.equal(await checkDatabase(db({ marker: [{ id: 4 }] }), ''), '4');
   await assert.rejects(
-    checkDatabase(db([], { ...empty, users: 12, leads: 340 }), ''),
-    /users: 12, leads: 340.*prod/is,
+    checkDatabase(
+      db({ counts: { 'identity.users': 12, 'lead.lead': 340 } }),
+      '',
+    ),
+    (error) =>
+      error.exitCode === 3 && /users: 12, lead\.lead: 340/.test(error.message),
   );
 });

@@ -1,3 +1,8 @@
+type Env = Record<string, unknown>;
+
+const text = (value: unknown): string =>
+  typeof value === 'string' ? value.trim() : '';
+
 /**
  * BE-129: test (staging) muhiti va prod provayderlari aralashib ketmasin.
  *
@@ -16,12 +21,22 @@ export const PROVIDER_URL_KEYS = [
   'TELEPHONY_API_URL',
   'PAYOUT_API_URL',
   'CAPTCHA_VERIFY_URL',
+  'LANDING_REVALIDATE_URL',
 ] as const;
 
-type Env = Record<string, unknown>;
-
-const text = (value: unknown): string =>
-  typeof value === 'string' ? value.trim() : '';
+/** Manzili kodda qat’iy provayderlar: stagingda yoqish uchun hosti ham `STAGING_SANDBOX_HOSTS` da bo‘lishi shart. */
+const FIXED_HOST_PROVIDERS = [
+  {
+    key: 'TELEGRAM_BOT_TOKEN',
+    host: 'api.telegram.org',
+    enabled: (env: Env) => Boolean(text(env.TELEGRAM_BOT_TOKEN)),
+  },
+  {
+    key: 'LEAD_CAPI',
+    host: 'graph.facebook.com',
+    enabled: (env: Env) => text(env.LEAD_CAPI) === 'on',
+  },
+] as const;
 
 /** Stub hosti: nomining biror qismi `stub` so‘zi — `provider-stub`, `staging-stub.example.uz`, `stub.example.uz`. */
 export function isStubHost(host: string): boolean {
@@ -56,6 +71,17 @@ export function stagingGuardProblems(env: Env): string[] {
     if (staging && !isStubHost(host) && !sandboxHosts.includes(host))
       problems.push(
         `${key} stagingda haqiqiy provayderga qaragan (${host}): stub yoki STAGING_SANDBOX_HOSTS dagi sandbox kerak`,
+      );
+  }
+  if (staging) {
+    for (const { key, host, enabled } of FIXED_HOST_PROVIDERS)
+      if (enabled(env) && !sandboxHosts.includes(host))
+        problems.push(
+          `${key} stagingda ${host} ga haqiqiy so‘rov yuboradi: ataylab bo‘lsa STAGING_SANDBOX_HOSTS ga qo‘shing`,
+        );
+    if (text(env.LEAD_CAPI) === 'on' && !text(env.LEAD_CAPI_TEST_EVENT_CODE))
+      problems.push(
+        'LEAD_CAPI=on stagingda faqat LEAD_CAPI_TEST_EVENT_CODE bilan: test xaridi haqiqiy pikselga tushmasin',
       );
   }
   if (!staging && text(env.ELCHI_FORECAST_CHANNEL).toLowerCase() === 'stub')

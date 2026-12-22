@@ -3,8 +3,14 @@ import pg from 'pg';
 
 export class StagingError extends Error {}
 
-/** Seed o'zi yaratgan optovik — bazada shu belgi bo'lsa, u staging bazasi. */
+/** Bazada begona ma'lumot — deploy.sh shu chiqish kodi (3) bo'yicha stackni to'xtatadi. */
+export class ForeignDataError extends StagingError {
+  exitCode = 3;
+}
+
+/** Seed o'zi yaratgan optovik (shartnoma raqami yoki STIR) — bazada shu belgi bo'lsa, u staging bazasi. */
 export const SEED_CONTRACT = 'STAGING-SEED-1';
+export const SEED_TIN = '999999991';
 export const SEED_PRODUCT = 'TEST simsiz quloqchin (staging)';
 
 /** Vositalar faqat test muhitida ishlaydi: bayroqlar va baza nomi — uchalasi ham. */
@@ -128,6 +134,6 @@ export async function runMain(main) {
     await main(process.env);
   } catch (error) {
     console.error(error instanceof StagingError ? error.message : error);
-    process.exitCode = 1;
+    process.exitCode = error.exitCode ?? 1;
   }
 }

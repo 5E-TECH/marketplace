@@ -14,6 +14,7 @@ Trello’ga yozilmaydi — faqat nomlari.
 | `.env.staging.example` | sozlamalar namunasi; serverda `.env.staging` |
 | `.github/workflows/deploy-staging.yml` | `dev` ga push → deploy. `ci.yml` va prod deploy o‘zgarmagan |
 | `scripts/staging/deploy.sh` | serverdagi qadamlar; qo‘lda ham shu |
+| `scripts/staging/compose.sh` | staging uchun `docker compose`: loyiha, fayl va muhit qat’iy. Qo‘lda buyruqlar ham faqat shu orqali |
 | `scripts/staging/validate-env.sh` | `.env.staging` tekshiruvi (to‘ldirilmagan qiymat, baza nomi, prod bilan bir xil kalit) |
 | `scripts/staging/seed.mjs` | test ma’lumoti, har deployda; takror xavfsiz |
 | `scripts/staging/provider-stub.mjs` | Elchi, SMS, telefoniya va kartaga to‘lov stubi, paneli bilan |
@@ -28,7 +29,7 @@ Trello’ga yozilmaydi — faqat nomlari.
 
 Tavsiya — **alohida server** (O‘zbekistonda, karta talabi). Prod bilan bitta serverda ham to‘qnashmaydi, lekin image qurish
 (12 servis) va test yuklamasi prod bilan bir xil CPU va diskni ishlatadi. Bo‘sh turganda stack ~1.3 GB RAM oladi
-(lokal o‘lchov, 2026-12-22).
+(lokal o‘lchov, 2026-12-22); har konteynerga xotira chegarasi qo‘yilgan (`mem_limit`, [taklif]).
 
 1. Docker, `docker compose` va `rsync`. Deploy uchun alohida Linux foydalanuvchisi va SSH kaliti (prodniki emas).
    `docker` guruhi — amalda root: bitta serverda staging kaliti prodga ham yo‘l ochadi. Alohida server tavsiyasining
@@ -51,9 +52,11 @@ Tavsiya — **alohida server** (O‘zbekistonda, karta talabi). Prod bilan bitta
 
 - Nomlar bir pog‘onali: Cloudflare’ning bepul sertifikati `*.<domen>` ni qoplaydi, `api.staging.<domen>` ni — yo‘q.
 - **Yangi tunnel** yarating. Prod tunnel tokenini qo‘ymang: Cloudflare prod so‘rovlarining bir qismini stagingga
-  yuborardi (`validate-env.sh` shu serverdagi prod fayli bilan solishtiradi).
+  yuborardi. `validate-env.sh` hamma kalitni shu serverdagi `/srv/marketplace/.env.production` bilan solishtiradi, lekin
+  deploy foydalanuvchisi uni o‘qiy olmasa (shunday bo‘lishi to‘g‘ri) — faqat ogohlantiradi. Shuning uchun `.env.staging`
+  o‘zgarganda bir marta: `sudo sh scripts/staging/validate-env.sh .env.staging`.
 - Beshala public hostname **`http://caddy:80`** ga qaraydi — sayt ham. `storefront:3001` ga to‘g‘ridan-to‘g‘ri
-  qaratilsa (prodda shunday), u parolsiz ochiladi.
+  qaratilsa (prodda shunday) sayt ochilmaydi: tunnel faqat Caddy’ni ko‘radi.
 - Tunnelsiz alohida server: domenlar `http://` siz, `STAGING_HTTP_BIND=0.0.0.0:80`, `STAGING_HTTPS_BIND=0.0.0.0:443`.
 
 ### 2.3. `.env.staging`
@@ -62,8 +65,10 @@ Tavsiya — **alohida server** (O‘zbekistonda, karta talabi). Prod bilan bitta
 cd /srv/marketplace-staging
 # namuna rsync bilan bormaydi (.env.* istisno) — repodan nusxalang
 nano .env.staging && chmod 600 .env.staging
-sh scripts/staging/validate-env.sh .env.staging   # birinchi deploydan keyin; deploy o'zi ham tekshiradi
 ```
+
+Fayl birinchi deploydan oldin tayyor bo‘lishi shart (workflow aks holda to‘xtaydi); deploy uni o‘zi tekshiradi. Shakli —
+oddiy `KALIT=qiymat`: `export`, qator oxirida izoh va `$` qabul qilinmaydi.
 
 Hamma `REPLACE_WITH_…` — yangi qiymat (`openssl rand -hex 24`). `STAGING_COOKIE_DOMAIN` — `<domen>`: parol bitta hostda
 kiritilsa, qolganlarida ham amal qiladi. Shu cookie prod subdomenlariga ham yuboriladi (ota domen umumiy); u faqat
@@ -90,17 +95,19 @@ prod manzili kelib qolishi mumkin edi.
 ### 2.5. Birinchi deploy
 
 Actions → **Deploy staging** → Run workflow (`dev`) yoki `dev` ga navbatdagi merge. Tartib: env tekshiruvi → darvoza
-sozlamasi → image → `up` → readiness → seed → parolsiz kirish tekshiruvi. Biri yiqilsa — deploy qizil.
+sozlamasi → image → bazada begona ma’lumot yo‘qligi → `up` → readiness → seed → parolsiz kirish tekshiruvi. Biri
+yiqilsa — deploy qizil.
 
 Keyin QA-01 zanjiri (TC2), 1–2 daqiqa:
 
 ```sh
 cd /srv/marketplace-staging
-docker compose -p elchi-staging --env-file .env.staging -f docker-compose.staging.yml \
-  run --rm --no-deps tools node scripts/staging/qa01-chain.mjs
+sh scripts/staging/compose.sh run --rm --no-deps tools node scripts/staging/qa01-chain.mjs
 ```
 
-O‘chirish: `STAGING_DEPLOY_ENABLED` ni `off` qiling va serverda shu compose bilan `down` (`-v` — baza ham o‘chadi).
+`docker compose` ni to‘g‘ridan-to‘g‘ri emas, `compose.sh` orqali ishlating: terminalda qolgan prod o‘zgaruvchilari
+`.env.staging` dan ustun turardi. O‘chirish: `STAGING_DEPLOY_ENABLED` ni `off` qiling va
+`sh scripts/staging/compose.sh down` (`-v` — baza ham o‘chadi).
 
 ## 3. Seed va ma’lumot (TC4)
 
@@ -116,8 +123,10 @@ O‘chirish: `STAGING_DEPLOY_ENABLED` ni `off` qiling va serverda shu compose bi
 | Oferta, rozilik va shartnoma — «Test muhiti matni» | admin API (matnsiz ro‘yxatdan o‘tish yopiq) |
 
 - Seed faqat `APP_ENV=staging`, `STAGING_SEED=on` va baza nomida `staging` bo‘lsa yuradi.
-- Bazada `STAGING-SEED-1` yo‘q, lekin foydalanuvchi, lid yoki buyurtma bor bo‘lsa — seed to‘xtaydi va deploy qizil
-  bo‘ladi: prod nusxasi tiklangan bo‘lishi mumkin. Tozalash: compose `down -v`, keyin qayta deploy.
+- Bazada test optovik (shartnoma yoki STIR bo‘yicha) yo‘q, lekin foydalanuvchi, do‘kon, lid yoki buyurtma bor bo‘lsa —
+  prod nusxasi tiklangan bo‘lishi mumkin: servislar ko‘tarilmaydi, ishlab turgan staging to‘xtatiladi, deploy qizil.
+  Tozalash: `sh scripts/staging/compose.sh down -v`, keyin qayta deploy.
+- SUPERADMIN parolini panelda almashtirsangiz, `.env.staging` da ham almashtiring — seed shu parol bilan kiradi.
 - Xodimlar (operator, omborchi, moliya) seedda yo‘q: admin panelidan yaratiladi, `qa01-chain.mjs` o‘ziga operator yaratadi.
 
 ## 4. Provayderlar
@@ -138,6 +147,11 @@ Panel: `https://staging-stub.<domen>/`.
 **Sandboxga o‘tish:** manzil va kalitni almashtiring, hostini `STAGING_SANDBOX_HOSTS` ga qo‘shing. Provayder webhooki
 tashqaridan kelsa, IP sini `STAGING_ALLOWED_IPS` ga yozing.
 
+Stubi yo‘q provayderlar: Telegram va Meta CAPI manzili kodda qat’iy, shuning uchun stagingda yoqish uchun
+`api.telegram.org` / `graph.facebook.com` ni `STAGING_SANDBOX_HOSTS` ga ataylab qo‘shish kerak (CAPI ga
+`LEAD_CAPI_TEST_EVENT_CODE` ham). Payme/Click admin panelida sozlanadi: stagingda faqat sandbox `baseUrl` bilan — bo‘sh
+qolsa haqiqiy to‘lov sahifasi ochiladi, buni kod to‘smaydi.
+
 **Himoya — servis ishga tushmaydi, agar:**
 
 - prodda (`NODE_ENV=production`, `APP_ENV` staging emas) Elchi, SMS, email, telefoniya, to‘lov yoki captcha manzili stub
@@ -146,7 +160,9 @@ tashqaridan kelsa, IP sini `STAGING_ALLOWED_IPS` ga yozing.
   adashib `APP_ENV=staging` yozish himoyani o‘chirmaydi.
 
 Stub kodi prod image’ga kirmaydi, o‘zi ham `APP_ENV=staging` siz ishga tushmaydi. Prod `.env.production` ga hech narsa
-qo‘shish kerak emas. Stub hosti nomidan taniladi (`stub` so‘zi) — IP bilan yozilgan stub ushlanmaydi.
+qo‘shish kerak emas. Stub hosti nomidan taniladi (`stub` so‘zi) — IP bilan yozilgan stub ushlanmaydi. Prod deploy oldidagi
+`validate-production-env.sh` bu qoidalarni hali bilmaydi: xato env bilan konteynerlar almashtirilgandan keyin servislar
+ko‘tarilmaydi. [taklif, BE-130] Shu tekshiruvni o‘sha skriptga ham qo‘shish.
 
 ## 5. Kirish (TC3)
 
@@ -255,5 +271,5 @@ Backend birinchi deploy bo‘lishi kerak: `elchi_staging_edge` tarmog‘ini u ya
 | TC3: parolsiz ochilmaydi | 5 host, haqiqiy Caddy; `check-gate.mjs` | tashqi tarmoqdan `curl -I https://staging-api.<domen>/api/v1/health` → 401, beshala host |
 | TC4: prod ma’lumoti yo‘q | begona bazada seed to‘xtaydi | deploy yashil |
 
-Lokal sinovda image tayyor `dist` dan yig‘ilgan (`Dockerfile` o‘zgarmagan, undagi `npm ci` qayta sinalmagan), MinIO —
-manbadan qurilgan. FrontEnd, sayt va landing konteynerlari yo‘q edi: ularning hostlari paroldan keyin 502 berdi.
+Lokal sinovda stack tayyor `dist` dan yig‘ilgan image bilan ko‘tarilgan; haqiqiy `Dockerfile` bu
+sinovga kirmagan. MinIO — manbadan qurilgan. FrontEnd, sayt va landing konteynerlari yo‘q edi: ularning hostlari paroldan keyin 502 berdi.

@@ -4,7 +4,7 @@
  * sotuvchi ro'yxati (SMS kod) → sahifa → lid → qo'ng'iroq → tasdiq → buyurtma → posilka (stub) → ombor → yetkazildi →
  * taqsimot (moliya hisoblari) → Elchi o'tkazmasi.
  *
- *   docker compose … run --rm tools node scripts/staging/qa01-chain.mjs
+ *   sh scripts/staging/compose.sh run --rm --no-deps tools node scripts/staging/qa01-chain.mjs
  *
  * Avval seed yurgan bo'lishi kerak. Har yurgizish yangi test sotuvchi, operator va buyurtma yaratadi (1–2 daqiqa: hodisalar navbat orqali yuradi).
  */
@@ -17,6 +17,7 @@ import {
   runMain,
   SEED_CONTRACT,
   SEED_PRODUCT,
+  SEED_TIN,
   StagingError,
   stubClient,
   waitFor,
@@ -93,8 +94,8 @@ async function main(env) {
               (SELECT coalesce(v.barcode, v.sku) FROM catalog.product_variant v
                 WHERE v.product_id = p.id AND v.is_active AND NOT v.is_deleted ORDER BY v.id LIMIT 1) AS "scanCode"
          FROM catalog.product p JOIN catalog.shop w ON w.id = p.shop_id
-        WHERE w.contract_number = $1 AND p.name = $2 AND NOT p.is_deleted`,
-      [SEED_CONTRACT, SEED_PRODUCT],
+        WHERE (w.contract_number = $1 OR w.tin = $2) AND p.name = $3 AND NOT p.is_deleted`,
+      [SEED_CONTRACT, SEED_TIN, SEED_PRODUCT],
     );
     offer = rows[0];
   } finally {

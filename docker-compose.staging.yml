@@ -16,6 +16,8 @@ name: elchi-staging
 x-app: &app
   image: elchi-marketplace-staging:latest
   restart: unless-stopped
+  # Prod bilan bitta serverda staging xotirani yeb, prod bazasini OOM ga olib bormasin. Bo'sh turganda servis ~60–95 MB
+  mem_limit: 512m
   env_file:
     - .env.staging
   environment: &app-env
@@ -35,6 +37,7 @@ x-app: &app
 services:
   postgres:
     image: postgres:16-alpine
+    mem_limit: 1g
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USERNAME}
@@ -52,6 +55,7 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
+    mem_limit: 1g
     # Doimiy nom: konteyner qayta yaratilsa ham navbatlar o'z joyida qoladi
     hostname: rabbitmq
     restart: unless-stopped
@@ -70,6 +74,7 @@ services:
 
   minio:
     image: ${STAGING_MINIO_IMAGE:-minio/minio:latest}
+    mem_limit: 1g
     restart: unless-stopped
     command: server /data
     environment:
@@ -157,6 +162,7 @@ services:
   # Kod image ichida emas (Dockerfile ko'chirmaydi), faqat shu yerda ulanadi — prod image'da stub yo'q.
   provider-stub:
     image: elchi-marketplace-staging:latest
+    mem_limit: 256m
     restart: unless-stopped
     command: node scripts/staging/provider-stub.mjs
     environment:
@@ -187,7 +193,7 @@ services:
       - backend
 
   # ── Bir martalik vositalar: seed, QA-01 zanjiri, darvoza tekshiruvi ─────────
-  # `up` da ko'tarilmaydi: docker compose … run --rm tools node scripts/staging/seed.mjs
+  # `up` da ko'tarilmaydi: sh scripts/staging/compose.sh run --rm tools node scripts/staging/seed.mjs
   tools:
     <<: *app
     restart: "no"
@@ -205,6 +211,7 @@ services:
   # ── Kirish darvozasi: hamma host parol yoki IP ro'yxati bilan ───────────────
   caddy:
     image: caddy:2.10-alpine
+    mem_limit: 256m
     restart: unless-stopped
     entrypoint: ["sh", "/etc/caddy/entrypoint.sh"]
     command: ["run"]
@@ -239,12 +246,14 @@ services:
     networks:
       - edge
       - backend
+      - tunnel
 
   # Staging uchun ALOHIDA Cloudflare tunnel (`COMPOSE_PROFILES=tunnel`). Prod tunnel tokeni bu yerga qo'yilmaydi:
   # Cloudflare prod so'rovlarining bir qismini staging'ga yuborardi (validate-env.sh tekshiradi). Hamma public
   # hostname `http://caddy:80` ga qaraydi — storefront ham, aks holda parolsiz ochiladi.
   cloudflared:
     image: cloudflare/cloudflared:latest
+    mem_limit: 256m
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     profiles:
@@ -254,7 +263,8 @@ services:
     depends_on:
       - caddy
     networks:
-      - edge
+      # Faqat Caddy ko'rinadi: hostname adashib `storefront:3001` ga qaratilsa ham sayt parolsiz ochilmaydi
+      - tunnel
 
 volumes:
   postgres_data:
@@ -269,3 +279,4 @@ networks:
   edge:
     name: elchi_staging_edge
   backend:
+  tunnel:

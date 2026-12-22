@@ -3,24 +3,26 @@
  * BE-129: test (staging) bazasining boshlang'ich ma'lumoti — faqat o'ylab topilgan (sintetik). Takror ishga tushirish
  * xavfsiz: bor narsa qayta yaratilmaydi. Har deployda yuradi (`scripts/staging/deploy.sh`).
  *
- *   docker compose … run --rm tools node scripts/staging/seed.mjs
+ *   sh scripts/staging/compose.sh run --rm --no-deps tools node scripts/staging/seed.mjs
  *
  * Mavjud yo'llar ishlatiladi: SUPERADMIN — identity `AdminSeeder` (SEED_ADMIN_*), kategoriyalar — `CategorySeeder`,
  * HQ ombor — inventory migratsiyasi (bu yerda bori tekshiriladi). Qolgani admin API orqali: test yuridik matnlar,
  * test optovik, video va qoldiqli offer.
  *
  * TC4: seed izi yo'q, lekin foydalanuvchi, lid yoki buyurtma bor baza — begona (masalan, prod nusxasi) deb
- * hisoblanadi: hech narsa yozilmaydi, deploy qizil bo'ladi.
+ * hisoblanadi: hech narsa yozilmaydi, chiqish kodi 3. Deploy buni servislardan oldin tekshiradi (`--check`).
  */
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import {
   assertStaging,
   connectDatabase,
+  ForeignDataError,
   openSession,
   runMain,
   SEED_CONTRACT,
   SEED_PRODUCT,
+  SEED_TIN,
   StagingError,
   waitFor,
 } from './client.mjs';
@@ -33,24 +35,48 @@ const fixture = async (name, type) =>
     type,
   });
 
-/** Baza begona emasligini tekshiradi; test optovik ID si yoki null (hali seed bo'lmagan bo'sh baza). */
+/** Begona ma'lumot belgisi bo'ladigan jadvallar. */
+const DATA_TABLES = [
+  'identity.users',
+  'catalog.shop',
+  'lead.lead',
+  'checkout.sales_order',
+];
+
+/**
+ * Baza begona emasligini tekshiradi; test optovik ID si yoki null (hali seed bo'lmagan bo'sh baza). Servislardan oldin
+ * ham yuradi (`--check`), shuning uchun jadval hali yo'q bo'lishi mumkin.
+ */
 export async function checkDatabase(db, adminPhone) {
-  const { rows: marker } = await db.query(
-    'SELECT id FROM catalog.shop WHERE contract_number = $1 AND NOT is_deleted',
-    [SEED_CONTRACT],
+  const { rows: columns } = await db.query(
+    `SELECT table_schema || '.' || table_name AS "table", array_agg(column_name::text) AS names
+       FROM information_schema.columns
+      WHERE table_schema || '.' || table_name = ANY($1) GROUP BY 1`,
+    [DATA_TABLES],
   );
-  if (marker[0]) return String(marker[0].id);
-  const { rows } = await db.query(
-    `SELECT (SELECT count(*)::int FROM identity.users WHERE phone IS DISTINCT FROM $1) AS users,
-            (SELECT count(*)::int FROM catalog.shop) AS wholesalers,
-            (SELECT count(*)::int FROM lead.lead) AS leads,
-            (SELECT count(*)::int FROM checkout.sales_order) AS orders`,
-    [adminPhone],
-  );
-  const found = Object.entries(rows[0]).filter(([, count]) => count > 0);
+  const tables = new Map(columns.map(({ table, names }) => [table, names]));
+  // eski nusxada optovik ustunlari bo'lmasligi mumkin — unda seed izi ham yo'q
+  if (tables.get('catalog.shop')?.includes('contract_number')) {
+    const { rows } = await db.query(
+      'SELECT id FROM catalog.shop WHERE (contract_number = $1 OR tin = $2) AND NOT is_deleted ORDER BY id LIMIT 1',
+      [SEED_CONTRACT, SEED_TIN],
+    );
+    if (rows[0]) return String(rows[0].id);
+  }
+  const found = [];
+  for (const table of tables.keys()) {
+    const { rows } =
+      table === 'identity.users'
+        ? await db.query(
+            'SELECT count(*)::int AS n FROM identity.users WHERE phone IS DISTINCT FROM $1',
+            [adminPhone],
+          )
+        : await db.query(`SELECT count(*)::int AS n FROM ${table}`);
+    if (rows[0].n > 0) found.push(`${table}: ${rows[0].n}`);
+  }
   if (found.length)
-    throw new StagingError(
-      `Bazada seed izi yo‘q, lekin ma’lumot bor (${found.map(([k, n]) => `${k}: ${n}`).join(', ')}). ` +
+    throw new ForeignDataError(
+      `Bazada seed izi yo‘q, lekin ma’lumot bor (${found.join(', ')}). ` +
         'Prod nusxasi bo‘lishi mumkin — test bazasiga prod ma’lumoti ko‘chirilmaydi. Bazani tozalang (docs/BE-129-STAGING.md)',
     );
   return null;
@@ -85,7 +111,7 @@ function seedWholesaler(admin) {
   return admin('POST', '/admin/wholesalers', {
     name: 'TEST optovik (staging)',
     legalType: 'LEGAL_ENTITY',
-    tin: '999999991',
+    tin: SEED_TIN,
     bankName: 'TEST bank',
     bankAccount: '20208000900000000001',
     bankMfo: '00000',
@@ -184,11 +210,15 @@ async function completeOffer(env, admin, db, productId) {
     });
 }
 
-export async function main(env) {
+export async function main(env, { checkOnly = false } = {}) {
   assertStaging(env);
   const db = await connectDatabase(env);
   try {
     const existing = await checkDatabase(db, env.SEED_ADMIN_PHONE);
+    if (checkOnly) {
+      console.log('Baza tekshirildi: begona ma’lumot yo‘q');
+      return;
+    }
     const { rows: hq } = await db.query(
       "SELECT 1 FROM inventory.warehouse WHERE owner_type = 'HQ' AND is_active AND NOT is_deleted",
     );
@@ -226,4 +256,6 @@ export async function main(env) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  await runMain(main);
+  await runMain((env) =>
+    main(env, { checkOnly: process.argv.includes('--check') }),
+  );
