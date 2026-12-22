@@ -219,6 +219,19 @@ export const NOTIFICATION_TEMPLATES = {
     title: 'Muammoli buyurtmalar: {total} ta',
     body: '{date}: 3 kundan ortiq bir holatda — {stale}, manzil noto‘g‘ri — {address}, mijoz qayta so‘ragan — {reasked}. Ro‘yxat: Nazoratchi → Muammoli buyurtmalar.',
   },
+  elchi_forecast_failed: {
+    name: 'Elchi prognozi yuborilmadi (adminga)',
+    description:
+      'BE-101 (TZ ELC-7): kunlik Elchi quvvat prognozi kanal xatosi tufayli yuborilmadi (qayta urinishlar tugadi) — admin va superadminga, kuniga bir marta',
+    variables: {
+      date: 'Prognoz kuni (KK.OO.YYYY)',
+      channel: 'Kanal',
+      attempts: 'Urinishlar soni',
+      error: 'Oxirgi xato',
+    },
+    title: 'Elchi prognozi yuborilmadi',
+    body: '{date}: Elchi’ga quvvat prognozi yuborilmadi ({channel}, {attempts} urinish). Xato: {error}. Tarix: Admin → Elchi prognozi.',
+  },
   price_orange: {
     name: 'To‘q sariq narx tasdiqlandi',
     description:
