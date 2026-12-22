@@ -22,7 +22,7 @@ Captcha yoqilgan bo‘lsa:
 | --- | --- | --- |
 | Oddiy (chegaradan oshmagan), token bo‘lsa ham | `201` | Navbatda. Token provayderga yuborilmaydi |
 | Shubhali, tokensiz | `428 CAPTCHA_REQUIRED` | Yozilmaydi |
-| Shubhali, to‘g‘ri token | `201` | Navbatda; tarixda «captcha’dan o‘tdi: …» |
+| Shubhali, to‘g‘ri token | `201` | Navbatda; tarixda «captcha’dan o‘tdi: …» (dublikat — pastda) |
 | Shubhali, soxta, eskirgan yoki ishlatilgan token | `400 CAPTCHA_INVALID` | Yozilmaydi |
 | Shubhali, tokensiz, `captchaUnavailable: true` | `201` | Tekshiruvda |
 | Shubhali, token bor, lekin provayder javob bermadi (3 s) yoki kalitimiz noto‘g‘ri | `201` | Tekshiruvda, logda xato |
@@ -36,7 +36,13 @@ Captcha yoqilgan bo‘lsa:
 4. `400 CAPTCHA_INVALID` kelsa, vidjet yangilanadi: token bir martalik. Takror muvaffaqiyatsiz bo‘lsa — 3-qadam.
 5. Yuborish paytida tugma o‘chiriladi: bitta token ikki marta ketsa, ikkinchi so‘rov `400` oladi.
 
+6. `5xx` yoki `504` dan keyin qayta yuborishda yangi token olinadi: eskisi tekshirilgan bo‘lishi mumkin.
+
 Tokensiz va belgisiz qayta yuborish yana `428` oladi: server 428 berganini eslab qolmaydi.
+
+**Dublikat.** To‘g‘ri tokenli ariza shu raqam va mahsulotdagi avvalgi lidga qo‘shilsa (9-qoida), avvalgi lid o‘z holatida
+qoladi. Avvalgisi tekshiruvda bo‘lsa, u tekshiruvda qoladi va qarorni admin qiladi — oddiy ariza qo‘shilgandagi bilan bir
+xil.
 
 ## Sozlama (lead-service)
 
@@ -46,7 +52,8 @@ Tokensiz va belgisiz qayta yuborish yana `428` oladi: server 428 berganini eslab
 | `CAPTCHA_VERIFY_URL` | Provayderning tekshirish manzili. `siteverify` da majburiy, prod’da faqat https |
 | `CAPTCHA_SECRET_KEY` | Provayderning server kaliti. `siteverify` da majburiy, faqat serverdagi env faylida |
 
-Noma’lum provayder yoki yetishmagan qiymat bilan servis ishga tushmaydi. Migratsiya yo‘q.
+Env sxemasi umumiy: noma’lum provayder yoki yetishmagan qiymat bilan **hamma** servis ishga tushmaydi, faqat lead-service
+emas. Migratsiya yo‘q.
 
 ## Kod
 
@@ -69,7 +76,7 @@ Bir vaqtda kelgan arizalarda oldindan olingan sanoq kechikishi mumkin. Unda tran
 4. **`siteverify` adapteri** — Turnstile, hCaptcha va reCAPTCHA v2 shu shaklda javob beradi. Haqiqiy provayder bilan
    hali sinalmagan. Ball qaytaradigan reCAPTCHA v3 mos emas.
 5. **Mijoz IP si provayderga yuborilmaydi** (maxfiylik).
-6. **Captcha’dan o‘tgan arizaga firibgarlik hodisasi ochilmaydi**, chunki lid ushlanmagan; sabab lid tarixida qoladi.
+6. **Captcha’dan o‘tgan arizaga firibgarlik hodisasi ochilmaydi**, chunki lid ushlanmagan; sabab lid tarixida qoladi (dublikatda ham).
 7. **Sayt buyurtmasi (`POST /storefront/orders`) captcha so‘ramaydi** — shubhalisi avvalgidek tekshiruvga tushadi.
    `POST /partner/leads` ham o‘zgarmaydi: u sotuvchi serveridan keladi.
 
@@ -77,8 +84,8 @@ Bir vaqtda kelgan arizalarda oldindan olingan sanoq kechikishi mumkin. Unda tran
 
 `428` olgan urinish lid sifatida yozilmaydi, shuning uchun IP va qurilma hisobiga kirmaydi va firibgarlik markazida
 ko‘rinmaydi (faqat lead-service logida). Natijada to‘xtovsiz urinayotgan bot har oraliqda (10 daqiqa) yana 5 tagacha
-arizani navbatga o‘tkaza oladi; captcha o‘chiq bo‘lsa, uning arizalari hisobni to‘ldirib turadi. Bu muhim bo‘lsa, `428`
-urinishlarini alohida sanash kerak bo‘ladi.
+arizani navbatga o‘tkaza oladi; captcha o‘chiq bo‘lsa, uning arizalari hisobni to‘ldirib turadi. **Captcha yoqilishidan
+oldin** ega hal qiladi: shunday qoldirilsinmi yoki `428` urinishlari ham sanalsinmi (alohida jadval yoki Redis).
 
 ## EQ-17 dan keyin qoladigan ish
 
@@ -88,4 +95,5 @@ urinishlarini alohida sanash kerak bo‘ladi.
    tekshirish kerakmi — shu paytda hal qilinadi.
 3. Landing: yuqoridagi tartib, vidjet, ochiq sayt kaliti (frontend env), CSP va maxfiylik matni.
 4. **Yoqish tartibi: avval landing, keyin backend.** Landing `428` ni bilmasa, shubhali ariza yo‘qoladi.
-5. Sayt buyurtmasiga ham captcha kerakmi va `428` urinishlari sanalsinmi — ega qarori.
+5. Yoqishdan oldin ega qarori: `428` urinishlari sanalsinmi («Ma’lum cheklov»).
+6. Sayt buyurtmasiga ham captcha kerakmi — ega qarori.

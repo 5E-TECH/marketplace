@@ -66,7 +66,10 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
     elchiRegionId: '1',
     elchiDistrictId: '10',
   };
-  const intake = (captcha: CaptchaVerifier | null) =>
+  const intake = (
+    captcha: CaptchaVerifier | null,
+    gateLeads = db.getRepository(Lead),
+  ) =>
     new LeadIntakeService(
       db,
       db.getRepository(Stream),
@@ -83,14 +86,15 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
       undefined,
       settings,
       undefined,
-      new CaptchaGateService(db.getRepository(Lead), captcha),
+      new CaptchaGateService(gateLeads, captcha),
     );
   const submit = (
     extra: Record<string, unknown> = {},
     ip: string | null = IP,
     captcha: CaptchaVerifier | null = verifier,
+    gateLeads = db.getRepository(Lead),
   ) =>
-    intake(captcha).create({
+    intake(captcha, gateLeads).create({
       lead: {
         code: stream.code,
         name: 'Gulchehra',
@@ -258,22 +262,61 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
     expect(verifier.calls).toEqual([]);
   });
 
-  it('parallel arizalar: hech biri xato olmaydi, chegaradan oshgani tekshiruvga tushadi', async () => {
-    const created = await Promise.all(
+  it('dublikat: captcha’dan o‘tgan ariza avvalgi lidga qo‘shiladi, izohda sabab; tekshiruvdagi lidni bo‘shatmaydi', async () => {
+    const phone = '+998901112233';
+    await fillLimit();
+    const held = await submit({ phone, captchaUnavailable: true });
+    const merged = await submit({ phone, captchaToken: 'ok-1' });
+    expect(merged.duplicate).toBe(true);
+    expect(await lead(merged.leadId)).toMatchObject({
+      status: LeadStatus.MERGED,
+      mergedIntoId: held.leadId,
+      reviewReason: null,
+    });
+    expect(await note(merged.leadId)).toBe(
+      `Dublikat: ${held.leadId} lidiga qo‘shildi (9-qoida) — captcha’dan o‘tdi: bir IP dan ko‘p ariza`,
+    );
+    // qaror adminda (oddiy ariza qo‘shilgandagi bilan bir xil)
+    expect((await lead(held.leadId)).reviewReason).toBe(
+      LeadReviewReason.IP_RATE,
+    );
+  });
+
+  it('qayta ochish (10-qoida): captcha’dan o‘tgan ariza spam deb yopilgan lidni navbatga qaytaradi', async () => {
+    const phone = '+998901112233';
+    const { leadId } = await submit({ phone });
+    await db.getRepository(Lead).update(leadId, {
+      status: LeadStatus.INVALID,
+      reviewReason: LeadReviewReason.IP_RATE,
+    });
+    for (let i = 0; i < 4; i++) await submit();
+    await submit({ phone, captchaToken: 'ok-1' });
+    expect(await lead(leadId)).toMatchObject({
+      status: LeadStatus.NEW,
+      reviewReason: null,
+    });
+  });
+
+  it('poyga: oldindan olingan sanoq kechiksa, tranzaksiyadagi aniq sanoq arizani tekshiruvga qo‘yadi', async () => {
+    await fillLimit();
+    const stale = { count: async () => 0 } as never;
+    for (const extra of [{}, { captchaToken: 'ok-1' }]) {
+      const { leadId } = await submit(extra, IP, verifier, stale);
+      expect((await lead(leadId)).reviewReason).toBe(LeadReviewReason.IP_RATE);
+    }
+    expect(verifier.calls).toEqual([]);
+  });
+
+  it('parallel 8 ariza: navbatga aniq 5 tasi, qolgani 428 yoki tekshiruvda', async () => {
+    const results = await Promise.all(
       Array.from({ length: 8 }, () =>
         submit().catch((e: { status?: number }) => e.status),
       ),
     );
-    const written = created.filter((r) => typeof r === 'object');
-    expect(created.filter((r) => typeof r !== 'object')).toEqual(
-      Array(8 - written.length).fill(428),
-    );
-    const queued = await db
-      .getRepository(Lead)
-      .createQueryBuilder('l')
-      .where('l.review_reason IS NULL')
-      .getCount();
-    expect(queued).toBe(5);
-    expect(await count()).toBe(written.length);
+    const refused = results.filter((r) => typeof r === 'number');
+    expect(refused).toEqual(refused.map(() => 428));
+    const rows = await db.getRepository(Lead).find();
+    expect(rows).toHaveLength(8 - refused.length);
+    expect(rows.filter((l) => l.reviewReason === null)).toHaveLength(5);
   });
 });

@@ -87,6 +87,11 @@ describe('SiteverifyCaptchaVerifier (BE-86)', () => {
     expect(await verify()).toBe(CaptchaResult.UNAVAILABLE);
     json({ success: true }, 503);
     expect(await verify()).toBe(CaptchaResult.UNAVAILABLE);
+    // manzil yoki chegara xatosi: mijoz tokeni aybdor emas
+    json({ success: false, errors: ['forbidden'] }, 403);
+    expect(await verify()).toBe(CaptchaResult.UNAVAILABLE);
+    json({ success: false }, 429);
+    expect(await verify()).toBe(CaptchaResult.UNAVAILABLE);
     json({ xato: 'boshqa shakl' });
     expect(await verify()).toBe(CaptchaResult.UNAVAILABLE);
     json(null);
@@ -96,7 +101,7 @@ describe('SiteverifyCaptchaVerifier (BE-86)', () => {
     reply = (req) => req.socket.destroy();
     expect(await verify()).toBe(CaptchaResult.UNAVAILABLE);
     const logged = JSON.stringify(errorLog.mock.calls);
-    expect(errorLog).toHaveBeenCalledTimes(7);
+    expect(errorLog).toHaveBeenCalledTimes(9);
     expect(logged).not.toContain('sinov-token');
     expect(logged).not.toContain('sinov-kalit');
   });

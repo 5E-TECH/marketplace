@@ -48,9 +48,14 @@ export class SiteverifyCaptchaVerifier implements CaptchaVerifier {
     const codes = Array.isArray(answer['error-codes'])
       ? answer['error-codes'].map(String)
       : [];
-    if (codes.every((code) => TOKEN_ERROR_CODES.includes(code)))
-      return CaptchaResult.INVALID;
-    return this.unavailable(`error-codes=${codes.join(',').slice(0, 200)}`);
+    // Kodsiz rad — faqat muvaffaqiyatli javobda token xatosi: 401/403/429 — manzil, kalit yoki chegara muammosi
+    const tokenRejected = codes.length
+      ? codes.every((code) => TOKEN_ERROR_CODES.includes(code))
+      : status < 300;
+    if (tokenRejected) return CaptchaResult.INVALID;
+    return this.unavailable(
+      `status=${status} error-codes=${codes.join(',').slice(0, 200)}`,
+    );
   }
 
   private unavailable(reason: string): CaptchaResult {

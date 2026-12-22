@@ -498,7 +498,8 @@ export class LeadIntakeService {
           leadId: merged.id,
           fromStatus: null,
           toStatus: LeadStatus.MERGED,
-          note: `Dublikat: ${root.id} lidiga qo‘shildi (9-qoida)`,
+          // BE-86: captcha’dan o‘tgan shubhali arizada chegara oshgani shu yerda qoladi (hodisa ochilmaydi)
+          note: `Dublikat: ${root.id} lidiga qo‘shildi (9-qoida)${ctx.captchaPassed && reviewNote ? ` — ${reviewNote}` : ''}`,
         }),
         history.create({
           leadId: root.id,
