@@ -202,6 +202,8 @@ export * from './dto/moderation-rules.dto';
 export * from './dto/lead-blacklist.dto';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari (lead)
 export * from './dto/lead-rule-settings.dto';
+// BE-82: lid taqsimlash rejimlari (16-qoida) — sahifa ↔ operator
+export * from './dto/lead-distribution.dto';
 export * from './dto/fraud-settings.dto'; // BE-65
 export * from './dto/operator-bonus.dto'; // BE-51
 // BE-67: mijoz shikoyatlari (lead)
