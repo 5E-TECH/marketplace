@@ -137,7 +137,7 @@ describe('SellerOrdersService admin orders (C1.30)', () => {
     // count query: status + do'kon EXISTS shartlari + params
     const [countSql, countParams] = dataSource.query.mock.calls[0];
     expect(countSql).toContain('so.status = $1');
-    expect(countSql).toContain('sales_order_seller x');
+    expect(countSql).toContain('parcel x');
     expect(countParams).toEqual(['CONFIRMED', '15']);
     // list query: limit/offset params oxirida
     expect(dataSource.query.mock.calls[1][1]).toEqual([

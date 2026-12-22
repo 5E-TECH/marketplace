@@ -9,35 +9,6 @@ export interface NotificationRecipient {
   channels?: NotificationChannel[];
 }
 
-export interface SellerRegistrationCreatedEvent {
-  sellerUserId: string;
-  shopId: string;
-  sellerName: string;
-  shopName: string;
-  email?: string | null;
-  phone?: string | null;
-  telegramChatId?: string | null;
-}
-
-export interface ShopApprovedEvent {
-  sellerUserId: string;
-  shopId: string;
-  shopName: string;
-  email?: string | null;
-  phone?: string | null;
-  telegramChatId?: string | null;
-}
-
-export interface ShopRejectedEvent {
-  sellerUserId: string;
-  shopId: string;
-  shopName: string;
-  reason?: string | null;
-  email?: string | null;
-  phone?: string | null;
-  telegramChatId?: string | null;
-}
-
 export interface ProductHiddenEvent {
   sellerUserId: string;
   productId: string;

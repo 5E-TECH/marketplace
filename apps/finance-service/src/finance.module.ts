@@ -17,8 +17,6 @@ import {
   UserNamesClient,
 } from '@app/common';
 import { FinanceController } from './finance.controller';
-import { FinanceService } from './finance.service';
-import { SellerFinanceService } from './seller-finance.service';
 import { WithdrawalController } from './ledger/withdrawal.controller';
 import { WithdrawalService } from './ledger/withdrawal.service';
 import { SelfEmployedController } from './ledger/self-employed.controller';
@@ -136,8 +134,6 @@ import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
     BalanceMovementsController, // BE-25 / FE-07
   ],
   providers: [
-    FinanceService,
-    SellerFinanceService,
     LedgerService,
     LedgerQueryService,
     BalanceCheckService,

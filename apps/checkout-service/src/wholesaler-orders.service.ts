@@ -31,7 +31,7 @@ import { leadOrderNumber } from './lead-order-status.service';
  * qator bo‘lsa — null.
  */
 const OWN_LINES = `checkout.sales_order_item i
-         JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+         JOIN checkout.parcel p ON p.id = i.parcel_id
          JOIN checkout.sales_order o ON o.id = p.sales_order_id
         WHERE COALESCE(i.wholesaler_id, p.shop_id) = $1::bigint
           AND o.source IS NOT NULL
