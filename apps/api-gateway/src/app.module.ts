@@ -136,6 +136,7 @@ import { AffiliateQualityController } from './leads/affiliate-quality.controller
 import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
+import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -347,6 +348,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminOperatorBonusReportController,
     // BE-78
     AdminOperatorRemoteAccessController,
+    // BE-101
+    AdminElchiForecastController,
   ],
   providers: [
     AppService,

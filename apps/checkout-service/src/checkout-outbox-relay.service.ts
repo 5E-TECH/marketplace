@@ -11,6 +11,7 @@ import {
   OutboxPermanentError,
   OutboxService,
   PROBLEM_ORDERS_DAILY_EVENT,
+  ELCHI_FORECAST_FAILED_EVENT,
   RmqClient,
 } from '@app/common';
 
@@ -122,9 +123,11 @@ export class CheckoutOutboxRelayService {
     if (eventType === ORDER_EVENTS.RETURNED) return [this.finance];
     // BE-68: Elchi yetkazilgan sotuvni bekor qildi — moliya va nazoratchiga (notification-service)
     // BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga panel xabari
+    // BE-101: Elchi prognozi yuborilmadi (urinishlar tugadi) — admin va superadminga
     if (
       eventType === ELCHI_STATUS_CONFLICT_EVENT ||
-      eventType === PROBLEM_ORDERS_DAILY_EVENT
+      eventType === PROBLEM_ORDERS_DAILY_EVENT ||
+      eventType === ELCHI_FORECAST_FAILED_EVENT
     ) {
       // klient yo‘q bo‘lsa — vaqtinchalik xato: hodisa PENDING da qoladi (yo‘qolmaydi)
       if (!this.notification)
