@@ -320,6 +320,12 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
                            AND column_name = 'parcel_id') AS c`,
       ),
     ).toEqual([{ h: null, c: false }]);
+    await db.undoLastMigration(); // Elchi quvvat prognozi (BE-101)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.elchi_forecast_dispatch') AS t`,
+      ),
+    ).toEqual([{ t: null }]);
     await db.undoLastMigration(); // muammoli buyurtmalar (BE-96)
     expect(
       await db.query(

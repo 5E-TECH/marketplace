@@ -53,6 +53,8 @@ export const EVENT_CONSUMERS = {
   PROBLEM_ORDERS_DAILY: 'notification.problem-orders-daily',
   // BE-49: 13-qoida — javob bermagan mijozga SMS (`lead-no-answer:<lid>` bo‘yicha bir lidga bitta)
   LEAD_NO_ANSWER_SMS: 'notification.lead-no-answer-sms',
+  // BE-101: Elchi prognozi yuborilmadi — admin va superadminga (`elchi-forecast-failed:<kun>`)
+  ELCHI_FORECAST_FAILED: 'notification.elchi-forecast-failed',
 } as const;
 
 interface CreateNotificationInput {

@@ -68,6 +68,7 @@ import { AffiliateSelfEmployedController } from './affiliate-account/affiliate-s
 import { AdminSelfEmployedController } from './withdrawals/admin-self-employed.controller';
 // BE-63: 1% soliq reestri va sotuvchi daromad ma’lumotnomasi
 import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholding.controller';
+import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
@@ -136,6 +137,7 @@ import { AffiliateQualityController } from './leads/affiliate-quality.controller
 import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
+import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -285,6 +287,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminFinanceAccountsController,
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
+    AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
     AffiliateIncomeStatementController,
     WholesalerSettlementsController,
     // BE-30: optovik kabineti
@@ -347,6 +350,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminOperatorBonusReportController,
     // BE-78
     AdminOperatorRemoteAccessController,
+    // BE-101
+    AdminElchiForecastController,
   ],
   providers: [
     AppService,
