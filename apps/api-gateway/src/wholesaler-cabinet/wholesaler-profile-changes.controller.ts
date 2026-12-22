@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   HttpCode,
   HttpStatus,
   Inject,
@@ -96,18 +95,6 @@ export function requisitesChangeEnabled(
 
 export const REQUISITES_CHANGE_DISABLED_MESSAGE =
   'Rekvizitlarni o‘zgartirish hozircha admin orqali — admin bilan bog‘laning';
-export const PROFILE_IMPERSONATION_MESSAGE =
-  'Impersonation rejimida profil o‘zgartirilmaydi';
-
-/**
- * Profil o‘zgarishi — optovikning o‘z irodasi: superadmin «nomidan kirish» rejimida hech qaysi yozuv yo‘li ishlamaydi
- * (shartnoma imzosi kabi), har qanday RPC dan oldin.
- */
-export function rejectProfileImpersonation(user: JwtUser): void {
-  if (user.impersonatedBy)
-    throw new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE);
-}
-
 /**
  * Kirish raqami almashgach optovik yozuvidagi aloqa raqami (catalog `shop.phone`) best-effort yangilanadi — faqat eski
  * kirish raqamiga teng bo‘lsa [taklif]. catalog shu vaqtda javob bermasa — log, tasdiq javobi baribir 200.
@@ -184,7 +171,7 @@ export class WholesalerProfileChangesController {
       'o‘zgarmaydi (javobda null). `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq ' +
       'hujjati; boshqasi — 400 `details[documentId]`. Qiymatlar hozirgisi bilan bir xil va hujjatsiz — 400; bir xil + ' +
       'hujjat — so‘rov bo‘ladi. Ochiq (`PENDING`) so‘rov bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — ' +
-      '429. Yangi so‘rov rad etilgan eski so‘rovni kabinetdan yopadi. Superadmin «nomidan kirish» — 403. Audit ' +
+      '429. Yangi so‘rov rad etilgan eski so‘rovni kabinetdan yopadi. Audit ' +
       '`wholesaler.requisites-change.request` (o‘zgargan maydon nomlari).',
   })
   @ApiCreatedResponse({
@@ -196,7 +183,7 @@ export class WholesalerProfileChangesController {
       'Nom yoki rahbar yo‘q, `tin` yuborilgan, asos hujjat topilmadi (`details[documentId]`), o‘zgarish yo‘q',
   })
   @ApiForbiddenResponse({
-    description: 'Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi',
+    description: 'Optovik yozuvi yo‘q yoki faol emas',
   })
   @ApiConflictResponse({
     description: 'Oldingi so‘rov hali tekshiruvda (`CHANGE_REQUEST_PENDING`)',
@@ -219,7 +206,6 @@ export class WholesalerProfileChangesController {
         message: REQUISITES_CHANGE_DISABLED_MESSAGE,
         errorCode: NOT_IMPLEMENTED,
       });
-    rejectProfileImpersonation(user);
     const wholesaler = await ownWholesaler(this.catalog, user, {
       active: true,
     });
@@ -255,7 +241,7 @@ export class WholesalerProfileChangesController {
     example: WHOLESALER_CHANGE_CANCEL_EXAMPLE,
   })
   @ApiForbiddenResponse({
-    description: 'Optovik yozuvi yo‘q; «nomidan kirish» rejimi',
+    description: 'Optovik yozuvi yo‘q',
   })
   @ApiNotFoundResponse({ description: 'So‘rov topilmadi' })
   @ApiConflictResponse({
@@ -284,8 +270,8 @@ export class WholesalerProfileChangesController {
       'o‘z kirish raqamiga (5 daqiqa, `sentTo` — o‘sha raqam to‘liq). Kod kutayotgan eski so‘rov (va uning kodi) ' +
       'almashtiriladi — «Qayta yuborish» va «Orqaga → Davom» shu yo‘lni qayta chaqiradi (409 emas). Kod yuborilmasa ' +
       '(identity xatosi) so‘rov bekor bo‘ladi va xato o‘zgarmay qaytadi. [taklif] Kirish raqami oxirgi 72 soatda ' +
-      'almashtirilgan — 409 `RECENT_PHONE_CHANGE`. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Superadmin ' +
-      '«nomidan kirish» — 403. Hisob hali o‘zgarmaydi: tasdiqlangan kod bilan so‘rov admin tekshiruviga tushadi, ' +
+      'almashtirilgan — 409 `RECENT_PHONE_CHANGE`. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Hisob ' +
+      'hali o‘zgarmaydi: tasdiqlangan kod bilan so‘rov admin tekshiruviga tushadi, ' +
       'to‘lovlar admin tasdiqlaguncha eski hisobga.',
   })
   @ApiCreatedResponse({
@@ -298,7 +284,7 @@ export class WholesalerProfileChangesController {
       '(`details[documentId]`)',
   })
   @ApiForbiddenResponse({
-    description: 'Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi',
+    description: 'Optovik yozuvi yo‘q yoki faol emas',
   })
   @ApiConflictResponse({
     description:
@@ -318,7 +304,6 @@ export class WholesalerProfileChangesController {
     @Body() dto: WholesalerBankChangeDto,
     @CurrentUser() user: JwtUser,
   ): Promise<WholesalerChangeChallengeDto> {
-    rejectProfileImpersonation(user);
     await ownWholesaler(this.catalog, user, { active: true });
     // avval catalog: 400/409/429 SMS sarflamaydi
     const { requestId } = await sendRpc<WholesalerBankPrepareResult>(
@@ -352,8 +337,8 @@ export class WholesalerProfileChangesController {
       'tekshirilishidan oldin so‘rov tekshiriladi (kod behuda sarflanmasin): boshqa optovikniki, noma’lum yoki ' +
       'noto‘g‘ri ID — 404; bekor qilingan yoki yangi kod so‘ralgan — 410; ko‘rib chiqilgan — 409. Allaqachon `PENDING` ' +
       '(javob yo‘qolib, tasdiq qayta yuborilgan) — o‘sha so‘rov, kod qayta tekshirilmaydi. Kod noto‘g‘ri — 400 ' +
-      '`OTP_INVALID` (`attemptsLeft`); muddati o‘tgan — 410 `OTP_EXPIRED`; 3-xato — 423. Faqat faol optovik; ' +
-      '«nomidan kirish» — 403. Audit `wholesaler.bank-change.request` (hisobning faqat oxirgi 4 raqami).',
+      '`OTP_INVALID` (`attemptsLeft`); muddati o‘tgan — 410 `OTP_EXPIRED`; 3-xato — 423. Faqat faol optovik. ' +
+      'Audit `wholesaler.bank-change.request` (hisobning faqat oxirgi 4 raqami).',
   })
   @ApiCreatedResponse({
     type: WholesalerBankChangeViewDto,
@@ -363,7 +348,7 @@ export class WholesalerProfileChangesController {
     description: 'Kod noto‘g‘ri (`OTP_INVALID`, `attemptsLeft`)',
   })
   @ApiForbiddenResponse({
-    description: 'Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi',
+    description: 'Optovik yozuvi yo‘q yoki faol emas',
   })
   @ApiNotFoundResponse({ description: 'So‘rov topilmadi' })
   @ApiConflictResponse({
@@ -384,7 +369,6 @@ export class WholesalerProfileChangesController {
     @CurrentUser() user: JwtUser,
     @Ip() ip: string,
   ): Promise<WholesalerBankChangeViewDto> {
-    rejectProfileImpersonation(user);
     const wholesaler = await ownWholesaler(this.catalog, user, {
       active: true,
     });
@@ -455,7 +439,7 @@ export class WholesalerProfileChangesController {
     example: WHOLESALER_CHANGE_CANCEL_EXAMPLE,
   })
   @ApiForbiddenResponse({
-    description: 'Optovik yozuvi yo‘q; «nomidan kirish» rejimi',
+    description: 'Optovik yozuvi yo‘q',
   })
   @ApiNotFoundResponse({ description: 'So‘rov topilmadi' })
   @ApiConflictResponse({
@@ -477,8 +461,8 @@ export class WholesalerProfileChangesController {
     summary:
       'Kirish raqamini almashtirish, 1-qadam: yangi raqamga SMS kod (FE-23 §10)',
     description:
-      'Kod YANGI raqamga (5 daqiqa), `sentTo` — o‘sha raqam. Optovikning har qanday holatida (hisob xavfsizligi), ' +
-      'lekin superadmin «nomidan kirish» rejimida — 403. Raqam `+998` va 9 raqam; operator ro‘yxatda bo‘lmasa — 400 ' +
+      'Kod YANGI raqamga (5 daqiqa), `sentTo` — o‘sha raqam. Optovikning har qanday holatida (hisob xavfsizligi). ' +
+      'Raqam `+998` va 9 raqam; operator ro‘yxatda bo‘lmasa — 400 ' +
       '`PHONE_OPERATOR_INVALID`; hozirgi raqam — 400; boshqa hisobniki — 409 `PHONE_ALREADY_REGISTERED`. Kutayotgan ' +
       'eski so‘rov (va uning kodi) bekor bo‘ladi — «Qayta yuborish» shu yo‘lni qayta chaqiradi. Shu raqamga 3 marta ' +
       'xato kod — 15 daqiqa 423. Bir soatda 5 tadan ortiq so‘rov — 429. Kod faqat shu foydalanuvchiniki: boshqa ' +
@@ -494,7 +478,7 @@ export class WholesalerProfileChangesController {
       'Raqam formati, operator (`PHONE_OPERATOR_INVALID`) yoki hozirgi raqam — `details[phone]`',
   })
   @ApiForbiddenResponse({
-    description: 'Optovik yozuvi yo‘q; «nomidan kirish» rejimi',
+    description: 'Optovik yozuvi yo‘q',
   })
   @ApiConflictResponse({
     description:
@@ -513,7 +497,6 @@ export class WholesalerProfileChangesController {
     @Body() dto: WholesalerPhoneChangeDto,
     @CurrentUser() user: JwtUser,
   ): Promise<WholesalerChangeChallengeDto> {
-    rejectProfileImpersonation(user);
     await ownWholesaler(this.catalog, user);
     const challenge = await sendRpc<WholesalerChangeChallengeDto>(
       this.identity,
@@ -541,7 +524,7 @@ export class WholesalerProfileChangesController {
       'Optovik yozuvidagi aloqa raqami (`phone`) eski kirish raqamiga teng bo‘lsa, u ham yangilanadi [taklif]. ' +
       'Xatolar: boshqaning, noma’lum yoki noto‘g‘ri ID — 404; kod noto‘g‘ri — 400 `OTP_INVALID` (`attemptsLeft`); ' +
       'muddati o‘tgan yoki yangi kod so‘ralgan — 410 `OTP_EXPIRED`; 3-xato — 423; raqam shu orada boshqa hisobga ' +
-      'biriktirilgan — 409 `PHONE_ALREADY_REGISTERED` (kod ishlatilmaydi). «Nomidan kirish» — 403. Audit ' +
+      'biriktirilgan — 409 `PHONE_ALREADY_REGISTERED` (kod ishlatilmaydi). Audit ' +
       '`wholesaler.phone.change` (raqamlarning faqat oxirgi 4 raqami).',
   })
   @ApiOkResponse({
@@ -552,7 +535,7 @@ export class WholesalerProfileChangesController {
     description: 'Kod noto‘g‘ri (`OTP_INVALID`, `attemptsLeft`)',
   })
   @ApiForbiddenResponse({
-    description: 'Optovik yozuvi yo‘q; «nomidan kirish» rejimi',
+    description: 'Optovik yozuvi yo‘q',
   })
   @ApiNotFoundResponse({ description: 'So‘rov topilmadi' })
   @ApiConflictResponse({
@@ -574,7 +557,6 @@ export class WholesalerProfileChangesController {
     @CurrentUser() user: JwtUser,
     @Ip() ip: string,
   ): Promise<WholesalerPhoneChangeResultDto> {
-    rejectProfileImpersonation(user);
     const wholesaler = await ownWholesaler(this.catalog, user);
     // juda katta yoki raqam emas — identity ga yetmaydi (500 emas)
     if (!isLeadBigintId(id))
@@ -673,7 +655,6 @@ export class WholesalerProfileChangesController {
     user: JwtUser,
     ip: string | undefined,
   ): Promise<WholesalerChangeCancelResultDto> {
-    rejectProfileImpersonation(user);
     const wholesaler = await ownWholesaler(this.catalog, user);
     // juda katta yoki raqam emas — bazaga yetmaydi (500 emas)
     if (!isLeadBigintId(id))

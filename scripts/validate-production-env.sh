@@ -52,10 +52,10 @@ elif [ "${#self_employed_key}" -lt 32 ]; then
   exit 1
 fi
 
-# BE-36: servis DB rollari. Bitta DB_USERNAME_<SXEMA> berilsa — hamma 10 servisning roli va paroli kerak, boshqa
+# BE-36: servis DB rollari. Bitta DB_USERNAME_<SXEMA> berilsa — hamma 9 servisning roli va paroli kerak, boshqa
 # nom (xato yozilgan kalit) bo'lmasin: aks holda servis ishga tushmaydi (typeorm.util dbCredentials).
 if grep -Eq '^DB_USERNAME_[A-Z_]+=.+' "$env_file"; then
-  schemas='IDENTITY CATALOG INVENTORY CHECKOUT PAYMENT FINANCE INTEGRATION NOTIFICATION SEARCH LEAD'
+  schemas='IDENTITY CATALOG INVENTORY CHECKOUT PAYMENT FINANCE INTEGRATION NOTIFICATION LEAD'
   for schema in $schemas; do
     for key in "DB_USERNAME_$schema" "DB_PASSWORD_$schema"; do
       value=$(sed -n "s/^${key}=//p" "$env_file" | tail -n 1)
@@ -66,6 +66,11 @@ if grep -Eq '^DB_USERNAME_[A-Z_]+=.+' "$env_file"; then
     done
   done
   for key in $(sed -n 's/^\(DB_USERNAME_[A-Z_]*\)=.*/\1/p' "$env_file"); do
+    # BE-138: qidiruv servisi o'chirildi — eski env'da qolgan kalit deploy'ni to'xtatmaydi
+    if [ "$key" = DB_USERNAME_SEARCH ]; then
+      printf 'Ogohlantirish: DB_USERNAME_SEARCH/DB_PASSWORD_SEARCH endi ishlatilmaydi — olib tashlang (docs/BE-138-ESKI-KOD.md)\n' >&2
+      continue
+    fi
     case " $schemas " in
       *" ${key#DB_USERNAME_} "*) ;;
       *)
