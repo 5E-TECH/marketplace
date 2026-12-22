@@ -37,6 +37,7 @@ import { LeadAddressService } from './lead-address.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { LeadModule } from './lead.module';
 import { LeadOrderService } from './lead-order.service';
+import { Be111TiktokEvents1800000011100 } from './migrations/1800000011100-be111-tiktok-events';
 import { StreamService } from './stream.service';
 import { TiktokEventsController } from './tiktok-events.controller';
 import {
@@ -697,9 +698,16 @@ describeWithPostgres(
           return r;
         };
         expect(await present()).toEqual({ delivery: true, columns: 4 });
-        await db.undoLastMigration();
-        expect(await present()).toEqual({ delivery: false, columns: 0 });
-        await db.runMigrations();
+        // To‘g‘ridan-to‘g‘ri: `undoLastMigration` keyinroq qo‘shilgan boshqa kartaning migratsiyasini qaytarardi
+        const migration = new Be111TiktokEvents1800000011100();
+        const runner = db.createQueryRunner();
+        try {
+          await migration.down(runner);
+          expect(await present()).toEqual({ delivery: false, columns: 0 });
+          await migration.up(runner);
+        } finally {
+          await runner.release();
+        }
         expect(await present()).toEqual({ delivery: true, columns: 4 });
       });
     });
