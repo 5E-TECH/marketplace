@@ -23,7 +23,7 @@ import {
   OutboxService,
   RmqClient,
 } from '@app/common';
-import { orderParcelParts } from './parcel-split';
+import { orderParcelParts, splitPartlyHandedOver } from './parcel-split';
 
 const ID = /^[1-9]\d{0,18}$/;
 const STATUSES = new Set<string>(Object.values(LeadOrderStatus));
@@ -138,6 +138,12 @@ export class LeadOrderStatusService {
     if (
       !isLeadOrderTransitionAllowed(from, to) &&
       !(input.returnDecision && LEAD_RETURN_TRANSITIONS[from]?.includes(to))
+    )
+      throw new TransitionRejected(orderId, from, to);
+    // BE-95: bo‘lingan buyurtmaning bir posilkasi Elchi’da — bekor qilinmaydi (band bo‘shasa Elchi’dagi tovar yo‘qoladi)
+    if (
+      to === LeadOrderStatus.CANCELLED &&
+      (await splitPartlyHandedOver(manager, orderId))
     )
       throw new TransitionRejected(orderId, from, to);
     const command = inventoryCommand(orderId, to, actor, reason);

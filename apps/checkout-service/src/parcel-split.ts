@@ -18,8 +18,9 @@ export function splitWeightLimit(
   env: Record<string, string | undefined> = process.env,
 ): number | null {
   const raw = String(env[ORDER_SPLIT_WEIGHT_ENV] ?? '').trim();
-  if (!/^[1-9]\d{0,9}$/.test(raw)) return null;
-  return Number(raw);
+  // Joi tekshiruvi bilan bir xil: butun son (masalan, «20000.0» ham), 1 dan katta
+  const value = raw ? Number(raw) : NaN;
+  return Number.isSafeInteger(value) && value >= 1 ? value : null;
 }
 
 export interface SplitLineInput {
@@ -139,9 +140,14 @@ export async function gateSplitTarget(
     orderId: string;
     parcelId: string;
     target: LeadOrderStatus | null;
+    /** Buyurtmaning hozirgi holati. */
+    current: LeadOrderStatus;
   },
 ): Promise<LeadOrderStatus | null> {
-  const { orderId, parcelId, target } = input;
+  const { orderId, parcelId, target, current } = input;
+  if (target === LeadOrderStatus.CANCELLED)
+    // bitta posilka allaqachon Elchi’da — buyurtma bekor qilinmaydi (band bo‘shab qolmasin); holat o‘zgarmaydi
+    return (await splitPartlyHandedOver(manager, orderId)) ? null : target;
   if (rankOf(target) < 0) return target;
   if ((await parcelCountOf(manager, orderId)) < 2) return target;
   // posilka holati faqat oldinga (kech kelgan «yo‘lda» yetkazilganini orqaga surmaydi)
@@ -158,7 +164,70 @@ export async function gateSplitTarget(
     [orderId],
   )) as Array<{ progress: LeadOrderStatus | null }>;
   const slowest = Math.min(...rows.map((row) => rankOf(row.progress)));
-  return slowest < 0 ? null : PROGRESS[slowest];
+  if (slowest < 0) return null;
+  // buyurtma allaqachon shu bosqichda yoki oldinda (admin yoki qaytarish rad etilganda qo‘yilgan) — orqaga emas, NOOP
+  if (rankOf(current) >= slowest) return current;
+  return PROGRESS[slowest];
+}
+
+/**
+ * Bo‘lingan buyurtmaning bir posilkasi Elchi’ga topshirilgan (vazifa HANDED_OVER), buyurtma esa hali «Qadoqlandi» —
+ * bekor qilish rad etiladi: band butunicha bo‘shab, Elchi’dagi tovar «omborda» bo‘lib qolardi [taklif; ega qarori].
+ */
+export async function splitPartlyHandedOver(
+  manager: EntityManager,
+  orderId: string,
+): Promise<boolean> {
+  const rows = (await manager.query(
+    `SELECT 1 FROM checkout.fulfillment_task t
+       JOIN checkout.parcel p ON p.id = t.parcel_id
+      WHERE t.order_id = $1 AND p.parcel_count > 1 AND t.status = 'HANDED_OVER'
+      LIMIT 1`,
+    [orderId],
+  )) as unknown[];
+  return rows.length > 0;
+}
+
+export interface ParcelPaid {
+  elchiStatus: 'paid' | 'partly_paid';
+  collectedFromCustomer: number;
+  elchiFee: number;
+  marketPaidAmount: number;
+}
+
+/**
+ * Elchi pul xabari (`paid` / `partly_paid`) bo‘lingan buyurtmada: summa shu posilkaga yoziladi, moliyaga esa buyurtma
+ * bo‘yicha BITTA yig‘ma summa — hamma posilka puli kelganda (moliya buyurtma kutgan summa bilan solishtiradi, BE-22;
+ * moliya kodi o‘zgarmaydi). Natija: undefined — bo‘linmagan buyurtma (oldingi yo‘l); null — boshqa posilka puli
+ * kutilmoqda (moliyaga hech narsa); aks holda — yig‘ma. Chaqiruvchi buyurtma qatorini qulflagan.
+ */
+export async function splitPaidTotal(
+  manager: EntityManager,
+  input: { orderId: string; shipmentId: string; paid: ParcelPaid },
+): Promise<ParcelPaid | null | undefined> {
+  const { orderId, shipmentId, paid } = input;
+  if ((await parcelCountOf(manager, orderId)) < 2) return undefined;
+  await manager.query(
+    `UPDATE checkout.parcel SET elchi_paid = $3::jsonb, updated_at = now()
+      WHERE sales_order_id = $1 AND elchi_shipment_id = $2::bigint`,
+    [orderId, shipmentId, JSON.stringify(paid)],
+  );
+  const rows = (await manager.query(
+    `SELECT elchi_paid AS paid FROM checkout.parcel
+      WHERE sales_order_id = $1 ORDER BY parcel_seq`,
+    [orderId],
+  )) as Array<{ paid: ParcelPaid | null }>;
+  if (rows.some((row) => !row.paid)) return null;
+  const sum = (key: keyof Omit<ParcelPaid, 'elchiStatus'>) =>
+    rows.reduce((total, row) => total + Number(row.paid![key] ?? 0), 0);
+  return {
+    elchiStatus: rows.every((row) => row.paid!.elchiStatus === 'paid')
+      ? 'paid'
+      : 'partly_paid',
+    collectedFromCustomer: sum('collectedFromCustomer'),
+    elchiFee: sum('elchiFee'),
+    marketPaidAmount: sum('marketPaidAmount'),
+  };
 }
 
 /**

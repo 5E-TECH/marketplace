@@ -23,7 +23,7 @@ import {
   LeadOrderStatusService,
   TransitionRejected,
 } from './lead-order-status.service';
-import { gateSplitTarget } from './parcel-split';
+import { gateSplitTarget, splitPaidTotal } from './parcel-split';
 
 /** Webhook natijasi (`checkout.elchi_webhook_event.result`). */
 export type ElchiWebhookResult = 'APPLIED' | 'NOOP' | 'REJECTED' | 'IGNORED';
@@ -165,6 +165,7 @@ export class ElchiLeadWebhookService {
         orderId,
         parcelId: order.parcelId,
         target: elchiTarget,
+        current: from,
       });
       const waiting =
         target !== elchiTarget
@@ -335,7 +336,21 @@ export class ElchiLeadWebhookService {
       occurredAt: event.occurredAt,
     };
     if (event.status === 'paid' || event.status === 'partly_paid') {
-      remittance = { ...base, elchiStatus: event.status, refusalFee: null };
+      // BE-95: bo‘lingan buyurtma — hamma posilka puli kelganda bitta yig‘ma summa (moliya buyurtma bo‘yicha solishtiradi)
+      const split = await splitPaidTotal(manager, {
+        orderId,
+        shipmentId: event.shipmentId,
+        paid: {
+          elchiStatus: event.status,
+          collectedFromCustomer: base.collectedFromCustomer,
+          elchiFee: base.elchiFee,
+          marketPaidAmount: base.marketPaidAmount,
+        },
+      });
+      if (split === null) return;
+      remittance = split
+        ? { ...base, ...split, refusalFee: null }
+        : { ...base, elchiStatus: event.status, refusalFee: null };
     } else if (
       (event.extraCost ?? 0) > 0 &&
       // rad etilgan posilka: Elchi ushlagan xarajat — rad to‘lovi [taklif, egaga savol 2]. Elchi `extra_cost` ni

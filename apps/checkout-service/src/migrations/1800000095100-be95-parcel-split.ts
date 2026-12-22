@@ -6,6 +6,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  *   Bo‘lingan buyurtmada bir tartib raqami bitta (qisman noyob indeks: eski ko‘p-do‘konli qatorlar 1/1 qoladi).
  * - `parcel.elchi_progress` — shu posilka bo‘yicha Elchi olib kelgan oldinga holat (IN_TRANSIT / DELIVERED /
  *   REMITTED): bo‘lingan buyurtma holati eng orqada qolgan posilka bo‘yicha (ikkalasi yetkazilganda «Yetkazildi»).
+ * - `parcel.elchi_paid` — shu posilka bo‘yicha Elchi pul xabari (`paid`/`partly_paid` summalari): moliyaga buyurtma
+ *   bo‘yicha BITTA yig‘ma `finance.cod.settled` ketadi — hamma posilka puli kelganda.
  * - `sales_order_item.split_of` — ikki posilkaga bo‘lingan tovar qatorining ikkinchi bo‘lagi asl qatorga bog‘lanadi:
  *   `order.status.changed` dagi tovarlar (moliya taqsimoti) bo‘linmagan buyurtmadagidek bitta qator bo‘lib qoladi.
  * - `fulfillment_task`: buyurtma bo‘yicha noyoblik olib tashlanadi — har posilkaga o‘z yig‘ish vazifasi (posilka
@@ -20,6 +22,7 @@ export class Be95ParcelSplit1800000095100 implements MigrationInterface {
         ADD COLUMN "parcel_seq" SMALLINT NOT NULL DEFAULT 1,
         ADD COLUMN "parcel_count" SMALLINT NOT NULL DEFAULT 1,
         ADD COLUMN "elchi_progress" VARCHAR(20),
+        ADD COLUMN "elchi_paid" JSONB,
         ADD CONSTRAINT "chk_checkout_parcel_seq"
           CHECK ("parcel_count" >= 1 AND "parcel_seq" BETWEEN 1 AND "parcel_count"),
         ADD CONSTRAINT "chk_checkout_parcel_elchi_progress" CHECK (
@@ -69,6 +72,7 @@ export class Be95ParcelSplit1800000095100 implements MigrationInterface {
       ALTER TABLE "checkout"."parcel"
         DROP CONSTRAINT "chk_checkout_parcel_elchi_progress",
         DROP CONSTRAINT "chk_checkout_parcel_seq",
+        DROP COLUMN "elchi_paid",
         DROP COLUMN "elchi_progress",
         DROP COLUMN "parcel_count",
         DROP COLUMN "parcel_seq"

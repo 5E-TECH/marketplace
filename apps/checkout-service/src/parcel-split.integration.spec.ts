@@ -15,6 +15,7 @@ import {
   OutboxService,
 } from '@app/common';
 import { CHECKOUT_DB } from './database';
+import { AdminOrdersService } from './admin-orders.service';
 import { ElchiLeadWebhookService } from './elchi-lead-webhook.service';
 import { ElchiParcelEventsService } from './elchi-parcel-events.service';
 import { FulfillmentService } from './fulfillment.service';
@@ -23,6 +24,7 @@ import { LeadOrderStatusService } from './lead-order-status.service';
 import { ORDER_SPLIT_WEIGHT_ENV } from './parcel-split';
 import { SellerOrdersService } from './seller-orders.service';
 import { ShippingLabelService } from './shipping-label.service';
+import { WarehouseReturnsService } from './warehouse-returns.service';
 import { INVENTORY_DB } from '../../inventory-service/src/database';
 import { InventoryService } from '../../inventory-service/src/inventory.service';
 import { Reservation } from '../../inventory-service/src/entities/reservation.entity';
@@ -55,6 +57,9 @@ describeWithPostgres('BE-95 bir buyurtma — ikki posilka (PostgreSQL)', () => {
   let fulfillment: FulfillmentService;
   let parcels: ElchiParcelEventsService;
   let webhook: ElchiLeadWebhookService;
+  let status: LeadOrderStatusService;
+  let admin: AdminOrdersService;
+  const integrationEmits: OrderStatusChangedEvent[] = [];
   let previousLimit: string | undefined;
 
   const rpc = (work: () => Promise<unknown>) =>
@@ -276,7 +281,7 @@ describeWithPostgres('BE-95 bir buyurtma — ikki posilka (PostgreSQL)', () => {
         }),
     };
     const outbox = new OutboxService(checkoutDs.getRepository(OutboxEvent));
-    const status = new LeadOrderStatusService(
+    status = new LeadOrderStatusService(
       checkoutDs,
       outbox,
       inventoryClient as never,
@@ -297,6 +302,19 @@ describeWithPostgres('BE-95 bir buyurtma — ikki posilka (PostgreSQL)', () => {
     );
     parcels = new ElchiParcelEventsService(checkoutDs);
     webhook = new ElchiLeadWebhookService(checkoutDs, outbox, status);
+    admin = new AdminOrdersService(
+      checkoutDs,
+      new SellerOrdersService(checkoutDs),
+      status,
+      webhook,
+      {
+        emit: (pattern: string, data: OrderStatusChangedEvent) => {
+          integrationEmits.push(data);
+          return from([undefined]);
+        },
+      } as never,
+      { emit: () => from([undefined]) } as never,
+    );
   });
 
   afterAll(async () => {
@@ -534,6 +552,125 @@ describeWithPostgres('BE-95 bir buyurtma — ikki posilka (PostgreSQL)', () => {
     expect(
       list.items.filter((item) => String(item.id) === orderId),
     ).toHaveLength(1);
+  });
+
+  it('pul: har posilka `paid` — moliyaga bitta yig‘ma summa, hamma posilka puli kelganda', async () => {
+    const orderId = await orderIdOf('9501');
+    const settled = async () =>
+      (
+        (await checkoutDs.query(
+          `SELECT payload FROM checkout.outbox_event
+            WHERE event_type = 'finance.cod.settled' AND aggregate_id = $1 ORDER BY id`,
+          [orderId],
+        )) as Array<{ payload: Record<string, unknown> }>
+      ).map((row) => row.payload);
+    const paid = (seq: number, market: number) => ({
+      ...hook(orderId, seq, 'paid'),
+      collectedFromCustomer: market + 10_000,
+      elchiFee: 10_000,
+      marketPaidAmount: market,
+    });
+    await webhook.process(paid(1, 848_000));
+    expect(await settled()).toEqual([]);
+    expect(await statusOf(orderId)).toBe(LeadOrderStatus.DELIVERED);
+    await expect(webhook.process(paid(2, 542_000))).resolves.toMatchObject({
+      result: 'APPLIED',
+      status: 'REMITTED',
+    });
+    expect(await settled()).toMatchObject([
+      {
+        orderId,
+        elchiStatus: 'paid',
+        collectedFromCustomer: 848_000 + 542_000 + 20_000,
+        elchiFee: 20_000,
+        marketPaidAmount: 848_000 + 542_000,
+      },
+    ]);
+    // takroriy `paid` (1-posilka): holat orqaga emas, rad yoki ziddiyat yo‘q (NOOP), yig‘ma summa o‘zgarmaydi
+    // posilka holati buyurtmadan orqada (masalan, holatni admin yoki qaytarish rad etilishi qo‘ygan) — orqaga emas
+    await checkoutDs.query(
+      `UPDATE checkout.parcel SET elchi_progress = 'DELIVERED' WHERE sales_order_id = $1 AND parcel_seq = 2`,
+      [orderId],
+    );
+    await expect(webhook.process(paid(1, 848_000))).resolves.toMatchObject({
+      result: 'NOOP',
+    });
+    const all = await settled();
+    expect(all).toHaveLength(2);
+    expect(all[1]).toMatchObject({ marketPaidAmount: 848_000 + 542_000 });
+    expect(
+      await checkoutDs.query(
+        `SELECT 1 FROM checkout.outbox_event WHERE event_type = 'elchi.status.conflict' AND aggregate_id = $1`,
+        [orderId],
+      ),
+    ).toEqual([]);
+  });
+
+  it('bir posilka topshirilgan, ikkinchisi omborda — buyurtma bekor qilinmaydi, band bo‘shamaydi', async () => {
+    await orders.onLeadConfirmed(confirmed('9502', 5));
+    const orderId = await orderIdOf('9502');
+    await created(orderId, 1, null);
+    await created(orderId, 2, null);
+    const [first, second] = await parcelsOf(orderId);
+    await scanAll(first.taskId, 3);
+    await fulfillment.pack(first.taskId, WAREHOUSE);
+    await scanAll(second.taskId, 2);
+    await fulfillment.pack(second.taskId, WAREHOUSE);
+    await fulfillment.handover([`qr-${orderId}-1`], WAREHOUSE);
+    await expect(
+      status.cancel({
+        orderId,
+        reason: 'Mijoz voz kechdi',
+        actor: { type: 'USER' as never, id: '41' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await statusOf(orderId)).toBe(LeadOrderStatus.PACKED);
+    // Elchi 1-posilkani «bekor» desa ham buyurtma bekor bo‘lmaydi
+    await expect(
+      webhook.process(hook(orderId, 1, 'cancelled')),
+    ).resolves.toMatchObject({ result: 'NOOP' });
+    const [reservation] = await inventoryDs
+      .getRepository(Reservation)
+      .find({ where: { orderRef: orderId } });
+    expect(reservation.status).toBe('HELD');
+  });
+
+  it('faqat 2-posilka rad etildi — admin qayta yuboradi', async () => {
+    await orders.onLeadConfirmed(confirmed('9503', 5));
+    const orderId = await orderIdOf('9503');
+    await created(orderId, 1, null);
+    await parcels.onFailed({
+      eventId: `elchi.parcel.failed:${orderId}:x:p2`,
+      orderId,
+      parcelSeq: 2,
+      reason: 'ELCHI_REJECTED',
+      message: 'og‘irlik',
+      at: new Date().toISOString(),
+    });
+    await expect(admin.resendToElchi(orderId)).resolves.toMatchObject({
+      elchiState: 'PENDING',
+    });
+    expect(
+      (
+        (await checkoutDs.query(
+          `SELECT elchi_state AS state FROM checkout.parcel WHERE sales_order_id = $1 ORDER BY parcel_seq`,
+          [orderId],
+        )) as Array<{ state: string }>
+      ).map((row) => row.state),
+    ).toEqual(['CREATED', 'PENDING']);
+    expect(integrationEmits.at(-1)?.parcels).toHaveLength(2);
+  });
+
+  it('ombor qaytishlari ro‘yxatida bo‘lingan buyurtma bitta qator, tovarlar to‘liq', async () => {
+    const orderId = await orderIdOf('9501');
+    await checkoutDs.query(
+      `UPDATE checkout.sales_order SET status = 'RETURNING' WHERE id = $1`,
+      [orderId],
+    );
+    const list = await new WarehouseReturnsService(checkoutDs).list();
+    const rows = list.filter((row) => row.orderId === orderId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].items.reduce((sum, item) => sum + item.quantity, 0)).toBe(5);
   });
 
   it('TC3 (checkout): takroriy «posilka yaratildi» xabari posilkani o‘zgartirmaydi, uchinchi posilka yo‘q', async () => {
