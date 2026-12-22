@@ -219,6 +219,20 @@ export const NOTIFICATION_TEMPLATES = {
     title: 'Muammoli buyurtmalar: {total} ta',
     body: '{date}: 3 kundan ortiq bir holatda — {stale}, manzil noto‘g‘ri — {address}, mijoz qayta so‘ragan — {reasked}. Ro‘yxat: Nazoratchi → Muammoli buyurtmalar.',
   },
+  call_review_quota_weekly: {
+    name: 'Qo‘ng‘iroq baholash kvotasi bajarilmadi (nazoratchi va adminga, haftalik)',
+    description:
+      'BE-89 (TZ TEL-12): hafta tugadi, ba’zi operatorlarga haftasiga kamida 5 ta qo‘ng‘iroq bahosi yozilmagan — nazoratchi va admin paneliga, haftasiga bir marta',
+    variables: {
+      weekStart: 'Hafta dushanbasi (KK.OO.YYYY)',
+      weekEnd: 'Hafta yakshanbasi (KK.OO.YYYY)',
+      count: 'Kvotasi bajarilmagan operatorlar soni',
+      required: 'Kvota (haftasiga kamida, 5)',
+      list: 'Operatorlar: «ism (4/5)»; ko‘p bo‘lsa «va yana N ta»',
+    },
+    title: 'Baholash kvotasi bajarilmadi: {count} operator',
+    body: '{weekStart}–{weekEnd} haftasida {count} operatorga {required} tadan kam baho yozildi: {list}. Kvota: Nazoratchi → Qo‘ng‘iroq baholari.',
+  },
   elchi_forecast_failed: {
     name: 'Elchi prognozi yuborilmadi (adminga)',
     description:

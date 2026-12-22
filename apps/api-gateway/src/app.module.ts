@@ -76,6 +76,7 @@ import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholdi
 import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
+import { AdminLegalDocumentsController } from './legal-documents/admin-legal-documents.controller'; // BE-125
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
 import { AdminModerationController } from './admin/admin-moderation.controller';
 import { OpsHealthController } from './ops-health.controller';
@@ -101,6 +102,13 @@ import { AdminOperatorPhoneController } from './calls/admin-operator-phone.contr
 import { CallRecordingsController } from './calls/call-recordings.controller';
 import { CallRecordingCopyService } from './calls/call-recording-copy.service';
 import { CallsController } from './calls/calls.controller';
+// BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash varaqasi va haftalik kvota
+import {
+  AdminCallReviewTemplateController,
+  CallReviewCreateController,
+  CallReviewsController,
+  OperatorCallReviewsController,
+} from './calls/call-reviews.controller';
 import { ExportLinkService } from './exports/export-link.service';
 // BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
 import { AdminAuditExportController } from './exports/admin-audit-export.controller';
@@ -302,6 +310,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
     AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
@@ -330,6 +339,10 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     CallsController,
     CallRecordingsController,
     AdminOperatorPhoneController,
+    AdminCallReviewTemplateController, // BE-89
+    CallReviewsController, // BE-89
+    CallReviewCreateController, // BE-89
+    OperatorCallReviewsController, // BE-89
     TelephonyWebhookController,
     PayoutWebhookController,
     OperatorOrdersController,
