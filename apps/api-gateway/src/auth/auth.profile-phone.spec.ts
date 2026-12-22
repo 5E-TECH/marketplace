@@ -4,49 +4,6 @@ import { of } from 'rxjs';
 import { PHONE_CHANGE_MESSAGES, Role } from '@app/common';
 import { AuthController } from './auth.controller';
 
-describe('AuthController impersonation xavfsizligi (C6.5)', () => {
-  it('impersonation rejimida parolni o‘zgartirishni bloklaydi', () => {
-    const send = jest.fn();
-    const controller = new AuthController(
-      { send } as never,
-      new JwtService({ secret: 'test-secret' }),
-    );
-
-    expect(() =>
-      controller.updateProfile(
-        {
-          sub: '42',
-          role: Role.AFFILIATE,
-          impersonatedBy: '1',
-          tokenType: 'impersonation',
-        },
-        { password: 'NewSecret123' },
-      ),
-    ).toThrow(ForbiddenException);
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('BE-05: impersonation rejimida telefonni ham o‘zgartirib bo‘lmaydi (parol tiklash orqali egallash)', () => {
-    const send = jest.fn();
-    const controller = new AuthController(
-      { send } as never,
-      new JwtService({ secret: 'test-secret' }),
-    );
-    expect(() =>
-      controller.updateProfile(
-        {
-          sub: '42',
-          role: Role.AFFILIATE,
-          impersonatedBy: '1',
-          tokenType: 'impersonation',
-        },
-        { phone: '+998901112233' },
-      ),
-    ).toThrow(ForbiddenException);
-    expect(send).not.toHaveBeenCalled();
-  });
-});
-
 describe('BE-25 13-tur: PATCH /auth/profile — optovik kirish raqamini faqat SMS kod bilan almashtiradi', () => {
   const make = () => {
     const send = jest.fn(() => of({ id: '42' }));

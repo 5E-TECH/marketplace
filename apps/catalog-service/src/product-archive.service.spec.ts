@@ -42,7 +42,6 @@ describe('ProductArchiveService', () => {
     const variants = {
       find: jest.fn(async () => opts.variants ?? [{ id: '100', sku: 'S-1' }]),
     };
-    const productService = { publishRemoved: jest.fn(async () => undefined) };
     const inventory = {
       send: jest.fn(() =>
         opts.inventoryError
@@ -63,11 +62,10 @@ describe('ProductArchiveService', () => {
     const service = new ProductArchiveService(
       products as never,
       variants as never,
-      productService as never,
       inventory as never,
       checkout as never,
     );
-    return { service, repo, productService, inventory, checkout };
+    return { service, repo, inventory, checkout };
   };
   const product = (over: Record<string, unknown> = {}) => ({
     id: '10',
@@ -79,9 +77,8 @@ describe('ProductArchiveService', () => {
     ...over,
   });
 
-  it('to‘xtatilgan, qoldiqsiz va ochiq buyurtmasiz — ARCHIVED, qidiruvdan chiqadi', async () => {
-    const { service, repo, productService, inventory, checkout } =
-      setup(product());
+  it('to‘xtatilgan, qoldiqsiz va ochiq buyurtmasiz — ARCHIVED', async () => {
+    const { service, repo, inventory, checkout } = setup(product());
     await expect(service.archive('10', '3')).resolves.toMatchObject({
       id: '10',
       status: ProductStatus.ARCHIVED,
@@ -94,9 +91,6 @@ describe('ProductArchiveService', () => {
         statusChangedById: '3',
         statusChangedAt: expect.any(Date),
       }),
-    );
-    expect(productService.publishRemoved).toHaveBeenCalledWith(
-      expect.objectContaining({ id: '10', status: ProductStatus.ARCHIVED }),
     );
     expect(inventory.send).toHaveBeenCalledWith(
       { cmd: WHOLESALER_CABINET_RPC.STOCK_SUMMARY },

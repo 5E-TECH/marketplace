@@ -451,6 +451,27 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
     );
   });
 
+  it('BE-138 TC2: admin/dashboard, do‘kon Elchi marketi va impersonatsiya yo‘llari o‘chirilgan (404), admin panel yo‘llari qoldi', () => {
+    const keys = [...new Set(routes.map((route) => route.key))];
+    for (const key of [
+      'GET /admin/dashboard',
+      'POST /admin/integration/shops/:id/reprovision',
+      'POST /admin/integration/markets/sync-tariffs',
+      'POST /admin/users/:id/impersonate',
+    ])
+      expect([key, keys.includes(key)]).toEqual([key, false]);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'GET /admin/metrics',
+        'POST /admin/integration/geo/sync',
+        'GET /admin/integration/shipments',
+        'GET /admin/integration/webhooks',
+        'GET /admin/users',
+        'PATCH /admin/users/:id/role',
+      ]),
+    );
+  });
+
   it('BE-29 TC1: eski do‘kon yo‘llari ro‘yxatdan o‘chirilgan (404)', () => {
     const keys = [...new Set(routes.map((route) => route.key))];
     for (const key of [

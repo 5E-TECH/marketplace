@@ -50,22 +50,6 @@ export class AdminUserAccessController {
     );
   }
 
-  @MessagePattern({ cmd: 'identity.user.impersonate' })
-  impersonate(
-    @Payload()
-    data: {
-      actorId: string;
-      userId: string;
-      ip?: string;
-    },
-  ) {
-    return this.access.impersonate(
-      String(data.actorId),
-      String(data.userId),
-      data.ip,
-    );
-  }
-
   @MessagePattern({ cmd: 'identity.user.authorize-token' })
   authorizeToken(
     @Payload()

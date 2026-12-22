@@ -832,7 +832,7 @@
             }
           },
           "403": {
-            "description": "Impersonation rejimida parol yoki telefon; optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat `POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi"
+            "description": "Optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat `POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi"
           }
         },
         "security": [
@@ -1828,53 +1828,6 @@
         ]
       }
     },
-    "/api/v1/admin/dashboard": {
-      "get": {
-        "operationId": "AdminDashboardController_dashboard",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminDashboardDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Platforma statistikasi (do‘kon/user/buyurtma + GMV/daromad)",
-        "tags": [
-          "admin-dashboard"
-        ]
-      }
-    },
     "/api/v1/admin/users": {
       "get": {
         "operationId": "AdminUsersController_list",
@@ -2188,52 +2141,6 @@
           }
         ],
         "summary": "Foydalanuvchi profil tilini almashtirish (uz | ru)",
-        "tags": [
-          "admin-users"
-        ]
-      }
-    },
-    "/api/v1/admin/users/{id}/impersonate": {
-      "post": {
-        "operationId": "AdminUsersController_impersonate",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImpersonationResultDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Foydalanuvchi nomidan 15 daqiqalik vaqtinchalik kirish",
         "tags": [
           "admin-users"
         ]
@@ -8605,53 +8512,6 @@
         ]
       }
     },
-    "/api/v1/admin/integration/markets/sync-tariffs": {
-      "post": {
-        "operationId": "AdminIntegrationController_syncMarketTariffs",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MarketTariffSyncResultDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponseDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Mavjud Elchi marketlari tariflarini catalog bilan sinxronlash",
-        "tags": [
-          "admin-integration"
-        ]
-      }
-    },
     "/api/v1/admin/integration/shipments": {
       "get": {
         "description": "`shipmentState`: `all` (sukut), `created` — posilkasi bor, `missing` — tasdiqlangan/to‘langan, lekin posilkasi yaratilmagan (qotib qolgan). Qatorda `orderStatus` va `paymentMethod` ham bor.",
@@ -8948,35 +8808,6 @@
           }
         ],
         "summary": "Elchi webhook xabarlari tarixi",
-        "tags": [
-          "admin-integration"
-        ]
-      }
-    },
-    "/api/v1/admin/integration/shops/{id}/reprovision": {
-      "post": {
-        "operationId": "AdminIntegrationController_reprovision",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "{ shopId, elchiMarketId, status, reprovisioned, error }"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Do‘konni Elchi marketida idempotent qayta provision",
         "tags": [
           "admin-integration"
         ]
@@ -17526,7 +17357,7 @@
             "description": "Versiya joriy emas — `OFFER_NOT_ACCEPTED`"
           },
           "403": {
-            "description": "Optovik rad etilgan yoki to‘xtatilgan (`REJECTED`, `SUSPENDED`); superadmin «nomidan kirish» rejimi"
+            "description": "Optovik rad etilgan yoki to‘xtatilgan (`REJECTED`, `SUSPENDED`)"
           }
         },
         "security": [
@@ -18820,7 +18651,7 @@
     },
     "/api/v1/wholesaler/shipments/{id}/disputes": {
       "post": {
-        "description": "Faqat `RECEIVED` yoki `DISCREPANCY` (akt bor), bitta aktga bitta e’tiroz, akt tuzilganidan 14 kun ichida (kartada `disputeUntil`) [taklif]. Optovik holati tekshirilmaydi (to‘xtatilgan ham yuboradi). Tekshiruv tartibi: postavka (boshqa optovikniki ham — 404) → akt (409) → takror (409) → muddat (409) → matn (1…1000, bo‘shliqlar qirqiladi — 400 `details[text]`) → fayllar: yuklangan tartibda, tur fayl tarkibidan (nom va MIME emas) — bo‘sh `FILE_REQUIRED`, 10 MB dan katta `FILE_TOO_LARGE`, boshqa tur `FILE_TYPE_INVALID` (hammasi 400, nom `message` da). Fayllar yopiq saqlanadi. Superadmin «nomidan kirish» — 403. Javobni admin beradi — kartada `dispute.answer`. Audit `inventory.inbound.dispute`. Bir daqiqada 10 tadan ortiq — 429.",
+        "description": "Faqat `RECEIVED` yoki `DISCREPANCY` (akt bor), bitta aktga bitta e’tiroz, akt tuzilganidan 14 kun ichida (kartada `disputeUntil`) [taklif]. Optovik holati tekshirilmaydi (to‘xtatilgan ham yuboradi). Tekshiruv tartibi: postavka (boshqa optovikniki ham — 404) → akt (409) → takror (409) → muddat (409) → matn (1…1000, bo‘shliqlar qirqiladi — 400 `details[text]`) → fayllar: yuklangan tartibda, tur fayl tarkibidan (nom va MIME emas) — bo‘sh `FILE_REQUIRED`, 10 MB dan katta `FILE_TOO_LARGE`, boshqa tur `FILE_TYPE_INVALID` (hammasi 400, nom `message` da). Fayllar yopiq saqlanadi. Javobni admin beradi — kartada `dispute.answer`. Audit `inventory.inbound.dispute`. Bir daqiqada 10 tadan ortiq — 429.",
         "operationId": "WholesalerShipmentsController_dispute",
         "parameters": [
           {
@@ -18901,7 +18732,7 @@
             "description": "Matn bo‘sh yoki uzun (`details[text]`); 5 tadan ko‘p fayl yoki `files` dan boshqa maydon (`details[files]`); fayl bo‘sh (`FILE_REQUIRED`), 10 MB dan katta (`FILE_TOO_LARGE`), JPG/PNG/PDF emas (`FILE_TYPE_INVALID`); ortiqcha maydon (`property X should not exist`); noto‘g‘ri ID"
           },
           "403": {
-            "description": "Optovik yozuvi yo‘q; superadmin «nomidan kirish» rejimi"
+            "description": "Optovik yozuvi yo‘q"
           },
           "404": {
             "description": "Postavka yo‘q yoki boshqa optovikniki"
@@ -18923,7 +18754,7 @@
     },
     "/api/v1/wholesaler/shipments/{id}/dispute/files/{fileId}/link": {
       "post": {
-        "description": "O‘z postavkasidagi e’tirozning fayli — o‘zi yuborgani ham, admin javobiniki ham (`dispute.attachments[].id`, `dispute.answer.attachments[].id`). Boshqa optovikning postavkasi, boshqa postavkaning fayli yoki yo‘q fayl — 404 «Fayl topilmadi». Optovik holati tekshirilmaydi; superadmin «nomidan kirish» rejimida ham ochiladi (o‘qish). Havola `GET /signed-files/{token}` — kirishsiz, keshlanmaydi.",
+        "description": "O‘z postavkasidagi e’tirozning fayli — o‘zi yuborgani ham, admin javobiniki ham (`dispute.attachments[].id`, `dispute.answer.attachments[].id`). Boshqa optovikning postavkasi, boshqa postavkaning fayli yoki yo‘q fayl — 404 «Fayl topilmadi». Optovik holati tekshirilmaydi. Havola `GET /signed-files/{token}` — kirishsiz, keshlanmaydi.",
         "operationId": "WholesalerShipmentsController_disputeFileLink",
         "parameters": [
           {
@@ -19938,7 +19769,7 @@
     },
     "/api/v1/wholesaler/profile/requisites-change": {
       "post": {
-        "description": "Faqat faol optovik. `WHOLESALER_REQUISITES_CHANGE_ENABLED` o‘chiq (sukut) — 501 (admin panelida ko‘rib chiqish oynasi chiqquncha) [taklif]. STIR o‘zgarmaydi: tanada `tin` — 400. `address` berilmasa yoki bo‘sh — manzil o‘zgarmaydi (javobda null). `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati; boshqasi — 400 `details[documentId]`. Qiymatlar hozirgisi bilan bir xil va hujjatsiz — 400; bir xil + hujjat — so‘rov bo‘ladi. Ochiq (`PENDING`) so‘rov bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — 429. Yangi so‘rov rad etilgan eski so‘rovni kabinetdan yopadi. Superadmin «nomidan kirish» — 403. Audit `wholesaler.requisites-change.request` (o‘zgargan maydon nomlari).",
+        "description": "Faqat faol optovik. `WHOLESALER_REQUISITES_CHANGE_ENABLED` o‘chiq (sukut) — 501 (admin panelida ko‘rib chiqish oynasi chiqquncha) [taklif]. STIR o‘zgarmaydi: tanada `tin` — 400. `address` berilmasa yoki bo‘sh — manzil o‘zgarmaydi (javobda null). `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati; boshqasi — 400 `details[documentId]`. Qiymatlar hozirgisi bilan bir xil va hujjatsiz — 400; bir xil + hujjat — so‘rov bo‘ladi. Ochiq (`PENDING`) so‘rov bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — 429. Yangi so‘rov rad etilgan eski so‘rovni kabinetdan yopadi. Audit `wholesaler.requisites-change.request` (o‘zgargan maydon nomlari).",
         "operationId": "WholesalerProfileChangesController_requestRequisitesChange",
         "parameters": [],
         "requestBody": {
@@ -19981,7 +19812,7 @@
             "description": "Nom yoki rahbar yo‘q, `tin` yuborilgan, asos hujjat topilmadi (`details[documentId]`), o‘zgarish yo‘q"
           },
           "403": {
-            "description": "Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi"
+            "description": "Optovik yozuvi yo‘q yoki faol emas"
           },
           "409": {
             "description": "Oldingi so‘rov hali tekshiruvda (`CHANGE_REQUEST_PENDING`)"
@@ -20034,7 +19865,7 @@
             }
           },
           "403": {
-            "description": "Optovik yozuvi yo‘q; «nomidan kirish» rejimi"
+            "description": "Optovik yozuvi yo‘q"
           },
           "404": {
             "description": "So‘rov topilmadi"
@@ -20056,7 +19887,7 @@
     },
     "/api/v1/wholesaler/profile/bank-change": {
       "post": {
-        "description": "Faqat faol optovik. Avval so‘rov tekshiriladi (SMS sarflanmasin): MFO 5 raqam, hisob 20 raqam, hozirgi hisob bilan bir xil — 400 `details[bankAccount]`; `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati, yo‘q yoki boshqasi — 400 `details[documentId]`; tekshiruvdagi (`PENDING`) bank so‘rovi bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — 429. Keyin 6 raqamli kod optovikning o‘z kirish raqamiga (5 daqiqa, `sentTo` — o‘sha raqam to‘liq). Kod kutayotgan eski so‘rov (va uning kodi) almashtiriladi — «Qayta yuborish» va «Orqaga → Davom» shu yo‘lni qayta chaqiradi (409 emas). Kod yuborilmasa (identity xatosi) so‘rov bekor bo‘ladi va xato o‘zgarmay qaytadi. [taklif] Kirish raqami oxirgi 72 soatda almashtirilgan — 409 `RECENT_PHONE_CHANGE`. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Superadmin «nomidan kirish» — 403. Hisob hali o‘zgarmaydi: tasdiqlangan kod bilan so‘rov admin tekshiruviga tushadi, to‘lovlar admin tasdiqlaguncha eski hisobga.",
+        "description": "Faqat faol optovik. Avval so‘rov tekshiriladi (SMS sarflanmasin): MFO 5 raqam, hisob 20 raqam, hozirgi hisob bilan bir xil — 400 `details[bankAccount]`; `documentId` — oldin `POST /wholesaler/documents` (KYC) bilan yuklangan o‘z yopiq hujjati, yo‘q yoki boshqasi — 400 `details[documentId]`; tekshiruvdagi (`PENDING`) bank so‘rovi bor — 409 `CHANGE_REQUEST_PENDING`; bir soatda 5 tadan ortiq — 429. Keyin 6 raqamli kod optovikning o‘z kirish raqamiga (5 daqiqa, `sentTo` — o‘sha raqam to‘liq). Kod kutayotgan eski so‘rov (va uning kodi) almashtiriladi — «Qayta yuborish» va «Orqaga → Davom» shu yo‘lni qayta chaqiradi (409 emas). Kod yuborilmasa (identity xatosi) so‘rov bekor bo‘ladi va xato o‘zgarmay qaytadi. [taklif] Kirish raqami oxirgi 72 soatda almashtirilgan — 409 `RECENT_PHONE_CHANGE`. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Hisob hali o‘zgarmaydi: tasdiqlangan kod bilan so‘rov admin tekshiruviga tushadi, to‘lovlar admin tasdiqlaguncha eski hisobga.",
         "operationId": "WholesalerProfileChangesController_requestBankChange",
         "parameters": [],
         "requestBody": {
@@ -20089,7 +19920,7 @@
             "description": "Bank nomi, MFO yoki hisob formati; hozirgi hisob (`details[bankAccount]`); bank xati yo‘q yoki topilmadi (`details[documentId]`)"
           },
           "403": {
-            "description": "Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi"
+            "description": "Optovik yozuvi yo‘q yoki faol emas"
           },
           "409": {
             "description": "Oldingi bank so‘rovi hali tekshiruvda (`CHANGE_REQUEST_PENDING`); kirish raqami yaqinda almashtirilgan (`RECENT_PHONE_CHANGE`)"
@@ -20114,7 +19945,7 @@
     },
     "/api/v1/wholesaler/profile/bank-change/{id}/confirm": {
       "post": {
-        "description": "Kod to‘g‘ri — so‘rov admin tekshiruviga tushadi (`PENDING`), adminlarga kabinet xabari; javob — profil `bankChangeRequest` shakli. Hisob admin tasdiqlaguncha o‘zgarmaydi (to‘lovlar eski hisobga). Kod tekshirilishidan oldin so‘rov tekshiriladi (kod behuda sarflanmasin): boshqa optovikniki, noma’lum yoki noto‘g‘ri ID — 404; bekor qilingan yoki yangi kod so‘ralgan — 410; ko‘rib chiqilgan — 409. Allaqachon `PENDING` (javob yo‘qolib, tasdiq qayta yuborilgan) — o‘sha so‘rov, kod qayta tekshirilmaydi. Kod noto‘g‘ri — 400 `OTP_INVALID` (`attemptsLeft`); muddati o‘tgan — 410 `OTP_EXPIRED`; 3-xato — 423. Faqat faol optovik; «nomidan kirish» — 403. Audit `wholesaler.bank-change.request` (hisobning faqat oxirgi 4 raqami).",
+        "description": "Kod to‘g‘ri — so‘rov admin tekshiruviga tushadi (`PENDING`), adminlarga kabinet xabari; javob — profil `bankChangeRequest` shakli. Hisob admin tasdiqlaguncha o‘zgarmaydi (to‘lovlar eski hisobga). Kod tekshirilishidan oldin so‘rov tekshiriladi (kod behuda sarflanmasin): boshqa optovikniki, noma’lum yoki noto‘g‘ri ID — 404; bekor qilingan yoki yangi kod so‘ralgan — 410; ko‘rib chiqilgan — 409. Allaqachon `PENDING` (javob yo‘qolib, tasdiq qayta yuborilgan) — o‘sha so‘rov, kod qayta tekshirilmaydi. Kod noto‘g‘ri — 400 `OTP_INVALID` (`attemptsLeft`); muddati o‘tgan — 410 `OTP_EXPIRED`; 3-xato — 423. Faqat faol optovik. Audit `wholesaler.bank-change.request` (hisobning faqat oxirgi 4 raqami).",
         "operationId": "WholesalerProfileChangesController_confirmBankChange",
         "parameters": [
           {
@@ -20166,7 +19997,7 @@
             "description": "Kod noto‘g‘ri (`OTP_INVALID`, `attemptsLeft`)"
           },
           "403": {
-            "description": "Optovik yozuvi yo‘q yoki faol emas; «nomidan kirish» rejimi"
+            "description": "Optovik yozuvi yo‘q yoki faol emas"
           },
           "404": {
             "description": "So‘rov topilmadi"
@@ -20225,7 +20056,7 @@
             }
           },
           "403": {
-            "description": "Optovik yozuvi yo‘q; «nomidan kirish» rejimi"
+            "description": "Optovik yozuvi yo‘q"
           },
           "404": {
             "description": "So‘rov topilmadi"
@@ -20247,7 +20078,7 @@
     },
     "/api/v1/wholesaler/profile/phone-change": {
       "post": {
-        "description": "Kod YANGI raqamga (5 daqiqa), `sentTo` — o‘sha raqam. Optovikning har qanday holatida (hisob xavfsizligi), lekin superadmin «nomidan kirish» rejimida — 403. Raqam `+998` va 9 raqam; operator ro‘yxatda bo‘lmasa — 400 `PHONE_OPERATOR_INVALID`; hozirgi raqam — 400; boshqa hisobniki — 409 `PHONE_ALREADY_REGISTERED`. Kutayotgan eski so‘rov (va uning kodi) bekor bo‘ladi — «Qayta yuborish» shu yo‘lni qayta chaqiradi. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Bir soatda 5 tadan ortiq so‘rov — 429. Kod faqat shu foydalanuvchiniki: boshqa hisob shu raqamni so‘rasa ham kodi va xato hisobi alohida. [taklif, 99-savol] Eski raqamga kod so‘ralmaydi (frontendda bitta kod oynasi).",
+        "description": "Kod YANGI raqamga (5 daqiqa), `sentTo` — o‘sha raqam. Optovikning har qanday holatida (hisob xavfsizligi). Raqam `+998` va 9 raqam; operator ro‘yxatda bo‘lmasa — 400 `PHONE_OPERATOR_INVALID`; hozirgi raqam — 400; boshqa hisobniki — 409 `PHONE_ALREADY_REGISTERED`. Kutayotgan eski so‘rov (va uning kodi) bekor bo‘ladi — «Qayta yuborish» shu yo‘lni qayta chaqiradi. Shu raqamga 3 marta xato kod — 15 daqiqa 423. Bir soatda 5 tadan ortiq so‘rov — 429. Kod faqat shu foydalanuvchiniki: boshqa hisob shu raqamni so‘rasa ham kodi va xato hisobi alohida. [taklif, 99-savol] Eski raqamga kod so‘ralmaydi (frontendda bitta kod oynasi).",
         "operationId": "WholesalerProfileChangesController_requestPhoneChange",
         "parameters": [],
         "requestBody": {
@@ -20280,7 +20111,7 @@
             "description": "Raqam formati, operator (`PHONE_OPERATOR_INVALID`) yoki hozirgi raqam — `details[phone]`"
           },
           "403": {
-            "description": "Optovik yozuvi yo‘q; «nomidan kirish» rejimi"
+            "description": "Optovik yozuvi yo‘q"
           },
           "409": {
             "description": "Raqam boshqa hisobga biriktirilgan (`PHONE_ALREADY_REGISTERED`)"
@@ -20305,7 +20136,7 @@
     },
     "/api/v1/wholesaler/profile/phone-change/{id}/confirm": {
       "post": {
-        "description": "Kod to‘g‘ri — kirish raqami almashadi, eski raqam bilan kirib bo‘lmaydi; `auth_version` +1 (hamma access token, shu so‘rovniki ham, darhol yaroqsiz) va hamma refresh sessiyalar (shu qurilma ham) yopiladi. Javobdan keyin frontend `POST /auth/logout` (eskirgan token bilan ham ishlaydi) va `/login`. Javob yo‘qolib, tasdiq qayta yuborilsa — 401 (token o‘lgan): bu kutilgan holat, raqam almashgan — yangi raqam bilan kiring. Optovik yozuvidagi aloqa raqami (`phone`) eski kirish raqamiga teng bo‘lsa, u ham yangilanadi [taklif]. Xatolar: boshqaning, noma’lum yoki noto‘g‘ri ID — 404; kod noto‘g‘ri — 400 `OTP_INVALID` (`attemptsLeft`); muddati o‘tgan yoki yangi kod so‘ralgan — 410 `OTP_EXPIRED`; 3-xato — 423; raqam shu orada boshqa hisobga biriktirilgan — 409 `PHONE_ALREADY_REGISTERED` (kod ishlatilmaydi). «Nomidan kirish» — 403. Audit `wholesaler.phone.change` (raqamlarning faqat oxirgi 4 raqami).",
+        "description": "Kod to‘g‘ri — kirish raqami almashadi, eski raqam bilan kirib bo‘lmaydi; `auth_version` +1 (hamma access token, shu so‘rovniki ham, darhol yaroqsiz) va hamma refresh sessiyalar (shu qurilma ham) yopiladi. Javobdan keyin frontend `POST /auth/logout` (eskirgan token bilan ham ishlaydi) va `/login`. Javob yo‘qolib, tasdiq qayta yuborilsa — 401 (token o‘lgan): bu kutilgan holat, raqam almashgan — yangi raqam bilan kiring. Optovik yozuvidagi aloqa raqami (`phone`) eski kirish raqamiga teng bo‘lsa, u ham yangilanadi [taklif]. Xatolar: boshqaning, noma’lum yoki noto‘g‘ri ID — 404; kod noto‘g‘ri — 400 `OTP_INVALID` (`attemptsLeft`); muddati o‘tgan yoki yangi kod so‘ralgan — 410 `OTP_EXPIRED`; 3-xato — 423; raqam shu orada boshqa hisobga biriktirilgan — 409 `PHONE_ALREADY_REGISTERED` (kod ishlatilmaydi). Audit `wholesaler.phone.change` (raqamlarning faqat oxirgi 4 raqami).",
         "operationId": "WholesalerProfileChangesController_confirmPhoneChange",
         "parameters": [
           {
@@ -20345,7 +20176,7 @@
             "description": "Kod noto‘g‘ri (`OTP_INVALID`, `attemptsLeft`)"
           },
           "403": {
-            "description": "Optovik yozuvi yo‘q; «nomidan kirish» rejimi"
+            "description": "Optovik yozuvi yo‘q"
           },
           "404": {
             "description": "So‘rov topilmadi"
@@ -32604,137 +32435,6 @@
           "limit"
         ]
       },
-      "AdminDashboardShopsDto": {
-        "type": "object",
-        "properties": {
-          "total": {
-            "type": "number",
-            "example": 12
-          },
-          "pending": {
-            "type": "number",
-            "example": 3
-          },
-          "active": {
-            "type": "number",
-            "example": 8
-          },
-          "suspended": {
-            "type": "number",
-            "example": 1
-          },
-          "rejected": {
-            "type": "number",
-            "example": 0
-          }
-        },
-        "required": [
-          "total",
-          "pending",
-          "active",
-          "suspended",
-          "rejected"
-        ]
-      },
-      "AdminDashboardUsersDto": {
-        "type": "object",
-        "properties": {
-          "total": {
-            "type": "number",
-            "example": 40
-          },
-          "sellers": {
-            "type": "number",
-            "example": 25,
-            "description": "Sotuvchilar (AFFILIATE)"
-          },
-          "wholesalers": {
-            "type": "number",
-            "example": 3,
-            "description": "Optoviklar (WHOLESALER)"
-          },
-          "operators": {
-            "type": "number",
-            "example": 6,
-            "description": "Operatorlar (OPERATOR_LEAD)"
-          },
-          "supervisors": {
-            "type": "number",
-            "example": 1,
-            "description": "Nazoratchilar (SUPERVISOR)"
-          },
-          "warehouse": {
-            "type": "number",
-            "example": 2,
-            "description": "Omborchilar (WAREHOUSE)"
-          },
-          "finance": {
-            "type": "number",
-            "example": 1,
-            "description": "Moliya xodimlari (FINANCE)"
-          },
-          "admins": {
-            "type": "number",
-            "example": 2
-          }
-        },
-        "required": [
-          "total",
-          "sellers",
-          "wholesalers",
-          "operators",
-          "supervisors",
-          "warehouse",
-          "finance",
-          "admins"
-        ]
-      },
-      "AdminDashboardOrdersDto": {
-        "type": "object",
-        "properties": {
-          "total": {
-            "type": "number",
-            "example": 320
-          },
-          "today": {
-            "type": "number",
-            "example": 7
-          }
-        },
-        "required": [
-          "total",
-          "today"
-        ]
-      },
-      "AdminDashboardDto": {
-        "type": "object",
-        "properties": {
-          "shops": {
-            "$ref": "#/components/schemas/AdminDashboardShopsDto"
-          },
-          "users": {
-            "$ref": "#/components/schemas/AdminDashboardUsersDto"
-          },
-          "orders": {
-            "$ref": "#/components/schemas/AdminDashboardOrdersDto"
-          },
-          "gmv": {
-            "type": "number",
-            "example": 54000000
-          },
-          "revenue": {
-            "type": "number",
-            "example": 2700000
-          }
-        },
-        "required": [
-          "shops",
-          "users",
-          "orders",
-          "gmv",
-          "revenue"
-        ]
-      },
       "SupervisorTeamRefDto": {
         "type": "object",
         "properties": {
@@ -32960,64 +32660,6 @@
         },
         "required": [
           "language"
-        ]
-      },
-      "ImpersonatedUserDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "42"
-          },
-          "name": {
-            "type": "string",
-            "example": "Ali Valiyev"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "AFFILIATE",
-              "WHOLESALER",
-              "OPERATOR_LEAD",
-              "SUPERVISOR",
-              "WAREHOUSE",
-              "FINANCE",
-              "ADMIN",
-              "SUPERADMIN"
-            ],
-            "example": "AFFILIATE"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "role"
-        ]
-      },
-      "ImpersonationResultDto": {
-        "type": "object",
-        "properties": {
-          "impersonationToken": {
-            "type": "string",
-            "description": "15 daqiqalik, refresh qilib bo‘lmaydigan token"
-          },
-          "expiresIn": {
-            "type": "number",
-            "example": 900
-          },
-          "expiresAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "user": {
-            "$ref": "#/components/schemas/ImpersonatedUserDto"
-          }
-        },
-        "required": [
-          "impersonationToken",
-          "expiresIn",
-          "expiresAt",
-          "user"
         ]
       },
       "AdminUserBlockDto": {
@@ -39439,28 +39081,6 @@
           "added",
           "updated",
           "deleted"
-        ]
-      },
-      "MarketTariffSyncResultDto": {
-        "type": "object",
-        "properties": {
-          "total": {
-            "type": "number",
-            "example": 7
-          },
-          "updated": {
-            "type": "number",
-            "example": 7
-          },
-          "failed": {
-            "type": "number",
-            "example": 0
-          }
-        },
-        "required": [
-          "total",
-          "updated",
-          "failed"
         ]
       },
       "BannerDto": {

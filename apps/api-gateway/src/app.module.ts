@@ -22,7 +22,6 @@ import { AuthController } from './auth/auth.controller';
 import { CategoriesController } from './categories/categories.controller';
 import { StorefrontController } from './storefront/storefront.controller';
 import { NotificationsController } from './notifications/notifications.controller';
-import { AdminDashboardController } from './admin/admin-dashboard.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
 // BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
 import { AdminUserSecurityController } from './admin/admin-user-security.controller';
@@ -227,12 +226,6 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
           ),
       },
       {
-        name: RmqClient.SEARCH,
-        inject: [ConfigService],
-        useFactory: (config: ConfigService) =>
-          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.SEARCH),
-      },
-      {
         name: RmqClient.INTEGRATION,
         inject: [ConfigService],
         useFactory: (config: ConfigService) =>
@@ -255,7 +248,6 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     CategoriesController,
     StorefrontController,
     NotificationsController,
-    AdminDashboardController,
     AdminUsersController,
     AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
