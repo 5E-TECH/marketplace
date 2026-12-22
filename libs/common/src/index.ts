@@ -220,3 +220,5 @@ export * from './dto/operator-remote-access.dto';
 export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
 // BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
 export * from './dto/operator-shift.dto';
+// BE-84 (SOT-10): Telegram bot — ulash, xabar turlari
+export * from './dto/telegram-bot.dto';
