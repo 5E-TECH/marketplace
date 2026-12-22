@@ -106,15 +106,31 @@ esac
 ${realDocker ? `exec '${docker}' "$@"` : '. "$DOCKER_FAKE"'}
 `,
   );
-  // SSH_FAIL — ulanmaydi; SSH_CUT=<bayt> — oqim o'rtada uziladi
+  // SSH_FAIL — ulanmaydi; SSH_CUT, SSH_CUT_BASE=<bayt> — oqim o'rtada uziladi; SSH_CORRUPT — shifrlangan baytlar buziladi;
+  // SSH_NO_ACK — zaxira serverining javobi yo'lda yo'qoladi
   await tool(
     'ssh',
     `for a in "$@"; do last="$a"; done
 if [ -n "\${SSH_FAIL:-}" ]; then echo 'ssh: connect: Connection refused' >&2; exit 255; fi
-if [ -n "\${SSH_CUT:-}" ]; then
-  case "$last" in *step=receive*|*'step=base '*) head -c "$SSH_CUT" | sh -c "$last"; exit $? ;; esac
-fi
+# qadam — birinchi qatorda (matnning qolgani — wal-remote.sh)
+case "$(printf '%s\\n' "$last" | sed -n '1s/.* step=\\([a-z]*\\).*/\\1/p')" in
+  receive)
+    if [ -n "\${SSH_CUT:-}" ]; then head -c "$SSH_CUT" | sh -c "$last"; exit $?; fi
+    if [ -n "\${SSH_CORRUPT:-}" ]; then
+      LC_ALL=C sed 's/sinov-age age1/sinov-agE age1/; s/age-encryption.org/agE-encryption.org/' | sh -c "$last"; exit $?
+    fi
+    if [ -n "\${SSH_NO_ACK:-}" ]; then sh -c "$last" | grep -v '^qabul'; exit 0; fi ;;
+  base)
+    if [ -n "\${SSH_CUT_BASE:-}" ]; then head -c "$SSH_CUT_BASE" | sh -c "$last"; exit $?; fi ;;
+esac
 exec sh -c "$last"
+`,
+  );
+  // ALERT_FAIL — ogohlantirish kanali ishlamaydi
+  await tool(
+    'curl',
+    `[ -z "\${ALERT_FAIL:-}" ] || exit 7
+PATH=\${PATH#*:} exec curl "$@"
 `,
   );
 

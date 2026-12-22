@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -18,6 +19,13 @@ import { gunzipSync } from 'node:zlib';
 
 const SEGMENT = '000000010000000000000007';
 const MB = 1024 * 1024;
+const CLUSTER = 7350000000000000001n;
+/** Postgres global/pg_control: birinchi 8 bayt — klaster raqami */
+const control = (cluster) => {
+  const bytes = Buffer.alloc(8192);
+  bytes.writeBigUInt64LE(cluster);
+  return bytes;
+};
 
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'be112-spool-'));
@@ -27,6 +35,8 @@ async function setup(t) {
   await mkdir(join(data, 'pg_wal'), { recursive: true });
   await mkdir(spool);
   await writeFile(join(data, 'pg_wal', SEGMENT), Buffer.alloc(MB, 'wal'));
+  await mkdir(join(data, 'global'));
+  await writeFile(join(data, 'global/pg_control'), control(CLUSTER));
   await mkdir(join(dir, 'bin'));
   // disk holati testga bog'liq bo'lmasin
   await writeFile(
@@ -51,17 +61,18 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/x 1 1 %
         },
       },
     );
-  return { data, spool, archive };
+  const queued = (cluster = CLUSTER) => readdir(join(spool, `${cluster}`));
+  return { dir, data, spool, archive, queued };
 }
 
 test('BE-112: segment siqilib navbatga tushadi, vaqti — yopilgan payt; yarim fayl qolmaydi', async (t) => {
-  const { data, spool, archive } = await setup(t);
+  const { data, spool, archive, queued } = await setup(t);
   const closed = new Date('2026-12-22T09:00:00Z');
   await utimes(join(data, 'pg_wal', SEGMENT), closed, closed);
   const result = archive();
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(await readdir(spool), [`${SEGMENT}.gz`]);
-  const file = join(spool, `${SEGMENT}.gz`);
+  assert.deepEqual(await queued(), [`${SEGMENT}.gz`]);
+  const file = join(spool, `${CLUSTER}`, `${SEGMENT}.gz`);
   assert.ok(
     gunzipSync(await readFile(file)).equals(
       await readFile(join(data, 'pg_wal', SEGMENT)),
@@ -72,11 +83,18 @@ test('BE-112: segment siqilib navbatga tushadi, vaqti — yopilgan payt; yarim f
   assert.equal(archive().status, 0);
   // asosiy nusxa ma'lumotnomasi kerak emas
   assert.equal(archive({}, `${SEGMENT}.00000028.backup`).status, 0);
-  assert.equal((await readdir(spool)).length, 1);
+  assert.equal((await queued()).length, 1);
+
+  // baza yangidan yaratildi (initdb): raqami bir xil segment eskisining yuborilmagani ustiga yozilmaydi
+  await writeFile(join(data, 'global/pg_control'), control(CLUSTER + 1n));
+  await writeFile(join(data, 'pg_wal', SEGMENT), 'yangi');
+  assert.equal(archive().status, 0);
+  assert.equal((await queued(CLUSTER + 1n)).length, 1);
+  assert.equal(gunzipSync(await readFile(file)).length, MB);
 });
 
 test('BE-112: diskda joy kam yoki navbat to‘lgan — segment tashlanadi, lekin kod 0: pg_wal o‘smaydi, baza to‘xtamaydi', async (t) => {
-  const { spool, archive } = await setup(t);
+  const { spool, archive, queued } = await setup(t);
   const low = archive({ FREE_MB: '2047' });
   assert.equal(low.status, 0);
   assert.match(low.stderr, /ARXIVLANMADI: diskda 2047 MB/);
@@ -91,12 +109,12 @@ test('BE-112: diskda joy kam yoki navbat to‘lgan — segment tashlanadi, lekin
   assert.deepEqual((await readdir(spool)).sort(), ['dropped', 'eski.gz']);
   // chegara bo'shagach yana arxivlanadi
   assert.equal(archive({ WAL_SPOOL_MAX_MB: '4' }).status, 0);
-  assert.ok((await readdir(spool)).includes(`${SEGMENT}.gz`));
+  assert.deepEqual(await queued(), [`${SEGMENT}.gz`]);
 });
 
 test('BE-112: navbatga yozib bo‘lmasa Postgres qayta uradi (kod 1), pg_wal chegaraga yetgach — kod 0', async (t) => {
   const { data, archive } = await setup(t);
-  const missing = { WAL_SPOOL_DIR: join(data, 'yoq') };
+  const missing = { WAL_SPOOL_DIR: join(data, 'global/pg_control/yoq') };
   assert.equal(archive(missing).status, 1);
   await writeFile(join(data, 'pg_wal/boshqa'), Buffer.alloc(3 * MB, 'x'));
   const bounded = archive({ ...missing, WAL_SPOOL_MAX_MB: '3' });
@@ -104,20 +122,44 @@ test('BE-112: navbatga yozib bo‘lmasa Postgres qayta uradi (kod 1), pg_wal che
   assert.match(bounded.stderr, /ARXIVLANMADI: navbatga yozib bo‘lmayapti/);
 });
 
-test('BE-112: noto‘g‘ri chegara («4GB») hamma segmentni tashlab yubormaydi — sukutdagi qiymat', async (t) => {
-  const { spool, archive } = await setup(t);
-  const wrong = { WAL_SPOOL_MAX_MB: '4GB', WAL_SPOOL_MIN_FREE_MB: '2 GB' };
-  assert.equal(archive(wrong).status, 0);
-  assert.deepEqual(await readdir(spool), [`${SEGMENT}.gz`]);
+test('BE-112: noto‘g‘ri chegara («4GB», 20 xonali son) hamma segmentni tashlab yubormaydi — sukutdagi qiymat', async (t) => {
+  const { archive, queued, spool } = await setup(t);
+  for (const wrong of ['4GB', '2 GB', '99999999999999999999']) {
+    const result = archive({
+      WAL_SPOOL_MAX_MB: wrong,
+      WAL_SPOOL_MIN_FREE_MB: wrong,
+    });
+    assert.equal(result.status, 0);
+    assert.deepEqual(await queued(), [`${SEGMENT}.gz`], wrong);
+    await rm(join(spool, `${CLUSTER}`), { recursive: true });
+  }
 });
 
-test('BE-112: prod compose — arxiv sukutda o‘chiq; skript topilmasa ham archive_command 0 qaytaradi', async (t) => {
+test('BE-112: prod compose — arxiv sukutda o‘chiq; skriptning o‘zi ishlamasa (yo‘q, o‘qilmaydi, xato) pg_wal o‘smaydi: archive_command 0', async (t) => {
   const compose = await readFile('docker-compose.prod.yml', 'utf8');
   assert.match(compose, /archive_mode=\$\{WAL_ARCHIVE_MODE:-off\}/);
   assert.match(compose, /archive_timeout=\$\{WAL_ARCHIVE_TIMEOUT:-0\}/);
-  const command = /- archive_command=(.+)/.exec(compose)[1];
-  assert.match(command, /spool\.sh "%p" "%f"$/);
-  const { data } = await setup(t);
-  const lost = spawnSync('sh', ['-c', command], { cwd: data });
-  assert.equal(lost.status, 0, String(lost.stderr));
+  const { dir, data } = await setup(t);
+  const script = join(dir, 'spool.sh');
+  // Postgres %p va %f ni, compose `$$` ni almashtiradi
+  const command = /- archive_command=(.+)/
+    .exec(compose)[1]
+    .replaceAll('$$', '$')
+    .replace('/opt/elchi-wal/spool.sh', script)
+    .replace('%p', 'pg_wal/x')
+    .replace('%f', 'x');
+  const status = () =>
+    spawnSync('sh', ['-c', command], { cwd: data, stdio: 'ignore' }).status;
+  assert.equal(status(), 0); // yo'q
+  await writeFile(script, 'if then\n');
+  assert.equal(status(), 0); // sintaksis xatosi
+  await writeFile(script, 'exit 0\n');
+  assert.equal(status(), 0);
+  // «hozir yozib bo'lmadi» — segment yo'qolmaydi, Postgres qayta beradi
+  await writeFile(script, 'exit 1\n');
+  assert.equal(status(), 1);
+  if (process.getuid() !== 0) {
+    await chmod(script, 0);
+    assert.equal(status(), 0); // o'qilmaydi
+  }
 });

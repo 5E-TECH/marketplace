@@ -2,8 +2,8 @@
 // yoqilgan), haqiqiy skriptlar va konteynerlar. «Zaxira serveri» — papka. Docker bo'lmasa o'tkazib yuboriladi (CI da bor).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmod, readdir } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmod, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { newKey, run, workspace } from './wal-harness.mjs';
@@ -81,7 +81,10 @@ test(
     const lead = (name) =>
       sql(`INSERT INTO lead.lead (name) VALUES ('${name}')`);
     const wal = (command, extra = {}) =>
-      run('sh', ['scripts/wal-archive.sh', command], { ...env, ...extra });
+      run('sh', ['scripts/wal-archive.sh', ...command.split(' ')], {
+        ...env,
+        ...extra,
+      });
     const restore = (target, extra = {}) =>
       run('sh', ['scripts/pitr-restore.sh', target], {
         ...env,
@@ -130,23 +133,39 @@ test(
     }
     t.diagnostic(`yo‘qotish oynasi (archive_timeout=2 s): ${lost} s`);
 
+    // ikkinchi asosiy nusxa: oldingi vaqt uchun baribir birinchisi tanlanadi
+    const second = await wal('base --force');
+    assert.match(second.stdout, /Asosiy nusxa tayyor/, second.stderr);
+    for (const name of ['oxirgi', 'tamom']) {
+      await lead(name);
+      await sql('SELECT pg_switch_wal()');
+    }
+    await sleep(1000);
+    assert.equal((await wal('ship')).status, 0);
+    // prod yo'qoldi: tiklash uchun undan hech narsa kerak emas
+    assert.equal((await compose('stop', '--timeout', '5')).status, 0);
+
     const at = (date) => date.toISOString().replace('T', ' ').slice(0, 19);
-    const restored = await restore(`${at(target)}+00:00`);
+    // zona yozilmagan — Toshkent vaqti
+    const local = at(new Date(target.getTime() + 5 * 3_600_000));
+    const restored = await restore(local);
     assert.equal(restored.status, 0, restored.stderr);
     assert.deepEqual(await leads(restored.stdout), ['nusxadan', 'oldin']);
     assert.match(restored.stdout, /lead\.lead: 2 ta/);
     assert.doesNotMatch(restored.stdout, /DIQQAT/);
 
-    // Postgres'siz ham (prod yo'qolgan): arxiv oxirigacha; so'ralgan payt arxivdan keyin — ochiq aytiladi
-    assert.equal((await compose('stop', '--timeout', '5')).status, 0);
+    const all = ['nusxadan', 'oldin', 'keyin', 'oxirgi', 'tamom'];
+    const latest = await restore('latest');
+    assert.equal(latest.status, 0, latest.stderr);
+    assert.deepEqual(await leads(latest.stdout), all);
+    assert.doesNotMatch(latest.stdout, /DIQQAT/);
+    // so'ralgan payt arxivdan keyin — bori tiklanadi va ochiq aytiladi
     const beyond = await restore(`${at(new Date())}+00:00`);
     assert.equal(beyond.status, 0, beyond.stderr);
-    assert.deepEqual(await leads(beyond.stdout), [
-      'nusxadan',
-      'oldin',
-      'keyin',
-    ]);
+    assert.deepEqual(await leads(beyond.stdout), all);
     assert.match(beyond.stdout, /DIQQAT: arxiv so‘ralgan paytgacha YETMADI/);
+    const dumps = await readdir(env.PITR_OUT_DIR);
+    assert.equal(dumps.length, 6);
 
     const early = await restore('2020-01-01 00:00');
     assert.notEqual(early.status, 0);
@@ -157,9 +176,56 @@ test(
     });
     assert.notEqual(closed.status, 0);
     assert.match(closed.stderr, /ochilmadi/);
-    // ochiq nusxa qolmaydi, dumplar — faqat muvaffaqiyatlilari
+
+    // zanjir o'rtasidagi segment ochilmaydi — jimgina eskiroq holat emas, xato
+    const [cluster] = await readdir(join(w.remote, 'wal'));
+    const segments = join(w.remote, 'wal', cluster, 'segments');
+    const names = (await readdir(segments)).sort();
+    const to = second.stdout.trim().split('.').at(-1);
+    const middle = names[names.indexOf(`${to}.gz.age`) + 1]; // «oxirgi» shu yerda
+    assert.ok(middle && middle !== names.at(-1), names.join(' '));
+    const encrypt = (text, file) =>
+      run(
+        'sh',
+        [
+          '-c',
+          'printf %s "$0" | docker run --rm -i elchi-marketplace:latest node scripts/backup/age.mjs encrypt "$1" > "$2"',
+          ...[text, w.key.recipient, file],
+        ],
+        env,
+      );
+    await rename(join(segments, middle), join(w.dir, 'asl'));
+    await encrypt('gzip emas', join(segments, middle));
+    const broken = await restore('latest');
+    assert.notEqual(broken.status, 0, broken.stdout);
+    assert.match(broken.stderr, /Postgres tiklanmadi|oxirigacha qo‘llanmadi/);
+    // segment umuman yo'q — boricha tiklanadi, uzilish aytiladi
+    await rename(join(segments, middle), join(w.dir, 'buzuq'));
+    const hole = await restore('latest');
+    assert.match(hole.stdout, /DIQQAT: arxivda UZILISH/, hole.stderr);
+    assert.deepEqual(await leads(hole.stdout), all.slice(0, 3));
+    await rename(join(w.dir, 'asl'), join(segments, middle));
+
+    // o'rtada to'xtatilsa ham ochiq nusxa (konteyner, volume, yarim dump) qolmaydi
+    const child = spawn('sh', ['scripts/pitr-restore.sh', 'latest'], {
+      env: {
+        ...env,
+        BACKUP_DIR: w.remote,
+        BACKUP_AGE_IDENTITY_FILE: w.key.file,
+      },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const exited = new Promise((done) => child.on('close', done));
+    for await (const chunk of child.stdout)
+      if (String(chunk).includes('Ochilmoqda')) break;
+    child.kill('SIGTERM');
+    assert.notEqual(await exited, 0);
     const left = spawnSync('docker', ['volume', 'inspect', 'elchi-pitr']);
-    assert.notEqual(left.status, 0);
-    assert.equal((await readdir(env.PITR_OUT_DIR)).length, 4);
+    assert.notEqual(left.status, 0, 'ochiq nusxa qoldi');
+    const files = await readdir(env.PITR_OUT_DIR);
+    assert.deepEqual(
+      files.filter((name) => name.endsWith('.partial')),
+      [],
+    );
   },
 );

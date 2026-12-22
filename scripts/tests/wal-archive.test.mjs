@@ -2,8 +2,9 @@
 // haqiqiy Postgres bilan — wal-pitr.test.mjs)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { mkdir, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { CLUSTER, read, run, workspace } from './wal-harness.mjs';
 
@@ -16,7 +17,7 @@ const minutesAgo = (n) => new Date(Date.now() - n * 60_000);
 async function setup(t) {
   const w = await workspace(t);
   const spool = join(w.dir, 'navbat');
-  await mkdir(spool);
+  await mkdir(join(spool, CLUSTER), { recursive: true });
   await w.tool('chown', 'exit 0\n');
   const fake = join(w.dir, 'fake.sh');
   await writeFile(
@@ -42,16 +43,22 @@ esac
   const info = (cluster = CLUSTER, rest = 'on|300|-') =>
     writeFile(join(w.dir, 'info'), `${cluster}|${rest}\n`);
   await info();
-  const env = { ...w.env, DOCKER_FAKE: fake, WAL_SPOOL_DIR: spool };
+  const env = {
+    ...w.env,
+    DOCKER_FAKE: fake,
+    WAL_SPOOL_DIR: spool,
+    WAL_SPOOL_SCRIPT: resolve('deploy/wal/spool.sh'),
+  };
   const wal = (command, extra = {}) =>
     run('sh', ['scripts/wal-archive.sh', ...command.split(' ')], {
       ...env,
       ...extra,
     });
   /** Postgres bergan segmentlar navbatda */
-  const queue = async (numbers, closed = new Date()) => {
+  const queue = async (numbers, closed = new Date(), cluster = CLUSTER) => {
+    await mkdir(join(spool, cluster), { recursive: true });
     for (const n of numbers) {
-      const file = join(spool, `${segment(n)}.gz`);
+      const file = join(spool, cluster, `${segment(n)}.gz`);
       await writeFile(file, gzipSync(`MIJOZ WAL ${n}`));
       await utimes(file, closed, closed);
     }
@@ -63,8 +70,7 @@ esac
   };
   const archived = (kind = 'segments', cluster = CLUSTER) =>
     readdir(join(w.remote, 'wal', cluster, kind)).then((names) => names.sort());
-  const queued = () =>
-    readdir(spool).then((names) => names.filter((n) => n.endsWith('.gz')));
+  const queued = () => readdir(join(spool, CLUSTER));
   const state = join(w.env.BACKUP_DIR, 'wal');
   return { ...w, spool, info, wal, queue, range, archived, queued, state };
 }
@@ -174,7 +180,7 @@ test('BE-112: oqim o‘rtada uzilsa yoki shifrlash yiqilsa — hech narsa qabul 
 });
 
 test('BE-112: Postgres segment tashlagan — darhol ogohlantirish, yangi asosiy nusxa o‘zi olinadi, keyin yopiladi', async (t) => {
-  const { spool, wal, queue, range, archived, alerts, statuses } =
+  const { spool, wal, queue, range, archived, alerts, statuses, state } =
     await setup(t);
   await queue([1, 2]);
   await range(1, 2);
@@ -198,6 +204,9 @@ test('BE-112: Postgres segment tashlagan — darhol ogohlantirish, yangi asosiy 
 
   await queue([5, 6]);
   await range(5, 6);
+  // hozir ham tashlayapti — nusxaning o'z WAL i ham to'liq bo'lmasdi
+  assert.match((await wal('base')).stdout, /avval diskni bo‘shating/);
+  await utimes(join(state, 'dropped'), minutesAgo(11), minutesAgo(11));
   await new Promise((done) => setTimeout(done, 1100)); // nusxa nomi — soniyagacha
   const base = await wal('base');
   assert.match(base.stdout, /Asosiy nusxa tayyor/, base.stderr);
@@ -208,17 +217,79 @@ test('BE-112: Postgres segment tashlagan — darhol ogohlantirish, yangi asosiy 
   assert.equal((await archived('base')).length, 2);
 });
 
+test('BE-112: uzilish faqat nomlardan bilinsa ham — ogohlantirish va yangi nusxa; uni `base` birinchi ko‘rsa yoki kanal ishlamasa ham xabar yo‘qolmaydi', async (t) => {
+  const { wal, queue, range, alerts, statuses } = await setup(t);
+  await queue([1, 2]);
+  await range(1, 2);
+  await wal('base');
+  await queue([4, 5]); // 3 — yo'q, belgisi ham yo'q
+  await range(4, 5);
+  await new Promise((done) => setTimeout(done, 1100));
+  const base = await wal('base', { ALERT_FAIL: '1' });
+  assert.match(base.stdout, /Asosiy nusxa tayyor/, base.stderr);
+  assert.deepEqual(statuses(), []); // kanal ishlamadi, uzilish esa yopildi
+  await wal('ship');
+  assert.match(alerts[0].detail, new RegExp(`${segment(3)} segmenti yo‘q`));
+  assert.deepEqual(statuses(), ['wal_gap_firing']);
+  await wal('ship');
+  assert.deepEqual(statuses(), ['wal_gap_resolved']);
+  await wal('ship');
+  assert.deepEqual(statuses(), []);
+});
+
 test('BE-112: kerakli WAL i to‘liq bo‘lmagan yoki yarim asosiy nusxa e’lon qilinmaydi; 1 soat qayta urinilmaydi', async (t) => {
   const { wal, queue, range, archived } = await setup(t);
-  await queue([1, 2, 4]); // 3 — tashlangan
-  await range(1, 4);
-  const hole = await wal('base');
-  assert.equal(hole.status, 5);
-  assert.match(hole.stderr, new RegExp(`to‘liq emas .*yo‘g‘i: ${segment(3)}`));
+  await queue([1, 2, 3]);
+  await range(1, 3);
+  const cut = await wal('base', { SSH_CUT_BASE: '5' });
+  assert.equal(cut.status, 5);
+  assert.match(cut.stderr, /asosiy nusxa checksum ga mos emas/);
   assert.match((await wal('base')).stdout, /1 soatdan keyin/);
   assert.equal((await wal('base --force', { BASE_FAIL: '1' })).status, 4);
-  assert.equal((await wal('base --force', { SSH_CUT: '5' })).status, 5);
+
+  await queue([5]); // 4 — tashlangan
+  await range(3, 5);
+  const hole = await wal('base --force');
+  assert.equal(hole.status, 5);
+  assert.match(hole.stderr, new RegExp(`to‘liq emas .*yo‘g‘i: ${segment(4)}`));
   assert.deepEqual(await archived('base'), []);
+});
+
+test('BE-112: asosiy nusxa oldingisi boshlanganiga 24 soat bo‘lganda olinadi (taymer 15 daqiqada bir qaraydi — soati surilmaydi)', async (t) => {
+  const { wal, queue, range, archived, state } = await setup(t);
+  await queue([1, 2]);
+  await range(1, 2);
+  await wal('base');
+  const begun = (hours) =>
+    writeFile(
+      join(state, 'base-begun'),
+      `${Math.floor(minutesAgo(hours * 60) / 1000)}\n`,
+    );
+  await begun(23.75);
+  assert.match((await wal('base')).stdout, /kerak emas/);
+  await begun(24);
+  await new Promise((done) => setTimeout(done, 1100));
+  assert.match((await wal('base')).stdout, /Asosiy nusxa tayyor/);
+  assert.equal((await archived('base')).length, 2);
+});
+
+test('BE-112: navbatdan faqat zaxira serveri «qabul» degani o‘chadi; buzilgan oqim rad etiladi; bir vaqtda bitta yuborish', async (t) => {
+  const { wal, queue, queued, archived, state } = await setup(t);
+  await queue([1]);
+  const unconfirmed = await wal('ship', { SSH_NO_ACK: '1' });
+  assert.equal(unconfirmed.status, 6);
+  assert.deepEqual(await queued(), [`${segment(1)}.gz`]);
+  await queue([2]);
+  const corrupt = await wal('ship', { SSH_CORRUPT: '1' });
+  assert.match(corrupt.stderr, /checksum ga mos emas/);
+  assert.equal((await queued()).length, 2);
+  assert.deepEqual(await archived(), [`${segment(1)}.gz.age`]);
+
+  const started = Date.now();
+  spawn('flock', [join(state, 'lock'), 'sleep', '1.5']);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal((await wal('ship')).status, 0);
+  assert.ok(Date.now() - started >= 1500, 'qulf kutilmadi');
 });
 
 test('BE-112: muddati o‘tgan nusxa va WAL yangi nusxadan keyin o‘chadi; oyna boshiga tiklaydigan nusxa qoladi', async (t) => {
@@ -259,29 +330,29 @@ test('BE-112: muddati o‘tgan nusxa va WAL yangi nusxadan keyin o‘chadi; oyna
   assert.ok(await read(state, 'base'));
 });
 
-test('BE-112: yangi server — yangi baza klasteri eski arxiv ustiga yozmaydi, eskisidan qolgan navbat aralashmaydi', async (t) => {
-  const { wal, queue, info, archived, queued } = await setup(t);
+test('BE-112: baza yangidan yaratildi — eskisining yuborilmagan oxirgi WAL i ham o‘z papkasiga ketadi, arxivlar aralashmaydi', async (t) => {
+  const { spool, wal, queue, info, archived } = await setup(t);
+  const other = '7360000000000000002';
   await queue([1, 2]);
   await wal('ship');
-  await queue([3]); // yuborilmay qolgan
-  await info('7360000000000000002');
-  await wal('ship');
-  assert.deepEqual(await queued(), []);
-  await queue([1]);
-  assert.equal((await wal('ship')).status, 0);
-  assert.equal((await archived()).length, 2);
-  assert.deepEqual(await archived('segments', '7360000000000000002'), [
-    `${segment(1)}.gz.age`,
-  ]);
+  await queue([3]); // baza yo'qolganda hali yuborilmagan — yagona nusxa
+  await info(other);
+  await queue([1], new Date(), other);
+  const result = await wal('ship');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(`Oldingi klaster ${CLUSTER}`));
+  assert.equal((await archived()).length, 3);
+  assert.deepEqual(await archived('segments', other), [`${segment(1)}.gz.age`]);
+  assert.deepEqual(await readdir(spool), [other]);
 });
 
-test('BE-112: sozlama xatolari — aniq matn, WAL ochiq ketmaydi', async (t) => {
+test('BE-112: sozlama xatolari — aniq matn, WAL ochiq ketmaydi; `config` postgres ni qayta yaratishdan oldin ushlaydi', async (t) => {
   const { wal, queue, info, writeEnv, remote } = await setup(t);
   await queue([1]);
   await info(CLUSTER, 'off|0|-');
   assert.match((await wal('ship')).stderr, /WAL_ARCHIVE_MODE=on/);
   await info(CLUSTER, 'on|0|-');
-  assert.match((await wal('ship')).stderr, /WAL_ARCHIVE_TIMEOUT 1…1800/);
+  assert.match((await wal('ship')).stderr, /WAL_ARCHIVE_TIMEOUT 1…780/);
   await info();
   await writeEnv({ BACKUP_AGE_RECIPIENT: '' });
   const plain = await wal('ship');
@@ -291,6 +362,59 @@ test('BE-112: sozlama xatolari — aniq matn, WAL ochiq ketmaydi', async (t) => 
   assert.equal((await wal('ship')).status, 2);
   assert.deepEqual(await readdir(remote), []);
   assert.equal((await wal('nimadir')).status, 2);
+
+  const good = { WAL_ARCHIVE_MODE: 'on', WAL_ARCHIVE_TIMEOUT: '300' };
+  for (const wrong of [
+    { WAL_ARCHIVE_TIMEOUT: '5m' },
+    { WAL_ARCHIVE_TIMEOUT: '"5 daqiqa"' },
+    { WAL_ARCHIVE_TIMEOUT: '0' },
+    { WAL_ARCHIVE_TIMEOUT: '900' },
+    { WAL_ARCHIVE_MODE: 'yoq' },
+    { WAL_KEEP_DAYS: '08' },
+    { WAL_SPOOL_MAX_MB: '4GB' },
+  ]) {
+    await writeEnv({ ...good, ...wrong });
+    const result = await wal('config');
+    assert.equal(result.status, 2, JSON.stringify(wrong));
+    assert.match(result.stderr, /XATO: WAL_/);
+  }
+  await writeEnv(good);
+  assert.equal((await wal('config')).status, 0);
+  await writeEnv();
+  assert.match((await wal('config')).stdout, /arxiv: off/);
+});
+
+test('BE-112: skriptning o‘zi ishlay olmasa ham jim qolmaydi', async (t) => {
+  const { dir, tool, wal, queue, alerts, statuses, state } = await setup(t);
+  await queue([1]);
+  // archive_command skripti buzilgan: Postgres segmentni arxivsiz qoldirib «arxivlandi» deydi
+  const lost = await wal('ship', { WAL_SPOOL_SCRIPT: join(dir, 'yoq.sh') });
+  assert.equal(lost.status, 3);
+  assert.match(lost.stderr, /yangi WAL ARXIVLANMAYAPTI/);
+
+  // vaqtinchalik katalog ochilmaydi (disk to'la) — xabar soatiga bir marta
+  await tool('mktemp', 'exit 1\n');
+  const at = (minute) =>
+    tool(
+      'date',
+      `[ "$1" != +%M ] || { echo ${minute}; exit 0; }\nPATH=\${PATH#*:} exec date "$@"\n`,
+    );
+  await at('07');
+  assert.notEqual((await wal('ship')).status, 0);
+  assert.deepEqual(statuses(), []);
+  await at('02');
+  await wal('ship');
+  assert.match(alerts[0].detail, /ishga tushmadi \(bosqich: vaqtinchalik/);
+  assert.deepEqual(statuses(), ['wal_archive_failed']);
+  await rm(join(dir, 'bin/mktemp'));
+
+  // belgi yozib bo'lmasa ham hamma ogohlantirish ketadi (birinchisida to'xtab qolmaydi)
+  await tool('touch', 'exit 1\n');
+  const old = `${Math.floor(minutesAgo(60 * 30) / 1000)}\n`;
+  await writeFile(join(state, 'newest'), old);
+  await writeFile(join(state, 'base'), old);
+  await wal('ship', { SSH_FAIL: '1' });
+  assert.deepEqual(statuses(), ['wal_archive_firing', 'wal_base_firing']);
 });
 
 test('BE-112: zaxira serveridagi tekshiruv — prod butunlay jim bo‘lsa ham xabar shu yerdan ketadi', async (t) => {
@@ -312,4 +436,12 @@ test('BE-112: zaxira serveridagi tekshiruv — prod butunlay jim bo‘lsa ham xa
   assert.match(alerts[0].detail, /oxirgisi 21 daqiqa oldingi/);
   assert.deepEqual(statuses(), ['wal_stale_firing']);
   assert.ok((await readdir(join(dir, '.elchi-ops'))).length);
+
+  // prod soati oldinda ketgan: «yangi» ko'rinib, to'xtaganini yashirmasin
+  const ahead = minutesAgo(-1440);
+  await utimes(file, ahead, ahead);
+  assert.match(
+    (await check()).stderr,
+    /vaqti kelajakda \((1439|1440) daqiqa\)/,
+  );
 });

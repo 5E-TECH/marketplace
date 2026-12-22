@@ -19,14 +19,21 @@ mark="$state_dir/wal_stale.open"
 newest=$(find "${BACKUP_DIR:?BACKUP_DIR kerak}/wal" -type f -path '*/segments/*.gz.age' -exec stat -c %Y {} + 2>/dev/null |
   sort -n | tail -n 1)
 age=$((($(date +%s) - ${newest:-0}) / 60))
-if [ "$age" -lt "$max_age" ]; then
+if [ "$age" -lt -5 ]; then
+  text="WAL arxivining yoshi bilinmayapti: oxirgi segment vaqti kelajakda ($((-age)) daqiqa). Ikkala serverda soatni tekshiring: timedatectl"
+elif [ "$age" -lt "$max_age" ]; then
+  text=
+elif [ -n "$newest" ]; then
+  text="Prod bazaning WAL arxivi kelmayapti: oxirgisi $age daqiqa oldingi (chegara $max_age daqiqa). Prod baza hozir yo‘qolsa, shundan keyingi hamma yozuv yo‘qoladi. Prodda: journalctl -u elchi-wal-ship"
+else
+  text="Prod bazaning WAL arxivi kelmayapti: hali birorta ham yo‘q. Prodda: journalctl -u elchi-wal-ship"
+fi
+if [ -z "$text" ]; then
   printf 'Oxirgi WAL %s daqiqa oldingi\n' "$age"
   if [ -e "$mark" ]; then
     { sh "$script_dir/ops-alert.sh" wal_stale_resolved "Zaxira serveriga WAL yana kelyapti" && rm -f "${mark:?}"; } || true
   fi
 else
-  if [ -n "$newest" ]; then last="oxirgisi $age daqiqa oldingi"; else last='hali birorta ham yo‘q'; fi
-  text="Prod bazaning WAL arxivi kelmayapti: $last (chegara $max_age daqiqa). Prod baza hozir yo‘qolsa, shundan keyingi hamma yozuv yo‘qoladi. Prodda: journalctl -u elchi-wal-ship"
-  printf '%s\n' "$text" >&2
-  [ -e "$mark" ] || { sh "$script_dir/ops-alert.sh" wal_stale_firing "$text" && : > "$mark"; } || true
+  printf '%s\n' "$text" >&2 || true
+  [ -e "$mark" ] || { sh "$script_dir/ops-alert.sh" wal_stale_firing "$text" && touch "$mark"; } || true
 fi

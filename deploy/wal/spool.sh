@@ -17,9 +17,9 @@ name=$2
 spool=${WAL_SPOOL_DIR:-/var/lib/postgresql/wal-spool}
 max_mb=${WAL_SPOOL_MAX_MB:-4096}
 min_free_mb=${WAL_SPOOL_MIN_FREE_MB:-2048}
-# noto'g'ri qiymat («4GB») hamma segmentni tashlab yubormasin
-case "$max_mb" in ''|*[!0-9]*) max_mb=4096 ;; esac
-case "$min_free_mb" in ''|*[!0-9]*) min_free_mb=2048 ;; esac
+# noto'g'ri qiymat («4GB», 9 xonali son) hamma segmentni tashlab yubormasin
+case "$max_mb" in ''|*[!0-9]*|?????????*) max_mb=4096 ;; esac
+case "$min_free_mb" in ''|*[!0-9]*|?????????*) min_free_mb=2048 ;; esac
 
 drop() {
   printf 'elchi-wal: %s ARXIVLANMADI: %s\n' "$name" "$1" >&2
@@ -38,10 +38,13 @@ free_mb=$(df -Pk . | awk 'NR == 2 { print int($4 / 1024) }')
 used_mb=$(size_mb "$spool")
 [ "${used_mb:-0}" -lt "$max_mb" ] || drop "navbat $used_mb MB ga yetdi (chegara $max_mb MB) — zaxira serveriga yuborilmayapti"
 
+# Navbat klaster (system_identifier — pg_control ning birinchi 8 bayti) bo'yicha: baza yangidan yaratilsa (initdb), raqamlari
+# bir xil segmentlar eskisining hali yuborilmagani ustiga yozilmaydi.
+cluster=$(od -An -tu8 -N8 global/pg_control 2>/dev/null | tr -d ' ')
 # vaqti — segment yopilgan payt (`touch -r`): «oxirgi arxivlangan WAL yoshi» shundan hisoblanadi
-partial="$spool/.$name.partial"
-if gzip -c "$src" > "$partial" && touch -r "$src" "$partial" && sync "$partial" &&
-  mv -f "$partial" "$spool/$name.gz" && sync "$spool"; then
+partial="$spool/$cluster/.$name.partial"
+if [ -n "$cluster" ] && mkdir -p "$spool/$cluster" && gzip -c "$src" > "$partial" && touch -r "$src" "$partial" &&
+  sync "$partial" && mv -f "$partial" "$spool/$cluster/$name.gz" && sync "$spool/$cluster"; then
   exit 0
 fi
 rm -f "$partial" 2>/dev/null
