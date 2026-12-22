@@ -42,7 +42,7 @@ sotuvchining ma’lumotnomasini olib bo‘lmaydi (TC6).
   sotuvchida JShShIR bo‘sh — `totals.withoutPinfl` (moliya soliq hisobotida qo‘lda to‘ldiradi).
 - **Audit** (qabul mezoni 2, 3): `tax-withholding.export` — `entityType: TaxWithholding`, `entityId` = oy; meta: oy,
   format, qatorlar, sotuvchilar, to‘lovlar, brutto, soliq, `pinflRevealed` (ochilgan JShShIR soni), `pinflUnreadable`,
-  `ledgerOk`, rol, IP, impersonatsiyada `impersonatedBy`. Ochiq raqam auditga yozilmaydi. Audit fayl berilishidan
+  `ledgerOk`, rol, IP. Ochiq raqam auditga yozilmaydi. Audit fayl berilishidan
   AVVAL; yozilmasa 503 (BE-79 eksport qoidasi). JSON ko‘rish auditlanmaydi — unda to‘liq JShShIR yo‘q [taklif].
   Ma’lumotnoma: `tax-withholding.statement` (to‘liq JShShIR PDF da — sotuvchining o‘ziniki) [taklif].
 - **Fayl:** `soliq-reestri_<YYYY-MM>.csv|xlsx`, `Cache-Control: private, no-store`. CSV — UTF-8 BOM, «;», CRLF,

@@ -2,7 +2,7 @@
 
 TZ: T2 (checkout-service «Buyurtma yadrosi qayta yoziladi», finance-service «Qayta yoziladi», payment-service),
 T9-12, BE-19 izohi («`sales_order_seller` view BE-29 da o‘chiriladi»), 00-manba «Yopishdan oldingi qadamlar» 7,
-BE-40. Bog‘liqlik: BE-29.
+BE-40. Bog‘liqlik: BE-29. Davomi — `docs/BE-138-ESKI-KOD.md` (5-taklifning Elchi marketi qismi o‘sha yerda bajarildi).
 
 `[taklif]` — TZ da aniq yozilmagan, Claude tanlagan qaror (ega tasdiqlashi kerak).
 

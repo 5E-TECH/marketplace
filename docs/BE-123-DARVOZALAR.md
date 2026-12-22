@@ -31,7 +31,7 @@ Yo‘l: gateway `AdminGatesController` → RMQ `lead.stats.gates` → lead-servi
 | `B_REPEAT_PURCHASE` | B | Takroriy xarid ulushi | ≥ 10% |
 | `B_OPERATING_PROFIT` | B | Oylik operatsion foyda | > 0 — hozir `NO_DATA` (EQ-21) |
 
-Eslatma: qiymatlar karta matnidan (TZ 10 ko‘chirmasi) olindi — repo’dagi `docs/TZ.md` 10-bo‘limi «Non-funksional
+Eslatma: qiymatlar karta matnidan (TZ 10 ko‘chirmasi) olindi — repo’dagi `docs/archive/TZ.md` 10-bo‘limi «Non-funksional
 talablar», «01:511» manbasi repo’da yo‘q. Karta bo‘yicha B ro‘yxatida sotilish % yo‘q — qo‘shilmadi.
 
 ## Ta’riflar (koddagi hisob)

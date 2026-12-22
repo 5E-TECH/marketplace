@@ -108,6 +108,19 @@ export const NOTIFICATION_TEMPLATES = {
     title: 'Elchi tekshiruvi: {date} — {newDiffCount} ta yangi farq',
     body: '{date}: Elchi bilan tekshiruvda {newDiffCount} ta posilkada yangi farq (jami ochiq {openDiffCount}): {orders}. Moliya → Elchi sverkasi.',
   },
+  balance_check_mismatch: {
+    name: 'Kechki balans tekshiruvida farq',
+    description:
+      'BE-74 (TZ T8 «Pul»: har kecha tekshiruv, farq 0): hisob balansi yozuvlar yig‘indisiga mos emas — moliya va superadminga, kuniga bir marta',
+    variables: {
+      date: 'Tekshiruv kuni',
+      diffTotal: 'Farqlar yig‘indisi, so‘m',
+      accountCount: 'Balansi mos kelmagan hisoblar soni',
+      journalCount: 'Yig‘indisi noto‘g‘ri jurnallar soni',
+    },
+    title: 'Balans tekshiruvida farq: {diffTotal} so‘m',
+    body: '{date} kechki tekshiruvda farq {diffTotal} so‘m: {accountCount} ta hisob, {journalCount} ta jurnal. To‘lovlarni o‘tkazishdan oldin tekshiring: Moliya → Hisoblar.',
+  },
 
   withdrawal_payout_failed: {
     name: 'Pul kartaga o‘tmadi (moliya)',

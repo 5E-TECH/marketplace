@@ -88,6 +88,53 @@ test('AUTH_TOKENS_IN_BODY false bo‘lmasa deploy to‘xtamaydi, lekin eslatilad
   assert.doesNotMatch(cookieOnly.stderr, /AUTH_TOKENS_IN_BODY/);
 });
 
+test('BE-36/BE-138: servis DB rollari — 9 sxema; eski SEARCH kaliti faqat eslatiladi, noma’lumi to‘xtatadi', async (t) => {
+  const roles = Object.fromEntries(
+    [
+      'IDENTITY',
+      'CATALOG',
+      'INVENTORY',
+      'CHECKOUT',
+      'PAYMENT',
+      'FINANCE',
+      'INTEGRATION',
+      'NOTIFICATION',
+      'LEAD',
+    ].flatMap((schema) => [
+      [`DB_USERNAME_${schema}`, `mkt_${schema.toLowerCase()}`],
+      [`DB_PASSWORD_${schema}`, 'test-role-password'],
+    ]),
+  );
+  const ok = await run(t, { ...validEnv, ...roles });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.doesNotMatch(ok.stderr, /DB_USERNAME/);
+
+  const leftover = await run(t, {
+    ...validEnv,
+    ...roles,
+    DB_USERNAME_SEARCH: 'mkt_search',
+    DB_PASSWORD_SEARCH: 'test-role-password',
+  });
+  assert.equal(leftover.status, 0, leftover.stderr);
+  assert.match(leftover.stderr, /DB_USERNAME_SEARCH.*endi ishlatilmaydi/);
+
+  const typo = await run(t, {
+    ...validEnv,
+    ...roles,
+    DB_USERNAME_CATLOG: 'mkt_catalog',
+  });
+  assert.notEqual(typo.status, 0);
+  assert.match(typo.stderr, /Noma’lum servis DB roli kaliti: DB_USERNAME_CATLOG/);
+
+  const missing = await run(t, {
+    ...validEnv,
+    ...roles,
+    DB_PASSWORD_LEAD: '',
+  });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /DB_PASSWORD_LEAD/);
+});
+
 test('BE-36: Redis ixtiyoriy; REDIS_URL parol bilan, profil yoqilsa parol URL bilan bir xil', async (t) => {
   const password = 'a1b2c3d4e5f6a7b8c9d0e1f2';
   const enabled = {

@@ -31,7 +31,6 @@ import {
   AffiliateStreamStatus,
   AuthErrorResponseDto,
   CurrentUser,
-  ImpersonationResultDto,
   JwtUser,
   Role,
   Roles,
@@ -195,27 +194,6 @@ export class AdminUsersController {
       this.identity,
       { cmd: 'identity.user.language.update' },
       { actorId: admin.sub, userId: id, language: dto.language, ip },
-    );
-  }
-
-  @Post('admin/users/:id/impersonate')
-  @HttpCode(HttpStatus.OK)
-  @Roles(Role.SUPERADMIN)
-  @ApiBearerAuth()
-  @ApiOperation({
-    summary: 'Foydalanuvchi nomidan 15 daqiqalik vaqtinchalik kirish',
-  })
-  @ApiOkResponse({ type: ImpersonationResultDto })
-  @ApiForbiddenResponse({ type: AuthErrorResponseDto })
-  impersonate(
-    @CurrentUser() admin: JwtUser,
-    @Param('id', ParseLeadIdPipe) id: string,
-    @Ip() ip: string,
-  ) {
-    return sendRpc(
-      this.identity,
-      { cmd: 'identity.user.impersonate' },
-      { actorId: admin.sub, userId: id, ip },
     );
   }
 

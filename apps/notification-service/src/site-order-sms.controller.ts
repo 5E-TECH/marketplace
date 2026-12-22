@@ -1,7 +1,7 @@
 import { Controller, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventPattern, Payload } from '@nestjs/microservices';
-import { LEAD_EVENTS, SiteConfirmSmsEvent } from '@app/common';
+import { LEAD_EVENTS, maskPhone, SiteConfirmSmsEvent } from '@app/common';
 import { SmsAdapter } from './adapters/sms.adapter';
 
 const PHONE = /^\+998\d{9}$/;
@@ -47,7 +47,7 @@ export class SiteOrderSmsController {
       if (this.config.get<string>('NODE_ENV') !== 'production')
         // havola kodi logga to‘liq yozilmaydi
         this.logger.log(
-          `SMS (stub) ${phone}: ${text.replace(/\/[A-Za-z0-9_-]{43}\b/, '/…')}`,
+          `SMS (stub) ${maskPhone(phone)}: ${text.replace(/\/[A-Za-z0-9_-]{43}\b/, '/…')}`,
         );
       else
         this.logger.warn(
