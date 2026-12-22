@@ -1,10 +1,10 @@
 # Navbatchi qo‘llanmasi: ogohlantirishlar, uzilishlar va qo‘lda ish tartibi
 
-BE-76 · TZ T8 «Kuzatuv», QA-05 TC13. Holat: `dev` `578a9a17`, 2026-12-22.
+BE-76 · TZ T8 «Kuzatuv», QA-05 TC13. Holat: `dev` `b8ad117b`, 2026-12-22.
 
 Ogohlantirish keldimi — [2-bo‘lim](#2-monitor-ogohlantirishlari) dan nomini toping. Ogohlantirish yo‘q, lekin nimadir
 ishlamayapti — [4-bo‘lim](#4-holatlar). Bu yerdagi server buyruqlari 2026-12-22 da prod compose faylining lokal nusxasida
-sinalgan; prodda ularni faqat server mas’uli bajaradi.
+sinalgan (nima sinalmagani — [7-bo‘lim](#7-mashqlar)); prodda ularni faqat server mas’uli bajaradi.
 
 - [1. Kim nima qiladi va aloqa](#1-kim-nima-qiladi-va-aloqa)
 - [2. Monitor ogohlantirishlari](#2-monitor-ogohlantirishlari)
@@ -32,8 +32,8 @@ sinalgan; prodda ularni faqat server mas’uli bajaradi.
 
 Kim qaysi kuni navbatchi ekanini ega belgilaydi ([C4.6-RUNBOOK](../C4.6-RUNBOOK.md), «Kanal va qabul qiluvchilar»).
 
-**Aloqalar repoga yozilmaydi.** Telefon, ism, login va shartnoma raqami bu faylda, Trello’da va ogohlantirish kanalida
-bo‘lmaydi. [taklif] Ular jamoaning parol saqlagichida, «Elchi Marketplace — navbatchi aloqalari» yozuvida turadi;
+**Aloqalar repoga yozilmaydi.** Telefon, login, shartnoma raqami va provayder xodimlarining ismi bu faylda, Trello’da va
+ogohlantirish kanalida bo‘lmaydi. [taklif] Ular jamoaning parol saqlagichida, «Elchi Marketplace — navbatchi aloqalari» yozuvida turadi;
 o‘qish huquqi navbatchilarda, tahrir egada. Joyini ega tasdiqlaydi. Yozuvda bo‘lishi kerak:
 
 | Kim bilan | Nima yoziladi | Qachon kerak |
@@ -60,6 +60,11 @@ dlq_replay() { compose run --rm --no-deps -T -v "$PWD/scripts/rmq-dlq-replay.mjs
 
 - `.env.production` o‘zgarsa — `compose up -d <servis>`. **`compose restart` yangi qiymatni o‘qimaydi**: konteyner eski
   sozlama bilan qayta ko‘tariladi.
+- Sozlamani o‘chirish — qatorni bo‘shatish (`NOM=`). Uchta istisno: `SMS_WEBHOOK_URL`, `MONITOR_TOKEN` va
+  `ELCHI_PARTNER_API_KEY` bo‘sh qolsa **qayta ko‘tarilgan hamma servis yiqiladi**; ularni faqat `#` bilan izohga oling.
+  `ADMIN_2FA` ham bo‘sh bo‘lmaydi — `off`.
+- Butun stackni ko‘tarishdan (`compose up -d`, servis nomisiz) oldin `grep '^DOMAIN=' .env.production` qiymat ko‘rsatsin. Domen
+  faqat GitHub secret’ida bo‘lsa, Caddy domensiz ko‘tariladi va sayt ochilmay qoladi.
 - Serverda `npm run ops:rmq-dlq-replay` ishlamaydi: u yerda `node_modules` yo‘q, image ichida esa bu skript yo‘q.
   `dlq_replay` funksiyasi skriptni konteynerga ulab beradi.
 - Navbat va baza chiqishida mijoz ma’lumoti bo‘ladi. Uni kanalga, Trello’ga yoki skrinshotga qo‘ymang.
@@ -97,7 +102,8 @@ compose logs --tail 5 monitor      # healthy yoki unhealthy va sababi
 ### `firing`
 
 **Ma’nosi:** ketma-ket `MONITOR_FAILURE_THRESHOLD` (3) tekshiruv o‘tmadi, ya’ni kamida 1–2 daqiqa. Bittasi yetarli:
-`GET /api/v1/health/readiness` 200 emas, 11 navbatdan birida tinglovchi yo‘q yoki sotuvchi sahifasi javob bermayapti.
+`GET /api/v1/health/readiness` 200 emas, kuzatiladigan navbatlardan birida tinglovchi yo‘q yoki sotuvchi sahifasi javob
+bermayapti.
 
 **Birinchi qadamlar:** `detail` ni o‘qing.
 
@@ -129,7 +135,7 @@ compose up -d <servis>                              # to‘xtagan bo‘lsa
 | `finance_queue_v2` | `finance-service` |
 | `integration_queue_v2` | `elchi-integration` |
 | `notification_queue_v2` | `notification-service` |
-| `search_queue_v2` | `search-service` |
+| `search_queue_v2` | `search-service` ([#209](https://github.com/5E-TECH/marketplace/pull/209) merge bo‘lgach yo‘q) |
 | `file_queue_v2` | `file-service` (MinIO ishlamasa qayta-qayta yiqiladi — avval `minio` ni ko‘ring) |
 | `lead_queue_v2` | `lead-service` |
 
@@ -251,15 +257,17 @@ SQL
 ogohlantirish kelmasligi mumkin: har buyurtma 5 daqiqada bir marta uriniladi, chegara esa 10 xato.
 
 **Tizim o‘zi nima qiladi:** buyurtma `integration.parcel_request` da kutadi va 30 s, 1, 2, 4, keyin har 5 daqiqada qayta
-urinadi — cheksiz. Elchi qaytsa, hammasi o‘zi ketadi. Faqat Elchi 400 yoki 422 bilan rad etgani `FAILED` bo‘ladi, uni qo‘lda
-qayta yuborish kerak.
+urinadi — cheksiz. Elchi qaytsa, hammasi o‘zi ketadi. Elchi aniq rad etgani (400, 409, 422) yoki ma’lumoti to‘liq emasi (tuman
+topilmadi) `FAILED` bo‘ladi, uni qo‘lda qayta yuborish kerak. Elchi bugungi qabulni yopgan bo‘lsa (`ORDER_INTAKE_CLOSED`),
+buyurtma ochilish vaqtigacha `PENDING` da turadi — bu nosozlik emas.
 
 ```sh
 sql <<'SQL'
 SELECT operation, status, left(message, 120) AS message, count(*), max(at) FROM integration.elchi_api_error
  WHERE at > now() - interval '15 minutes' GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 10;
-SELECT status, count(*), min(created_at) AS eng_eskisi, max(attempts) AS urinish FROM integration.parcel_request
- WHERE status IN ('PENDING', 'CANCEL_PENDING', 'FAILED') GROUP BY 1;
+SELECT status, left(last_error, 120) AS xato, count(*), min(created_at) AS eng_eskisi, max(attempts) AS urinish
+  FROM integration.parcel_request
+ WHERE status IN ('PENDING', 'CANCEL_PENDING', 'FAILED') GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20;
 SQL
 ```
 
@@ -267,7 +275,7 @@ SQL
 |---|---|
 | bo‘sh (ulanmadi, vaqt tugadi), 5xx | Elchi |
 | 401, 403 | Server: `ELCHI_PARTNER_API_KEY`, keyin `compose up -d elchi-integration` |
-| 400, 422 | So‘rov ma’lumoti xato: admin buyurtmani tuzatadi. Hammasi birdan 400 bo‘lsa — `ELCHI_FISCAL_RECEIPT=on` emasmi |
+| 400, 409, 422 | So‘rov ma’lumoti xato: admin `xato` matniga qarab buyurtmani tuzatadi. Hammasi birdan rad etilsa — dasturchi |
 
 **Qo‘lda ish tartibi:**
 
@@ -301,7 +309,8 @@ SQL
 
 **Qo‘lda ish tartibi:**
 
-1. `SMS_WEBHOOK_URL` ni **bo‘shatmang**: aks holda SMS lar `SKIPPED` bo‘ladi va urinilmaydi ham.
+1. `SMS_WEBHOOK_URL` ga **tegmang**: izohga olinsa SMS lar `SKIPPED` bo‘lib qayta urinilmaydi, bo‘sh qoldirilsa servislar
+   ishga tushmaydi.
 2. Provayderga yozing: qachondan beri va qaysi HTTP xato (telefon raqami va matnsiz).
 3. Mijozga xabarni operator qo‘ng‘iroqda aytadi.
 4. Sayt buyurtmasi SMS havola bilan tasdiqlanayotgan bo‘lsa, `SITE_ORDER_CONFIRM_URL` ni bo‘shating va
@@ -352,8 +361,8 @@ nazoratchi beradi, server bajaradi.
 Telefon yoki planshetdan ishlaydigan operator mobil raqamsiz yangi lid ololmaydi (409 `OPERATOR_MOBILE_MISSING`).
 
 **Qaytish:** `TELEPHONY_API_URL` ni tiklang, `compose up -d lead-service api-gateway`, bitta sinov qo‘ng‘irog‘i qiling.
-Nazoratchi qo‘ng‘iroqlar hisobotida yozuvsizlarni ko‘radi (`GET /calls?recording=MISSING`): qo‘lda rejimdagi qo‘ng‘iroqlar
-yozib olinmagan.
+Qo‘lda rejimdagi qo‘ng‘iroqlar hisobotda ham, yozuvlarda ham bo‘lmaydi. Uzilish boshida boshlangan, yozuvi kelmaganlarini
+nazoratchi `GET /calls?recording=MISSING` da ko‘radi.
 
 ### 4.4. DLQ o‘sdi
 
@@ -383,8 +392,8 @@ Qayta yuborish xatoni tuzatmaydi, faqat xabarni yana bir marta ishlatadi. **Avva
    | Navbat | Takror ishlansa | Qoida |
    |---|---|---|
    | `finance_queue_v2`, `lead_queue_v2`, `integration_queue_v2` | `eventId` bo‘yicha tashlanadi | Hammasini yuborish mumkin |
-   | `notification_queue_v2` | `eventId` li xabar tashlanadi; eskilari SMS ni ikki marta yuborishi mumkin | Xabarni ko‘ring, avval `--limit 1`. Eskirganini yubormang |
-   | `checkout_queue_v2` | `payment.paid` takrorga chidamli emas | Hodisa nomini ko‘ring; `payment.paid` bo‘lsa — server va moliya birga |
+   | `notification_queue_v2` | `eventId` li xabar tashlanadi; eskilari SMS ni ikki marta yuborishi mumkin | Xabarni ko‘ring, avval `--limit 1` |
+   | `checkout_queue_v2` | Tasdiqlangan buyurtma o‘zgarmaydi, lekin skript izohi `payment.paid` dan ogohlantiradi | Hodisa nomini ko‘ring; `payment.paid` bo‘lsa — server va moliya birga |
    | `search_queue_v2` va qolgani | Skript kafolat bermaydi | Avval `--limit 1` |
 
 5. Ko‘rish, bittasini sinash, keyin hammasi. `<navbat>` — `.dlq` siz, masalan `notification_queue_v2`:
@@ -392,9 +401,13 @@ Qayta yuborish xatoni tuzatmaydi, faqat xabarni yana bir marta ishlatadi. **Avva
    ```sh
    dlq_replay <navbat>                      # faqat sonini ko‘rsatadi
    dlq_replay <navbat> --limit 1 --apply    # eng eskisini qaytaradi
-   queues | grep <navbat>                   # .dlq yana oshmadimi
+   sleep 40; queues | grep <navbat>         # .dlq yana oshmadimi, .retry 0 mi
    dlq_replay <navbat> --apply              # qolganini
    ```
+
+   40 soniya shart: hodisa 10 s oraliq bilan 3 marta uriniladi, xato shundan keyingina DLQ ga qaytadi. Skript doim eng
+   eskisidan boshlaydi, bittasini tanlab o‘tkazib yuborolmaydi. Boshidagi xabar eskirgan bo‘lsa (masalan, kechagi SMS) —
+   to‘xtang, uni nima qilishni ega va server hal qiladi.
 
 6. `dlq_resolved` kelishi kerak. Xabar yana DLQ ga qaytsa — sabab tuzatilmagan: to‘xtang, dasturchiga bering.
 
@@ -418,8 +431,15 @@ compose logs --since 1h finance-service | grep -E 'So‘rov [0-9]+'
 1. **«Yuborilmoqda» (`PAYING`) ga ikkinchi marta pul o‘tkazmang** — pul ketgan bo‘lishi mumkin. Moliya provayder
    kabinetida tekshiradi va «Natijani kiritish» bilan yopadi. Provayder javob bermasa, bu yuborilganidan 1 soat o‘tgach
    mumkin.
-2. Uzilish cho‘zilsa, server `PAYOUT_API_URL=` ni bo‘shatadi va `compose up -d finance-service api-gateway`. Shundan keyin
-   «Tasdiqlandi» so‘rovlarni moliya bankdan qo‘lda o‘tkazib «To‘landi» bosadi.
+2. Uzilish cho‘zilsa, server `PAYOUT_API_URL=` ni bo‘shatadi, `compose up -d finance-service api-gateway` qiladi va **qo‘llanganini
+   tekshiradi**:
+
+   ```sh
+   compose exec -T finance-service sh -c 'test -z "$PAYOUT_API_URL" && echo "qo‘lda to‘lov"'
+   ```
+
+   Moliya faqat shu javobdan keyin «Tasdiqlandi» so‘rovlarni bankdan o‘tkazib, darhol «To‘landi» bosadi. Aks holda tizim o‘sha
+   so‘rovni bir daqiqa ichida kartaga ham yuborishi mumkin.
 3. `PAYOUT_SECRET_KEY` ni **almashtirmang**: ulangan kartalar ochilmay qoladi.
 
 **Tiklangach:** avval qo‘lda to‘langan hamma so‘rov «To‘landi» bo‘lsin, keyin `PAYOUT_API_URL` ni qaytaring. Aks holda
@@ -430,25 +450,28 @@ tizim ularni yana yuboradi.
 ### 4.6. Bazani tiklash
 
 **Qachon:** ma’lumot buzilgan yoki o‘chgan. Servis yiqilgani yoki sekinligi — sabab emas. Oxirgi zaxiradan keyingi hamma
-o‘zgarish yo‘qoladi (24 soatgacha). **Qarorni ega beradi, server bajaradi.**
+o‘zgarish yo‘qoladi (24 soatgacha). **Qarorni ega beradi, server bajaradi, moliya yonida turadi.**
 
-Eski bazaga yozilmaydi: zaxira yangi bazaga tiklanadi, keyin `DB_NAME` almashtiriladi. Eski baza orqaga qaytish yo‘li bo‘lib
-qoladi.
+Eski bazaga yozilmaydi: zaxira yangi bazaga tiklanadi, keyin `DB_NAME` almashtiriladi. **Eski bazani o‘chirmang** — u orqaga
+qaytish yo‘li va zaxiradan keyingi buyurtma hamda to‘lovlarning yagona ro‘yxati.
 
-1. Zaxirani tanlang va tekshiring. Serverda yo‘q bo‘lsa — zaxira serveridan ([C4.6](../C4.6-RUNBOOK.md), «tashqi zaxira»).
+1. `main` ga merge to‘xtatiladi: o‘rtada kelgan deploy hamma servisni ko‘tarib yuboradi. Zaxirani tanlang, `backups/` dan
+   tashqariga nusxalang (2-qadamdagi skript 14 kundan eskilarini o‘chiradi) va tekshiring. Serverda yo‘q bo‘lsa — zaxira
+   serveridan ([C4.6](../C4.6-RUNBOOK.md), «tashqi zaxira»).
 
    ```sh
    ls -lt backups/*.dump | head
-   dump=backups/elchi-marketplace-<vaqt>.dump
-   (cd backups && sha256sum -c "$(basename "$dump").sha256")
+   umask 077; mkdir -p ~/tiklash && cp backups/elchi-marketplace-<vaqt>.dump* ~/tiklash/
+   dump=~/tiklash/elchi-marketplace-<vaqt>.dump
+   (cd ~/tiklash && sha256sum -c "$(basename "$dump").sha256")
    ```
 
-2. Yozuvni to‘xtating. `postgres`, `rabbitmq`, `minio` ishlab turadi:
+2. Yozuvni to‘xtating. `postgres`, `rabbitmq`, `minio` ishlab turadi. Caddy ham to‘xtaydi — panel va API solishtirish
+   tugaguncha tashqaridan yopiq bo‘ladi:
 
    ```sh
-   APPS="api-gateway identity-service catalog-service inventory-service checkout-service payment-service finance-service \
-     file-service notification-service search-service elchi-integration lead-service monitor"
-   compose stop $APPS
+   APPS=$(compose config --services | grep -vE '^(postgres|rabbitmq|minio|redis|caddy|cloudflared)$')
+   compose stop caddy $APPS
    sh scripts/db-backup.sh        # hozirgi holatdan ham nusxa
    ```
 
@@ -460,32 +483,61 @@ qoladi.
    compose exec -T postgres sh -c "pg_restore --exit-on-error --no-owner --no-acl -U \"\$POSTGRES_USER\" -d $new" < "$dump"
    ```
 
-4. **Ishga tushirishdan oldin** `.env.production` da:
+   Servis baza rollari yoqilgan bo‘lsa (`DB_USERNAME_<SXEMA>`, [BE-36](../BE-36-KOP-NUSXA.md)), ruxsatlar zaxirada yo‘q —
+   ularni alohida berish kerak.
+
+4. **Ishga tushirishdan oldin** nusxa oling (`cp -p .env.production .env.production.tiklashdan-oldin`) va o‘zgartiring:
    - `DB_NAME=elchi_marketplace_tiklash_1`;
-   - `PAYOUT_API_URL=` bo‘sh — zaxiradan keyin ketgan to‘lovlar bazada yo‘q, tizim ularni **ikkinchi marta** yuborishi
-     mumkin;
-   - `LEAD_OUTBOX_RELAY=off`, `ELCHI_OUTBOX_RELAY=off` [taklif] — eski hodisalar tekshiruvsiz ketmasin.
-5. Buyurtma raqamini oldinga suring [taklif]. Elchi posilkani `mp-order:<buyurtma raqami>` bo‘yicha taniydi: raqam
-   takrorlansa, yangi buyurtmaga **eski posilka** qaytadi. Elchi’dagi eng katta raqamdan ancha katta son bering:
+   - `PAYOUT_API_URL=` — zaxiradan keyin ketgan to‘lovlar bazada yo‘q, tizim ularni **ikkinchi marta** yuborishi mumkin;
+   - `LEAD_OUTBOX_RELAY=off`, `ELCHI_OUTBOX_RELAY=off` [taklif] — eski tasdiqdan yangi buyurtma ochilmasin;
+   - `#SMS_WEBHOOK_URL=…` (izohga) [taklif] — zaxirada navbatda turgan SMS lar mijozga ikkinchi marta ketmasin, ular
+     `SKIPPED` bo‘ladi.
+
+   Bu sozlamalar hammasini to‘xtatmaydi: checkout hodisalari va Elchi posilka navbati bayroqsiz ishlaydi. RabbitMQ da ham eski
+   bazaning xabarlari qolgan bo‘lishi mumkin. Shuning uchun nima kutayotganini oldin ko‘ring:
 
    ```sh
+   queues | grep -v dlq | awk '$2 > 0'
+   compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d $new -P pager=off" <<'SQL'
+   SELECT event_type, count(*), min(created_at) FROM checkout.outbox_event WHERE status = 'PENDING' GROUP BY 1;
+   SELECT status, count(*), min(created_at) FROM integration.parcel_request WHERE status IN ('PENDING', 'CANCEL_PENDING') GROUP BY 1;
+   SELECT channel, status, count(*) FROM notification.notification_delivery WHERE status IN ('PENDING', 'RETRY') GROUP BY 1, 2;
+   SQL
+   ```
+
+   Bo‘sh bo‘lmasa — davom etishdan oldin dasturchi ko‘radi.
+5. Buyurtma raqamini oldinga suring [taklif]. Elchi posilkani `mp-order:<buyurtma raqami>` bo‘yicha taniydi: raqam
+   takrorlansa, yangi buyurtmaga **eski posilka** qaytadi. Eski bazadagi eng katta raqamdan ancha katta son bering:
+
+   ```sh
+   compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d <eski baza> -Atc 'SELECT max(id) FROM checkout.sales_order'"
    compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d $new -c \
      \"SELECT setval(pg_get_serial_sequence('checkout.sales_order', 'id'), <son>)\""
    ```
 
-6. Ko‘taring va tekshiring (`postgres` konteyneri ham qayta yaraladi, ma’lumoti volume’da qoladi):
+   Eski baza o‘qilmasa — raqamni Elchi’dan so‘rang.
+6. Caddy’siz ko‘taring va tekshiring (`postgres` konteyneri ham qayta yaraladi, ma’lumoti volume’da qoladi):
 
    ```sh
-   compose up -d
-   compose exec -T api-gateway node scripts/migrate.mjs check --dist     # «yangi migratsiya yo‘q»
+   compose up -d $APPS
+   compose exec -T api-gateway node scripts/migrate.mjs show --dist      # «hammasi yurgizilgan»
    compose logs --tail 5 monitor                                         # healthy
    ```
 
-7. Moliya to‘lovlarni provayder bilan, Elchi o‘tkazmasini sverka bilan solishtiradi. Shundan keyin 4-qadamdagi
-   sozlamalarni qaytaring va `compose up -d`.
-8. DLQ ni tekshiring. Zaxiradan keyingi buyurtmalar ro‘yxatini Elchi va SMS jurnalidan tiklang.
+7. Panel hali yopiq. Server **eski bazadan** zaxira vaqtidan keyingi ikki ro‘yxatni chiqaradi: to‘langan pul yechish
+   so‘rovlari, yangi yoki o‘zgargan lid va buyurtmalar. Moliya to‘lovlarni provayder **va bank** yozuvi bilan solishtiradi.
+   Farq bilan nima qilishni ega hal qiladi.
+8. Panelni oching: `compose up -d caddy`. Hozircha 4-qadamdagi sozlamalar **o‘chiq turadi**.
+   - Moliya zaxiradan keyin to‘langan, lekin yana «Tasdiqlandi» ko‘ringan so‘rovlarga «To‘landi» bosadi. Pul **o‘tkazmaydi**.
+   - Zaxiradan keyin ochilib to‘langan so‘rov bazada umuman yo‘q, sotuvchi balansida o‘sha pul yana bor. Dasturchi
+     tuzatmaguncha bu sotuvchilarga to‘lov yo‘q.
+   - Nazoratchi ro‘yxatdagi lidlarni operatorlardan ushlab turadi: aks holda mijozga ikkinchi qo‘ng‘iroq va ikkinchi posilka
+     ketadi.
+9. Shundan keyingina sozlamalarni nusxadan qaytaring: avval SMS va relaylar, **`PAYOUT_API_URL` — eng oxirida**, moliya «hammasi
+   yopildi» degach. Keyin `compose up -d`, DLQ tekshiruvi, merge ochiladi.
 
-**Bekor qilish:** `DB_NAME` ni eski nomga qaytaring, `compose up -d`.
+**Bekor qilish:** `cp -p .env.production.tiklashdan-oldin .env.production` va `compose up -d`. Faqat `DB_NAME` ni qaytarish
+yetmaydi: relaylar `off` qolsa, tasdiqlangan lidlar jimgina buyurtma bo‘lmay qoladi. Yangi bazaga yozilgani yo‘qoladi.
 
 Zaxirada **yo‘q** narsalar: MinIO (rasm, video, hujjat, qo‘ng‘iroq yozuvi nusxasi) va RabbitMQ xabarlari.
 
@@ -519,10 +571,11 @@ sarflayapti. 15 daqiqadan oshsa superadmin sotuvchilarga kabinet xabari yuboradi
 **Qachon:** deploydan keyin `firing` keldi yoki asosiy oqim (lid, tasdiq, posilka) buzildi va 15 daqiqada tuzatib bo‘lmaydi
 [taklif].
 
-**Avval migratsiyaga qarang.** Eski kod yangi bazada ishlashi kerak:
+**Avval migratsiyaga qarang.** Eski kod yangi bazada ishlashi kerak. Buyruq dasturchi kompyuterida bajariladi (serverda git
+yo‘q):
 
 ```sh
-git diff --stat <eski commit> <yangi commit> -- 'apps/*/src/migrations'
+git diff --stat <eski commit> <yangi commit> -- ':(glob)apps/*/src/migrations/**'
 ```
 
 - O‘zgarish yo‘q yoki faqat jadval va ustun **qo‘shilgan** — kodni qaytarish yetarli.
@@ -532,20 +585,34 @@ git diff --stat <eski commit> <yangi commit> -- 'apps/*/src/migrations'
 **A yo‘l — `git revert` (asosiy).** Xato merge uchun revert PR → `main` → CI o‘zi deploy qiladi. CI to‘liq yuradi, shuning uchun
 tez emas.
 
-**B yo‘l — oldingi image (tez).** Faqat deploydan **oldin** teg qo‘yilgan bo‘lsa:
+**B yo‘l — oldingi image (tez).** Avval eski image borligini aniqlang:
 
 ```sh
-# deploydan OLDIN, har safar:
-docker tag elchi-marketplace:latest elchi-marketplace:rollback-previous
-# qaytarish:
+docker images elchi-marketplace                 # rollback-previous tegi va sanasi
+docker images --filter dangling=true            # teg yo‘q bo‘lsa: tegsiz qolgan eski image, sanasiga qarang
+docker tag <IMAGE ID> elchi-marketplace:rollback-previous      # faqat teg yo‘q bo‘lsa
+```
+
+Keyin qaytaring:
+
+```sh
 docker tag elchi-marketplace:rollback-previous elchi-marketplace:latest
 compose up -d --no-build
 compose logs --tail 5 monitor
 ```
 
-Deploy bu tegni o‘zi **qo‘ymaydi** va oxirida `docker image prune -f` bilan tegsiz eski image’ni o‘chiradi. Teg qo‘yilmagan
-bo‘lsa — faqat A yo‘l. B yo‘lda `docker-compose.prod.yml` va `deploy/Caddyfile` yangi versiyada qoladi. B dan keyin baribir
-revert PR oching, aks holda keyingi deploy xatoni qaytaradi.
+Deploy tegni o‘zi **qo‘ymaydi**. Muvaffaqiyatli deploy oxirida `docker image prune -f` tegsiz eski image’ni o‘chiradi; deploy
+yarmida yiqilgan bo‘lsa, u odatda hali joyida. Hech qayerda yo‘q bo‘lsa — A yo‘l.
+
+Shuning uchun **har deploydan oldin** teg qo‘yiladi. Yomon deploydan keyin bu buyruqni **ishlatmang** — u yaxshi image tegini
+yomoni bilan almashtiradi:
+
+```sh
+docker tag elchi-marketplace:latest elchi-marketplace:rollback-previous
+```
+
+B yo‘lda `docker-compose.prod.yml` va `deploy/Caddyfile` yangi versiyada qoladi. B dan keyin baribir revert PR oching, aks holda
+keyingi deploy xatoni qaytaradi.
 
 Panel (Marketplace-FrontEnd) va landing (Storefront) alohida qaytariladi. API shartnomasi o‘zgargan bo‘lsa — birga. Yangi bazaga
 o‘tishni qaytarish — [BE-40](../BE-40-ISHGA-TUSHIRISH.md), 6-bo‘lim.
@@ -572,6 +639,7 @@ e-pochta va SMS ham. Shu rolda faol xodim bo‘lmasa, xabar hech kimga bormaydi 
 | `lot_return_requested` | Admin, superadmin | Optovik partiyani qaytarib so‘radi | Ombor → Qaytarib olish so‘rovlari |
 | `inbound_dispute_opened` | Admin, superadmin, ombor | Optovik qabul aktiga e’tiroz bildirdi | Qayta sanash, javob yozish |
 | `wholesaler_change_requested` | Admin, superadmin | Bank hisobi yoki rekvizit o‘zgarishi so‘raldi | Optovikka **qo‘ng‘iroq qilib** tasdiqlash, keyin qaror |
+| `call_review_quota_weekly` | Nazoratchi, admin | Hafta tugadi, ba’zi operatorlarga yetarli qo‘ng‘iroq bahosi yozilmagan | Nazoratchi → Qo‘ng‘iroq baholari ([BE-89](../BE-89-BAHOLASH-VARAQASI.md)) |
 | `price_orange` ✉ | Superadmin | Admin zararli narxni tasdiqladi | Sababni ko‘rish |
 | `elchi_forecast_failed` ✉ | Admin, superadmin | Kunlik prognoz 4 urinishda ham ketmadi | Prognozni Elchi’ga qo‘lda yuborish ([BE-101](../BE-101-ELCHI-PROGNOZ.md)) |
 
@@ -585,19 +653,19 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `LEAD_OUTBOX_RELAY` | lead-service | Tasdiqlangan lid buyurtmaga aylanmaydi, eslatma ketmaydi. **Prodda `on`** |
 | `ELCHI_OUTBOX_RELAY` | elchi-integration | Posilka natijasi buyurtmaga yetmaydi. **Prodda `on`** |
 | `ELCHI_STATUS_CHECK` | finance-service | Kunlik Elchi tekshiruvi yo‘q; qo‘lda ishlaydi |
-| `ELCHI_FISCAL_RECEIPT` | elchi-integration | Chek ma’lumoti yuborilmaydi. Elchi tayyor bo‘lmasdan `on` qilinsa, so‘rov 400 oladi |
+| `ELCHI_FISCAL_RECEIPT` | elchi-integration | Chek ma’lumoti yuborilmaydi. `on` paytida Elchi chekni rad etsa, posilka chek ma’lumotisiz ketadi |
 | `ELCHI_FORECAST_CHANNEL` | checkout-service | Prognoz saqlanadi, yuborilmaydi (sukut) |
 | `TELEPHONY_API_URL` | lead-service, api-gateway | Qo‘lda rejim ([4.3](#43-telefoniya-ishlamaydi--qolda-rejim)) |
 | `CALL_RECORDING_ENCRYPTION_KEY` | lead-service, api-gateway | Nizoli yozuv nusxasi olinmaydi. Almashtirilsa eski nusxalar ochilmaydi |
 | `PAYOUT_API_URL` | finance-service, api-gateway | Kartaga avtomatik to‘lov yo‘q, moliya qo‘lda ([4.5](#45-kartaga-tolov-ishlamaydi)) |
-| `SMS_WEBHOOK_URL` | notification-service | SMS ketmaydi, kirish kodi ham ([4.2](#42-sms-ishlamaydi)) |
+| `SMS_WEBHOOK_URL` (faqat `#` bilan o‘chiriladi) | notification-service | SMS ketmaydi, kirish kodi ham ([4.2](#42-sms-ishlamaydi)) |
 | `SMS_INBOUND_WEBHOOK_SECRET` | api-gateway | Mijozning STOP javobi qabul qilinmaydi (401) |
 | `MARKETING_UNSUBSCRIBE_URL`, `MARKETING_UNSUBSCRIBE_SECRET` | lead-service | Obunadan chiqish havolasi yo‘q. Roziliksiz raqamga reklama baribir ketmaydi ([BE-108](../BE-108-MIJOZ-ROZILIGI.md)) |
 | `no_answer_sms` (admin → lid qoidalari) | lead-service | Javob bermagan mijozga SMS yo‘q (sukut) |
 | `SITE_ORDER_CONFIRM_URL` | lead-service | Sayt buyurtmasi SMS bilan emas, operator bilan tasdiqlanadi |
 | `LANDING_REVALIDATE_URL` | api-gateway | To‘xtatilgan sahifa landingda 2 daqiqagacha ochiq ko‘rinadi |
 | `LEAD_CAPI` | lead-service | Meta hodisalari yuborilmaydi, navbatda yig‘iladi |
-| `ADMIN_2FA` | identity-service | Admin faqat parol bilan kiradi |
+| `ADMIN_2FA` (`on` yoki `off`, bo‘sh emas) | identity-service | `off` — admin faqat parol bilan kiradi |
 | `SELF_EMPLOYED_SECRET_KEY` | api-gateway, finance-service | Sotuvchi arizasi 503. Almashtirilsa eski JShShIR ochilmaydi |
 | `REDIS_URL` | api-gateway, lead-service | Chegara har nusxada alohida (`rate_limit_redis_firing` ham kelmaydi) |
 
@@ -607,12 +675,13 @@ Bular prodda **yo‘q**. PR merge bo‘lganda shu PR yoki keyingi karta qatorni 
 
 | PR | Nima qo‘shiladi | Navbatchi uchun |
 |---|---|---|
-| [#201](https://github.com/5E-TECH/marketplace/pull/201) BE-89 | Ogohlantirish `call_review_quota_weekly` | Nazoratchiga haftalik, shoshilinch emas |
 | [#203](https://github.com/5E-TECH/marketplace/pull/203) BE-86 captcha | `CAPTCHA_PROVIDER` (sukut `off`), `CAPTCHA_VERIFY_URL`, `CAPTCHA_SECRET_KEY` | Captcha provayderi ishlamasa ariza yo‘qolmaydi, tekshiruvga tushadi. Tekshiruv ko‘payib ketsa — `off` |
 | [#204](https://github.com/5E-TECH/marketplace/pull/204) BE-127 shaxsiy ma’lumotni niqoblash | Superadmin sozlamasi (sukut o‘chiq), 03:40 va 04:10 da ishlaydi | **Qaytarib bo‘lmaydi.** Yoqishdan oldin zaxira oling |
 | [#205](https://github.com/5E-TECH/marketplace/pull/205) BE-93 raqamlar to‘plami | Ogohlantirish `phone_number_alert`, 04:40 | Raqam spam deb belgilandi, boshqasi ishlatiladi. Hammasi spam bo‘lsa — telefoniya provayderi |
 | [#206](https://github.com/5E-TECH/marketplace/pull/206) BE-111 TikTok | `LEAD_TIKTOK`, `LEAD_TIKTOK_SEND_PHONE` (sukut o‘chiq), `LEAD_TIKTOK_TEST_EVENT_CODE` | Lid qabuliga ta’siri yo‘q. Prodda test kodi bo‘sh bo‘lsin |
 | [#207](https://github.com/5E-TECH/marketplace/pull/207) BE-107 mijoz kabineti | Yangi sozlama yo‘q | SMS ishlamasa mijoz ham kabinetga kira olmaydi ([4.2](#42-sms-ishlamaydi)) |
+| [#208](https://github.com/5E-TECH/marketplace/pull/208) BE-84 Telegram bot | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_URL`, `TELEGRAM_WEBHOOK_SECRET` (uchalasi bo‘lmasa o‘chiq) | Bot ishlamasa kabinet xabari baribir yoziladi |
+| [#209](https://github.com/5E-TECH/marketplace/pull/209) BE-138 eski kod | `search-service` va `search_queue_v2` olib tashlanadi | Deploydan oldin zaxira: migratsiya jadval o‘chiradi, kodni qaytarish yetmaydi ([4.8](#48-orqaga-qaytarish)) |
 | [#181](https://github.com/5E-TECH/marketplace/pull/181) BE-97 inventarizatsiya | Ogohlantirish `stock_count_discrepancy` | Omborga, shoshilinch emas |
 
 ## 7. Mashqlar
@@ -621,8 +690,8 @@ Bular prodda **yo‘q**. PR merge bo‘lganda shu PR yoki keyingi karta qatorni 
 |---|---|---|
 | **DLQ** (TC2) | O‘tdi. `identity-service` to‘xtatildi → 2 ta bildirishnoma hodisasi DLQ ga tushdi → servis ko‘tarildi → 4.4 bo‘yicha `--limit 1`, keyin qolgani qaytarildi → DLQ bo‘sh. Ogohlantirish zanjiri alohida xabar bilan: `dlq_firing` → qayta yuborish → `dlq_resolved` | Dilshod bilan, qilinmagan |
 | **Telefoniya → qo‘lda rejim** (TC3) | O‘tdi. Provayder o‘chiq: qo‘ng‘iroq 502, «Javob bermadi» 409 → 4.3 bo‘yicha o‘tildi: `callEnabled: false`, «Javob bermadi» 200 → manzil qaytarildi: qo‘ng‘iroq 201 | Dilshod va nazoratchi bilan, qilinmagan |
-| **Bazani tiklash** | O‘tdi: 4.6, 1–6-qadamlar, `readiness` 200 | [C4.6](../C4.6-RUNBOOK.md) TC2 |
-| **Oldingi image** | O‘tdi: 4.8, B yo‘l | Dilshod bilan, qilinmagan |
+| **Bazani tiklash** | O‘tdi: 4.6, 1–6-qadamlar va bekor qilish; panel yopiq qoldi, `readiness` 200. Bo‘sh bazada. Solishtirish (7–9-qadamlar) sinalmagan | [C4.6](../C4.6-RUNBOOK.md) TC2 |
+| **Oldingi image** | O‘tdi: 4.8, B yo‘l, teg oldindan qo‘yilgan holda | Dilshod bilan, qilinmagan |
 
 Lokal mashqda prod compose fayli, haqiqiy PostgreSQL va RabbitMQ ishlatildi. MinIO, Elchi, telefoniya va ogohlantirish kanali —
 o‘rinbosar.
@@ -640,7 +709,7 @@ sinov lidida «Javob bermadi» kiriting, qayting. Sana, kim va natija kartaga yo
 | `scripts/db-restore-test.sh` BE-70 o‘chirgan `finance.payout` jadvalini so‘raydi | BE-70 dan keyingi zaxirada skript **har doim xato** beradi: kunlik zaxira ishi va deployning oxirgi qadami qizil bo‘ladi, zaxiraning o‘zi esa sog‘lom | Zaxirani 4.6 dagi `sha256sum` va `pg_restore` bilan tekshiring |
 | `readiness` javobida yiqilgan servis nomi yo‘q | Qaysi servis ekanini `queues` bilan topish kerak | `firing` bo‘limi |
 | Qo‘lda rejimda mijoz raqami yo‘q | Telefoniya uzilsa qo‘ng‘iroq qilib bo‘lmaydi | Ega qarori kerak, 4.3 |
-| Deploy `rollback-previous` tegini qo‘ymaydi | Tez qaytarish ishlamaydi | Deploydan oldin qo‘lda, 4.8 |
+| Deploy `rollback-previous` tegini qo‘ymaydi | Muvaffaqiyatli deploydan keyin eski image yo‘qoladi, tez qaytarib bo‘lmaydi | Deploydan oldin qo‘lda, 4.8 |
 | `firing` ochiq paytda DLQ tekshirilmaydi | DLQ ogohlantirishi kechikadi | `resolved` dan keyin qo‘lda |
 | SMS, telefoniya, outbox va monitorning o‘zi kuzatilmaydi | Mijoz yoki operator birinchi bo‘lib biladi | 3-bo‘lim; BE-74 |
 | `minio/minio` image’i Docker Hub’da topilmadi (404) | Yangi serverda stack ko‘tarilmaydi | Mavjud serverda `docker image rm` qilmang |

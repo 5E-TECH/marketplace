@@ -3,7 +3,7 @@
 // tushunilmasa ham test yiqiladi — ogohlantirish jim o'tib ketmaydi.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 
 const read = (path) =>
@@ -19,70 +19,95 @@ export function monitorNames(source) {
     true,
     ts.ScriptKind.JS,
   );
-  const constants = new Map();
   const alerts = new Set();
   const logs = new Set();
   let queues = [];
 
+  const at = (node) =>
+    `health-monitor.mjs:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+  const walk = (node, visit) => {
+    visit(node);
+    ts.forEachChild(node, (child) => walk(child, visit));
+  };
+  const enclosingFunction = (node) => {
+    let parent = node.parent;
+    while (parent && !ts.isFunctionLike(parent)) parent = parent.parent;
+    return parent?.name?.getText();
+  };
+
+  /** Shu joydan ko'rinadigan `const` qiymati (eng yaqin blok); parametr, `let` yoki topilmasa — null. */
+  const constant = (node) => {
+    for (let scope = node.parent; scope; scope = scope.parent) {
+      if (
+        ts.isFunctionLike(scope) &&
+        scope.parameters.some((p) => p.name.getText() === node.text)
+      )
+        return null;
+      if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
+      for (const statement of scope.statements) {
+        if (!ts.isVariableStatement(statement)) continue;
+        const { declarations, flags } = statement.declarationList;
+        const found = declarations.find((d) => d.name.getText() === node.text);
+        if (found)
+          return flags & ts.NodeFlags.Const
+            ? (found.initializer ?? null)
+            : null;
+      }
+    }
+    return null;
+  };
   /** Ifodaning mumkin bo'lgan matn qiymatlari; aniqlab bo'lmasa — null. */
   const values = (node) => {
+    if (!node) return null;
     if (ts.isStringLiteralLike(node)) return [node.text];
     if (ts.isParenthesizedExpression(node)) return values(node.expression);
     if (ts.isConditionalExpression(node)) {
       const [yes, no] = [values(node.whenTrue), values(node.whenFalse)];
       return yes && no && [...yes, ...no];
     }
-    if (ts.isIdentifier(node) && constants.has(node.text))
-      return values(constants.get(node.text));
-    return null;
-  };
-  const callee = (node) =>
-    ts.isCallExpression(node) && ts.isIdentifier(node.expression)
-      ? node.expression.text
-      : null;
-  const enclosingFunction = (node) => {
-    let parent = node.parent;
-    while (parent && !ts.isFunctionDeclaration(parent)) parent = parent.parent;
-    return parent?.name?.text;
-  };
-  const walk = (node, visit) => {
-    visit(node);
-    ts.forEachChild(node, (child) => walk(child, visit));
+    return ts.isIdentifier(node) ? values(constant(node)) : null;
   };
 
   walk(file, (node) => {
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer
-    )
-      constants.set(node.name.text, node.initializer);
-  });
-  walk(file, (node) => {
-    const where = () =>
-      `health-monitor.mjs:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
-    if (callee(node) === 'condition') {
-      const names = values(node.arguments[0]);
-      assert.ok(names, `${where()}: condition() nomi matn bo‘lishi kerak`);
-      for (const name of names)
-        alerts.add(`${name}_firing`).add(`${name}_resolved`);
-    }
-    // `condition` ichidagi notify — nom yuqorida, chaqiruvchidan olinadi
-    if (callee(node) === 'notify' && enclosingFunction(node) !== 'condition') {
-      const names = values(node.arguments[0]);
-      assert.ok(names, `${where()}: notify() nomi aniqlanmadi`);
-      for (const name of names) alerts.add(name);
-    }
-    if (
       ts.isPropertyAssignment(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === 'status'
+      node.name.getText() === 'status' &&
+      enclosingFunction(node) !== 'notify'
     )
       for (const name of values(node.initializer) ?? []) logs.add(name);
+    if (
+      ts.isVariableDeclaration(node) &&
+      node.name.getText() === 'requiredQueues' &&
+      ts.isArrayLiteralExpression(node.initializer)
+    )
+      queues = node.initializer.elements.flatMap((e) => values(e) ?? []);
+    if (!ts.isIdentifier(node)) return;
+
+    // Kanalga yo'l bitta — `notify`. Boshqa joyda webhook manziliga murojaat (yozuv o'zi va «berilganmi»
+    // tekshiruvidan tashqari) — bu test ko'rmaydigan ogohlantirish.
+    if (node.text === 'webhookUrl') {
+      const known =
+        ts.isVariableDeclaration(node.parent) ||
+        ts.isPrefixUnaryExpression(node.parent) ||
+        enclosingFunction(node) === 'notify';
+      assert.ok(known, `${at(node)}: webhookUrl faqat notify() ichida`);
+    }
+    if (node.text !== 'notify' && node.text !== 'condition') return;
+    if (ts.isFunctionDeclaration(node.parent)) return;
+    const call = node.parent;
+    assert.ok(
+      ts.isCallExpression(call) && call.expression === node,
+      `${at(node)}: ${node.text} boshqa nom bilan ishlatilgan — ogohlantirish nomi ko‘rinmaydi`,
+    );
+    // `condition` ichidagi notify — nom `condition(...)` chaqiruvidan olinadi
+    if (node.text === 'notify' && enclosingFunction(node) === 'condition')
+      return;
+    const names = values(call.arguments[0]);
+    assert.ok(names, `${at(node)}: ${node.text}() nomi aniqlanmadi`);
+    for (const name of names)
+      if (node.text === 'notify') alerts.add(name);
+      else alerts.add(`${name}_firing`).add(`${name}_resolved`);
   });
-  const list = constants.get('requiredQueues');
-  if (list && ts.isArrayLiteralExpression(list))
-    queues = list.elements.flatMap((element) => values(element) ?? []);
   return { alerts: [...alerts].sort(), logs: [...logs].sort(), queues };
 }
 
@@ -90,7 +115,7 @@ export function monitorNames(source) {
 function sections(guide) {
   const found = new Map();
   for (const part of guide.split(/^(?=#{2,3} )/m)) {
-    const name = /^### `([a-z_]+)`\s*$/m.exec(part.split('\n', 1)[0])?.[1];
+    const name = /^### `([a-z0-9_]+)`\s*$/m.exec(part.split('\n', 1)[0])?.[1];
     if (name) found.set(name, part);
   }
   return found;
@@ -120,7 +145,7 @@ test('BE-76 TC1: monitordagi har ogohlantirish qo‘llanmada — ma’nosi, biri
 
 test('BE-76 TC1: qo‘llanmada kodda yo‘q (eskirgan) ogohlantirish nomi yo‘q', () => {
   const mentioned = new Set(
-    [...guide.matchAll(/`([a-z_]*(?:firing|resolved))`/g)].map((m) => m[1]),
+    [...guide.matchAll(/`([a-z0-9_]*(?:firing|resolved))`/g)].map((m) => m[1]),
   );
   assert.deepEqual([...mentioned].sort(), code.alerts);
 });
@@ -134,16 +159,12 @@ test('BE-76: monitor logidagi holatlar va kuzatiladigan navbatlar qo‘llanmada'
 test('BE-76: qo‘llanmadagi xodim ogohlantirishlari notification-service kodida bor', () => {
   const start = guide.indexOf('## 5. ');
   const table = guide.slice(start, guide.indexOf('\n## ', start));
-  const types = [...table.matchAll(/^\| `([a-z_]+)`/gm)].map((m) => m[1]);
+  const types = [...table.matchAll(/^\| `([a-z0-9_]+)`/gm)].map((m) => m[1]);
   assert.ok(types.length > 0);
-  const source = [
-    'notification-events.controller.ts',
-    'cabinet-messages.controller.ts',
-    'elchi-forecast-messages.controller.ts',
-    'lead-messages.controller.ts',
-    'problem-orders-messages.controller.ts',
-  ]
-    .map((name) => read(`apps/notification-service/src/${name}`))
+  const dir = 'apps/notification-service/src/';
+  const source = readdirSync(new URL(`../../${dir}`, import.meta.url))
+    .filter((name) => name.endsWith('.ts') && !name.endsWith('.spec.ts'))
+    .map((name) => read(dir + name))
     .join('\n');
   for (const type of types)
     assert.ok(source.includes(`type: '${type}'`), `kodda yo‘q tur: ${type}`);
@@ -172,17 +193,26 @@ test('BE-76: qo‘llanmadagi ichki havolalar va fayllar mavjud', () => {
 });
 
 test('BE-76: ajratgich yangi ogohlantirishni ko‘radi, tushunmaganini o‘tkazib yubormaydi', () => {
-  const names = monitorNames(
-    "await condition('disk_full', true); const s = ok ? 'a_firing' : 'a_resolved'; await notify(s, '');",
-  );
+  // bir xil nomli `const` turli funksiyada — har biri o'z qiymati bilan
+  const names = monitorNames(`
+    async function a() { const s = ok ? 'a_firing' : 'a_resolved'; await notify(s, ''); }
+    async function b() { const s = ok ? 'b_firing' : 'b_resolved'; await notify(s, ''); }
+    await condition('disk_full', true);
+  `);
   assert.deepEqual(names.alerts, [
     'a_firing',
     'a_resolved',
+    'b_firing',
+    'b_resolved',
     'disk_full_firing',
     'disk_full_resolved',
   ]);
-  assert.throws(
-    () => monitorNames('await notify(buildName(), "x");'),
-    /aniqlanmadi/,
-  );
+  for (const hidden of [
+    "await notify(buildName(), 'x');",
+    "const s = 'x_firing'; async function raise(s) { await notify(s, ''); }",
+    "let s = 'x_firing'; await notify(s, '');",
+    "const send = notify; await send('x_firing', '');",
+    "await fetchOk(webhookUrl, { body: 'x_firing' });",
+  ])
+    assert.throws(() => monitorNames(hidden), assert.AssertionError, hidden);
 });
