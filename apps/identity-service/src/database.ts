@@ -19,6 +19,7 @@ import { StaffTwoFactor1797724800000 } from './migrations/1797724800000-staff-tw
 import { IdentityOutbox1800000006800 } from './migrations/1800000006800-identity-outbox';
 import { UserLanguage1800000010090 } from './migrations/1800000010090-user-language';
 import { SessionDeviceLoginAttempt1800000010250 } from './migrations/1800000010250-session-device-login-attempt';
+import { UserRemoteAllowed1800000010780 } from './migrations/1800000010780-user-remote-allowed';
 import { User } from './entities/user.entity';
 import { AuthSession } from './entities/auth-session.entity';
 import { ActivityLog, OutboxEvent } from '@app/common';
@@ -53,5 +54,6 @@ export const IDENTITY_DB: DatabaseDefinition = {
     IdentityOutbox1800000006800,
     UserLanguage1800000010090, // BE-90
     SessionDeviceLoginAttempt1800000010250, // BE-25 (FE-15 §7)
+    UserRemoteAllowed1800000010780, // BE-78 (DZ-11)
   ],
 };
