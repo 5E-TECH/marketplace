@@ -24,6 +24,7 @@ import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-opera
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
+import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-shift';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -59,5 +60,6 @@ export const LEAD_DB: DatabaseDefinition = {
     LeadDeviceId1800000010653, // BE-53
     DeliveryTest1800000010760, // BE-102
     CallRecordingRetention1800000005210, // BE-52
+    OperatorShift1800000010880, // BE-88
   ],
 };
