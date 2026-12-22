@@ -1,10 +1,8 @@
 // BE-112 testlari uchun: skriptlarning o'zi haqiqiy; `ssh` — mahalliy sh («zaxira serveri» — papka), ilova image'idagi
 // buyruqlar — shu yerdagi node bilan. Postgres — yo o'rinbosar (tez testlar), yo haqiqiy konteyner (wal-pitr.test.mjs).
-import { createHash, randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
 import {
   cp,
   mkdir,
@@ -16,42 +14,14 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { generateX25519Identity, identityToRecipient } from 'age-encryption';
 
 export const CLUSTER = '7350000000000000001';
-const realAge = existsSync('scripts/backup/age.mjs');
-
-// age.mjs BE-75 (#213) da. U `dev` ga kirguncha — shu o'rinbosar: faqat «mos kalitsiz ochilmaydi» xulqini takrorlaydi.
-// #213 merge bo'lgach ishlatilmaydi (haqiqiysi bor) va o'chirilishi mumkin.
-const FAKE_AGE = `
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-const [command, argument] = process.argv.slice(2);
-const mask = (bytes) => bytes.map((byte) => byte ^ 0x5a);
-const input = readFileSync(0);
-if (command === 'encrypt') {
-  process.stdout.write(Buffer.concat([Buffer.from('sinov-age ' + argument + '\\n'), mask(input)]));
-} else {
-  const identity = /AGE-SECRET-KEY-\\S+/.exec(readFileSync(argument, 'utf8'))[0];
-  const header = 'sinov-age age1' + createHash('sha256').update(identity).digest('hex') + '\\n';
-  if (!input.subarray(0, header.length).equals(Buffer.from(header))) {
-    console.error('XATO: Yopiq kalit bu nusxaga mos emas');
-    process.exit(1);
-  }
-  process.stdout.write(mask(input.subarray(header.length)));
-}
-`;
-
 export async function newKey(dir, name) {
-  let identity = `AGE-SECRET-KEY-${randomBytes(16).toString('hex').toUpperCase()}`;
-  let recipient = `age1${createHash('sha256').update(identity).digest('hex')}`;
-  if (realAge) {
-    const age = await import('age-encryption');
-    identity = await age.generateX25519Identity();
-    recipient = await age.identityToRecipient(identity);
-  }
+  const identity = await generateX25519Identity();
   const file = join(dir, name);
   await writeFile(file, `${identity}\n`, { mode: 0o600 });
-  return { file, recipient };
+  return { file, recipient: await identityToRecipient(identity) };
 }
 
 /** Skript alohida jarayonda (kanal shu jarayonda javob beradi — spawnSync bo'lmaydi). */
@@ -78,7 +48,6 @@ export async function workspace(t, { realDocker = false } = {}) {
   const app = join(dir, 'app');
   await cp('scripts/backup', join(app, 'scripts/backup'), { recursive: true });
   await symlink(resolve('node_modules'), join(app, 'node_modules'));
-  if (!realAge) await writeFile(join(app, 'scripts/backup/age.mjs'), FAKE_AGE);
 
   const bin = join(dir, 'bin');
   await mkdir(bin);
@@ -117,7 +86,7 @@ case "$(printf '%s\\n' "$last" | sed -n '1s/.* step=\\([a-z]*\\).*/\\1/p')" in
   receive)
     if [ -n "\${SSH_CUT:-}" ]; then head -c "$SSH_CUT" | sh -c "$last"; exit $?; fi
     if [ -n "\${SSH_CORRUPT:-}" ]; then
-      LC_ALL=C sed 's/sinov-age age1/sinov-agE age1/; s/age-encryption.org/agE-encryption.org/' | sh -c "$last"; exit $?
+      LC_ALL=C sed 's/age-encryption.org/agE-encryption.org/' | sh -c "$last"; exit $?
     fi
     if [ -n "\${SSH_NO_ACK:-}" ]; then sh -c "$last" | grep -v '^qabul'; exit 0; fi ;;
   base)
