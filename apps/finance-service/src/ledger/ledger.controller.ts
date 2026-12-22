@@ -1,6 +1,7 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { EventPattern, MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  BALANCE_CHECK_LATEST_RPC,
   COD_DAILY_CHECK_RPC,
   FINANCE_AFFILIATE_RPC,
   FinanceAffiliateIncomeQuery,
@@ -80,7 +81,7 @@ export class LedgerController {
     return this.codDaily.run(data);
   }
 
-  @MessagePattern({ cmd: 'finance.balance-check.latest' })
+  @MessagePattern({ cmd: BALANCE_CHECK_LATEST_RPC })
   balanceLatest() {
     return this.balance.latest();
   }

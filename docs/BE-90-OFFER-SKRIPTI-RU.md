@@ -50,7 +50,6 @@ Catalog endi lead navbatiga (`lead_queue_v2`) RPC yuboradi — `catalog.module.t
    qachon berilmaydi (o‘zbekcha bo‘sh bo‘lsa — `null`).
 2. Til — `identity.users` da hamma rol uchun bitta maydon; o‘zi `PATCH /auth/profile` bilan, admin
    `PATCH /admin/users/{id}/language` bilan almashtiradi (admin istalgan foydalanuvchining tilini, nafaqat operatorning).
-   Impersonation rejimida ham til o‘zgaradi (parol/telefon kabi xavfli emas).
 3. Lid kartasi skriptni **lid operatorining** tilida beradi — admin/nazoratchi kartasida ham (operator nimani ko‘rsa,
    o‘shani ko‘radi); operatorsiz lid — o‘zbekcha. Identity javob bermasa (1,5 s) — o‘zbekcha, karta baribir ochiladi.
 4. OPR-10 yoqilganda eskidan faol, lekin rus skriptsiz offerlar avtomatik to‘xtatilmaydi — ru operator o‘zbekchasini

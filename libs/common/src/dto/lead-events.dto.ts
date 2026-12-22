@@ -28,6 +28,10 @@ export const LEAD_EVENTS = {
   SITE_CONFIRM_SMS: 'lead.site.confirm-sms',
   /** lead-service → checkout-service: ochiq buyurtmasi bor raqamdan yangi ariza — «Mijoz qayta so‘ragan» (BE-96). */
   ORDER_REASKED: 'lead.order.reasked',
+  /** lead-service → notification-service: ikkinchi muvaffaqiyatsiz urinish — mijozga bir martalik SMS (13-qoida, BE-49). */
+  NO_ANSWER_SMS: 'lead.no-answer.sms',
+  /** lead-service → notification-service: hafta tugadi, baho kvotasi bajarilmagan operatorlar (TEL-12, BE-89). */
+  CALL_REVIEW_QUOTA_SHORTFALL: 'lead.call-review.quota-shortfall',
 } as const;
 
 /** BE-34: lidni kim tasdiqladi — operator qo‘ng‘iroqda yoki mijoz SMS havola orqali (faqat asosiy sayt lidi). */
@@ -58,6 +62,19 @@ export interface SiteConfirmSmsEvent {
   text: string;
   /** ISO 8601 — havola shu vaqtgacha amal qiladi. */
   expiresAt: string;
+}
+
+/**
+ * lead.no-answer.sms — 13-qoida (BE-49): operator mijozga ikki marta bog‘lana olmadi. Matn va yuborish oynasi
+ * (09:00–21:00) — notification-service da; bir lidga bitta SMS (`leadId` — idempotent kalit).
+ */
+export interface LeadNoAnswerSmsEvent {
+  eventId: string;
+  leadId: string;
+  /** +998XXXXXXXXX */
+  phone: string;
+  /** ISO 8601 — ikkinchi muvaffaqiyatsiz urinish vaqti. */
+  at: string;
 }
 
 /** fraud.fee.* — lid bo‘yicha (moliya jurnalida `lead_id` bor). CANCEL da `leadIds` — sotuvchining ushlangan hamma lidi. */

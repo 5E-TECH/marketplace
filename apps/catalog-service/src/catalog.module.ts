@@ -27,12 +27,8 @@ import { ProductVariantController } from './product-variant.controller';
 import { ProductVariantService } from './product-variant.service';
 import { StorefrontController } from './storefront.controller';
 import { StorefrontService } from './storefront.service';
-import { FavoriteController } from './favorite.controller';
-import { FavoriteService } from './favorite.service';
 import { BannerController } from './banner.controller';
 import { BannerService } from './banner.service';
-import { ReviewController } from './review.controller';
-import { ReviewService } from './review.service';
 import { CategorySeeder } from './seed/category.seeder';
 import { WholesalerController } from './wholesaler.controller';
 import { WholesalerService } from './wholesaler.service';
@@ -72,12 +68,6 @@ const entities = CATALOG_DB.entities;
         inject: [ConfigService],
         useFactory: (config: ConfigService) =>
           rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.CHECKOUT),
-      },
-      {
-        name: RmqClient.SEARCH,
-        inject: [ConfigService],
-        useFactory: (config: ConfigService) =>
-          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.SEARCH),
       },
       {
         name: RmqClient.NOTIFICATION,
@@ -133,8 +123,6 @@ const entities = CATALOG_DB.entities;
     ProductController,
     ProductVariantController,
     StorefrontController,
-    FavoriteController,
-    ReviewController,
     BannerController,
     WholesalerController,
     WholesalerCabinetController,
@@ -155,8 +143,6 @@ const entities = CATALOG_DB.entities;
     AdminProductListService,
     ProductVariantService,
     StorefrontService,
-    FavoriteService,
-    ReviewService,
     BannerService,
     CategorySeeder,
     WholesalerService,

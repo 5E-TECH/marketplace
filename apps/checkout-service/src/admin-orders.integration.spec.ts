@@ -118,6 +118,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
       integration as never,
       lead as never,
       names,
+      new OutboxService(db.getRepository(OutboxEvent)),
     );
 
   interface OrderOver {
@@ -184,7 +185,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     )) as Array<{ id: string }>;
     await db.query(
       `INSERT INTO checkout.sales_order_item
-         (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total, sku, weight_grams,
+         (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total, sku, weight_grams,
           base_price, recommended_price, approved_price, markup, affiliate_fee, call_center_fee, hidden_delivery,
           platform_service, barcode)
        VALUES ($1,$2,$3,901,1,262000,262000,'SQ-501',300,140000,251000,251000,11000,65000,10000,11000,25000,'SQ-501')`,
@@ -303,6 +304,35 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
   });
 
   it('migratsiyalar qaytariladi va qayta o‘tadi', async () => {
+    await db.undoLastMigration(); // BE-127
+    await db.undoLastMigration(); // ikki posilka (BE-95)
+    expect(
+      await db.query(
+        `SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'checkout' AND table_name = 'parcel' AND column_name = 'parcel_seq'`,
+      ),
+    ).toEqual([]);
+    await db.undoLastMigration(); // takroriy xarid belgisi (BE-110)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.order_repeat_purchase') AS t`,
+      ),
+    ).toEqual([{ t: null }]);
+    await db.undoLastMigration(); // eski do‘kon nomlari (BE-70)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.parcel_history') AS h,
+                EXISTS (SELECT 1 FROM information_schema.columns
+                         WHERE table_schema = 'checkout' AND table_name = 'sales_order_item'
+                           AND column_name = 'parcel_id') AS c`,
+      ),
+    ).toEqual([{ h: null, c: false }]);
+    await db.undoLastMigration(); // Elchi quvvat prognozi (BE-101)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.elchi_forecast_dispatch') AS t`,
+      ),
+    ).toEqual([{ t: null }]);
     await db.undoLastMigration(); // muammoli buyurtmalar (BE-96)
     expect(
       await db.query(
@@ -642,7 +672,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     const id = await addOrder({ status: 'PICKING' });
     await addHistory(id, 'CONFIRMED', 'PICKING', '2027-01-14T09:36:00Z', '55');
     await db.query(
-      `INSERT INTO checkout.return_request (sales_order_id, sales_order_seller_id, shop_id, customer_id, status, reason, comment, requested_amount, source, created_by)
+      `INSERT INTO checkout.return_request (sales_order_id, parcel_id, shop_id, customer_id, status, reason, comment, requested_amount, source, created_by)
        SELECT $1, p.id, p.shop_id, NULL, 'SUBMITTED', 'OTHER', 'Rangi boshqa keldi', 0, 'STAFF', 7
          FROM checkout.parcel p WHERE p.sales_order_id = $1`,
       [id],
@@ -690,7 +720,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
           'idx_checkout_parcel_order',
         ],
         [
-          `SELECT 1 FROM checkout.sales_order_item WHERE sales_order_seller_id = 1`,
+          `SELECT 1 FROM checkout.sales_order_item WHERE parcel_id = 1`,
           'idx_checkout_sales_order_item_parcel',
         ],
         [
@@ -745,6 +775,33 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     await expect(
       service().openDisputeFor(id, '7', 'qayta', NOW),
     ).resolves.toMatchObject({ reason: 'qayta' });
+    // BE-52: har ochilgan nizo — lead-service ga hodisa (rad etilgan takror — yo‘q)
+    const [{ leadId }] = (await db.query(
+      `SELECT lead_id::text AS "leadId" FROM checkout.sales_order WHERE id = $1`,
+      [id],
+    )) as Array<{ leadId: string | null }>;
+    const events = (await db.query(
+      `SELECT payload FROM checkout.outbox_event WHERE event_type = 'order.dispute.opened' AND aggregate_id = $1 ORDER BY id`,
+      [id],
+    )) as Array<{ payload: Record<string, unknown> }>;
+    expect(events.map((e) => e.payload)).toEqual([
+      {
+        eventId: expect.any(String),
+        orderId: id,
+        leadId,
+        openedAt: NOW.toISOString(),
+      },
+      {
+        eventId: expect.any(String),
+        orderId: id,
+        leadId,
+        openedAt: NOW.toISOString(),
+      },
+    ]);
+    // boshqa testlar outbox ni bo‘sh deb sanaydi
+    await db.query(
+      `DELETE FROM checkout.outbox_event WHERE event_type = 'order.dispute.opened'`,
+    );
     await expect(
       service().openDisputeFor('999999', '7', 'x', NOW),
     ).rejects.toMatchObject({ status: 404 });

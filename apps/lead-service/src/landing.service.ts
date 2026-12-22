@@ -120,6 +120,8 @@ export class LandingService {
         fbclid: dto.fbclid ?? null,
         fbp: dto.fbp ?? null,
         fbc: dto.fbc ?? null,
+        ttclid: dto.ttclid ?? null,
+        ttp: dto.ttp ?? null,
         ip: meta.ip,
         userAgent: meta.userAgent,
       }),

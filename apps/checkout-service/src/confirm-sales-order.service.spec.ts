@@ -49,7 +49,7 @@ describe('ConfirmSalesOrderService (C2.10, to‘lovdan keyin)', () => {
             },
           ];
         }
-        if (sql.includes('FROM checkout.sales_order_seller')) return sellers;
+        if (sql.includes('FROM checkout.parcel')) return sellers;
         if (sql.includes('FROM checkout.sales_order_item')) {
           return [{ product_id: '77', product_name: 'Telefon', quantity: 1 }];
         }
@@ -118,7 +118,7 @@ describe('ConfirmSalesOrderService (C2.10, to‘lovdan keyin)', () => {
     expect(
       queries.filter(
         (entry) =>
-          entry.sql.includes('UPDATE checkout.sales_order_seller') &&
+          entry.sql.includes('UPDATE checkout.parcel') &&
           entry.sql.includes("status='SHIPMENT_CREATED'"),
       ),
     ).toHaveLength(2);
@@ -135,7 +135,7 @@ describe('ConfirmSalesOrderService (C2.10, to‘lovdan keyin)', () => {
 
     const updates = queries.filter(
       (entry) =>
-        entry.sql.includes('UPDATE checkout.sales_order_seller') &&
+        entry.sql.includes('UPDATE checkout.parcel') &&
         entry.sql.includes('qr_code_token=$3'),
     );
     expect(updates).toHaveLength(2);
@@ -151,7 +151,7 @@ describe('ConfirmSalesOrderService (C2.10, to‘lovdan keyin)', () => {
       expect.arrayContaining(['3e3a70f78d54064348bde420', 300, '12']),
     );
     const history = queries.filter((entry) =>
-      entry.sql.includes('INSERT INTO checkout.sales_order_seller_history'),
+      entry.sql.includes('INSERT INTO checkout.parcel_history'),
     );
     expect(history.map((entry) => entry.params)).toEqual([['11'], ['12']]);
   });

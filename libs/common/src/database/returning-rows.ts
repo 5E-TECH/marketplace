@@ -12,3 +12,9 @@ export function returningRows<T>(result: unknown): T[] {
     typeof value[1] === 'number';
   return (isUpdateShape ? value[0] : value) as T[];
 }
+
+/** `query()` natijasidan UPDATE/DELETE o‘zgartirgan qatorlar soni (`[qatorlar, soni]`). */
+export function affectedRows(result: unknown): number {
+  const count = (result as unknown[])[1];
+  return typeof count === 'number' ? count : 0;
+}

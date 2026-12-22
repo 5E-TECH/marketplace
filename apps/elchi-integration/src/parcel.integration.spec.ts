@@ -13,6 +13,7 @@ import { AddGeoSatoCode1725285600000 } from './migrations/1725285600000-add-geo-
 import { AddProvisionTariffs1725375600000 } from './migrations/1725375600000-add-provision-tariffs';
 import { CreateParcelQueue1795392000000 } from './migrations/1795392000000-create-parcel-queue';
 import { ElchiApiError1797638400000 } from './migrations/1797638400000-elchi-api-error';
+import { Be95ParcelRequestSeq1800000095101 } from './migrations/1800000095101-be95-parcel-request-seq';
 import { ParcelService, elchiItemName } from './parcel.service';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -117,6 +118,7 @@ describeWithPostgres('BE-20 Elchi posilka navbati (PostgreSQL)', () => {
         AddProvisionTariffs1725375600000,
         CreateParcelQueue1795392000000,
         ElchiApiError1797638400000,
+        Be95ParcelRequestSeq1800000095101,
       ],
       migrationsRun: true,
       synchronize: false,

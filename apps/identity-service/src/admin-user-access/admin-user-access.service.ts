@@ -6,38 +6,27 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import {
   ActivityLog,
   Role,
   UpdateUserRoleDto,
   UserLanguage,
 } from '@app/common';
-import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
 import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
+import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
 
-const IMPERSONATION_TTL_SECONDS = 15 * 60;
 /** Tokendagi `sid` — auth_session UUID (boshqa qiymat bazaga yuborilmaydi). */
 const SESSION_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** BE-05: sakkiz rolning istalgani (eski SELLER/BUYER/OPERATOR — 400). */
 const MANAGEABLE_ROLES: readonly Role[] = Object.values(Role);
-/**
- * Faqat tashqi foydalanuvchilar (sotuvchi, optovik) nomidan kiriladi. Xodim nomidan emas: aks holda superadmin moliya
- * xodimi nomidan pul yechishni tasdiqlab, ikki tasdiq qoidasini bir o‘zi bajarar edi (BE-23), auditda esa xodim qolardi.
- */
-const IMPERSONATABLE_ROLES: readonly Role[] = [Role.AFFILIATE, Role.WHOLESALER];
-
 @Injectable()
 export class AdminUserAccessService {
-  constructor(
-    private readonly dataSource: DataSource,
-    private readonly jwt: JwtService,
-  ) {}
+  constructor(private readonly dataSource: DataSource) {}
 
   async updateRole(
     actorId: string,
@@ -90,6 +79,8 @@ export class AdminUserAccessService {
 
       const before = this.view(user);
       user.role = dto.role;
+      // BE-78: rol almashsa masofaviy ruxsat qaytadan beriladi [taklif] — yangi rolga eski ruxsat o‘tmasin
+      user.remoteAllowed = false;
       user.authVersion = (user.authVersion ?? 1) + 1;
       const saved = await users.save(user);
       await manager
@@ -143,66 +134,18 @@ export class AdminUserAccessService {
     });
   }
 
-  async impersonate(actorId: string, userId: string, ip?: string) {
-    return this.dataSource.transaction(async (manager) => {
-      const users = manager.getRepository(User);
-      await this.assertSuperadmin(users, actorId);
-      const user = await this.getUser(users, userId);
-
-      if (String(actorId) === String(user.id)) {
-        throw new ConflictException('O‘zingizning nomingizdan kirib bo‘lmaydi');
-      }
-      if (!IMPERSONATABLE_ROLES.includes(user.role)) {
-        throw new ForbiddenException(
-          'Faqat sotuvchi yoki optovik nomidan kirish mumkin',
-        );
-      }
-      if (!user.isActive || user.isBlocked) {
-        throw new ConflictException(
-          'Faol bo‘lmagan hisob nomidan kirib bo‘lmaydi',
-        );
-      }
-
-      const impersonationToken = this.jwt.sign(
-        {
-          sub: user.id,
-          role: user.role,
-          impersonatedBy: String(actorId),
-          tokenType: 'impersonation',
-          authVersion: user.authVersion ?? 1,
-          jti: randomUUID(),
-        },
-        { expiresIn: IMPERSONATION_TTL_SECONDS },
-      );
-      const decoded = this.jwt.decode(impersonationToken) as { exp: number };
-      const expiresAt = new Date(decoded.exp * 1000);
-
-      await this.audit(manager, actorId, 'user.impersonate', user.id, {
-        targetRole: user.role,
-        durationSeconds: IMPERSONATION_TTL_SECONDS,
-        expiresAt: expiresAt.toISOString(),
-        ip: ip ?? null,
-      });
-
-      return {
-        impersonationToken,
-        expiresIn: IMPERSONATION_TTL_SECONDS,
-        expiresAt,
-        user: this.impersonatedUser(user),
-      };
-    });
-  }
-
   /**
    * BE-25 (FE-15 §7): tokenda `sid` bo‘lsa — admin shu sessiyani (qurilmani) tugatgan bo‘lsa ham 401. Tekshiruv faqat
    * tugatilgan oilalar qisman indeksidan o‘qiydi (`idx_identity_auth_session_family_ended`); `sid` siz eski tokenlar —
    * avvalgidek (faqat `authVersion`).
+   * BE-78 (DZ-11): `remote` — so‘rov telefon yoki planshetdan; ruxsatsiz operatorga 403 `REMOTE_ACCESS_DENIED`.
    */
   async authorizeToken(
     userId: string,
     tokenRole: Role,
     tokenAuthVersion?: number,
     sid?: string,
+    remote?: boolean,
   ): Promise<{ authorized: true }> {
     const user = await this.dataSource.getRepository(User).findOne({
       where: { id: String(userId), isDeleted: false },
@@ -218,6 +161,8 @@ export class AdminUserAccessService {
         'Token bekor qilingan, qayta tizimga kiring',
       );
     }
+    // BE-78 (DZ-11): ruxsatsiz operatorning telefon yoki planshetdan so‘rovi — 403 (token yaroqli bo‘lsa ham)
+    assertRemoteAllowed(user, remote);
     return { authorized: true };
   }
 
@@ -296,14 +241,6 @@ export class AdminUserAccessService {
       isBlocked: user.isBlocked,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
-    };
-  }
-
-  private impersonatedUser(user: User) {
-    return {
-      id: String(user.id),
-      name: user.name,
-      role: user.role,
     };
   }
 }

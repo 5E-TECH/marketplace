@@ -19,6 +19,7 @@ import {
   LeadSource,
   OrderCreateFailedEvent,
   OrderCreateFailedReason,
+  OrderRepeatPurchase,
   orderCodAmount,
   OutboxService,
   RmqClient,
@@ -29,6 +30,16 @@ import {
   LeadOrderStatusService,
   SYSTEM_ACTOR,
 } from './lead-order-status.service';
+import {
+  applyRepeatQuotes,
+  findRepeatSeller,
+  recordRepeatPurchase,
+} from './repeat-purchase';
+import {
+  planParcelSplit,
+  splitParcelMoney,
+  splitWeightLimit,
+} from './parcel-split';
 
 const ID = /^[1-9]\d{0,18}$/;
 /**
@@ -162,6 +173,12 @@ export class LeadOrderService {
   private async process(row: RequestRow): Promise<void> {
     const event = row.payload;
     const lines = orderLines(event);
+    // BE-110 (SAYT-5): asosiy saytdagi takroriy xarid — katalog narxni «takroriy» rejimda ham hisoblaydi
+    const repeatSeller =
+      event.source === LeadSource.SITE
+        ? await findRepeatSeller(this.dataSource.manager, event.customerPhone)
+        : null;
+    const repeatFlag = repeatSeller ? { repeat: true } : {};
     let snapshots: Array<CatalogOrderSnapshot | null>;
     let delivery: CatalogOrderSnapshot['delivery'] | null;
     try {
@@ -175,6 +192,7 @@ export class LeadOrderService {
             whereDeliver: event.whereDeliver,
             // BE-102: yetkazish rejimi sinovidagi lid — narx nusxasi sahifa rejimida (NRX-10)
             ...(event.deliveryMode ? { deliveryMode: event.deliveryMode } : {}),
+            ...repeatFlag,
           },
         );
         snapshots = [snapshot];
@@ -196,6 +214,7 @@ export class LeadOrderService {
                 : {}),
             })),
             whereDeliver: event.whereDeliver,
+            ...repeatFlag,
           },
         );
         snapshots = lines.map((_, index) => many?.items?.[index] ?? null);
@@ -210,6 +229,14 @@ export class LeadOrderService {
         );
       return this.retryLater(row, `katalog: ${messageOf(error)}`);
     }
+    // BE-110: taklif bor qatorlar takroriy narxda (sotuv = tasdiqlangan = takroriy, haq = ulush)
+    const repeatPercent = repeatSeller
+      ? applyRepeatQuotes(lines, snapshots)
+      : null;
+    const repeat =
+      repeatSeller && repeatPercent
+        ? { ...repeatSeller, sharePercent: repeatPercent }
+        : null;
     for (const [index, snapshot] of snapshots.entries()) {
       const unavailable = offerProblem(snapshot);
       if (unavailable)
@@ -281,7 +308,7 @@ export class LeadOrderService {
         );
       return this.retryLater(row, `ombor: ${messageOf(error)}`);
     }
-    await this.create(row, parts, delivery);
+    await this.create(row, parts, delivery, repeat);
   }
 
   /**
@@ -292,6 +319,7 @@ export class LeadOrderService {
     row: RequestRow,
     parts: Array<{ line: OrderLine; offer: CatalogOrderSnapshot }>,
     delivery: CatalogOrderSnapshot['delivery'],
+    repeat: OrderRepeatPurchase | null = null,
   ) {
     const event = row.payload;
     const goods = parts.reduce(
@@ -314,7 +342,6 @@ export class LeadOrderService {
       (sum, { line, offer }) => sum + offer.weightGrams * line.quantity,
       0,
     );
-    const quantity = parts.reduce((sum, { line }) => sum + line.quantity, 0);
     // posilka va buyurtma optovigi — birinchi qator; har qatorning o‘z optovigi `sales_order_item.wholesaler_id` da
     const wholesalerId = parts[0].offer.wholesalerId;
     await this.dataSource.transaction(async (manager) => {
@@ -363,71 +390,122 @@ export class LeadOrderService {
           delivery.shownOther ?? null,
         ],
       );
-      const [seller] = (await manager.query(
-        `INSERT INTO checkout.parcel
-           (sales_order_id, shop_id, subtotal, cod_amount, delivery_fee, status, elchi_state)
-         VALUES ($1, $2, $3, $4, $5, 'PENDING', 'PENDING') RETURNING id::text AS id`,
-        [row.orderId, wholesalerId, goods, cod, deliveryShown],
-      )) as Array<{ id: string }>;
-      for (const { line, offer } of parts) {
-        // TC11: tasdiqlangan narx va ustama alohida (sotuv ≥ tasdiqlangan — `priceProblem` tekshirgan)
-        const approvedPrice = offer.approvedPrice!;
-        // BE-45: qo‘shimcha tovar — sotuvchi haqi platformada [taklif]
-        const fees = line.upsell
-          ? upsellFees(offer)
-          : {
-              affiliateFee: offer.affiliateFee,
-              platformService: offer.platformService,
-            };
-        await manager.query(
-          `INSERT INTO checkout.sales_order_item
-             (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price,
-              line_total, sku, weight_grams, base_price, recommended_price, approved_price, markup,
-              affiliate_fee, call_center_fee, hidden_delivery, platform_service, barcode, wholesaler_id,
-              mxik_code, package_code, wholesaler_tin, is_upsell)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-                   $20, $21, $22, $23)`,
+      // BE-110: takroriy xarid belgisi (moliya ulushni asl sotuvchiga yozadi)
+      if (repeat) await recordRepeatPurchase(manager, row.orderId, repeat);
+      // BE-95 (BUY-5): chegaradan og‘ir buyurtma — ikki posilka (tartib raqami 1/2, 2/2), ikkalasi shu buyurtmaga
+      // bog‘langan; chegara sozlamada (bo‘sh — bo‘linmaydi)
+      const plan = planParcelSplit(
+        parts.map(({ line, offer }) => ({
+          weightGrams: offer.weightGrams,
+          quantity: line.quantity,
+        })),
+        splitWeightLimit(),
+      ) ?? [
+        parts.map(({ line }, index) => ({ index, quantity: line.quantity })),
+      ];
+      const money =
+        plan.length > 1
+          ? splitParcelMoney(
+              plan.map((group) =>
+                group.reduce(
+                  (sum, share) =>
+                    sum + parts[share.index].line.salePrice * share.quantity,
+                  0,
+                ),
+              ),
+              deliveryShown,
+              cod,
+            )
+          : [{ subtotal: goods, deliveryFee: deliveryShown, cod }];
+      const parcelIds: string[] = [];
+      for (const [k, part] of money.entries()) {
+        const [parcel] = (await manager.query(
+          `INSERT INTO checkout.parcel
+             (sales_order_id, shop_id, subtotal, cod_amount, delivery_fee, status, elchi_state,
+              parcel_seq, parcel_count)
+           VALUES ($1, $2, $3, $4, $5, 'PENDING', 'PENDING', $6, $7) RETURNING id::text AS id`,
           [
-            seller.id,
-            offer.productId,
-            offer.productName,
-            offer.variantId,
-            line.quantity,
-            line.salePrice,
-            line.salePrice * line.quantity,
-            offer.sku,
-            offer.weightGrams,
-            offer.basePrice,
-            offer.recommendedPrice,
-            approvedPrice,
-            line.salePrice - approvedPrice,
-            fees.affiliateFee,
-            offer.callCenterFee,
-            offer.hiddenDelivery,
-            fees.platformService,
-            offer.barcode?.trim() || null,
-            offer.wholesalerId,
-            // BE-41: fiskal chek nusxasi (katalog eski bo‘lsa `fiscal` yo‘q — null)
-            offer.fiscal?.mxikCode ?? null,
-            offer.fiscal?.packageCode ?? null,
-            offer.fiscal?.wholesalerTin ?? null,
-            line.upsell,
+            row.orderId,
+            wholesalerId,
+            part.subtotal,
+            part.cod,
+            part.deliveryFee,
+            k + 1,
+            money.length,
+          ],
+        )) as Array<{ id: string }>;
+        parcelIds.push(parcel.id);
+      }
+      // tovar qatorlari buyurtmadagi tartibda (hodisadagi birinchi qator — lid tovari); posilkalarga bo‘lingan qatorning
+      // ikkinchi bo‘lagi asl qatorga bog‘lanadi (`split_of`)
+      for (const [index, { line, offer }] of parts.entries()) {
+        let head: string | null = null;
+        for (const [k, group] of plan.entries()) {
+          const share = group.find((entry) => entry.index === index);
+          if (!share) continue;
+          // TC11: tasdiqlangan narx va ustama alohida (sotuv ≥ tasdiqlangan — `priceProblem` tekshirgan)
+          const approvedPrice = offer.approvedPrice!;
+          // BE-45: qo‘shimcha tovar — sotuvchi haqi platformada [taklif]
+          const fees = line.upsell
+            ? upsellFees(offer)
+            : {
+                affiliateFee: offer.affiliateFee,
+                platformService: offer.platformService,
+              };
+          const [item] = (await manager.query(
+            `INSERT INTO checkout.sales_order_item
+                 (parcel_id, product_id, product_name, variant_id, quantity, unit_price,
+                  line_total, sku, weight_grams, base_price, recommended_price, approved_price, markup,
+                  affiliate_fee, call_center_fee, hidden_delivery, platform_service, barcode, wholesaler_id,
+                  mxik_code, package_code, wholesaler_tin, is_upsell, split_of)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+                       $20, $21, $22, $23, $24)
+               RETURNING id::text AS id`,
+            [
+              parcelIds[k],
+              offer.productId,
+              offer.productName,
+              offer.variantId,
+              share.quantity,
+              line.salePrice,
+              line.salePrice * share.quantity,
+              offer.sku,
+              offer.weightGrams,
+              offer.basePrice,
+              offer.recommendedPrice,
+              approvedPrice,
+              line.salePrice - approvedPrice,
+              fees.affiliateFee,
+              offer.callCenterFee,
+              offer.hiddenDelivery,
+              fees.platformService,
+              offer.barcode?.trim() || null,
+              offer.wholesalerId,
+              // BE-41: fiskal chek nusxasi (katalog eski bo‘lsa `fiscal` yo‘q — null)
+              offer.fiscal?.mxikCode ?? null,
+              offer.fiscal?.packageCode ?? null,
+              offer.fiscal?.wholesalerTin ?? null,
+              line.upsell,
+              head,
+            ],
+          )) as Array<{ id: string }>;
+          head ??= item.id;
+        }
+      }
+      // BE-19: yig‘ish vazifasi (har posilkaga); kun — operator tasdiqlagan vaqtdan (14:00 chegarasi, OMB-4)
+      for (const [k, group] of plan.entries())
+        await manager.query(
+          `INSERT INTO checkout.fulfillment_task
+             (order_id, parcel_id, status, pick_date, required_qty)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [
+            row.orderId,
+            parcelIds[k],
+            FulfillmentTaskStatus.TO_PICK,
+            pickDateFor(confirmedAtOf(event)),
+            group.reduce((sum, share) => sum + share.quantity, 0),
           ],
         );
-      }
-      // BE-19: yig‘ish vazifasi; kun — operator tasdiqlagan vaqtdan (14:00 chegarasi, OMB-4)
-      await manager.query(
-        `INSERT INTO checkout.fulfillment_task
-           (order_id, parcel_id, status, pick_date, required_qty)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [
-          row.orderId,
-          seller.id,
-          FulfillmentTaskStatus.TO_PICK,
-          pickDateFor(confirmedAtOf(event)),
-          quantity,
-        ],
-      );
       await this.status.journal(
         manager,
         row.orderId,

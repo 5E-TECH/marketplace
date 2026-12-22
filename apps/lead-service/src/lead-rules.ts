@@ -30,6 +30,11 @@ export const LEAD_RULES = {
    * `finished_order_new_lead` (BE-48 lid qoidalari) — 0 bo‘lsa eski tartib (avvalgi lidga qo‘shiladi).
    */
   finishedOrderNewLead: true,
+  /**
+   * BE-49 (13-qoida, ega qarori 2026-12-22): ikkinchi muvaffaqiyatsiz urinishdan keyin mijozga bir martalik SMS.
+   * Sozlama `no_answer_sms` (BE-48 lid qoidalari) — sukutda o‘chiq, ega yoqmaguncha SMS ketmaydi.
+   */
+  noAnswerSms: false,
 } as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -209,16 +214,20 @@ export function rateReview(input: {
   };
 }
 
-/** Lid tarixidagi izoh qismi: qaysi qoida(lar) oshgani. */
-export function rateReviewNote(review: {
-  ip: boolean;
-  device: boolean;
-}): string | null {
+/**
+ * Lid tarixidagi izoh qismi: qaysi qoida(lar) oshgani. `captchaPassed` (BE-86) — mijoz captcha’dan o‘tgan, ariza
+ * tekshiruvga emas, navbatga tushadi.
+ */
+export function rateReviewNote(
+  review: { ip: boolean; device: boolean },
+  captchaPassed = false,
+): string | null {
   const parts = [
     review.ip ? 'bir IP dan ko‘p ariza' : null,
     review.device ? 'bir qurilmadan ko‘p ariza' : null,
   ].filter(Boolean);
-  return parts.length ? `tekshiruvga: ${parts.join(' va ')}` : null;
+  if (!parts.length) return null;
+  return `${captchaPassed ? 'captcha’dan o‘tdi' : 'tekshiruvga'}: ${parts.join(' va ')}`;
 }
 
 /** Yashirin maydon to‘ldirilganmi: bo‘sh satr yoki yo‘q — odam; boshqa har qanday qiymat — bot (BE-12 TC4). */

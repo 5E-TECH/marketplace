@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   AttentionVariant,
+  CELL_MOVE_REFERENCE,
   defectActNumber,
   InboundShipmentStatus,
   LOT_EXPIRY_WARNING_DAYS,
@@ -620,6 +621,8 @@ export class WholesalerStockService {
               WHERE m.created_at >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
                 AND m.created_at < ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'
                 AND ($5::text IS NULL OR k.kind = $5::text)
+                -- BE-59: yacheykadan yacheykaga ko‘chirish qoldiqni o‘zgartirmaydi — optovik jurnaliga kirmaydi
+                AND m.reference_type IS DISTINCT FROM '${CELL_MOVE_REFERENCE}'
               ORDER BY m.created_at DESC, m.id DESC
               LIMIT $8
            ) x

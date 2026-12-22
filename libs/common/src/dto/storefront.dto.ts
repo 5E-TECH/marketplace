@@ -17,6 +17,10 @@ import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import { CheckoutDeliveryDestination } from './cart.dto';
 import { LeadDeviceIdField, PHONE_UZ_PATTERN, trimLeadText } from './lead.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  MarketingConsentFlagField,
+  MarketingConsentVersionField,
+} from './marketing-consent-fields';
 
 /** BE-34: sayt mahsulotining kategoriyasi. */
 export class StorefrontCategoryRefDto {
@@ -263,6 +267,12 @@ export class SiteOrderDto {
   @IsNotEmpty()
   @MaxLength(32)
   consentVersion: string;
+
+  @MarketingConsentFlagField()
+  marketingConsent?: boolean;
+
+  @MarketingConsentVersionField()
+  marketingConsentVersion?: string;
 
   /** BE-53: bir qurilmadan ko‘p buyurtma — tekshiruvga (sotuvchi sahifasi bilan bitta hisob). */
   @LeadDeviceIdField()

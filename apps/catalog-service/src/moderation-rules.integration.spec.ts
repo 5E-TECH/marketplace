@@ -122,7 +122,6 @@ describeWithPostgres(
         ds.getRepository(Category),
         ds.getRepository(ProductVariant),
         quiet,
-        quiet,
         rules,
       );
       categories = new CategoryService(ds.getRepository(Category));

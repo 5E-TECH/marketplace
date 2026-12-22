@@ -33,6 +33,8 @@ import { PlatformSettingsController } from './settings/platform-settings.control
 import { PlatformSettingsService } from './settings/platform-settings.service';
 import { AdminUserAccessController } from './admin-user-access/admin-user-access.controller';
 import { AdminUserAccessService } from './admin-user-access/admin-user-access.service';
+import { RemoteAccessController } from './remote-access/remote-access.controller';
+import { RemoteAccessService } from './remote-access/remote-access.service';
 import { BroadcastRecipientsController } from './broadcast/broadcast-recipients.controller';
 import { BroadcastRecipientsService } from './broadcast/broadcast-recipients.service';
 import { AccountChangeController } from './account-change/account-change.controller';
@@ -48,6 +50,12 @@ import { IdentityOutboxRelayService } from './identity-outbox-relay.service';
 import { UserSecurityController } from './user-security/user-security.controller';
 import { UserSecurityService } from './user-security/user-security.service';
 import { LoginAttemptRetentionService } from './user-security/login-attempts';
+// BE-85 (SOT-11): sotuvchilar akademiyasi
+import { AcademyController } from './academy/academy.controller';
+import { AcademyService } from './academy/academy.service';
+// BE-107 (SAYT-3): mijoz kabinetiga SMS kod bilan kirish
+import { CustomerAuthController } from './customer-auth/customer-auth.controller';
+import { CustomerAuthService } from './customer-auth/customer-auth.service';
 
 const entities = IDENTITY_DB.entities;
 
@@ -90,11 +98,14 @@ const entities = IDENTITY_DB.entities;
     AdminTeamController,
     PlatformSettingsController,
     AdminUserAccessController,
+    RemoteAccessController, // BE-78
     BroadcastRecipientsController,
     AccountChangeController,
     OperatorTeamController,
     AffiliateAdminListController,
     UserSecurityController, // BE-25 (FE-15 §6, §7)
+    AcademyController, // BE-85
+    CustomerAuthController, // BE-107
   ],
   providers: [
     AuthService,
@@ -107,6 +118,7 @@ const entities = IDENTITY_DB.entities;
     AdminTeamService,
     PlatformSettingsService,
     AdminUserAccessService,
+    RemoteAccessService, // BE-78
     BroadcastRecipientsService,
     AccountChangeService,
     OperatorTeamService,
@@ -118,6 +130,8 @@ const entities = IDENTITY_DB.entities;
     // BE-25 (FE-15 §6, §7)
     UserSecurityService,
     LoginAttemptRetentionService,
+    AcademyService, // BE-85
+    CustomerAuthService, // BE-107
   ],
 })
 export class IdentityModule {}

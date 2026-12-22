@@ -32,6 +32,7 @@ import {
   ErrorCode,
   LoginMethod,
   LoginOutcome,
+  type AuthClientInfo,
 } from '@app/common';
 import { User } from '../entities/user.entity';
 import { AuthSession } from '../entities/auth-session.entity';
@@ -45,6 +46,7 @@ import {
 import { normalizeClient } from '../user-security/client-info';
 import { recordLoginAttempt } from '../user-security/login-attempts';
 import { withBlockInfo } from '../user-security/user-block-info';
+import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
 
 const BCRYPT_ROUNDS = 10;
 
@@ -198,28 +200,6 @@ export class AuthService {
       phone: u.phone,
       email: u.email ?? null,
     }));
-  }
-
-  /** C1.28 — foydalanuvchilar soni rol bo'yicha (admin dashboard). BE-05: sakkiz rol, yo‘q rol — 0. */
-  async countUsersByRole(): Promise<{ total: number } & Record<Role, number>> {
-    const rows = await this.users
-      .createQueryBuilder('u')
-      .select('u.role', 'role')
-      .addSelect('COUNT(*)', 'count')
-      .where('u.is_deleted = FALSE')
-      .groupBy('u.role')
-      .getRawMany<{ role: string; count: string }>();
-
-    const base = Object.fromEntries(
-      Object.values(Role).map((role) => [role, 0]),
-    ) as Record<Role, number>;
-    let total = 0;
-    for (const row of rows) {
-      const n = Number(row.count);
-      total += n;
-      if (row.role in base) base[row.role as Role] = n;
-    }
-    return { total, ...base };
   }
 
   /**
@@ -441,6 +421,7 @@ export class AuthService {
       client: {
         ip: now.ip ?? session.ip ?? null,
         userAgent: now.userAgent ?? session.userAgent ?? null,
+        remote: (client as AuthClientInfo | undefined)?.remote === true,
       },
       family: {
         id: session.familyId ?? session.id,
@@ -645,6 +626,11 @@ export class AuthService {
       family?: { id: string; startedAt: Date };
     } = {},
   ) {
+    // BE-78 (DZ-11): ruxsatsiz operatorga telefon yoki planshetda sessiya ochilmaydi (kirish, kod, refresh) — 403
+    assertRemoteAllowed(
+      user,
+      (opts.client as AuthClientInfo | undefined)?.remote,
+    );
     const sessionId = randomUUID();
     const familyId = opts.family?.id ?? sessionId;
     // BE-05: tokenda do‘kon (shopId) yo‘q — sotuvchi, optovik va xodim o‘z ID si (`sub`) bo‘yicha.

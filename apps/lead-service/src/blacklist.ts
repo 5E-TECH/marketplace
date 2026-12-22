@@ -4,8 +4,11 @@ import { EntityManager } from 'typeorm';
  * Qora ro‘yxat hisobi (TZ 7, BE-12): raqamning rad etilgan asosiy lidlari (dublikat va o‘chirilgan emas). BE-64: admin
  * qo‘lda chiqargan paytdagi lidlar (`blacklist_release.lead_ids`) sanalmaydi — keyingi rad etishlar yana sanaladi.
  * Shu shart hamma joyda bitta: lid qabuli, sayt buyurtmasi (SMS tanlovi), lid kartasi, admin ro‘yxati.
+ * BE-127: saqlash muddati o‘tib niqoblangan lid (raqami `*…`) ham sanalmaydi — yangi arizada u raqamga mos kelmaydi,
+ * ro‘yxatda esa kuchsiz yozuv bo‘lib turmasin.
  */
 export const COUNTED_REJECTION_SQL = `l.status = 'REJECTED' AND l.merged_into_id IS NULL AND NOT l.is_deleted
+  AND l.phone_e164 NOT LIKE '*%'
   AND NOT EXISTS (
     SELECT 1 FROM lead.blacklist_release r
      WHERE r.phone_e164 = l.phone_e164 AND l.id = ANY (r.lead_ids)
