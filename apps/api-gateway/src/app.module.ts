@@ -102,6 +102,7 @@ import { OperatorOrdersController } from './leads/operator-orders.controller';
 import { WarehouseController } from './warehouse/warehouse.controller';
 import { WarehouseReturnsController } from './warehouse/warehouse-returns.controller';
 import { WarehouseWholesalerReturnsController } from './warehouse/warehouse-wholesaler-returns.controller';
+import { WarehouseSkuController } from './warehouse/warehouse-sku.controller';
 import { AdminLotReturnRequestsController } from './admin/admin-lot-return-requests.controller';
 import { AdminLeadsController } from './leads/admin-leads.controller';
 import { AdminFraudController } from './leads/admin-fraud.controller';
@@ -305,6 +306,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     WarehouseReturnsController,
     // BE-57 (OMB-6): brak va qaytarib olinadigan partiyani optovikka OT-akt bilan topshirish
     WarehouseWholesalerReturnsController,
+    // BE-59 (OMB-2): SKU va yacheyka skani, ko‘chirish, SKU yorlig‘i
+    WarehouseSkuController,
     AdminLotReturnRequestsController,
     AdminLeadsController,
     AdminOfferContentController,
