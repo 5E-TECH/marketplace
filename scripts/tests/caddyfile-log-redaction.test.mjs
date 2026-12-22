@@ -119,13 +119,24 @@ test(
     // kabinet (SPA) bloki ham shu filtr bilan
     await get(port, '/kirish?token=MAXFIY-spa', secretHeaders, 'app.test');
 
-    const logs = docker(['logs', name]);
-    const text = logs.stdout + logs.stderr;
-    const entries = text
-      .split('\n')
-      .filter((line) => line.startsWith('{'))
-      .map((line) => JSON.parse(line))
-      .filter((entry) => entry.request);
+    // Qator jurnalga javobdan keyin, asinxron tushadi — oxirgi so'rovning ikkala
+    // yozuvi kelguncha kutiladi (kelmasa pastdagi tekshiruv xom jurnal bilan yiqiladi).
+    let text = '';
+    let entries = [];
+    for (let i = 0; i < 100; i += 1) {
+      const logs = docker(['logs', name]);
+      text = logs.stdout + logs.stderr;
+      entries = text
+        .split('\n')
+        .filter((line) => line.startsWith('{'))
+        .map((line) => JSON.parse(line))
+        .filter((entry) => entry.request);
+      const last = entries.filter((entry) =>
+        entry.request.uri.startsWith('/kirish'),
+      );
+      if (last.length >= 2) break;
+      await sleep(100);
+    }
     for (const kind of ['http.log.access', 'http.log.error']) {
       const uris = entries
         .filter((entry) => entry.logger.startsWith(kind))
@@ -133,7 +144,7 @@ test(
       for (const [path, expected] of cases)
         assert.ok(
           uris.includes(expected),
-          `${kind}: ${path} → ${uris.join(' ')}`,
+          `${kind}: ${path} → ${uris.join(' ')}\n${text.slice(-2000)}`,
         );
       assert.ok(uris.includes('/kirish?token=[yashirildi]'), kind);
     }

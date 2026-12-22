@@ -30,9 +30,6 @@ const RAW_OUTPUT_ALLOWED = [
   /^libs\/common\/src\/logging\/app-logger\.ts$/,
 ];
 
-/** PR #209 (BE-138) bu servisni o‘chiradi — ungacha `main.ts` ga tegilmaydi. */
-const WITHOUT_APP_LOGGER = ['search-service'];
-
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -169,7 +166,6 @@ describe('repo bo‘ylab log chaqiruvlari (BE-73 TC3)', () => {
     const missing = readdirSync(join(ROOT, 'apps')).filter((app) => {
       const main = join(ROOT, 'apps', app, 'src/main.ts');
       return (
-        !WITHOUT_APP_LOGGER.includes(app) &&
         existsSync(main) &&
         !readFileSync(main, 'utf8').includes(`logger: appLogger('${app}')`)
       );
