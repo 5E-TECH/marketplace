@@ -229,3 +229,5 @@ export * from './dto/operator-remote-access.dto';
 export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
 // BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
 export * from './dto/operator-shift.dto';
+export * from './dto/pii-retention.dto'; // BE-127: shaxsiy ma’lumotni saqlash muddati
+export * from './security/pii-mask'; // BE-127

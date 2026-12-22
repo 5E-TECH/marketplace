@@ -161,6 +161,8 @@ import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
 import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
+// BE-127: shaxsiy ma’lumotni saqlash muddati sozlamasi
+import { AdminPiiRetentionController } from './admin/admin-pii-retention.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -392,6 +394,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     MarketingConsentController,
     SmsInboundWebhookController,
     AdminMarketingConsentsController,
+    // BE-127
+    AdminPiiRetentionController,
   ],
   providers: [
     AppService,
