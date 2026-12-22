@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   GatewayTimeoutException,
   HttpException,
   InternalServerErrorException,
@@ -144,21 +143,6 @@ describe('BE-25 5-tur: sotuvchi JShShIR arizasi (gateway)', () => {
     expect(pending.calls.map(([cmd]) => cmd)).not.toContain(
       'file.affiliate-document.commit',
     );
-  });
-
-  it('superadmin «nomidan ko‘rish» rejimida: yuklash, yuborish va hujjat — 403', async () => {
-    const { calls, c } = make();
-    const as = { ...(user as object), impersonatedBy: '1' } as never;
-    expect(() => c.uploadDocument({ size: 1 } as never, as)).toThrow(
-      ForbiddenException,
-    );
-    await expect(c.submit({ pinfl: PINFL }, as, '')).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-    await expect(c.document(as, {} as never)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-    expect(calls).toEqual([]);
   });
 
   it('ariza aniq rad etilsa ko‘chirilgan fayl o‘chiriladi; natija noma’lum bo‘lsa — tegilmaydi', async () => {

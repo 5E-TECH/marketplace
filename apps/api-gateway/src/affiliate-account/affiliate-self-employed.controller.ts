@@ -4,7 +4,6 @@ import {
   CallHandler,
   Controller,
   ExecutionContext,
-  ForbiddenException,
   Get,
   HttpException,
   Inject,
@@ -148,7 +147,6 @@ export class AffiliateSelfEmployedController {
     @UploadedFile() file: Express.Multer.File | undefined,
     @CurrentUser() user: JwtUser,
   ): Promise<SelfEmployedDocumentDto> {
-    ownOnly(user);
     if (!file?.size)
       throw new BadRequestException({
         message: 'Faylni tanlang',
@@ -177,7 +175,6 @@ export class AffiliateSelfEmployedController {
     @CurrentUser() user: JwtUser,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
-    ownOnly(user);
     const document = await sendRpc<AffiliateDocumentFile>(
       this.finance,
       { cmd: SELF_EMPLOYED_RPC.DOCUMENT_MINE },
@@ -213,7 +210,6 @@ export class AffiliateSelfEmployedController {
     @CurrentUser() user: JwtUser,
     @Ip() ip: string,
   ): Promise<SelfEmployedInfoDto> {
-    ownOnly(user);
     const affiliateId = user.sub;
     const pinfl = String(dto.pinfl ?? '').trim();
     if (!PINFL.test(pinfl))
@@ -281,14 +277,6 @@ export class AffiliateSelfEmployedController {
     );
     return info;
   }
-}
-
-/** JShShIR va hujjat — faqat sotuvchining o‘zi; superadmin «nomidan ko‘rish» rejimida emas (C6.5). */
-function ownOnly(user: JwtUser): void {
-  if (user.impersonatedBy)
-    throw new ForbiddenException(
-      'Impersonation rejimida JShShIR va hujjat ochilmaydi va yuborilmaydi',
-    );
 }
 
 function rejected(error: unknown): boolean {

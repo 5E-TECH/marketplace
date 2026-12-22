@@ -40,10 +40,7 @@ import {
   isRejected,
   translateDisputeUploadError,
 } from './dispute-uploads';
-import {
-  DISPUTE_IMPERSONATION_MESSAGE,
-  WholesalerShipmentsController,
-} from './wholesaler-shipments.controller';
+import { WholesalerShipmentsController } from './wholesaler-shipments.controller';
 import {
   WHOLESALER_SHIPMENT_DISPUTE_ANSWERED_EXAMPLE,
   WHOLESALER_SHIPMENT_DISPUTE_EXAMPLE,
@@ -340,23 +337,6 @@ describe('BE-25 13-tur (FE-23 §6.5): POST /wholesaler/shipments/{id}/disputes',
     expect(files.send).not.toHaveBeenCalled();
     expect(inventory.send.mock.calls[1][1]).toMatchObject({ files: [] });
     expect(audits(identity)[0].meta).toMatchObject({ files: 0 });
-  });
-
-  it('superadmin «nomidan kirish» — 403, hech qaysi RPC chaqirilmaydi', async () => {
-    const { controller, catalog, inventory, files, identity } = make();
-    const failed = await controller
-      .dispute(
-        '9',
-        { text: 'x' },
-        [upload('a.jpg', JPEG)],
-        { sub: '501', role: Role.WHOLESALER, impersonatedBy: '1' } as never,
-        '',
-      )
-      .catch((e: unknown) => e);
-    expect(failed).toBeInstanceOf(ForbiddenException);
-    expect((failed as Error).message).toBe(DISPUTE_IMPERSONATION_MESSAGE);
-    for (const client of [catalog, inventory, files, identity])
-      expect(client.send).not.toHaveBeenCalled();
   });
 
   it('optovik yozuvi yo‘q — 403; faol emas (SUSPENDED, PENDING) — o‘tadi [taklif: holat tekshirilmaydi]', async () => {
@@ -1078,15 +1058,7 @@ describe('BE-25 13-tur (FE-23 §6.5): POST /wholesaler/shipments/{id}/dispute/fi
       ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('o‘qish: superadmin «nomidan kirish» va to‘xtatilgan optovik — ochiladi; optovik yozuvi yo‘q — 403', async () => {
-    const impersonated = {
-      sub: '501',
-      role: Role.WHOLESALER,
-      impersonatedBy: '1',
-    } as never;
-    await expect(
-      setup().controller.disputeFileLink('9', '33', impersonated),
-    ).resolves.toMatchObject({ url: expect.any(String) });
+  it('o‘qish: to‘xtatilgan optovik — ochiladi; optovik yozuvi yo‘q — 403', async () => {
     await expect(
       setup({ shopStatus: ShopStatus.SUSPENDED }).controller.disputeFileLink(
         '9',

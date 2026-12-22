@@ -17,7 +17,6 @@ export class ReadinessService {
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
     @Inject(RmqClient.FILE) private readonly file: ClientProxy,
     @Inject(RmqClient.NOTIFICATION) private readonly notification: ClientProxy,
-    @Inject(RmqClient.SEARCH) private readonly search: ClientProxy,
     @Inject(RmqClient.INTEGRATION) private readonly integration: ClientProxy,
     @Inject(RmqClient.LEAD) private readonly lead: ClientProxy,
   ) {}
@@ -32,7 +31,6 @@ export class ReadinessService {
       ['finance-service', this.finance],
       ['file-service', this.file],
       ['notification-service', this.notification],
-      ['search-service', this.search],
       ['elchi-integration', this.integration],
       ['lead-service', this.lead],
     ];

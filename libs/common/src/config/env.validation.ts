@@ -229,7 +229,33 @@ export const envValidationSchema = Joi.object({
       then: Joi.required(),
       otherwise: Joi.optional().allow(''),
     }),
-  TELEGRAM_BOT_TOKEN: Joi.string().optional(),
+  // BE-86 (LID-6): shubhali arizada captcha (lead-service). Provayder — EQ-17 dan keyin; yo'q yoki `off` — captcha
+  // so'ralmaydi, shubhali ariza tekshiruvga tushadi. `siteverify` da manzil va kalit majburiy, prod'da faqat https.
+  CAPTCHA_PROVIDER: Joi.string().valid('off', 'siteverify', '').optional(),
+  CAPTCHA_VERIFY_URL: Joi.when('CAPTCHA_PROVIDER', {
+    is: 'siteverify',
+    then: Joi.when('NODE_ENV', {
+      is: 'production',
+      then: Joi.string()
+        .uri({ scheme: ['https'] })
+        .required(),
+      otherwise: Joi.string()
+        .uri({ scheme: ['https', 'http'] })
+        .required(),
+    }),
+    otherwise: Joi.string().allow('').optional(),
+  }),
+  CAPTCHA_SECRET_KEY: Joi.string().when('CAPTCHA_PROVIDER', {
+    is: 'siteverify',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
+  // BE-84 (SOT-10): Telegram bot. Shakli shu yerda tekshirilmaydi: qiymat yo‘q yoki noto‘g‘ri bo‘lsa faqat bot o‘chiq
+  // qoladi va notification-service logda aytadi (`telegram-api.ts`), hamma servis yiqilmaydi.
+  TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
+  TELEGRAM_WEBHOOK_URL: Joi.string().allow('').optional(),
+  TELEGRAM_WEBHOOK_SECRET: Joi.string().allow('').optional(),
+  TELEGRAM_API_URL: Joi.string().allow('').optional(),
 
   // C4.2 — xaridor posilka yetkazilgandan keyin necha kun ichida qaytarish
   // so'rovi yubora oladi (O'zbekiston qonuni / Uzum: sifatli tovar — 10 kun).

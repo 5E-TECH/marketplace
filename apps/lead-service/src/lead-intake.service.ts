@@ -51,19 +51,18 @@ import {
 import {
   afterOrderNote,
   contactDeadline,
-  deviceWindowStart,
   duplicateDecision,
   duplicateWindowStart,
   FinishedOrderLink,
-  ipWindowStart,
   isHoneypotFilled,
   leadDeviceId,
   phoneOperatorAllowed,
-  rateReview,
   rateReviewNote,
   repeatLeadNote,
 } from './lead-rules';
+import { countRecentLeads } from './lead-rate';
 import { recordOrderReasked } from './order-reasked';
+import { CaptchaGateService } from './captcha/captcha-gate.service';
 import { DeliveryTestService, PageDeliveryMode } from './delivery-test.service';
 import {
   formMarketingConsentVersion,
@@ -107,8 +106,8 @@ export const HONEYPOT_LEAD_ID = '0';
 
 /**
  * POST /leads (BE-12): sotuvchi sahifasi formasidan ariza. Javob bazaga yozilgandan keyin (LID-3).
- * Tartib: yashirin maydon → telefon → sahifa holati → manzil (BE-38) → tranzaksiyada dublikat, IP va qurilma
- * (BE-53), qora ro‘yxat.
+ * Tartib: yashirin maydon → telefon → sahifa holati → manzil (BE-38) → shubhali bo‘lsa captcha (BE-86) →
+ * tranzaksiyada dublikat, IP va qurilma (BE-53), qora ro‘yxat.
  */
 @Injectable()
 export class LeadIntakeService {
@@ -127,6 +126,8 @@ export class LeadIntakeService {
     @Optional() private readonly fraudSettings?: FraudSettingsService,
     // BE-102: yetkazish rejimi sinovi — sahifa rejimi lidga muhrlanadi, narx shu rejimda
     @Optional() private readonly deliveryTests?: DeliveryTestService,
+    // BE-86: shubhali arizada captcha (provayder sozlanmagan bo‘lsa — hech narsa qilmaydi)
+    @Optional() private readonly captcha?: CaptchaGateService,
   ) {}
 
   /** BE-102: sahifaning hozirgi sinov rejimi (sinovsiz — null). */
@@ -183,8 +184,17 @@ export class LeadIntakeService {
     const now = new Date();
     const rules = await this.leadRules(now);
     const pageMode = await this.pageMode(stream, now);
+    // BE-86: hamma tekshiruvdan keyin — token bir martalik, boshqa xato uchun sarflanmasin
+    const captchaPassed =
+      (await this.captcha?.passed({
+        lead: dto,
+        ip: input.ip,
+        now,
+        rules: await this.fraudRules(now),
+      })) ?? false;
     return this.db.transaction((manager) =>
       this.write(manager, {
+        captchaPassed,
         dto: { ...dto, consentVersion: dto.consentVersion },
         source: LeadSource.LANDING,
         ipRule: true,
@@ -341,6 +351,8 @@ export class LeadIntakeService {
       salePrice: number;
       /** BE-102: sahifa sinov rejimi (sinovsiz — null). */
       pageMode?: PageDeliveryMode | null;
+      /** BE-86: mijoz captcha’dan o‘tdi — IP va qurilma chegarasi arizani tekshiruvga qo‘ymaydi. */
+      captchaPassed?: boolean;
       /** BE-108: mijoz reklama roziligi matni versiyasi (belgilanmagan yoki API lidi — null/yo‘q). */
       marketingConsentVersion?: string | null;
       now: Date;
@@ -404,35 +416,16 @@ export class LeadIntakeService {
     );
 
     const fraudRules = await this.fraudRules(now);
-    const ipLeads =
-      ctx.ipRule && ctx.ip
-        ? await leads.count({
-            where: {
-              ip: ctx.ip,
-              createdAt: MoreThanOrEqual(
-                ipWindowStart(now, fraudRules.spamIpWindowMinutes),
-              ),
-            },
-          })
-        : 0;
-    // BE-53: bir qurilmadan (sahifa va sayt arizalari birga) — IP qoidasi bilan bir xil sanash
-    const deviceLeads = deviceId
-      ? await leads.count({
-          where: {
-            deviceId,
-            createdAt: MoreThanOrEqual(
-              deviceWindowStart(now, fraudRules.spamDeviceWindowMinutes),
-            ),
-          },
-        })
-      : null;
-    const review = rateReview({
-      ipLeads,
-      ipMaxLeads: fraudRules.spamIpMaxLeads,
-      deviceLeads,
-      deviceMaxLeads: fraudRules.spamDeviceMaxLeads,
+    const { ipLeads, deviceLeads, review } = await countRecentLeads(leads, {
+      ip: ctx.ipRule ? ctx.ip : null,
+      deviceId,
+      now,
+      rules: fraudRules,
     });
-    const heldForReview = review.reason !== null;
+    // BE-86: captcha’dan o‘tgan ariza chegaradan oshsa ham navbatga
+    const reviewReason = ctx.captchaPassed ? null : review.reason;
+    const heldForReview = reviewReason !== null;
+    const reviewNote = rateReviewNote(review, ctx.captchaPassed);
 
     const submission = leads.create({
       source: ctx.source,
@@ -467,7 +460,7 @@ export class LeadIntakeService {
       deviceId,
       consentVersion: dto.consentVersion,
       consentAt: dto.consentVersion ? now : null,
-      reviewReason: review.reason,
+      reviewReason,
       deliveryTestId: ctx.pageMode?.testId ?? null,
       deliveryTestMode: ctx.pageMode?.mode ?? null,
     });
@@ -484,8 +477,8 @@ export class LeadIntakeService {
           leadId: resultLead.id,
           fromStatus: null,
           toStatus: LeadStatus.NEW,
-          note: heldForReview
-            ? `Sotuvchi sahifasidan ariza — ${rateReviewNote(review)}`
+          note: reviewNote
+            ? `Sotuvchi sahifasidan ariza — ${reviewNote}`
             : 'Sotuvchi sahifasidan ariza',
         }),
       );
@@ -515,7 +508,8 @@ export class LeadIntakeService {
           leadId: merged.id,
           fromStatus: null,
           toStatus: LeadStatus.MERGED,
-          note: `Dublikat: ${root.id} lidiga qo‘shildi (9-qoida)`,
+          // BE-86: captcha’dan o‘tgan shubhali arizada chegara oshgani shu yerda qoladi (hodisa ochilmaydi)
+          note: `Dublikat: ${root.id} lidiga qo‘shildi (9-qoida)${ctx.captchaPassed && reviewNote ? ` — ${reviewNote}` : ''}`,
         }),
         history.create({
           leadId: root.id,
@@ -532,7 +526,7 @@ export class LeadIntakeService {
         root.status = LeadStatus.NEW;
         // Tekshiruvga tushgan ariza qayta ochilgan lidni ham navbatdan ushlab turadi; oddiy ariza esa avval spam deb
         // yopilgan lidni ham navbatga qaytaradi (belgi qolsa lid hech qachon operatorga tushmasdi).
-        root.reviewReason = review.reason;
+        root.reviewReason = reviewReason;
         root.attempts = 0;
         root.nextAttemptAt = now;
         root.expiresAt = contactDeadline(now, ctx.contactDays);
@@ -564,14 +558,14 @@ export class LeadIntakeService {
     }
 
     // BE-35: firibgarlik markazida hodisa «Spam lid» va «Lidlar tekshiruvga olindi»; ikkala qoida oshsa — ikkala hodisa
-    if (review.ip)
+    if (heldForReview && review.ip)
       await this.fraud?.onIpReview(
         manager,
         resultLead,
         ipLeads + 1,
         fraudRules.spamIpWindowMinutes,
       );
-    if (review.device)
+    if (heldForReview && review.device)
       await this.fraud?.onDeviceReview(
         manager,
         resultLead,

@@ -400,8 +400,8 @@ export class AffiliateAuthService {
   /**
    * BE-25 (FE-23 §1, FE-25 §4): optovik kabineti — kirish raqami (foydalanuvchining o‘z raqami), admin taklif qilgan
    * vaqt (audit `wholesaler.owner.link` — shu optovik va shu egaga birinchi yozuv; o‘zi ro‘yxatdan o‘tganda yo‘q →
-   * null [taklif]), birinchi va oxirgi kirish (`auth_session`: har kirish va token yangilanishi yangi qator, «nomidan
-   * kirish» sessiya ochmaydi). Bir so‘rovda `WHOLESALER_CABINET_INFO_LIMIT` tagacha; WHOLESALER bo‘lmagan yoki
+   * null [taklif]), birinchi va oxirgi kirish (`auth_session`: har kirish va token yangilanishi yangi qator).
+   * Bir so‘rovda `WHOLESALER_CABINET_INFO_LIMIT` tagacha; WHOLESALER bo‘lmagan yoki
    * topilmagan foydalanuvchi — qator yo‘q.
    */
   async wholesalerCabinetInfo(
