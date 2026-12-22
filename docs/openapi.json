@@ -25132,7 +25132,7 @@
         ]
       },
       "post": {
-        "description": "Operator, kun, boshlanish/tugash (HH:mm, Toshkent). Tugash ≤ boshlanish — ertasi kuni (tungi smena); 1–16 soat. Bir operatorga bir kunda bitta smena. Auditda: `operator.shift.create`.",
+        "description": "Operator, kun, boshlanish/tugash (HH:mm, Toshkent). Tugash ≤ boshlanish — ertasi kuni (tungi smena); 1–16 soat. Bir operatorga bir kunda bitta smena; smenalar vaqti kesishmaydi (409). Auditda: `operator.shift.create`.",
         "operationId": "SupervisorShiftsController_create",
         "parameters": [],
         "requestBody": {
@@ -25163,7 +25163,7 @@
             "description": "Operator nazoratchi jamoasida emas"
           },
           "409": {
-            "description": "Bu operatorga shu kunga smena bor"
+            "description": "Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi"
           }
         },
         "security": [
@@ -25179,7 +25179,7 @@
     },
     "/api/v1/supervisor/shifts/{id}": {
       "patch": {
-        "description": "Yuborilmagan maydon o‘zgarmaydi. Auditda: `operator.shift.update` (oldin/keyin).",
+        "description": "Yuborilmagan maydon o‘zgarmaydi. Boshqa smenasi bilan vaqt kesishsa — 409. Auditda: `operator.shift.update` (oldin/keyin).",
         "operationId": "SupervisorShiftsController_update",
         "parameters": [
           {
@@ -25222,7 +25222,7 @@
             "description": "Smena topilmadi"
           },
           "409": {
-            "description": "Bu operatorga shu kunga smena bor"
+            "description": "Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi"
           }
         },
         "security": [
@@ -25236,7 +25236,7 @@
         ]
       },
       "delete": {
-        "description": "Auditda: `operator.shift.delete`.",
+        "description": "Auditda: `operator.shift.delete` (o‘chirilgan smena — operator, kun, vaqt).",
         "operationId": "SupervisorShiftsController_remove",
         "parameters": [
           {
