@@ -50,6 +50,9 @@ import { IdentityOutboxRelayService } from './identity-outbox-relay.service';
 import { UserSecurityController } from './user-security/user-security.controller';
 import { UserSecurityService } from './user-security/user-security.service';
 import { LoginAttemptRetentionService } from './user-security/login-attempts';
+// BE-85 (SOT-11): sotuvchilar akademiyasi
+import { AcademyController } from './academy/academy.controller';
+import { AcademyService } from './academy/academy.service';
 
 const entities = IDENTITY_DB.entities;
 
@@ -98,6 +101,7 @@ const entities = IDENTITY_DB.entities;
     OperatorTeamController,
     AffiliateAdminListController,
     UserSecurityController, // BE-25 (FE-15 §6, §7)
+    AcademyController, // BE-85
   ],
   providers: [
     AuthService,
@@ -122,6 +126,7 @@ const entities = IDENTITY_DB.entities;
     // BE-25 (FE-15 §6, §7)
     UserSecurityService,
     LoginAttemptRetentionService,
+    AcademyService, // BE-85
   ],
 })
 export class IdentityModule {}
