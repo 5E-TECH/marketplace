@@ -1828,6 +1828,227 @@
         ]
       }
     },
+    "/api/v1/notifications/telegram": {
+      "get": {
+        "description": "`available: false` — bot serverda hali yoqilmagan, «Telegramni ulash» ko‘rsatilmaydi. `DISCONNECTED` + `BLOCKED` — foydalanuvchi botni bloklagan, qayta ulash kerak.",
+        "operationId": "TelegramNotificationsController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramConnectionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Telegram ulanishi va xabar turlari",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "delete": {
+        "description": "Navbatdagi xabarlar ham yuborilmaydi; ishlatilmagan havola bekor bo‘ladi. Xabar turlari sozlamasi saqlanadi.",
+        "operationId": "TelegramNotificationsController_unlink",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramConnectionDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol mos emas yoki impersonation"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Telegramni uzish",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/telegram/link": {
+      "post": {
+        "description": "Foydalanuvchi havolani ochib botda «Start» ni bosadi; keyin `GET /notifications/telegram` da `ACTIVE`. Havola 10 daqiqa va bir marta ishlaydi, yangi havola eskisini bekor qiladi. Boshqa Telegram ulansa, avvalgisining o‘rnini oladi.",
+        "operationId": "TelegramNotificationsController_link",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol mos emas yoki impersonation"
+          },
+          "503": {
+            "description": "`TELEGRAM_NOT_CONFIGURED` — bot yoqilmagan; `TELEGRAM_UNAVAILABLE` — Telegram javob bermadi, keyinroq urinib ko‘ring"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Telegramni ulash: bir martalik havola",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/telegram/topics/{topic}": {
+      "patch": {
+        "description": "Faqat Telegramga ta’sir qiladi — kabinet xabari va SMS o‘zgarmaydi.",
+        "operationId": "TelegramNotificationsController_setTopic",
+        "parameters": [
+          {
+            "name": "topic",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "new_sale",
+                "delivered",
+                "refused",
+                "payout",
+                "offer",
+                "measure",
+                "inbound",
+                "stock",
+                "lot_return",
+                "product",
+                "account"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTelegramTopicDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramConnectionDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol mos emas yoki impersonation"
+          },
+          "404": {
+            "description": "Bunday tur yo‘q yoki shu rolga tegishli emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Xabar turini yoqish yoki o‘chirish",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/webhooks/telegram": {
+      "post": {
+        "description": "Faqat Telegram chaqiradi. Shaxsiy chatdagi `/start <token>`, `/stop` va botni bloklash ishlanadi; guruh va boshqa yangilanishlar e’tiborsiz (200).",
+        "operationId": "TelegramWebhookController_receive",
+        "parameters": [
+          {
+            "name": "X-Telegram-Bot-Api-Secret-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Telegram `Update` obyekti; faqat shu maydonlar o‘qiladi",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "update_id": {
+                    "type": "integer",
+                    "example": 1
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "description": "Xabar: `chat` (id, type, username) va `text`"
+                  },
+                  "my_chat_member": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "description": "Bot bloklandi: `new_chat_member.status = kicked`"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bot javobi (`sendMessage`) yoki `{ ok: true }`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "ok": true
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Kalit yo‘q yoki noto‘g‘ri"
+          }
+        },
+        "summary": "Telegram bot yangilanishlari (BE-84)",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
     "/api/v1/admin/dashboard": {
       "get": {
         "operationId": "AdminDashboardController_dashboard",
@@ -31640,6 +31861,135 @@
           "unreadCount",
           "page",
           "limit"
+        ]
+      },
+      "TelegramTopicDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "new_sale",
+              "delivered",
+              "refused",
+              "payout",
+              "offer",
+              "measure",
+              "inbound",
+              "stock",
+              "lot_return",
+              "product",
+              "account"
+            ],
+            "example": "new_sale"
+          },
+          "title": {
+            "type": "string",
+            "example": "Yangi sotuv"
+          },
+          "enabled": {
+            "type": "boolean",
+            "example": true,
+            "description": "false — shu tur Telegramga yuborilmaydi (kabinetda qoladi)"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "enabled"
+        ]
+      },
+      "TelegramConnectionDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "example": true,
+            "description": "false — bot serverda hali sozlanmagan: «Telegramni ulash» ko‘rsatilmaydi"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_LINKED",
+              "ACTIVE",
+              "DISCONNECTED"
+            ],
+            "example": "ACTIVE"
+          },
+          "username": {
+            "type": "string",
+            "nullable": true,
+            "example": "ali_savdo",
+            "description": "Ulangan Telegram foydalanuvchi nomi (`@` siz); yo‘q — null"
+          },
+          "linkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "disconnectedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "disconnectReason": {
+            "type": "string",
+            "enum": [
+              "CABINET",
+              "BOT",
+              "BLOCKED"
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "Faqat `DISCONNECTED` da: CABINET — kabinetdan, BOT — botda `/stop`, BLOCKED — bot bloklangan"
+          },
+          "topics": {
+            "description": "Shu rolga tegishli xabar turlari",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TelegramTopicDto"
+            }
+          }
+        },
+        "required": [
+          "available",
+          "status",
+          "username",
+          "linkedAt",
+          "disconnectedAt",
+          "disconnectReason",
+          "topics"
+        ]
+      },
+      "TelegramLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "https://t.me/elchi_market_bot?start=BIR_MARTALIK_TOKEN",
+            "description": "Bir martalik havola: foydalanuvchi ochadi va botda «Start» ni bosadi. Boshqa odamga berilmasin"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-22T10:10:00.000Z"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ]
+      },
+      "UpdateTelegramTopicDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": false
+          }
+        },
+        "required": [
+          "enabled"
         ]
       },
       "AdminDashboardShopsDto": {
