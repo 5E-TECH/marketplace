@@ -58,6 +58,7 @@ import { FinanceOutboxRelayService } from './finance-outbox-relay.service';
 import { BalanceMovementsController } from './ledger/balance-movements.controller';
 import { BalanceMovementsService } from './ledger/balance-movements.service';
 import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
+import { FinanceDocumentsController } from './ledger/finance-documents.controller';
 // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
 import { TaxWithholdingController } from './ledger/tax-withholding.controller';
 import { TaxWithholdingService } from './ledger/tax-withholding.service';
@@ -136,6 +137,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     FinanceAccountsController, // BE-62
     BalanceMovementsController, // BE-25 / FE-07
     TaxWithholdingController, // BE-63
+    FinanceDocumentsController, // BE-124
   ],
   providers: [
     LedgerService,
