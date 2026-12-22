@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -10,6 +11,7 @@ import {
   Logger,
   Param,
   Post,
+  Put,
   Query,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -26,16 +28,20 @@ import {
   CALL_RPC,
   CallListQueryDto,
   CallPageDto,
+  CallRecordingRetentionDto,
   CurrentUser,
   JwtUser,
   RecordingAccess,
   RecordingLinkRequestDto,
   RecordingMode,
+  RecordingRetentionSettingDto,
   RmqClient,
   Role,
   Roles,
   sendRpc,
+  SetCallDisputeDto,
   SignedLinkDto,
+  UpdateRecordingRetentionDto,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { RecordingLinkService } from './recording-link';
@@ -136,6 +142,112 @@ export class CallsController {
       );
     }
     return this.links.sign({ callId, mode, userId: String(user.sub) });
+  }
+
+  // ------------------------------------------------------------------ BE-52: yozuv muddati va nizo (TEL-6)
+
+  @Get('recording-retention')
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Yozuv saqlash muddati (TEL-6)',
+    description: 'Oddiy yozuv — `retentionDays` (sukut 90); nizoli — 1 yil.',
+  })
+  @ApiOkResponse({ type: RecordingRetentionSettingDto })
+  retention(): Promise<RecordingRetentionSettingDto> {
+    return sendRpc(this.lead, { cmd: CALL_RPC.RETENTION_GET }, {});
+  }
+
+  @Put('recording-retention')
+  @Roles(Role.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Yozuv saqlash muddatini o‘zgartirish (superadmin)',
+    description:
+      'Yangi yozuvlarga qo‘llanadi; mavjud yozuvlarning muddati o‘zgarmaydi. Auditda avvalgi va yangi qiymat.',
+  })
+  @ApiOkResponse({ type: RecordingRetentionSettingDto })
+  async setRetention(
+    @Body() dto: UpdateRecordingRetentionDto,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<RecordingRetentionSettingDto> {
+    const { before, after } = await sendRpc<{
+      before: RecordingRetentionSettingDto;
+      after: RecordingRetentionSettingDto;
+    }>(
+      this.lead,
+      { cmd: CALL_RPC.RETENTION_SET },
+      { dto, actorId: String(user.sub) },
+    );
+    await this.audit(user.sub, 'call.recording.retention.update', 'retention', {
+      before: before.retentionDays,
+      after: after.retentionDays,
+      ip: ip ?? null,
+    }).catch((error: Error) =>
+      this.logger.error(
+        `Yozuv muddati o‘zgarishi auditga yozilmadi (${user.sub}): ${error?.message}`,
+      ),
+    );
+    return after;
+  }
+
+  @Put(':id/dispute')
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Qo‘ng‘iroqni nizoli deb belgilash (yozuv 1 yil, o‘z nusxasi)',
+    description:
+      'Buyurtma nizosi, qaytarish so‘rovi, Elchi ziddiyati va firibgarlik avtomatik belgilanadi; bu — qo‘lda.',
+  })
+  @ApiOkResponse({ type: CallRecordingRetentionDto })
+  @ApiNotFoundResponse({ description: 'Qo‘ng‘iroq yo‘q' })
+  async setDispute(
+    @Param('id', ParseLeadIdPipe) callId: string,
+    @Body() dto: SetCallDisputeDto,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<CallRecordingRetentionDto> {
+    const result = await sendRpc<CallRecordingRetentionDto>(
+      this.lead,
+      { cmd: CALL_RPC.DISPUTE_SET },
+      { callId, note: dto.note, actorId: String(user.sub) },
+    );
+    await this.audit(user.sub, 'call.recording.dispute.set', callId, {
+      note: dto.note,
+      until: result.dispute?.until ?? null,
+      ip: ip ?? null,
+    }).catch((error: Error) =>
+      this.logger.error(
+        `Nizo belgisi auditga yozilmadi: qo‘ng‘iroq ${callId} — ${error?.message}`,
+      ),
+    );
+    return result;
+  }
+
+  @Delete(':id/dispute')
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Nizo belgisini olish',
+    description:
+      'Muddat yana oddiy; o‘z nusxasi muddat tugaganda kunlik jarayonda o‘chiriladi.',
+  })
+  @ApiOkResponse({ type: CallRecordingRetentionDto })
+  async clearDispute(
+    @Param('id', ParseLeadIdPipe) callId: string,
+    @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
+  ): Promise<CallRecordingRetentionDto> {
+    const result = await sendRpc<CallRecordingRetentionDto>(
+      this.lead,
+      { cmd: CALL_RPC.DISPUTE_CLEAR },
+      { callId, actorId: String(user.sub) },
+    );
+    await this.audit(user.sub, 'call.recording.dispute.clear', callId, {
+      ip: ip ?? null,
+    }).catch((error: Error) =>
+      this.logger.error(
+        `Nizo olinishi auditga yozilmadi: qo‘ng‘iroq ${callId} — ${error?.message}`,
+      ),
+    );
+    return result;
   }
 
   private audit(
