@@ -76,7 +76,7 @@ describeWithPostgres(
       )) as Array<{ id: string }>;
       await db.query(
         `INSERT INTO checkout.sales_order_item
-         (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
+         (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
           wholesaler_id, is_upsell, sku, barcode)
        VALUES ($1, '42', 'Bolalar konstruktori', '842', 1, 262000, 262000, '15', false, 'SKU-42', '4780012345678')`,
         [parcel.id],

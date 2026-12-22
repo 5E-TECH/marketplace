@@ -65,7 +65,7 @@ export class ReturnReceiptViews {
          LEFT JOIN LATERAL (
            SELECT string_agg(i.product_name, ' + ' ORDER BY i.id) AS "productName",
                   (array_agg(i.barcode ORDER BY i.id))[1] AS barcode
-             FROM checkout.sales_order_item i WHERE i.sales_order_seller_id = p.id
+             FROM checkout.sales_order_item i WHERE i.parcel_id = p.id
          ) items ON TRUE
         WHERE l.receipt_id = ANY($1::bigint[])
         ORDER BY l.scanned_at, l.id`,

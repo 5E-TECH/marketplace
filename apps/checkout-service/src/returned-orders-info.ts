@@ -45,7 +45,7 @@ export async function returnedOrdersInfo(
        LEFT JOIN checkout.return_receipt_line l ON l.order_id = o.id
        LEFT JOIN LATERAL (
          SELECT json_object_agg(i.variant_id::text, i.product_name) AS products
-           FROM checkout.sales_order_item i WHERE i.sales_order_seller_id = p.id
+           FROM checkout.sales_order_item i WHERE i.parcel_id = p.id
        ) items ON TRUE
       WHERE o.id = ANY($1::bigint[]) AND o.source IS NOT NULL`,
     [ids, LeadOrderStatus.RETURN_REQUESTED, LeadOrderStatus.REFUSED],
