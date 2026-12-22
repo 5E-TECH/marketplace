@@ -11743,7 +11743,7 @@
     },
     "/api/v1/leads": {
       "post": {
-        "description": "Ism, telefon, viloyat, tuman, ko‘cha/uy va yetkazish turi majburiy. Javob bazaga yozilgandan keyin (LID-3). Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12). Bir IP yoki bir qurilmadan (`deviceId`, BE-53) qisqa vaqtda ko‘p ariza — lid tekshiruvga tushadi (javob o‘zgarmaydi, 201).",
+        "description": "Ism, telefon, viloyat, tuman, ko‘cha/uy va yetkazish turi majburiy. Javob bazaga yozilgandan keyin (LID-3). Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12). Bir IP yoki bir qurilmadan (`deviceId`, BE-53) qisqa vaqtda ko‘p ariza — lid tekshiruvga tushadi (javob o‘zgarmaydi, 201). Captcha yoqilgan bo‘lsa (BE-86) shunday ariza avval 428 oladi: `captchaToken` bilan qayta yuborilsa — navbatga, `captchaUnavailable: true` bilan — tekshiruvga.",
         "operationId": "PublicLeadsController_createLead",
         "parameters": [
           {
@@ -11778,13 +11778,16 @@
             }
           },
           "400": {
-            "description": "Telefon, manzil yoki `deviceId` formati noto‘g‘ri; javobda maydon nomlari"
+            "description": "Telefon, manzil yoki `deviceId` formati noto‘g‘ri; javobda maydon nomlari. errorCode CAPTCHA_INVALID — captcha tokeni yaroqsiz (BE-86)"
           },
           "404": {
             "description": "Bunday sotuvchi sahifasi yo‘q"
           },
           "409": {
             "description": "errorCode LANDING_NOT_OPEN — sahifa hozir ariza qabul qilmaydi"
+          },
+          "428": {
+            "description": "errorCode CAPTCHA_REQUIRED — shubhali ariza, captcha kerak; lid yozilmadi (BE-86)"
           }
         },
         "summary": "Sotuvchi sahifasi formasidan ariza (lid)",
@@ -30904,6 +30907,112 @@
           "admin-marketing-consents"
         ]
       }
+    },
+    "/api/v1/admin/settings/pii-retention": {
+      "get": {
+        "operationId": "AdminPiiRetentionController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiiRetentionSettingDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Shaxsiy ma’lumotni saqlash muddati va niqoblash holati",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "put": {
+        "description": "DIQQAT: niqoblangan ism, telefon va manzil tiklanmaydi. Yoqilgandan keyin jarayon har kecha (Toshkent 03:40 va 04:10) muddati o‘tgan yozuvlarni niqoblaydi; nizoli buyurtma muddati uzayadi, summa va statistika o‘zgarmaydi. O‘chirilsa — keyingi partiyadan oldin to‘xtaydi. To‘rttala maydon ham yuboriladi; asos (`comment`) auditga yoziladi.",
+        "operationId": "AdminPiiRetentionController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePiiRetentionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiiRetentionSettingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Muddat chegaradan tashqari, yoqish uchun muddat yo‘q yoki asos yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Niqoblashni yoqish/o‘chirish va muddatlar (superadmin)",
+        "tags": [
+          "admin-settings"
+        ]
+      }
     }
   },
   "info": {
@@ -42850,6 +42959,15 @@
             "minLength": 8,
             "maxLength": 64,
             "description": "Mijoz qurilmasi identifikatori (BE-53, LID-5): brauzerda bir marta yaratiladi va saqlanadi. 8–64 belgi — lotin harfi, raqam, `-`, `_`. Bir qurilmadan qisqa vaqtda ko‘p ariza (sukut: 10 daqiqada 5 tadan ortiq) — ariza tekshiruvga tushadi (`DEVICE_RATE`), yo‘qolmaydi. Bo‘sh yoki yuborilmasa — qurilma qoidasi qo‘llanmaydi"
+          },
+          "captchaToken": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Captcha vidjeti bergan token (BE-86). Faqat `428 CAPTCHA_REQUIRED` dan keyin yuboriladi; oddiy arizada e’tiborga olinmaydi. To‘g‘ri token — lid navbatga, yaroqsiz token — `400 CAPTCHA_INVALID`"
+          },
+          "captchaUnavailable": {
+            "type": "boolean",
+            "description": "`428 CAPTCHA_REQUIRED` dan keyin captcha’ni ko‘rsatib bo‘lmasa (JS o‘chiq, vidjet yuklanmadi) — `true` va `captchaToken` siz qayta yuboriladi: lid yoziladi, lekin tekshiruvga tushadi (BE-86)"
           },
           "website": {
             "type": "string",
@@ -62413,6 +62531,89 @@
         },
         "required": [
           "phone"
+        ]
+      },
+      "PiiRetentionSettingDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "Sukut: o‘chiq"
+          },
+          "leadRetentionDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null
+          },
+          "orderRetentionDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null
+          },
+          "comment": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Kim o‘zgartirgan; hech qachon o‘zgartirilmagan — null"
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          }
+        },
+        "required": [
+          "enabled",
+          "leadRetentionDays",
+          "orderRetentionDays",
+          "comment",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "UpdatePiiRetentionDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "Kunlik jarayon yoqilganmi. `true` uchun kamida bitta muddat berilishi shart. DIQQAT: niqoblash qaytarilmaydi"
+          },
+          "leadRetentionDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "minimum": 90,
+            "maximum": 3650,
+            "description": "Buyurtmasiz yopilgan lid muddati, kun (oxirgi harakatdan). `null` — bu lidlar niqoblanmaydi"
+          },
+          "orderRetentionDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "minimum": 90,
+            "maximum": 3650,
+            "description": "Yakunlangan buyurtma va uning lidi muddati, kun (oxirgi holatdan). `null` — buyurtmalar niqoblanmaydi"
+          },
+          "comment": {
+            "type": "string",
+            "example": "EQ-35: yurist xulosasi, 2027-01-10",
+            "minLength": 3,
+            "maxLength": 500,
+            "description": "Asos majburiy: kim va qaysi qaror bilan (auditga)"
+          }
+        },
+        "required": [
+          "enabled",
+          "leadRetentionDays",
+          "orderRetentionDays",
+          "comment"
         ]
       }
     }
