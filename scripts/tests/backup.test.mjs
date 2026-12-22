@@ -48,11 +48,11 @@ test('failed dump is not published; successful backup has checksum and restores 
   assert.equal(spawnSync('sh', [restore], { env }).status, 0);
   const calls = await readFile(join(dir, 'calls'), 'utf8');
   assert.match(calls, /pg_restore --exit-on-error/);
-  assert.match(calls, /SELECT count\(\*\) FROM finance.payout/);
   // BE-13 TC9: lid-sotuv jadvallari ham tekshiriladi
   for (const table of [
     'lead.lead',
     'checkout.parcel',
+    'finance.account',
     'finance.journal',
     'finance.ledger_entry',
     'finance.withdrawal_request',
@@ -79,6 +79,37 @@ test('failed dump is not published; successful backup has checksum and restores 
   const dump = files.find((name) => name.endsWith('.dump'));
   await writeFile(join(env.BACKUP_DIR, dump), 'corrupted');
   assert.notEqual(spawnSync('sh', [restore], { env }).status, 0);
+});
+
+/** Migratsiyalarda yaratilgan (yoki shu nomga o‘zgartirilgan) va keyin `up()` da o‘chirilmagan jadvalmi (`DROP TABLE` nomi yoki nomlar ro‘yxati). */
+async function tableExists(schema, table) {
+  const dir = resolve(`apps/${schema}-service/src/migrations`);
+  const created = new RegExp(
+    `CREATE TABLE (IF NOT EXISTS )?"?${schema}"?\\."?${table}"?\\s|RENAME TO "${table}"`,
+  );
+  const dropped = new RegExp(`DROP TABLE [^;\`]*"?\\b${table}\\b|'${table}'`);
+  let exists = false;
+  for (const file of (await readdir(dir)).sort()) {
+    if (file.endsWith('.spec.ts')) continue;
+    const source = await readFile(join(dir, file), 'utf8');
+    const up = source.split(/async down\(/)[0];
+    if (created.test(up)) exists = true;
+    else if (up.includes('DROP TABLE') && dropped.test(up)) exists = false;
+  }
+  return exists;
+}
+
+test('BE-75: tiklash sinovi so‘raydigan har jadval hozirgi sxemada bor (o‘chirilgan jadval sinovni doim yiqitadi)', async () => {
+  const script = await readFile('scripts/db-restore-test.sh', 'utf8');
+  const tables = [...script.matchAll(/FROM ([a-z_]+)\.([a-z_]+);/g)];
+  assert.ok(tables.length > 10);
+  for (const [, schema, table] of tables)
+    assert.ok(
+      await tableExists(schema, table),
+      `${schema}.${table} — migratsiyalarda yo‘q yoki o‘chirilgan`,
+    );
+  // tekshiruvning o‘zi ishlayotganining isboti: BE-70 o‘chirgan jadval
+  assert.equal(await tableExists('finance', 'payout'), false);
 });
 
 test('BE-26: zaxira BACKUP_REMOTE ga .partial bilan yuboriladi, u yerda checksum mos kelgach nomlanadi; tiklash sinovi zaxira katalogida o‘tadi', async (t) => {

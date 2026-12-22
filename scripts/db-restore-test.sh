@@ -36,6 +36,7 @@ docker cp "$backup" "$container:/tmp/backup.dump"
 docker exec "$container" pg_restore --exit-on-error -U postgres -d restore_test --no-owner --no-acl /tmp/backup.dump
 # A blank database already has the public schema; count(*) on schemas is not proof.
 # BE-13 TC9: lid-sotuv jadvallari ham — lidlar (BE-10), posilka (BE-19), yangi moliya hisoblari (BE-22, BE-23, BE-33, BE-35).
+# BE-75: jadval hozirgi sxemada bo'lishi shart (backup.test.mjs migratsiyalar bilan solishtiradi) — BE-70 finance.payout ni o'chirgan.
 docker exec "$container" psql -U postgres -d restore_test -v ON_ERROR_STOP=1 -Atqc '
   SELECT count(*) FROM identity.users;
   SELECT count(*) FROM catalog.shop;
@@ -43,7 +44,7 @@ docker exec "$container" psql -U postgres -d restore_test -v ON_ERROR_STOP=1 -At
   SELECT count(*) FROM checkout.sales_order;
   SELECT count(*) FROM checkout.parcel;
   SELECT count(*) FROM payment.payment;
-  SELECT count(*) FROM finance.payout;
+  SELECT count(*) FROM finance.account;
   SELECT count(*) FROM lead.lead;
   SELECT count(*) FROM finance.journal;
   SELECT count(*) FROM finance.ledger_entry;
