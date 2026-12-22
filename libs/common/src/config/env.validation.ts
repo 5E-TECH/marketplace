@@ -106,6 +106,8 @@ export const envValidationSchema = Joi.object({
   OFFER_SCRIPTS_REQUIRED: Joi.string()
     .valid('on', 'off', 'true', 'false', '')
     .optional(),
+  // BE-110 (SAYT-5, EQ-29 — 2 yoki 3 tanlanmagan): takroriy xarid ulushi, % (catalog-service). 0 — o‘chiq (sukut).
+  REPEAT_PURCHASE_SHARE_PERCENT: Joi.number().min(0).less(100).optional(),
 
   // Integratsiya kalitlari shifri (AES)
   INTEGRATION_CREDENTIAL_SECRET: Joi.string().min(16).required(),
@@ -232,4 +234,11 @@ export const envValidationSchema = Joi.object({
   // C4.2 — xaridor posilka yetkazilgandan keyin necha kun ichida qaytarish
   // so'rovi yubora oladi (O'zbekiston qonuni / Uzum: sifatli tovar — 10 kun).
   RETURN_WINDOW_DAYS: Joi.number().integer().min(1).max(365).default(10),
+  // BE-95 (BUY-5, EQ-28): shu og‘irlikdan (gramm) og‘ir lid buyurtmasi ikki posilkaga bo‘linadi; bo‘sh — bo‘linmaydi
+  ORDER_SPLIT_WEIGHT_GRAMS: Joi.number()
+    .integer()
+    .min(1)
+    .max(1_000_000)
+    .empty('')
+    .optional(),
 });

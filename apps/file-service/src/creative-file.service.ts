@@ -11,12 +11,17 @@ import { Client, CopyConditions, LifecycleRule } from 'minio';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
+  ACADEMY_UPLOAD_FOLDER,
+  ACADEMY_UPLOAD_KEY,
+  ACADEMY_VIDEO_KEY,
+  academyKeyFromUpload,
   CREATIVE_FOLDER,
   CREATIVE_UPLOAD_FOLDER,
   CREATIVE_UPLOAD_KEY,
   CreativeType,
   CreativeUploadPolicyDto,
   creativeKeyFromUpload,
+  VerifiedAcademyVideo,
   VerifiedCreativeFile,
 } from '@app/common';
 
@@ -27,6 +32,8 @@ const UPLOAD_EXPIRY_DAYS = 1;
 const UPLOAD_EXPIRY_RULES = [
   { id: 'elchi-creative-uploads-expire', prefix: CREATIVE_UPLOAD_FOLDER },
   { id: 'elchi-private-uploads-expire', prefix: 'private-uploads' },
+  // BE-85: akademiya dars videolari yuklamasi
+  { id: 'elchi-academy-uploads-expire', prefix: ACADEMY_UPLOAD_FOLDER },
 ] as const;
 const MB = 1024 * 1024;
 const ID = /^[1-9]\d{0,18}$/;
@@ -74,6 +81,8 @@ export class CreativeFileService implements OnApplicationBootstrap {
   private readonly bucket: string;
   private readonly publicBaseUrl: string;
   private readonly settings: Record<CreativeType, TypeSettings>;
+  /** BE-85: akademiya dars videosi — kreativ video turlari, hajm `ACADEMY_VIDEO_MAX_MB` (sukut 500 MB) [taklif]. */
+  private readonly academyVideo: TypeSettings;
 
   constructor(config: ConfigService) {
     const connection = {
@@ -128,6 +137,10 @@ export class CreativeFileService implements OnApplicationBootstrap {
         maxBytes: Number(config.get('CREATIVE_IMAGE_MAX_MB', 10)) * MB,
       },
     };
+    this.academyVideo = {
+      types: this.settings[CreativeType.VIDEO].types,
+      maxBytes: Number(config.get('ACADEMY_VIDEO_MAX_MB', 500)) * MB,
+    };
   }
 
   /** Bucket file-service `onModuleInit` da yaratilgan — keyin yuklama papkasiga muddat qo‘yiladi. */
@@ -169,12 +182,91 @@ export class CreativeFileService implements OnApplicationBootstrap {
         `Fayl hajmi ${Math.round(settings.maxBytes / MB)} MB dan oshmasligi kerak`,
       );
     const objectKey = `${CREATIVE_UPLOAD_FOLDER}/${productId}/${randomUUID()}${CREATIVE_EXTENSIONS[contentType]}`;
+    return this.signPolicy(objectKey, contentType, settings.maxBytes);
+  }
+
+  /**
+   * BE-85 (SOT-11): akademiya dars videosi uchun imzolangan POST policy — kreativ bilan bir xil tartib, kalit
+   * `academy-uploads/<kurs>/<uuid>.<mp4|webm>`. Faqat video turlari.
+   */
+  async academyUploadPolicy(input: {
+    courseId: string;
+    contentType: string;
+    size: number;
+  }): Promise<CreativeUploadPolicyDto> {
+    const courseId = String(input?.courseId ?? '');
+    if (!ID.test(courseId))
+      throw new BadRequestException('Kurs ID si noto‘g‘ri');
+    const { types, maxBytes } = this.academyVideo;
+    const contentType = String(input?.contentType ?? '')
+      .trim()
+      .toLowerCase();
+    if (!types.includes(contentType))
+      throw new BadRequestException(
+        `Bu fayl turi ruxsat etilmagan: ${contentType || '—'}. Ruxsat: ${types.join(', ') || '—'}`,
+      );
+    const size = Number(input?.size);
+    if (!Number.isSafeInteger(size) || size < 1 || size > maxBytes)
+      throw new BadRequestException(
+        `Fayl hajmi ${Math.round(maxBytes / MB)} MB dan oshmasligi kerak`,
+      );
+    const objectKey = `${ACADEMY_UPLOAD_FOLDER}/${courseId}/${randomUUID()}${CREATIVE_EXTENSIONS[contentType]}`;
+    return this.signPolicy(objectKey, contentType, maxBytes);
+  }
+
+  /** BE-85: yuklangan dars videosini tekshirish va ochiq `academy/` ga ko‘chirish (kreativ `verify` bilan bir xil). */
+  async academyVerify(input: {
+    courseId: string;
+    objectKey: string;
+  }): Promise<VerifiedAcademyVideo> {
+    const courseId = String(input?.courseId ?? '');
+    const uploadKey = String(input?.objectKey ?? '');
+    const match = ACADEMY_UPLOAD_KEY.exec(uploadKey);
+    const finalKey = academyKeyFromUpload(uploadKey);
+    if (!ID.test(courseId) || !match || match[1] !== courseId || !finalKey)
+      throw new BadRequestException('Fayl kaliti bu kursga tegishli emas');
+    const file = await this.promote(
+      uploadKey,
+      finalKey,
+      (mimeType) =>
+        this.academyVideo.types.includes(mimeType)
+          ? this.academyVideo.maxBytes
+          : undefined,
+      'Video',
+    );
+    return {
+      ...file,
+      url: `${this.publicBaseUrl}/${this.bucket}/${file.objectKey}`,
+    };
+  }
+
+  /** BE-85: dars o‘chirilganda (yoki yozilmaganda) video ham o‘chiriladi (topilmasa — jim). */
+  async academyRemove(input: {
+    objectKey: string;
+  }): Promise<{ removed: boolean }> {
+    const objectKey = String(input?.objectKey ?? '');
+    if (
+      !ACADEMY_VIDEO_KEY.test(objectKey) &&
+      !ACADEMY_UPLOAD_KEY.test(objectKey)
+    )
+      throw new BadRequestException('Fayl kaliti noto‘g‘ri');
+    await this.client.removeObject(this.bucket, objectKey).catch((error) => {
+      throw this.unavailable('o‘chirish', error);
+    });
+    return { removed: true };
+  }
+
+  private async signPolicy(
+    objectKey: string,
+    contentType: string,
+    maxBytes: number,
+  ): Promise<CreativeUploadPolicyDto> {
     const expiresAt = new Date(Date.now() + POLICY_TTL_MS);
     const policy = this.signer.newPostPolicy();
     policy.setBucket(this.bucket);
     policy.setKey(objectKey);
     policy.setContentType(contentType);
-    policy.setContentLengthRange(1, settings.maxBytes);
+    policy.setContentLengthRange(1, maxBytes);
     policy.setExpires(expiresAt);
     const { formData } = await this.signer.presignedPostPolicy(policy);
     return {
@@ -183,7 +275,7 @@ export class CreativeFileService implements OnApplicationBootstrap {
       fields: formData,
       objectKey,
       expiresAt: expiresAt.toISOString(),
-      maxSize: settings.maxBytes,
+      maxSize: maxBytes,
     };
   }
 
@@ -204,31 +296,61 @@ export class CreativeFileService implements OnApplicationBootstrap {
     const finalKey = creativeKeyFromUpload(uploadKey);
     if (!ID.test(productId) || !match || match[1] !== productId || !finalKey)
       throw new BadRequestException('Fayl kaliti bu mahsulotga tegishli emas');
+    const file = await this.promote(
+      uploadKey,
+      finalKey,
+      (mimeType) => {
+        const type = this.typeOf(mimeType);
+        return type ? this.settings[type].maxBytes : undefined;
+      },
+      'Kreativ',
+    );
+    return this.result(
+      file.objectKey,
+      this.typeOf(file.mimeType)!,
+      file.mimeType,
+      file.size,
+    );
+  }
+
+  /**
+   * Yuklamani tekshirib yakuniy kalitga ko‘chiradi (BE-08 tartibi): bor, turi ruxsat etilgan (`maxBytesFor` —
+   * undefined emas), hajmi chegarada, birinchi baytlari turiga mos. Mos kelmasa yuklama o‘chiriladi va 400. Yuklama
+   * yo‘q — oldingi (yoki parallel) tasdiqda ko‘chirilgan yakuniy fayl qaytadi.
+   */
+  private async promote(
+    uploadKey: string,
+    finalKey: string,
+    maxBytesFor: (mimeType: string) => number | undefined,
+    label: string,
+  ): Promise<{ objectKey: string; mimeType: string; size: number }> {
     const upload = await this.statOrNull(uploadKey);
-    if (!upload) return this.alreadyCopied(finalKey);
+    if (!upload) return this.alreadyCopied(finalKey, maxBytesFor);
     const mimeType = this.mimeTypeOf(upload);
-    const type = this.typeOf(mimeType);
+    const maxBytes = maxBytesFor(mimeType);
     let signatureOk: boolean;
     try {
       signatureOk =
-        !!type &&
+        maxBytes !== undefined &&
         (await this.signatureMatches(uploadKey, mimeType, upload.etag));
     } catch (error) {
       if (error instanceof ConflictException) throw error;
       // parallel tasdiq yuklamani ko‘chirib o‘chirib ulgurgan
-      if (this.isMissing(error)) return this.alreadyCopied(finalKey);
+      if (this.isMissing(error))
+        return this.alreadyCopied(finalKey, maxBytesFor);
       throw this.unavailable('o‘qish', error);
     }
-    const problem = !type
-      ? `fayl turi ruxsat etilmagan: ${mimeType || '—'}`
-      : upload.size < 1 || upload.size > this.settings[type].maxBytes
-        ? `fayl hajmi chegaradan tashqarida: ${upload.size}`
-        : !signatureOk
-          ? 'fayl tarkibi ko‘rsatilgan turga mos emas'
-          : null;
+    const problem =
+      maxBytes === undefined
+        ? `fayl turi ruxsat etilmagan: ${mimeType || '—'}`
+        : upload.size < 1 || upload.size > maxBytes
+          ? `fayl hajmi chegaradan tashqarida: ${upload.size}`
+          : !signatureOk
+            ? 'fayl tarkibi ko‘rsatilgan turga mos emas'
+            : null;
     if (problem) {
       await this.removeQuietly(uploadKey);
-      throw new BadRequestException(`Kreativ qabul qilinmadi: ${problem}`);
+      throw new BadRequestException(`${label} qabul qilinmadi: ${problem}`);
     }
     // aynan tekshirilgan versiya ko‘chirilsin: tekshiruv paytida imzo bilan qayta yuklangan bo‘lsa — ko‘chmaydi
     const conditions = new CopyConditions();
@@ -245,11 +367,12 @@ export class CreativeFileService implements OnApplicationBootstrap {
         throw new ConflictException(
           'Fayl tekshiruv paytida o‘zgardi — qayta tasdiqlang',
         );
-      if (this.isMissing(error)) return this.alreadyCopied(finalKey);
+      if (this.isMissing(error))
+        return this.alreadyCopied(finalKey, maxBytesFor);
       throw this.unavailable('ko‘chirish', error);
     }
     await this.removeQuietly(uploadKey);
-    return this.result(finalKey, type!, mimeType, upload.size);
+    return { objectKey: finalKey, mimeType, size: upload.size };
   }
 
   /** Kreativ o‘chirilganda (yoki yozilmaganda) fayl ham o‘chiriladi (topilmasa — jim). */
@@ -279,13 +402,15 @@ export class CreativeFileService implements OnApplicationBootstrap {
   }
 
   /** Yuklama yo‘q: oldingi (yoki parallel) tasdiqda ko‘chirilgan bo‘lsa — yakuniy fayl (u yerga faqat tekshirilgani tushadi). */
-  private async alreadyCopied(finalKey: string): Promise<VerifiedCreativeFile> {
+  private async alreadyCopied(
+    finalKey: string,
+    maxBytesFor: (mimeType: string) => number | undefined,
+  ): Promise<{ objectKey: string; mimeType: string; size: number }> {
     const copied = await this.statOrNull(finalKey);
     const mimeType = copied ? this.mimeTypeOf(copied) : '';
-    const type = this.typeOf(mimeType);
-    if (!copied || !type)
+    if (!copied || maxBytesFor(mimeType) === undefined)
       throw new BadRequestException('Fayl topilmadi — avval yuklang');
-    return this.result(finalKey, type, mimeType, copied.size);
+    return { objectKey: finalKey, mimeType, size: copied.size };
   }
 
   private isMissing(error: unknown): boolean {

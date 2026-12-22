@@ -15,6 +15,9 @@ import {
 } from '@app/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+// BE-85 (SOT-11): sotuvchilar akademiyasi
+import { AdminAcademyController } from './academy/admin-academy.controller';
+import { AffiliateAcademyController } from './academy/affiliate-academy.controller';
 import { AuthController } from './auth/auth.controller';
 import { CategoriesController } from './categories/categories.controller';
 import { StorefrontController } from './storefront/storefront.controller';
@@ -64,6 +67,7 @@ import { AdminWithdrawalsController } from './withdrawals/admin-withdrawals.cont
 import { AffiliatePayoutCardController } from './withdrawals/affiliate-payout-card.controller';
 // BE-25 / FE-07: balans harakatlari va kvitansiya
 import { AffiliateBalanceController } from './withdrawals/affiliate-balance.controller';
+import { AffiliateRepeatShareController } from './withdrawals/affiliate-repeat-share.controller';
 import { AffiliateProfileController } from './affiliate-account/affiliate-profile.controller';
 import { AffiliateSelfEmployedController } from './affiliate-account/affiliate-self-employed.controller';
 import { AdminSelfEmployedController } from './withdrawals/admin-self-employed.controller';
@@ -131,6 +135,11 @@ import { AdminBasePricesController } from './admin/admin-base-prices.controller'
 import { SupervisorProblemOrdersController } from './leads/supervisor-problem-orders.controller';
 import { OperatorOrderAddressController } from './leads/operator-order-address.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
+// BE-88 (OPR-9): smena jadvali va ish vaqti hisoboti
+import {
+  OperatorShiftsController,
+  SupervisorShiftsController,
+} from './leads/operator-shifts.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 // BE-65: firibgarlik qoidalari sozlamasi va sotuvchi sifati
 import { AdminFraudSettingsController } from './admin/admin-fraud-settings.controller';
@@ -272,6 +281,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminWithdrawalsController,
     AffiliatePayoutCardController,
     AffiliateBalanceController, // BE-25 / FE-07
+    AffiliateRepeatShareController, // BE-110
     // BE-06
     AffiliateProfileController,
     AffiliateSelfEmployedController,
@@ -329,6 +339,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminLeadsController,
     AdminOfferContentController,
     SupervisorLeadsController,
+    SupervisorShiftsController, // BE-88
+    OperatorShiftsController, // BE-88
     AdminFraudController,
     // BE-64
     AdminModerationRulesController,
@@ -350,6 +362,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // BE-65
     AdminFraudSettingsController,
     AffiliateQualityController,
+    // BE-85 (SOT-11): akademiya
+    AdminAcademyController,
+    AffiliateAcademyController,
     // BE-51
     AdminOperatorBonusReportController,
     // BE-78

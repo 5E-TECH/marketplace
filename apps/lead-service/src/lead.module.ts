@@ -93,6 +93,8 @@ import { WholesalerAnalyticsController } from './wholesaler-analytics.controller
 import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
 import { DeliveryTestController } from './delivery-test.controller';
 import { DeliveryTestService } from './delivery-test.service';
+import { OperatorShiftController } from './operator-shift.controller'; // BE-88
+import { OperatorShiftService } from './operator-shift.service'; // BE-88
 
 /** Lid xizmati (BE-10). Manzil — BE-38; offer va sahifalar — BE-11; lid qabul qilish — BE-12; operator navbati — BE-13; admin lidlari — BE-42; statistika — BE-28; nazoratchi va firibgarlik — BE-35. */
 @Module({
@@ -198,6 +200,7 @@ import { DeliveryTestService } from './delivery-test.service';
     DeliveryTestController, // BE-102
     OperatorReleaseController, // BE-78
     CallRecordingController, // BE-52
+    OperatorShiftController, // BE-88
   ],
   providers: [
     TelephonyProvider,
@@ -257,6 +260,7 @@ import { DeliveryTestService } from './delivery-test.service';
     WholesalerAnalyticsService, // BE-99
     FraudSettingsService, // BE-65
     DeliveryTestService, // BE-102
+    OperatorShiftService, // BE-88
     // BE-52: yozuv muddati, nizoli yozuv nusxasi (yopiq MinIO)
     CallRecordingRetentionService,
     CallRecordingScheduler,

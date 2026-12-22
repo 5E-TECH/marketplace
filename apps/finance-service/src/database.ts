@@ -25,6 +25,8 @@ import { FinanceOutbox1800000006800 } from './migrations/1800000006800-finance-o
 import { BalanceMovements1800000010407 } from './migrations/1800000010407-balance-movements';
 // BE-70: eski do‘kon moliyasi jadvallari
 import { DropLegacyFinance1800000011701 } from './migrations/1800000011701-drop-legacy-finance';
+// BE-110: takroriy xarid ulushi belgisi
+import { Be110RepeatPurchaseShare1800000011811 } from './migrations/1800000011811-be110-repeat-purchase-share';
 
 /**
  * finance-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`finance.module.ts`) va migratsiya CLI
@@ -62,5 +64,7 @@ export const FINANCE_DB: DatabaseDefinition = {
     BalanceMovements1800000010407,
     // BE-70
     DropLegacyFinance1800000011701,
+    // BE-110
+    Be110RepeatPurchaseShare1800000011811,
   ],
 };

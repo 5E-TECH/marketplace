@@ -508,6 +508,62 @@ describeWithPostgres('BE-09 narx kalkulyatori (PostgreSQL)', () => {
     expect((await queue()).map((i) => i.productId)).not.toContain(productId);
   });
 
+  it('BE-110 (SAYT-5): «takroriy» rejim — haq va reklamasiz + ulush (sinov 3%); sozlama 0 — eski javob', async () => {
+    const withShare = (value: string | undefined) =>
+      new CatalogOfferService(
+        ds.getRepository(Product),
+        pricing,
+        ds.getRepository(ProductVariant),
+        { send: () => of({}) } as never,
+        creatives,
+        { get: () => value } as never,
+      );
+    // sukut (sozlama yo‘q yoki 0): `repeat: true` bo‘lsa ham javob o‘zgarmaydi
+    for (const value of [undefined, '0']) {
+      const plain = await withShare(value).orderSnapshot(
+        productId,
+        1,
+        'CENTER',
+        null,
+        true,
+      );
+      expect(plain).not.toHaveProperty('repeat');
+      expect(plain!.approvedPrice).toBe(262_000);
+    }
+    const repeat = await withShare('3').orderSnapshot(
+      productId,
+      1,
+      'CENTER',
+      null,
+      true,
+    );
+    // (262 000 − 65 000) / 0.97 → 204 000; ulush ⌊204 000 × 3%⌋ = 6 120; odatiy qatorlar o‘zgarmaydi
+    expect(repeat).toMatchObject({
+      approvedPrice: 262_000,
+      affiliateFee: 65_000,
+      repeat: {
+        price: 204_000,
+        normalPrice: 262_000,
+        share: 6_120,
+        sharePercent: 3,
+        platformService: 204_000 - 140_000 - 6_120 - 12_000 - 11_000,
+      },
+    });
+    // qabul 2: takroriy narx tasdiqlangandan past
+    expect(repeat!.repeat!.price).toBeLessThan(repeat!.approvedPrice!);
+    // belgisiz so‘rov — `repeat` yo‘q
+    expect(
+      await withShare('3').orderSnapshot(productId, 1, 'CENTER'),
+    ).not.toHaveProperty('repeat');
+    // ko‘p tovarli (sayt) yo‘l ham
+    const many = await withShare('3').orderSnapshotMany(
+      [{ productId, quantity: 1 }],
+      'CENTER',
+      true,
+    );
+    expect(many.items[0]!.repeat).toMatchObject({ price: 204_000 });
+  });
+
   it('BE-18: buyurtma narx nusxasi — tasdiqlangan narxdagi taqsimot, variant, optovik; TC5: 4,2 kg → Elchi 48 000', async () => {
     const snapshot = await offers.orderSnapshot(productId, 1, 'CENTER');
     expect(snapshot).toMatchObject({
