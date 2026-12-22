@@ -147,9 +147,16 @@ Panel: `https://staging-stub.<domen>/`.
 **Sandboxga o‘tish:** manzil va kalitni almashtiring, hostini `STAGING_SANDBOX_HOSTS` ga qo‘shing. Provayder webhooki
 tashqaridan kelsa, IP sini `STAGING_ALLOWED_IPS` ga yozing.
 
-Stubi yo‘q provayderlar: Telegram va Meta CAPI manzili kodda qat’iy, shuning uchun stagingda yoqish uchun
-`api.telegram.org` / `graph.facebook.com` ni `STAGING_SANDBOX_HOSTS` ga ataylab qo‘shish kerak (CAPI ga
-`LEAD_CAPI_TEST_EVENT_CODE` ham). Payme/Click admin panelida sozlanadi: stagingda faqat sandbox `baseUrl` bilan — bo‘sh
+Stubi yo‘q provayderlar — stagingda sukut bo‘yicha o‘chiq. Yoqish uchun hosti `STAGING_SANDBOX_HOSTS` ga ataylab
+qo‘shiladi, aks holda servis ishga tushmaydi:
+
+| Provayder | Host | Yana nima kerak |
+|---|---|---|
+| Meta CAPI (`LEAD_CAPI=on`) | `graph.facebook.com` | `LEAD_CAPI_TEST_EVENT_CODE` |
+| TikTok Events API (`LEAD_TIKTOK=on`) | `business-api.tiktok.com` | `LEAD_TIKTOK_TEST_EVENT_CODE` |
+| Telegram bot (`TELEGRAM_BOT_TOKEN`) | `api.telegram.org` | alohida test boti (prod tokeni bilan webhook test muhitiga ko‘chib ketardi); Telegram tarmoqlari `STAGING_ALLOWED_IPS` da, aks holda webhook paroldan o‘tmaydi |
+
+Payme/Click admin panelida sozlanadi: stagingda faqat sandbox `baseUrl` bilan — bo‘sh
 qolsa haqiqiy to‘lov sahifasi ochiladi, buni kod to‘smaydi.
 
 **Himoya — servis ishga tushmaydi, agar:**
@@ -173,7 +180,17 @@ sarlavhani egallaydi. Parol almashtirilsa eski cookie’lar ishlamaydi. Parol yo
 Tunnelsiz IP ro‘yxati ulanishning o‘zidan, tunnel bilan — `X-Forwarded-For` ning oxirgi manzilidan olinadi; mijoz
 o‘zi yozgan sarlavha o‘tmaydi.
 
-## 6. FrontEnd, Storefront va landing
+## 6. Loglar, kuzatuv va zaxira
+
+- **Loglar:** hajm chegarasi va Caddy jurnalidagi niqob prod bilan bir xil ([BE-73](BE-73-LOGLAR.md)). Bitta serverda markaziy
+  yig‘uvchi staging loglarini ham o‘qiydi — ular «boshqa» ostida turadi, prod servislariga aralashmaydi. Ko‘rish:
+  `sh scripts/staging/compose.sh logs --tail 100 lead-service`.
+- **Monitor va Prometheus yo‘q** [taklif]: test muhiti xatolari prod ogohlantirish kanaliga tushmasin. Holatni har deploy
+  tekshiradi (readiness, darvoza).
+- **Zaxira yo‘q:** ma’lumot sintetik, seed qayta yaratadi. `.env.staging` da `BACKUP_*` va `ALERT_WEBHOOK_URL` taqiqlangan;
+  prod zaxira skriptlari ([BE-75](BE-75-ZAXIRA.md)) staging katalogida `.env.production` topolmay to‘xtaydi.
+
+## 7. FrontEnd, Storefront va landing
 
 Bu repolar shu PR ga kirmagan va ularning compose fayllari ko‘rilmagan — quyidagi namuna, joyida moslanadi.
 
@@ -262,7 +279,7 @@ jobs:
 
 Backend birinchi deploy bo‘lishi kerak: `elchi_staging_edge` tarmog‘ini u yaratadi.
 
-## 7. Holat
+## 8. Holat
 
 | Tekshiruv | Lokal (2026-12-22) | Serverda (Dilshod) |
 |---|---|---|

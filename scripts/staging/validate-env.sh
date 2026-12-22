@@ -36,7 +36,10 @@ esac
 for key in COMPOSE_PROJECT_NAME COMPOSE_FILE; do
   [ -z "$(value "$env_file" "$key")" ] || fail "$key berilmaydi: loyiha nomi va fayl qat’iy (docker-compose.staging.yml)"
 done
-[ -z "$(value "$env_file" BACKUP_REMOTE)" ] || fail 'BACKUP_REMOTE berilmaydi: test bazasi prod zaxirasiga aralashmasin'
+# Test bazasi prod zaxirasiga, uning xatolari prod ogohlantirish kanaliga aralashmasin (BE-74, BE-75 skriptlari)
+for key in $(sed -nE 's/^(BACKUP_[A-Z0-9_]*|ALERT_WEBHOOK_URL)=.+/\1/p' "$env_file"); do
+  fail "$key stagingda berilmaydi: zaxira va ogohlantirish faqat prodda"
+done
 
 for key in DB_USERNAME DB_PASSWORD RABBITMQ_USER RABBITMQ_PASSWORD RABBITMQ_URL MINIO_ACCESS_KEY MINIO_SECRET_KEY \
   MINIO_PUBLIC_URL JWT_SECRET JWT_REFRESH_SECRET INTEGRATION_CREDENTIAL_SECRET CORS_ORIGINS \

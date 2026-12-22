@@ -160,6 +160,20 @@ test(
   },
 );
 
+test(
+  'BE-73: har servisda log chegarasi; servis belgisi yo‘q — staging loglari prod servisi bo‘lib yig‘ilmaydi',
+  { skip },
+  (t) => {
+    const prod = loadCompose(t, 'production').services['api-gateway'].logging;
+    const { labels: _labels, ...limits } = prod.options;
+    assert.ok(limits['max-size'] && limits['max-file']);
+    for (const [name, { logging }] of Object.entries(
+      loadCompose(t, 'staging').services,
+    ))
+      assert.deepEqual(logging, { driver: prod.driver, options: limits }, name);
+  },
+);
+
 test('.env.staging.example: hamma provayder stubga qaragan, kalit qiymatlari yo‘q', () => {
   const env = Object.fromEntries(
     readFileSync('.env.staging.example', 'utf8')

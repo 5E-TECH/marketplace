@@ -9,13 +9,23 @@
 #
 # Ishga tushirish: `sh scripts/staging/deploy.sh` (tekshiruvlar bilan). Qo'llanma: docs/BE-129-STAGING.md
 # App servislari prod compose bilan bir xil bo'lishini scripts/tests/staging-compose.test.mjs tekshiradi.
-# Ataylab yo'q: monitor (ogohlantirishlar prod kanaliga aralashmasin) va redis (bitta gateway).
+# Ataylab yo'q: monitor va prometheus (ogohlantirishlar prod kanaliga aralashmasin), redis (bitta gateway).
 # ============================================================================
 name: elchi-staging
+
+# Log chegarasi prod bilan bir xil (BE-73). `labels` ATAYLAB yo'q: bitta serverda yig'uvchi (deploy/logging) hamma
+# konteyner logini o'qiydi va servis nomini shu belgidan oladi — belgi bo'lsa staging loglari prodniki bo'lib
+# ko'rinardi. Belgisiz ular «boshqa» ostida turadi.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
 
 x-app: &app
   image: elchi-marketplace-staging:latest
   restart: unless-stopped
+  logging: *logging
   # Prod bilan bitta serverda staging xotirani yeb, prod bazasini OOM ga olib bormasin. Bo'sh turganda servis ~60–95 MB
   mem_limit: 512m
   env_file:
@@ -38,6 +48,7 @@ services:
   postgres:
     image: postgres:16-alpine
     mem_limit: 1g
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USERNAME}
@@ -56,6 +67,7 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     mem_limit: 1g
+    logging: *logging
     # Doimiy nom: konteyner qayta yaratilsa ham navbatlar o'z joyida qoladi
     hostname: rabbitmq
     restart: unless-stopped
@@ -75,6 +87,7 @@ services:
   minio:
     image: ${STAGING_MINIO_IMAGE:-minio/minio:latest}
     mem_limit: 1g
+    logging: *logging
     restart: unless-stopped
     command: server /data
     environment:
@@ -159,6 +172,7 @@ services:
   provider-stub:
     image: elchi-marketplace-staging:latest
     mem_limit: 256m
+    logging: *logging
     restart: unless-stopped
     command: node scripts/staging/provider-stub.mjs
     environment:
@@ -208,6 +222,7 @@ services:
   caddy:
     image: caddy:2.10-alpine
     mem_limit: 256m
+    logging: *logging
     restart: unless-stopped
     entrypoint: ["sh", "/etc/caddy/entrypoint.sh"]
     command: ["run"]
@@ -250,6 +265,7 @@ services:
   cloudflared:
     image: cloudflare/cloudflared:latest
     mem_limit: 256m
+    logging: *logging
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     profiles:

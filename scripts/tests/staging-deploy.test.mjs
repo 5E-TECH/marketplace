@@ -182,6 +182,8 @@ test('validate-env.sh: to‘ldirilgan fayl o‘tadi, xavflilari — yo‘q; qiym
       /STAGING_HTTP_BIND/,
     ],
     [`${filled}\nBACKUP_REMOTE=a@b:/c\n`, /BACKUP_REMOTE/],
+    [`${filled}\nBACKUP_AGE_RECIPIENT=age1x\n`, /BACKUP_AGE_RECIPIENT/],
+    [`${filled}\nALERT_WEBHOOK_URL=https://x.uz\n`, /ALERT_WEBHOOK_URL/],
   ]) {
     const result = check(env);
     assert.notEqual(result.status, 0, String(message));
@@ -214,6 +216,21 @@ test('validate-env.sh: to‘ldirilgan fayl o‘tadi, xavflilari — yo‘q; qiym
     assert.match(result.stderr, new RegExp(`${key} prod bilan bir xil`));
     assert.doesNotMatch(result.stderr, /umumiy-qiymat/);
   }
+});
+
+test('BE-75: prod zaxira skriptlari staging katalogida ishlamaydi', (t) => {
+  const dir = workspace(t);
+  cpSync('scripts', join(dir, 'scripts'), { recursive: true });
+  for (const script of ['db-backup.sh', 'minio-backup.sh']) {
+    const result = spawnSync('sh', [`scripts/${script}`], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir },
+    });
+    assert.notEqual(result.status, 0, script);
+  }
+  // .env.production yo'q — docker'gacha ham, zaxira serverigacha ham yetmaydi
+  assert.ok(!existsSync(join(dir, 'calls')));
 });
 
 test('workflow: faqat dev, alohida secret nomlari va katalog; yoqilmaguncha job yo‘q', () => {

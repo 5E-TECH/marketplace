@@ -72,42 +72,46 @@ describe('stagingGuardProblems — BE-129', () => {
     },
   );
 
-  it('staging: Telegram va Meta CAPI — faqat ro‘yxatga ataylab qo‘shilsa; CAPI test kodi bilan', () => {
-    const capi = {
-      ...staging,
-      LEAD_CAPI: 'on',
-      LEAD_CAPI_TEST_EVENT_CODE: 'T1',
-    };
-    expect(
-      stagingGuardProblems({ ...staging, TELEGRAM_BOT_TOKEN: '1:x' }),
-    ).toEqual([expect.stringContaining('api.telegram.org')]);
-    expect(stagingGuardProblems(capi)).toEqual([
-      expect.stringContaining('graph.facebook.com'),
+  it('staging: Telegram — faqat hosti ro‘yxatga ataylab qo‘shilsa', () => {
+    const bot = { ...staging, TELEGRAM_BOT_TOKEN: '1:x' };
+    expect(stagingGuardProblems(bot)).toEqual([
+      expect.stringContaining('api.telegram.org'),
     ]);
-    const STAGING_SANDBOX_HOSTS = 'api.telegram.org,graph.facebook.com';
     expect(
       stagingGuardProblems({
-        ...capi,
-        TELEGRAM_BOT_TOKEN: '1:x',
-        STAGING_SANDBOX_HOSTS,
+        ...bot,
+        STAGING_SANDBOX_HOSTS: 'api.telegram.org',
       }),
     ).toEqual([]);
+    // o‘z Bot API serveri: manzilning o‘zi tekshiriladi
     expect(
-      stagingGuardProblems({
-        ...capi,
-        LEAD_CAPI_TEST_EVENT_CODE: '',
-        STAGING_SANDBOX_HOSTS,
-      }),
-    ).toEqual([expect.stringContaining('LEAD_CAPI_TEST_EVENT_CODE')]);
-    // prodda ikkalasi ham odatdagidek
+      stagingGuardProblems({ ...bot, TELEGRAM_API_URL: 'https://tg.uz' }),
+    ).toEqual([expect.stringContaining('TELEGRAM_API_URL')]);
+    expect(stagingGuardProblems({ ...bot, TELEGRAM_API_URL: STUB })).toEqual(
+      [],
+    );
     expect(
-      stagingGuardProblems({
-        ...prod,
-        LEAD_CAPI: 'on',
-        TELEGRAM_BOT_TOKEN: '1:x',
-      }),
+      stagingGuardProblems({ ...prod, TELEGRAM_BOT_TOKEN: '1:x' }),
     ).toEqual([]);
   });
+
+  it.each([
+    ['LEAD_CAPI', 'graph.facebook.com', 'LEAD_CAPI_TEST_EVENT_CODE'],
+    ['LEAD_TIKTOK', 'business-api.tiktok.com', 'LEAD_TIKTOK_TEST_EVENT_CODE'],
+  ])(
+    'staging: %s — hosti ro‘yxatda va test hodisasi kodi bilan',
+    (flag, host, testCode) => {
+      const on = { ...staging, [flag]: 'on', [testCode]: 'T1' };
+      const listed = { STAGING_SANDBOX_HOSTS: host };
+      expect(stagingGuardProblems(on)).toEqual([expect.stringContaining(host)]);
+      expect(stagingGuardProblems({ ...on, ...listed })).toEqual([]);
+      expect(
+        stagingGuardProblems({ ...on, ...listed, [testCode]: '' }),
+      ).toEqual([expect.stringContaining(testCode)]);
+      expect(stagingGuardProblems({ ...staging, [flag]: '' })).toEqual([]);
+      expect(stagingGuardProblems({ ...prod, [flag]: 'on' })).toEqual([]);
+    },
+  );
 
   it('prod env’ga APP_ENV=staging yozib himoyani o‘chirib bo‘lmaydi: baza nomi va haqiqiy manzil to‘xtatadi', () => {
     expect(

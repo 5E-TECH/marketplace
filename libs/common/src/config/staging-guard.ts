@@ -22,21 +22,40 @@ export const PROVIDER_URL_KEYS = [
   'PAYOUT_API_URL',
   'CAPTCHA_VERIFY_URL',
   'LANDING_REVALIDATE_URL',
+  'TELEGRAM_API_URL',
 ] as const;
 
-/** Manzili kodda qat’iy provayderlar: stagingda yoqish uchun hosti ham `STAGING_SANDBOX_HOSTS` da bo‘lishi shart. */
-const FIXED_HOST_PROVIDERS = [
+/**
+ * Manzili kodda (yoki sukutda) haqiqiy provayderniki: stagingda yoqish uchun hosti ham `STAGING_SANDBOX_HOSTS` da
+ * bo‘lishi shart. Reklama tarmoqlari (Meta CAPI, TikTok Events API) — test hodisasi kodi bilan ham: test xaridi haqiqiy
+ * pikselga tushmasin.
+ */
+const FIXED_HOST_PROVIDERS: ReadonlyArray<{
+  key: string;
+  host: string;
+  enabled: (env: Env) => boolean;
+  testCode?: string;
+}> = [
   {
     key: 'TELEGRAM_BOT_TOKEN',
     host: 'api.telegram.org',
-    enabled: (env: Env) => Boolean(text(env.TELEGRAM_BOT_TOKEN)),
+    // boshqa manzil berilgan bo‘lsa — `TELEGRAM_API_URL` PROVIDER_URL_KEYS bilan tekshiriladi
+    enabled: (env) =>
+      Boolean(text(env.TELEGRAM_BOT_TOKEN)) && !text(env.TELEGRAM_API_URL),
   },
   {
     key: 'LEAD_CAPI',
     host: 'graph.facebook.com',
-    enabled: (env: Env) => text(env.LEAD_CAPI) === 'on',
+    enabled: (env) => text(env.LEAD_CAPI) === 'on',
+    testCode: 'LEAD_CAPI_TEST_EVENT_CODE',
   },
-] as const;
+  {
+    key: 'LEAD_TIKTOK',
+    host: 'business-api.tiktok.com',
+    enabled: (env) => text(env.LEAD_TIKTOK) === 'on',
+    testCode: 'LEAD_TIKTOK_TEST_EVENT_CODE',
+  },
+];
 
 /** Stub hosti: nomining biror qismi `stub` so‘zi — `provider-stub`, `staging-stub.example.uz`, `stub.example.uz`. */
 export function isStubHost(host: string): boolean {
@@ -73,17 +92,16 @@ export function stagingGuardProblems(env: Env): string[] {
         `${key} stagingda haqiqiy provayderga qaragan (${host}): stub yoki STAGING_SANDBOX_HOSTS dagi sandbox kerak`,
       );
   }
-  if (staging) {
-    for (const { key, host, enabled } of FIXED_HOST_PROVIDERS)
-      if (enabled(env) && !sandboxHosts.includes(host))
+  if (staging)
+    for (const { key, host, enabled, testCode } of FIXED_HOST_PROVIDERS) {
+      if (!enabled(env)) continue;
+      if (!sandboxHosts.includes(host))
         problems.push(
           `${key} stagingda ${host} ga haqiqiy so‘rov yuboradi: ataylab bo‘lsa STAGING_SANDBOX_HOSTS ga qo‘shing`,
         );
-    if (text(env.LEAD_CAPI) === 'on' && !text(env.LEAD_CAPI_TEST_EVENT_CODE))
-      problems.push(
-        'LEAD_CAPI=on stagingda faqat LEAD_CAPI_TEST_EVENT_CODE bilan: test xaridi haqiqiy pikselga tushmasin',
-      );
-  }
+      if (testCode && !text(env[testCode]))
+        problems.push(`${key}=on stagingda faqat ${testCode} bilan`);
+    }
   if (!staging && text(env.ELCHI_FORECAST_CHANNEL).toLowerCase() === 'stub')
     problems.push('ELCHI_FORECAST_CHANNEL=stub prodda ishlatilmaydi');
   if (staging && !text(env.DB_NAME).toLowerCase().includes('staging'))

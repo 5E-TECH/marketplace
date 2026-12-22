@@ -2,7 +2,7 @@
 // (caddyfile-swagger.test.mjs dagi kabi); Docker yoki image bo'lmasa o'tkazib yuboriladi.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -140,7 +140,8 @@ async function startGate(t, over) {
     });
   for (let i = 0; i < 100; i += 1) {
     try {
-      if ((await get(HOSTS.DOMAIN)).status) return { port, get };
+      if ((await get(HOSTS.DOMAIN)).status)
+        return { port, get, logs: () => docker(['logs', `${id}-gate`]) };
     } catch {
       // Caddy hali ko'tarilmagan
     }
@@ -294,6 +295,50 @@ test('noto‘g‘ri sozlama bilan Caddy ko‘tarilmaydi', { skip }, () => {
     assert.match(result.stderr, /Staging darvozasi/);
   }
 });
+
+test('BE-73: jurnal filtri prod Caddyfile bilan bir xil', () => {
+  const snippet = (file) => {
+    const text = readFileSync(file, 'utf8');
+    const start = text.indexOf('(log_redacted) {');
+    const end = text.indexOf('\n}\n', text.indexOf('(log_redacted_url) {'));
+    assert.ok(start >= 0 && end > start, file);
+    return text.slice(start, end);
+  };
+  assert.equal(
+    snippet('deploy/staging/Caddyfile'),
+    snippet('deploy/Caddyfile'),
+  );
+});
+
+test(
+  'BE-73: telefon, token va darvoza paroli jurnalga tushmaydi',
+  { skip },
+  async (t) => {
+    const { get, logs } = await startGate(t);
+    const authorization = basic('qa', PASSWORD);
+    const { cookie } = await get(
+      HOSTS.STUB_DOMAIN,
+      '/control/sms?phone=%2B998901234567&token=maxfiy-token',
+      { authorization },
+    );
+    await get(HOSTS.DOMAIN, '/api/v1/signed-files/maxfiy-havola', {
+      cookie: cookie.split(';')[0],
+      'x-elchi-signature': 'maxfiy-imzo',
+    });
+    const { stdout, stderr } = logs();
+    const text = stdout + stderr;
+    assert.match(text, /\/control\/sms/);
+    assert.match(text, /yashirildi/);
+    for (const secret of [
+      '901234567',
+      'maxfiy-',
+      PASSWORD,
+      authorization.split(' ')[1],
+      cookie.split(/[=;]/)[1],
+    ])
+      assert.ok(!text.includes(secret), secret.slice(0, 12));
+  },
+);
 
 test('check-gate: sayt manzilidan sxema va host', () => {
   assert.deepEqual(siteTarget('http://api.test'), {
