@@ -91,16 +91,17 @@ ssh-keyscan <zaxira server> >> ~/.ssh/known_hosts                    # barmoq iz
 | `BACKUP_REMOTE_KEEP_DAYS` | `30` (EQ-35 gacha) |
 | `ALERT_WEBHOOK_URL` | bor (monitor bilan bir xil kanal) |
 
-**5. Birinchi nusxa va jadval — prod serverda:**
+**5. Jadval va birinchi nusxa — prod serverda.** Birinchisi hamma faylni yuboradi va uzoq bo‘lishi mumkin, shuning uchun
+systemd orqali: SSH sessiyangiz uzilsa ham to‘xtamaydi. O‘zi uzilib qolsa — qayta `start`, qolgan joyidan davom etadi.
 
 ```sh
 cd /srv/marketplace
 sh scripts/db-backup.sh          # «Tashqi zaxira tayyor: ….dump.age»
-sh scripts/minio-backup.sh       # birinchisi hamma faylni yuboradi — uzoq; uzilsa, qayta yurgizing: davom etadi
 sudo cp deploy/backup/elchi-minio-backup.* /etc/systemd/system/
 sudo sed -i 's/^User=.*/User=<deploy foydalanuvchisi>/' /etc/systemd/system/elchi-minio-backup.service
 sudo systemctl daemon-reload && sudo systemctl enable --now elchi-minio-backup.timer
-systemctl list-timers elchi-minio-backup.timer
+sudo systemctl start --no-block elchi-minio-backup.service
+journalctl -fu elchi-minio-backup      # «MinIO zaxirasi tayyor: …»
 ```
 
 systemd bo‘lmasa, shu foydalanuvchining crontab’iga (server UTC da bo‘lsa):

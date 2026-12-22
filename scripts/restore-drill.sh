@@ -12,8 +12,7 @@ set -eu
 umask 077
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=scripts/backup/alert.sh
-. "$repo/scripts/backup/alert.sh"
+alert() { sh "$repo/scripts/ops-alert.sh" "$@"; }
 app_image=elchi-marketplace:latest
 project=elchi-mashq
 
@@ -31,6 +30,7 @@ minutes() { echo $((($(date +%s) - started + 59) / 60)); }
 on_exit() {
   code=$?
   trap - EXIT
+  trap '' HUP PIPE # SSH sessiyasi uzilgan bo'lsa ham tozalash va xabar bo'lsin
   if [ -n "$work" ]; then
     if [ "$code" != 0 ] && [ -f "$work/drill.env" ]; then
       compose logs --no-color --tail 30 > "$work/stack.log" 2>&1 || true
@@ -55,13 +55,15 @@ on_exit() {
         printf '```\n'
       } > "$report"
     fi
-    ops_alert restore_drill_firing "$summary" || true
+    alert restore_drill_firing "$summary" || true
   fi
   if [ -n "$work" ]; then rm -rf "$work"; fi
   exit "$code"
 }
 trap on_exit EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
+trap 'exit 141' PIPE
 trap 'exit 143' TERM
 
 if [ -n "${RESTORE_ENV_FILE:-}" ]; then
@@ -203,7 +205,7 @@ check "Davomiyligi: $(minutes) daqiqa"
   cat "$work/checks"
 } > "$report"
 cat "$report"
-if ! ops_alert restore_drill_passed "Oylik tiklash mashqi o‘tdi. $(sed 's/^- //' "$work/checks" | tr '\n' ';')"; then
+if ! alert restore_drill_passed "Oylik tiklash mashqi o‘tdi. $(sed 's/^- //' "$work/checks" | tr '\n' ';')"; then
   # hisobot «O‘TDI» bo'lib qoladi — faqat xabar yetmadi
   trap - EXIT
   rm -rf "$work"

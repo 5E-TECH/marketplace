@@ -10,18 +10,18 @@ umask 077
 scripts_dir=$(cd "$(dirname "$0")" && pwd)
 COMPOSE_FILE=${COMPOSE_FILE:-docker-compose.prod.yml}
 ENV_FILE=${APP_ENV_FILE:-.env.production}
-# shellcheck source=scripts/backup/alert.sh
-. "$scripts_dir/backup/alert.sh"
+alert() { sh "$scripts_dir/ops-alert.sh" "$@"; }
 
 work=
 step='sozlama'
 on_exit() {
   code=$?
   trap - EXIT
+  trap '' HUP PIPE # SSH sessiyasi uzilgan bo'lsa ham xabar ketsin
   if [ "$code" != 0 ]; then
     reason=
     if [ -n "$work" ]; then reason=$(grep '^XATO' "$work/errors" 2>/dev/null | head -n 1 | cut -c1-400 || true); fi
-    if ops_alert minio_backup_firing "MinIO zaxirasi olinmadi (bosqich: $step, kod $code). ${reason:-Sababi serverdagi logda.}" &&
+    if alert minio_backup_firing "MinIO zaxirasi olinmadi (bosqich: $step, kod $code). ${reason:-Sababi serverdagi logda.}" &&
       [ -n "${state:-}" ]; then
       : > "$state/alert-open"
     fi
@@ -33,7 +33,9 @@ on_exit() {
   exit "$code"
 }
 trap on_exit EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
+trap 'exit 141' PIPE
 trap 'exit 143' TERM
 
 test -f "$ENV_FILE"
@@ -93,6 +95,6 @@ step='nusxalash'
 step='yakunlash'
 for next in "$state"/*.next; do mv "$next" "${next%.next}"; done
 printf 'MinIO zaxirasi tayyor: %s/minio/snapshots/%s — %s\n' "$remote" "$snapshot" "$(cat "$state/last-success.json")"
-if [ -f "$state/alert-open" ] && ops_alert minio_backup_resolved "MinIO zaxirasi yana olindi: $snapshot"; then
+if [ -f "$state/alert-open" ] && alert minio_backup_resolved "MinIO zaxirasi yana olindi: $snapshot"; then
   rm -f "$state/alert-open"
 fi
