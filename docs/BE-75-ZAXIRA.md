@@ -43,7 +43,7 @@ kalit Dilshod va egada, serverlardan tashqarida saqlanadi. **Yopiq kalit yo‘qo
 - `creative-uploads/`, `academy-uploads/`, `private-uploads/` olinmaydi: tasdiqlanmagan yuklamalar, MinIO ularni 1 kunda
   o‘chiradi.
 
-**Oylik mashq** (`scripts/restore-drill.sh`, zaxira serverida): checksum → baza va hamma fayl tiklanadi → 12 servis
+**Oylik mashq** (`scripts/restore-drill.sh`, zaxira serverida): checksum → baza va hamma fayl tiklanadi → hamma servis
 ko‘tariladi → `readiness` 200 → test buyurtma va KYC fayli API orqali ochiladi → hisobot va kanalga xabar → hammasi
 o‘chiriladi. Mashq prodga ulanmaydi. Uning tarmog‘i **internetsiz** (`docker-compose.restore.yml`): tiklangan bazada navbatda
 turgan SMS, posilka va to‘lovlar haqiqiy, ular tashqariga ketmasligi shart.
@@ -183,12 +183,12 @@ Monitor bilan bir xil kanal va bir xil JSON (`{service, status, detail, timestam
 | `minio_backup_resolved` | Nusxa yana olindi | — |
 | `restore_drill_firing` | Oylik mashq yiqildi yoki kalit qo‘yilmagan | Hisobot: `/srv/elchi-backups/mashq/` dagi oxirgi fayl. «MinIO nusxasi buzilgan» — ko‘rsatilgan `blobs/…` faylni o‘chiring: keyingi kunlik nusxa uni qayta yuboradi |
 | `restore_drill_passed` | Mashq o‘tdi, qisqa hisobot | — |
+| `minio_backup_stale_firing`, `minio_backup_stale_resolved` | 26 soatdan beri yangi fayl nusxasi yo‘q: skript umuman ishga tushmagan (server o‘chiq, taymer yo‘q). Buni soatlik `ops-host-check.sh` yuboradi — ikkala serverda ([BE-74](BE-74-METRIKALAR.md), 3- va 4-bo‘lim cron’lari) | `systemctl list-timers elchi-minio-backup.timer`, `journalctl -u elchi-minio-backup -n 50` |
 
 Mashq bazaning **fayllar nusxasidan oldingi** oxirgi nusxasini oladi: keyingi nusxada (har deploy ham nusxa oladi) hali
 zaxiralanmagan fayllar bo‘ladi. Shuning uchun birinchi mashqdan oldin 5-qadamdagi tartib muhim: avval baza, keyin fayllar.
 
-Skript umuman ishga tushmasa (server o‘chiq, taymer yo‘q), xabar ham kelmaydi — buni BE-74 kuzatadi. Oxirgi muvaffaqiyatli
-nusxa: prodda `backups/minio/last-success.json` (`finishedAt`, `objects`, `bytes`).
+Oxirgi muvaffaqiyatli nusxa: prodda `backups/minio/last-success.json` (`finishedAt`, `objects`, `bytes`).
 
 ## Haqiqiy tiklash
 

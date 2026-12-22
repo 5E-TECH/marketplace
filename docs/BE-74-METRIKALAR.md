@@ -16,7 +16,7 @@ Hamma ogohlantirish bitta kanalga boradi — `ALERT_WEBHOOK_URL` (BE-26), payloa
 | Operator ekrani p95 ≤ 1 s | o‘sha, 7 ta `/operator/*` marshruti (BE-37 dagi ekran) | gateway | `operator_p95` |
 | Ishonchlilik 99.9% | har daqiqada tashqi tekshiruv jurnali | **zaxira serveri** | `uptime_lead`, `uptime_landing`, oylik hisobot |
 | Pul: har kecha tekshiruv, farq 0 | `finance.balance_check` | `GET /api/v1/health/ops` → `balanceCheck` | `balance_check`, `balance_check_stale`; moliyaga panel xabari |
-| Zaxira nusxa va tiklash | skript natijasi, oxirgi `.dump` yoshi | ikkala server | `backup_failed`, `backup_stale`, `restore_test_failed` |
+| Zaxira nusxa va tiklash | skript natijasi, oxirgi `.dump` yoshi | ikkala server | `backup_failed`, `backup_stale`, `restore_test_failed`; fayllar — `minio_backup`, `minio_backup_stale`, `restore_drill_*` ([BE-75](BE-75-ZAXIRA.md)) |
 | Disk [taklif] | `df` | ikkala server | `disk` |
 
 Lid navbati, Elchi API, DLQ, sverka va telefoniya — BE-26/BE-21/BE-15 da (`docs/C4.6-RUNBOOK.md`), bu yerda takrorlanmaydi.
@@ -88,7 +88,7 @@ Asosiy server butunlay o‘chsa ham xabar shu yerdan ketadi. **Webhookni qabul q
 turmasin** — aks holda xabar u bilan birga yo‘qoladi.
 
 1. `/srv/elchi-monitor/scripts/` ga: `uptime-check.mjs`, `uptime-report.mjs`, `ops-notify.mjs`, `ops-alert.sh`,
-   `ops-host-check.sh`, `db-restore-test.sh`. Paket o‘rnatilmaydi.
+   `ops-host-check.sh`. Paket o‘rnatilmaydi.
 2. `/srv/elchi-monitor/.env` (`chmod 600`; qiymatlar **qo‘shtirnoqsiz va izohsiz** — `docker --env-file` ularni olib
    tashlamaydi):
 
@@ -117,13 +117,15 @@ turmasin** — aks holda xabar u bilan birga yo‘qoladi.
    APP_ENV_FILE=/srv/elchi-monitor/.env sh /srv/elchi-monitor/scripts/ops-alert.sh sinov 'zaxira serveridan sinov xabari'
    ```
 
-4. Cron: oylik hisobot (o‘tgan oy, webhookka), soatlik disk/zaxira, oylik tiklash sinovi (`C4.6-RUNBOOK.md` dagi BE-26
-   qatori **o‘rniga** — ikkalasi birga bo‘lmasin):
+4. Cron: oylik hisobot (o‘tgan oy, webhookka) va soatlik disk/zaxira. Oylik tiklash sinovi — BE-75 dagi to‘liq mashq
+   (`restore-drill.sh`: baza, fayllar va butun tizim), uni systemd taymeri yurgizadi ([BE-75-ZAXIRA](BE-75-ZAXIRA.md),
+   7-qadam). Oldin `db-restore-test.sh` qatori qo‘yilgan bo‘lsa — olib tashlang: nusxa endi shifrlangan.
 
    ```cron
    10 9 1 * * docker exec elchi-uptime node /scripts/uptime-report.mjs --send
    7 * * * *  APP_ENV_FILE=/srv/elchi-monitor/.env BACKUP_DIR=/srv/elchi-backups sh /srv/elchi-monitor/scripts/ops-host-check.sh
-   0 4 1 * *  APP_ENV_FILE=/srv/elchi-monitor/.env BACKUP_DIR=/srv/elchi-backups sh /srv/elchi-monitor/scripts/db-restore-test.sh
+   # faqat systemd bo‘lmasa (taymer o‘rniga), root crontab:
+   # 0 1 1 * * cd /srv/marketplace-restore && RESTORE_ENV_FILE=/etc/elchi-restore.env sh scripts/restore-drill.sh
    ```
 
    Server vaqti UTC bo‘lsa 09:10 → 14:10 Toshkent. Istalgan oy: `… uptime-report.mjs 2026-12`.

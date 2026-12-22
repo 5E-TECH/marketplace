@@ -352,7 +352,11 @@ Bularni monitor emas, alohida skriptlar shu kanalga yuboradi. O‘rnatish va soz
 | `uptime_landing_firing`, `uptime_landing_resolved` | Sotuvchi sahifasi tashqaridan ochilmayapti | [4.7](#47-landing-tushdi). `uptime_lead_firing` ham kelgan bo‘lsa — avval server | Server, darhol |
 | `backup_failed` | Zaxira olinmadi yoki zaxira serveriga yetmadi. `detail` dagi kod: 3 — `BACKUP_REMOTE` yo‘q, 4 — nusxa buzilgan | `df -h`; keyin `sh scripts/db-backup.sh` va xatosini o‘qing | Server, shu kuni |
 | `backup_stale_firing`, `backup_stale_resolved` | 26 soatdan beri yangi zaxira yo‘q (`detail` boshida — qaysi server) | GitHub Actions → «Production database backup»; ishga tushmagan bo‘lsa — `sh scripts/db-backup.sh` | Server, shu kuni |
-| `restore_test_failed` | Zaxira sinov bazasida tiklanmadi | Avval [8-bo‘lim](#8-malum-kamchiliklar): #213 gacha bu **har kuni yolg‘on keladi**. Keyin — yangi zaxira va qayta sinov | Server, shu kuni |
+| `restore_test_failed` | Zaxira sinov bazasida tiklanmadi: aslida zaxira yo‘q deb hisoblang | `sh scripts/db-backup.sh`, keyin `sh scripts/db-restore-test.sh`; yana yiqilsa — xatosi bilan serverga | Server, shu kuni |
+| `minio_backup_firing`, `minio_backup_resolved` | Fayllar (KYC, rasm, video, akt) nusxasi olinmadi. Tuzalguncha har yiqilishda keladi | `detail` dagi bosqich: «zaxira serveriga ulanish» — o‘sha server va SSH kaliti; «nusxalash» — `compose ps minio`, zaxira serverida `df -h`. Keyin `sh scripts/minio-backup.sh`. «N ta fayl, oldingi nusxada M ta» — fayllar yo‘qolgan bo‘lishi mumkin: **avval MinIO’ni tekshiring**, `--allow-shrink` ishlatmang | Server, shu kuni; fayllar kamaygan bo‘lsa — darhol va ega |
+| `minio_backup_stale_firing`, `minio_backup_stale_resolved` | 26 soatdan beri fayllarning yangi nusxasi yo‘q (`detail` boshida — qaysi server) | `systemctl list-timers elchi-minio-backup.timer`, `journalctl -u elchi-minio-backup -n 50` | Server, shu kuni |
+| `restore_drill_firing` | Oylik tiklash mashqi yiqildi yoki yopiq kalit qo‘yilmagan. Ishlab turgan tizimga ta’siri yo‘q | Zaxira serverida `/srv/elchi-backups/mashq/` dagi oxirgi hisobot; kalit yo‘q bo‘lsa — [BE-75](../BE-75-ZAXIRA.md#har-oy), «Har oy» | Server, shu hafta |
+| `restore_drill_passed` | Oylik mashq o‘tdi | — | — |
 | `disk_firing`, `disk_resolved` | Disk 85% dan to‘lgan (`detail` boshida — qaysi server) | `df -h`, `docker system df`, `docker image prune -f` (`rollback-previous` tegi qoladi). `docker volume` ni **o‘chirmang** — baza shu yerda | Server, shu kuni |
 | `uptime_report` | Oylik uptime hisoboti: maqsad (99.9%) bajarilgan | — | — |
 | `uptime_report_below_target` | Oylik uptime 99.9% dan past yoki ma’lumot yetarli emas («ANIQLANMADI») | Hisobotdagi uzilishlar ro‘yxatini egaga yuborish | Navbatchi → Ega |
@@ -387,6 +391,7 @@ Bular bo‘yicha kanalga xabar **kelmaydi**. Navbat boshida bir marta tekshiring
 | Shaxsiy ma’lumot niqoblanmadi (faqat yoqilgan bo‘lsa) | `checkout-service` 03:40, `lead-service` 04:10 logi: `Niqoblash jarayoni xato` | Keyingi kecha o‘zi davom etadi; ikki kecha ketma-ket bo‘lsa — server ([BE-127](../BE-127-PII-NIQOBLASH.md)) |
 | Telefon raqamlar tekshiruvi yurmadi | `lead-service` logi, 04:40 dan: `Raqamlar tekshiruvi xato` | O‘sha kuni har soat o‘zi qayta urinadi |
 | Tezlik va lid xatolari, tashqi uptime, zaxira yangiligi, disk — **serverda o‘rnatilmaguncha** | Kodda bor (BE-74), lekin Prometheus, zaxira serveridagi tekshiruv va cron’larni server mas’uli yoqadi. Yoqilganini undan so‘rang | [BE-74](../BE-74-METRIKALAR.md), 3- va 4-bo‘lim |
+| Fayllar (MinIO) zaxirasi va oylik tiklash mashqi — **serverda o‘rnatilmaguncha** | Kodda bor (BE-75), kalit, zaxira serveri va taymerlarni server mas’uli yoqadi. O‘rnatilmagan bo‘lsa fayllar nusxasi **yo‘q** va xabar ham kelmaydi | [BE-75](../BE-75-ZAXIRA.md) |
 | Sertifikat muddati tugashiga oz qoldi | Oldindan ogohlantirilmaydi; tugagach `uptime_lead_firing` keladi | Server |
 
 ```sh
@@ -617,7 +622,9 @@ qaytish yo‘li va zaxiradan keyingi buyurtma hamda to‘lovlarning yagona ro‘
 
 1. `main` ga merge to‘xtatiladi: o‘rtada kelgan deploy hamma servisni ko‘tarib yuboradi. Zaxirani tanlang, `backups/` dan
    tashqariga nusxalang (2-qadamdagi skript 14 kundan eskilarini o‘chiradi) va tekshiring. Serverda yo‘q bo‘lsa — zaxira
-   serveridan ([C4.6](../C4.6-RUNBOOK.md), «tashqi zaxira»).
+   serveridan. U yerdagi nusxa shifrlangan (`….dump.age`), yopiq kalit Dilshod va egada: checksum’ini tekshirib,
+   `age -d -i <kalit> <nusxa>.dump.age > <nusxa>.dump` bilan oching ([BE-75](../BE-75-ZAXIRA.md#haqiqiy-tiklash)). Ochilgan
+   faylda `.sha256` bo‘lmaydi, pastdagi oxirgi qator kerak emas.
 
    ```sh
    ls -lt backups/*.dump | head
@@ -703,7 +710,9 @@ qaytish yo‘li va zaxiradan keyingi buyurtma hamda to‘lovlarning yagona ro‘
 **Bekor qilish:** `cp -p .env.production.tiklashdan-oldin .env.production` va `compose up -d`. Faqat `DB_NAME` ni qaytarish
 yetmaydi: relaylar `off` qolsa, tasdiqlangan lidlar jimgina buyurtma bo‘lmay qoladi. Yangi bazaga yozilgani yo‘qoladi.
 
-Zaxirada **yo‘q** narsalar: MinIO (rasm, video, hujjat, qo‘ng‘iroq yozuvi nusxasi) va RabbitMQ xabarlari.
+Baza zaxirasida **yo‘q** narsalar: RabbitMQ xabarlari va MinIO fayllari (rasm, video, hujjat, qo‘ng‘iroq yozuvi nusxasi).
+Fayllarning alohida nusxasi bor (o‘rnatilgan bo‘lsa), hammasi yoki bittasi tiklanadi —
+[BE-75](../BE-75-ZAXIRA.md#haqiqiy-tiklash).
 
 ### 4.7. Landing tushdi
 
@@ -850,7 +859,6 @@ Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
 
 | PR | Nima qo‘shiladi | Bu qo‘llanmada nima o‘zgaradi |
 |---|---|---|
-| [#213](https://github.com/5E-TECH/marketplace/pull/213) BE-75 | MinIO zaxirasi, zaxira nusxani shifrlash, oylik tiklash mashqi | 4.6: tashqi nusxa shifrlangan, avval ochiladi; MinIO ham tiklanadi |
 | [#216](https://github.com/5E-TECH/marketplace/pull/216) BE-112 | Vaqt nuqtasiga tiklash (sukutda o‘chiq) | 4.6: yo‘qotish 24 soatdan ~10 daqiqagacha kamayadi |
 | [#214](https://github.com/5E-TECH/marketplace/pull/214) BE-130 | Sirlar ro‘yxati va almashtirish tartibi | 6-bo‘limdan havola |
 | [#215](https://github.com/5E-TECH/marketplace/pull/215) BE-129 | Sinov (staging) muhiti | 7-bo‘limdagi mashqlar o‘sha yerda o‘tkaziladi |
@@ -878,20 +886,19 @@ sinov lidida «Javob bermadi» kiriting, qayting. Sana, kim va natija kartaga yo
 
 | Kamchilik | Oqibati | Hozircha |
 |---|---|---|
-| `scripts/db-restore-test.sh` BE-70 o‘chirgan `finance.payout` jadvalini so‘raydi | BE-70 dan keyingi zaxirada skript **har doim xato** beradi: kunlik zaxira ishi va deployning oxirgi qadami qizil bo‘ladi, zaxiraning o‘zi esa sog‘lom. Kanalga har safar `restore_test_failed` keladi | Zaxirani 4.6 dagi `sha256sum` va `pg_restore` bilan tekshiring. #213 tuzatadi |
 | `readiness` javobida yiqilgan servis nomi yo‘q | Qaysi servis ekanini `queues` bilan topish kerak | `firing` bo‘limi |
 | Qo‘lda rejimda mijoz raqami yo‘q | Telefoniya uzilsa qo‘ng‘iroq qilib bo‘lmaydi | Ega qarori kerak, 4.3 |
 | Deploy `rollback-previous` tegini qo‘ymaydi | Muvaffaqiyatli deploydan keyin eski image yo‘qoladi, tez qaytarib bo‘lmaydi | Deploydan oldin qo‘lda, 4.8 |
 | `firing` ochiq paytda DLQ tekshirilmaydi | DLQ ogohlantirishi kechikadi | `resolved` dan keyin qo‘lda |
 | SMS, telefoniya, outbox va monitorning o‘zi kuzatilmaydi | Mijoz yoki operator birinchi bo‘lib biladi | 3-bo‘lim. Lid qabuli va landing zaxira serveridan tekshiriladi (`uptime_lead_firing`), o‘rnatilgan bo‘lsa |
-| `minio/minio` image’i Docker Hub’da topilmadi (404) | Yangi serverda stack ko‘tarilmaydi | Mavjud serverda `docker image rm` qilmang |
-| MinIO zaxiralanmaydi | Rasm va hujjatlar tiklanmaydi | #213 qo‘shadi |
+| `minio/minio` image’i Docker Hub’da topilmadi (404) | Yangi serverda stack ko‘tarilmaydi | Mavjud serverda `docker image rm` qilmang; boshqa serverga `docker save` bilan ko‘chiriladi ([BE-75](../BE-75-ZAXIRA.md), 7-qadam) |
 
 ## 9. Boshqa hujjatlar
 
 - [C4.6-RUNBOOK](../C4.6-RUNBOOK.md) — deploy, monitor sozlamasi, zaxira, 2FA, Swagger.
 - [BE-73](../BE-73-LOGLAR.md) — log shakli, niqob, so‘rov ID si, markaziy qidiruv (Grafana) va saqlash muddati.
 - [BE-74](../BE-74-METRIKALAR.md) — tezlik, tashqi uptime, balans, zaxira va disk ogohlantirishlari: o‘rnatish, chegaralar.
+- [BE-75](../BE-75-ZAXIRA.md) — fayllar zaxirasi, shifrlash kaliti, oylik tiklash mashqi, fayllarni tiklash.
 - [BE-40](../BE-40-ISHGA-TUSHIRISH.md) — ishga tushirish, toza baza, yangi bazadan qaytish.
 - BE-02 — ishonchli navbatlar va DLQ. Alohida hujjati yo‘q: [EVENTS](../EVENTS.md) («Yetkazish qoidalari»),
   `scripts/rmq-dlq-replay.mjs` va `scripts/rmq-migrate-v2.mjs` boshidagi izohlar.
