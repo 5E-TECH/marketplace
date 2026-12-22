@@ -253,6 +253,15 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'POST /warehouse/handover-acts',
     'POST /warehouse/tasks/:id/pack',
     'POST /warehouse/tasks/:id/scan',
+    // BE-59 (OMB-2): SKU/yacheyka skani, ko‘chirish, SKU yorlig‘i, yacheyka ma’lumotnomasi; yorliq o‘lchamini
+    // o‘zgartirish — faqat admin, superadmin
+    'GET /warehouse/sku/:code',
+    'POST /warehouse/sku/:variantId/move',
+    'GET /warehouse/sku/:variantId/label',
+    'GET /warehouse/cells',
+    'POST /warehouse/cells',
+    'PATCH /warehouse/cells/:id',
+    'GET /warehouse/settings/sku-label',
   ],
   // To‘lovni tasdiqlash va Elchi sverkasi.
   [Role.FINANCE]: [
