@@ -169,7 +169,7 @@ bitta IP'si bo'lib ko'rinadi: login limiti hammaga birdan ishlaydi. Batafsil:
 
 ### 2.3 OTP qarori (MVP)
 - **MVP'da telefon OTP YO'Q.** Sabab: sotuvchi baribir **admin approve**'dan o'tadi (soxta ro'yxat bloklanadi), SMS xarajati/murakkabligi keyinga. `phone` **unique** bilan himoyalanadi.
-- Buyer OTP (Faza 2) — keyin qo'shiladi. *(Bu qarorni o'zgartirmoqchi bo'lsangiz — ayting.)*
+- Mijoz (xaridor) SMS kod bilan kabinetiga kiradi — `/customer/auth/*`, `/customer/orders*` (BE-107): [`BE-107-MIJOZ-KABINETI.md`](./BE-107-MIJOZ-KABINETI.md).
 
 ### 2.4 Endpoints
 
