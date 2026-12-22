@@ -25,8 +25,10 @@ services:
       WAL_SPOOL_MIN_FREE_MB: ${WAL_SPOOL_MIN_FREE_MB:-2048}
     # BE-112: WAL arxivi (yo'qotish oynasi ≤ 1 soat). Sukutda O'CHIQ: yoqish — `.env.production` ga
     # `WAL_ARCHIVE_MODE=on` va `WAL_ARCHIVE_TIMEOUT=300`. Skript segmentni `wal_spool` ga qo'yadi, zaxira
-    # serveriga host'dagi scripts/wal-archive.sh yuboradi. Skript topilmasa segment arxivsiz qoladi
-    # (`test ! -f`), baza to'xtamaydi — ogohlantirish keladi. docs/BE-112-WAL-PITR.md
+    # serveriga host'dagi scripts/wal-archive.sh yuboradi. Skriptning o'zi ishlamasa (yo'q, o'qilmaydi, xato —
+    # 2, 126, 127) segment arxivsiz qoladi: aks holda pg_wal disk to'lguncha o'sib, baza to'xtardi.
+    # Qiymatlarni `up` dan oldin tekshiring (xato qiymatda baza ko'tarilmaydi): `sh scripts/wal-archive.sh
+    # config`. docs/BE-112-WAL-PITR.md
     command:
       - postgres
       - -c
@@ -34,7 +36,7 @@ services:
       - -c
       - archive_timeout=${WAL_ARCHIVE_TIMEOUT:-0}
       - -c
-      - archive_command=test ! -f /opt/elchi-wal/spool.sh || sh /opt/elchi-wal/spool.sh "%p" "%f"
+      - archive_command=sh /opt/elchi-wal/spool.sh "%p" "%f" || case $$? in 2|126|127) ;; *) exit 1 ;; esac
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - wal_spool:/var/lib/postgresql/wal-spool
