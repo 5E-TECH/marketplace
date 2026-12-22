@@ -149,7 +149,7 @@ export function commissionReportPdf(
     .field('Akt-sverkalar jami (komitentga tegishli)', som(t.base))
     .field('Shu davrdagi qaytarishlar', som(t.returnedBase))
     .field(
-      'Muzlatilmagan aktda, lekin qaytgan (bank faylida chiqadi)',
+      'Muzlatilmagan aktda, lekin qaytgan (aktdan chiqariladi, to‘lanmaydi)',
       som(t.readyReturnedBase),
     )
     .field('Qaytarishlardan keyin', som(t.netBase))

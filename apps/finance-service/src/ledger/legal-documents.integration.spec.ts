@@ -757,6 +757,11 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
       now = Date.parse('2027-02-01T06:00:00Z');
       expect(await reasons('501')).toEqual([LAST_WEEK_OPEN]);
       expect(await reasons('503')).toEqual([]); // sotuvi yo‘q optovik
+      // muddati (10 kun) aynan 1-fevral 00:00 da tugagan — shu haftaga; bir soniya keyin — keyingi haftaga
+      await deliver('2027-01-21T19:00:00Z', { wholesalerId: '505' });
+      await deliver('2027-01-21T19:00:01Z', { wholesalerId: '506' });
+      expect(await reasons('505')).toEqual([LAST_WEEK_OPEN]);
+      expect(await reasons('506')).toEqual([]);
       await runNow();
       expect(await reasons('501')).toEqual([READY_ACTS]);
       // 502 da akt yo‘q, puli kelsa shu haftaga qo‘shiladi — haqiqatan ham qo‘shiladi
