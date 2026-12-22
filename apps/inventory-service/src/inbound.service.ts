@@ -60,6 +60,7 @@ import {
 import { TODAY_SQL } from './stock-lots';
 import { recordLotExpiryWarnings } from './lot-expiry-warning.service';
 import { shipmentNumber } from './shipment-number';
+import { ensureCell, PLACEMENT_SQL, setPrimaryCell } from './warehouse-cells';
 
 const ID = /^[1-9]\d{0,18}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -439,17 +440,25 @@ export class InboundService {
     return `(${parts.join(' OR ')})`;
   }
 
-  /** OMB-2 (BE-25, FE-17): SKU yacheykasi HQ omborda; yacheykasi yozilmagan variant — null. */
+  /**
+   * OMB-2 (BE-25, FE-17; BE-59): SKU yacheykasi HQ omborda — ma’lumotnomadan (kod va zona). Asosiy yacheykada dona
+   * bo‘lsa — u, bo‘lmasa eng ko‘p dona turgan yacheyka (ko‘chirilgandan keyin yig‘uvchi to‘g‘ri joyga boradi);
+   * yacheykasi yozilmagan variant — null.
+   */
   async variantCells(variantIds: string[]): Promise<InventoryVariantCell[]> {
     const ids = [
       ...new Set((Array.isArray(variantIds) ? variantIds : []).map(String)),
     ].filter((id) => ID.test(id));
     if (!ids.length) return [];
     return (await this.dataSource.query(
-      `SELECT s.variant_id::text AS "variantId", s.cell
+      `SELECT DISTINCT ON (s.variant_id) s.variant_id::text AS "variantId",
+              COALESCE(c.code, s.cell) AS cell, c.zone
          FROM inventory.stock s
          JOIN inventory.warehouse w ON w.id = s.warehouse_id
-        WHERE s.variant_id = ANY($1::bigint[]) AND w.owner_type = $2 AND w.is_deleted = FALSE`,
+         LEFT JOIN (${PLACEMENT_SQL}) p ON p.stock_id = s.id
+         LEFT JOIN inventory.warehouse_cell c ON c.id = p.cell_id
+        WHERE s.variant_id = ANY($1::bigint[]) AND w.owner_type = $2 AND w.is_deleted = FALSE
+        ORDER BY s.variant_id, (p.qty > 0) DESC NULLS LAST, p.is_primary DESC NULLS LAST, p.qty DESC NULLS LAST`,
       [ids, WarehouseOwnerType.HQ],
     )) as InventoryVariantCell[];
   }
@@ -626,7 +635,9 @@ export class InboundService {
               lowStockThreshold: 0,
             }),
           );
-        stock.cell = line.cell; // OMB-2: SKU yacheykasi
+        // OMB-2 (BE-59): yacheyka ma’lumotnomadan; eski asosiy yacheykadagi dona o‘z joyida qoladi
+        const cell = await ensureCell(manager, warehouseId, line.cell, actorId);
+        await setPrimaryCell(manager, stock, cell);
         stock.quantityOnHand += good;
         stock = await stocks.save(stock);
         if (good > 0) {
@@ -643,8 +654,8 @@ export class InboundService {
           if (expiryDate) {
             const [lot] = (await manager.query(
               `INSERT INTO inventory.stock_lot
-                 (variant_id, warehouse_id, shipment_item_id, batch, expiry_date, sellable_until, quantity)
-               VALUES ($1, $2, $3, $4, $5::date, $5::date - $6::int, $7)
+                 (variant_id, warehouse_id, shipment_item_id, batch, expiry_date, sellable_until, quantity, cell_id)
+               VALUES ($1, $2, $3, $4, $5::date, $5::date - $6::int, $7, $8)
                RETURNING id::text, sellable_until < ${TODAY_SQL} AS blocked`,
               [
                 item.variantId,
@@ -654,6 +665,7 @@ export class InboundService {
                 expiryDate,
                 LOT_MIN_SHELF_DAYS,
                 good,
+                cell.id,
               ],
             )) as Array<{ id: string; blocked: boolean }>;
             // qabuldayoq 60 kundan kam (TC2) — darhol xabar; qolgani — sotuvdan chiqishi yaqin bo‘lsa ogohlantirish (BE-58)

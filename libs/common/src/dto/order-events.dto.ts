@@ -29,7 +29,7 @@ export const ORDER_EVENTS = {
 
 /**
  * Elchi `external_order_id` prefiksi [taklif]. Eski yo'l (har do'kon marketi)
- * `sales_order_seller.id` ni raqam ko'rinishida yuboradi; Elchi takrorni
+ * `parcel.id` ni raqam ko'rinishida yuboradi; Elchi takrorni
  * hamkor + `external_order_id` bo'yicha tekshiradi (market bo'yicha emas),
  * shuning uchun yangi buyurtma raqami eski id bilan to'qnashmasligi kerak.
  */

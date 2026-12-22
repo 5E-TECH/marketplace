@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
@@ -12,7 +12,8 @@ import {
   LandingPageState,
 } from '@app/common';
 import { CatalogOfferClient } from './catalog-offer.client';
-import { effectiveSalePrice } from './offer-math';
+import { DeliveryTestService } from './delivery-test.service';
+import { offerInMode, salePriceInMode } from './page-delivery-mode';
 import { Click, OfferContent, Stream } from './entities';
 
 /**
@@ -28,6 +29,8 @@ export class LandingService {
     @InjectRepository(OfferContent)
     private readonly contents: Repository<OfferContent>,
     private readonly catalog: CatalogOfferClient,
+    // BE-102: sinovdagi sahifa o‘z rejimini ko‘rsatadi
+    @Optional() private readonly deliveryTests?: DeliveryTestService,
   ) {}
 
   async getLanding(code: string): Promise<LandingPageDto> {
@@ -39,6 +42,9 @@ export class LandingService {
       }),
     ]);
     if (!offer) throw new NotFoundException('Bunday sotuvchi sahifasi yo‘q');
+    const mode =
+      (await this.deliveryTests?.modeForStream(stream))?.mode ?? null;
+    const shown = offerInMode(offer, mode);
     return {
       code: stream.code,
       state: landingState(stream, offer),
@@ -67,9 +73,11 @@ export class LandingService {
         isBad: offer.isBad,
       },
       price: {
-        salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
-        centerDeliveryFee: offer.centerDeliveryFee,
-        addressDeliveryFee: offer.addressDeliveryFee,
+        salePrice: salePriceInMode(Number(stream.salePrice), offer, mode),
+        centerDeliveryFee: shown.centerDeliveryFee,
+        addressDeliveryFee: shown.addressDeliveryFee,
+        // sinov yo‘q bo‘lsa javob avvalgidek qoladi (maydon qo‘shilmaydi)
+        ...(shown === offer || !mode ? {} : { deliveryMode: mode }),
       },
       metaPixelId: stream.metaPixelId,
       tiktokPixelId: stream.tiktokPixelId,

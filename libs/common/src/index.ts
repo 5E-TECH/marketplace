@@ -41,6 +41,7 @@ export * from './dto/notification.dto';
 export * from './dto/admin-shop.dto';
 export * from './dto/admin-dashboard.dto';
 export * from './dto/platform-metrics.dto';
+export * from './dto/metrics-gates.dto'; // BE-123
 export * from './dto/admin-user.dto';
 export * from './dto/admin-order.dto';
 export * from './dto/admin-notification.dto';
@@ -48,11 +49,7 @@ export * from './dto/admin-audit.dto';
 export * from './dto/admin-team.dto';
 export * from './dto/admin-settings.dto';
 export * from './dto/payment.dto';
-export * from './dto/finance.dto';
-export * from './dto/finance-response.dto';
-export * from './dto/review.dto';
 export * from './dto/support.dto';
-export * from './dto/favorite.dto';
 export * from './dto/elchi-webhook.dto';
 export * from './dto/cod-daily-check.dto';
 export * from './dto/elchi-webhook.normalize';
@@ -91,6 +88,8 @@ export * from './dto/wholesaler-attention.dto';
 export * from './dto/finance-reconciliation.dto';
 // BE-62: moliya hisoblari va Elchi hisobi
 export * from './dto/finance-accounts.dto';
+// BE-63: 1% soliq reestri va daromad ma’lumotnomasi
+export * from './dto/tax-withholding.dto';
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
 export * from './dto/elchi-check.dto';
@@ -149,6 +148,7 @@ export * from './activity-log/activity-log.entity';
 export * from './activity-log/activity-log.service';
 // BE-39: S1 va S3 sinovi hisoboti
 export * from './dto/lead-report.dto';
+export * from './dto/delivery-test.dto'; // BE-102
 
 // BE-04: migratsiya CLI va servis bazasi ta’rifi
 export * from './database/migrate-cli';
@@ -208,3 +208,7 @@ export * from './dto/operator-bonus.dto'; // BE-51
 export * from './dto/complaint.dto';
 // BE-96: muammoli buyurtmalar — nazoratchiga kunlik ro‘yxat (checkout)
 export * from './dto/problem-orders.dto';
+// BE-59: ombor SKU va yacheykalari — skan, ko‘chirish, yorliq (OMB-2)
+export * from './dto/warehouse-sku.dto';
+// BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
+export * from './dto/operator-remote-access.dto';

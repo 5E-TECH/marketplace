@@ -19,6 +19,7 @@ import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
 import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
+import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
 
 const IMPERSONATION_TTL_SECONDS = 15 * 60;
 /** Tokendagi `sid` — auth_session UUID (boshqa qiymat bazaga yuborilmaydi). */
@@ -90,6 +91,8 @@ export class AdminUserAccessService {
 
       const before = this.view(user);
       user.role = dto.role;
+      // BE-78: rol almashsa masofaviy ruxsat qaytadan beriladi [taklif] — yangi rolga eski ruxsat o‘tmasin
+      user.remoteAllowed = false;
       user.authVersion = (user.authVersion ?? 1) + 1;
       const saved = await users.save(user);
       await manager
@@ -197,12 +200,14 @@ export class AdminUserAccessService {
    * BE-25 (FE-15 §7): tokenda `sid` bo‘lsa — admin shu sessiyani (qurilmani) tugatgan bo‘lsa ham 401. Tekshiruv faqat
    * tugatilgan oilalar qisman indeksidan o‘qiydi (`idx_identity_auth_session_family_ended`); `sid` siz eski tokenlar —
    * avvalgidek (faqat `authVersion`).
+   * BE-78 (DZ-11): `remote` — so‘rov telefon yoki planshetdan; ruxsatsiz operatorga 403 `REMOTE_ACCESS_DENIED`.
    */
   async authorizeToken(
     userId: string,
     tokenRole: Role,
     tokenAuthVersion?: number,
     sid?: string,
+    remote?: boolean,
   ): Promise<{ authorized: true }> {
     const user = await this.dataSource.getRepository(User).findOne({
       where: { id: String(userId), isDeleted: false },
@@ -218,6 +223,8 @@ export class AdminUserAccessService {
         'Token bekor qilingan, qayta tizimga kiring',
       );
     }
+    // BE-78 (DZ-11): ruxsatsiz operatorning telefon yoki planshetdan so‘rovi — 403 (token yaroqli bo‘lsa ham)
+    assertRemoteAllowed(user, remote);
     return { authorized: true };
   }
 

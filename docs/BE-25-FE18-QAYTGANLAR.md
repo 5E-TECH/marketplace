@@ -72,7 +72,7 @@ hali yo‘q (frontend so‘ramagan).
 
 ## Migratsiyalar
 
-- checkout `1800000010700-return-receipt` — `return_receipt`, `return_receipt_line`, `return_parcel_alert`.
+- checkout `1800000011710-return-receipt` — `return_receipt`, `return_receipt_line`, `return_parcel_alert`.
 - inventory `1800000010710-return-defect-photo` — `return_inspection_photo`, `return_inspection` ga ikki indeks.
 - Env yo‘q. Deploy tartibi: migratsiyalar → checkout, inventory, file, notification → api-gateway.
 

@@ -693,7 +693,8 @@ describeWithPostgres(
     });
 
     it('migratsiya qaytariladi va qayta o‘tadi', async () => {
-      await db.undoLastMigration(); // qaytganlarni qabul akti (BE-25, FE-18) — undan keyingi migratsiya
+      await db.undoLastMigration(); // qaytganlarni qabul akti (BE-25, FE-18)
+      await db.undoLastMigration(); // BE-70 (eski do‘kon nomlari)
       await db.undoLastMigration();
       expect(
         await db.query(

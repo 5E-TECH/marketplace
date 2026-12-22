@@ -173,6 +173,8 @@ export class LeadOrderService {
             productId: lines[0].productId,
             quantity: lines[0].quantity,
             whereDeliver: event.whereDeliver,
+            // BE-102: yetkazish rejimi sinovidagi lid — narx nusxasi sahifa rejimida (NRX-10)
+            ...(event.deliveryMode ? { deliveryMode: event.deliveryMode } : {}),
           },
         );
         snapshots = [snapshot];
@@ -183,9 +185,15 @@ export class LeadOrderService {
           this.catalog,
           { cmd: LEAD_ORDER_RPC.CATALOG_SNAPSHOT_MANY },
           {
-            items: lines.map(({ productId, quantity }) => ({
+            items: lines.map(({ productId, quantity, upsell }) => ({
               productId,
               quantity,
+              // BE-102: sinov rejimi faqat lidning o‘z tovariga; qo‘shimcha tovar — sukut rejimida
+              ...(!upsell &&
+              productId === String(event.productId) &&
+              event.deliveryMode
+                ? { deliveryMode: event.deliveryMode }
+                : {}),
             })),
             whereDeliver: event.whereDeliver,
           },
@@ -373,7 +381,7 @@ export class LeadOrderService {
             };
         await manager.query(
           `INSERT INTO checkout.sales_order_item
-             (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price,
+             (parcel_id, product_id, product_name, variant_id, quantity, unit_price,
               line_total, sku, weight_grams, base_price, recommended_price, approved_price, markup,
               affiliate_fee, call_center_fee, hidden_delivery, platform_service, barcode, wholesaler_id,
               mxik_code, package_code, wholesaler_tin, is_upsell)

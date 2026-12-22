@@ -43,6 +43,8 @@ import { InventoryOutboxRelayService } from './inventory-outbox-relay.service';
 import { InventoryOperationsController } from './inventory-operations.controller';
 import { AdminInventoryController } from './admin-inventory.controller';
 import { AdminInventoryQueryService } from './admin-inventory-query.service';
+import { WarehouseSkuController } from './warehouse-sku.controller';
+import { WarehouseSkuService } from './warehouse-sku.service';
 
 const entities = INVENTORY_DB.entities;
 
@@ -101,6 +103,8 @@ const entities = INVENTORY_DB.entities;
     WholesalerOrderReturnsController,
     // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — ro‘yxat va haftalik xabar
     StaleLotsController,
+    // BE-59 (OMB-2): SKU va yacheyka skani, ko‘chirish, SKU yorlig‘i, yacheyka ma’lumotnomasi
+    WarehouseSkuController,
     // BE-25 (FE-18 §3.2–§3.4): saralanganlar, brak aktlari va brak rasmlari
     ReturnReviewController,
   ],
@@ -125,6 +129,7 @@ const entities = INVENTORY_DB.entities;
     OutboxService,
     InventoryOutboxRelayService,
     AdminInventoryQueryService,
+    WarehouseSkuService,
     UserNamesClient,
   ],
   exports: [InventoryService],

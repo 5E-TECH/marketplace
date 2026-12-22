@@ -44,6 +44,7 @@ Chegaralar [taklif] — TZ da yo‘q. `MINUTE_OF_DAY` — Toshkent kuni boshidan
 | `max_new_bookings` | 6 | ta | 5 | 1–50 |
 | `reminder_minutes` | 8 | daqiqa | 5 | 1–120 |
 | `finished_order_new_lead` (BE-50) | 9 | `FLAG`: 0 — o‘chiq, 1 — yoqiq | 1 | 0–1 |
+| `no_answer_sms` (BE-49) | 13 | `FLAG`: 0 — o‘chiq, 1 — yoqiq | 0 | 0–1 |
 
 Qo‘ng‘iroq oynasi (3-qoida): boshi oxiridan oldin — o‘zgarish vaqtidan **va** keyingi rejalashtirilgan o‘zgarishlarda
 ham tekshiriladi (bekor qilishda ham). 10:00–20:00 ga o‘tish — ikkita `PUT` (`call_window_start` 600,
