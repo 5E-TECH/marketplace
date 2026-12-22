@@ -95,6 +95,7 @@ import { WholesalerAnalyticsController } from './wholesaler-analytics.controller
 import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
 import { DeliveryTestController } from './delivery-test.controller';
 import { DeliveryTestService } from './delivery-test.service';
+import { CallReviewModule } from './call-review/call-review.module'; // BE-89
 import { OperatorShiftController } from './operator-shift.controller'; // BE-88
 import { OperatorShiftService } from './operator-shift.service'; // BE-88
 
@@ -173,6 +174,7 @@ import { OperatorShiftService } from './operator-shift.service'; // BE-88
       },
     }),
     TypeOrmModule.forFeature(LEAD_ENTITIES),
+    CallReviewModule, // BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash va haftalik kvota
   ],
   controllers: [
     PlatformStatsController,

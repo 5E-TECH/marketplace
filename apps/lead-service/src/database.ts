@@ -27,6 +27,7 @@ import { AffiliateQualityDaily1800000010833 } from './migrations/1800000010833-a
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 import { Be108MarketingConsent1800000010808 } from './migrations/1800000010808-be108-marketing-consent';
 import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-shift';
+import { CallReview1800000010890 } from './migrations/1800000010890-call-review'; // BE-89
 import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
 import { LEAD_ENTITIES } from './entities';
 
@@ -66,6 +67,7 @@ export const LEAD_DB: DatabaseDefinition = {
     Be108MarketingConsent1800000010808, // BE-108
     AffiliateQualityDaily1800000010833, // BE-83
     OperatorShift1800000010880, // BE-88
+    CallReview1800000010890, // BE-89
     StreamDistribution1800000010915, // BE-82
   ],
 };
