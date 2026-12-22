@@ -7,7 +7,13 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ClientProxy } from '@nestjs/microservices';
-import { IS_PUBLIC_KEY, JwtUser, RmqClient, sendRpc } from '@app/common';
+import {
+  IS_PUBLIC_KEY,
+  isRemoteClient,
+  JwtUser,
+  RmqClient,
+  sendRpc,
+} from '@app/common';
 
 export const ALLOW_STALE_TOKEN_KEY = 'allowStaleToken';
 /**
@@ -21,6 +27,7 @@ export const AllowStaleToken = () => SetMetadata(ALLOW_STALE_TOKEN_KEY, true);
  * bloklangan) foydalanuvchining eski access tokeni darhol 401 oladi.
  * BE-05: `@Roles` bo‘lmagan yopiq yo‘llarda ham (profil, sessiyalar, bildirishnomalar, murojaatlar) — bloklangan
  * foydalanuvchi ular orqali ham ishlay olmaydi. `@Public` yo‘llarda token ixtiyoriy, tekshirilmaydi.
+ * BE-78 (DZ-11): so‘rov telefon yoki planshetdan bo‘lsa (`isRemoteClient`) — ruxsatsiz operator 403.
  */
 @Injectable()
 export class CurrentRoleGuard implements CanActivate {
@@ -55,6 +62,8 @@ export class CurrentRoleGuard implements CanActivate {
         authVersion: user.authVersion,
         // BE-25 (FE-15 §7): admin shu sessiyani (qurilmani) tugatgan bo‘lsa — 401
         ...(user.sid ? { sid: user.sid } : {}),
+        // BE-78 (DZ-11): telefon yoki planshetdan — ruxsatsiz operator 403 (token yaroqli bo‘lsa ham)
+        ...(isRemoteClient(request.headers) ? { remote: true } : {}),
       },
     );
     return true;
