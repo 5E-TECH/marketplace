@@ -177,6 +177,7 @@ describeWithPostgres('BE-48 lid qoidalari sozlamalari (PostgreSQL)', () => {
       [K.MAX_NEW_BOOKINGS, 5, 5],
       [K.REMINDER_MINUTES, 5, 5],
       [K.FINISHED_ORDER_NEW_LEAD, 1, undefined],
+      [K.NO_ANSWER_SMS, 0, undefined],
     ]);
     expect(list.find((s) => s.key === K.BOOKING_MINUTES)).toMatchObject({
       rule: 5,

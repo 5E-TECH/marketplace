@@ -163,13 +163,13 @@ export class FulfillmentService {
                         'productName', x.product_name, 'sku', x.sku, 'barcode', x.barcode,
                         'quantity', x.quantity, 'pickedQty', x.picked_qty,
                         'weightGrams', x.weight_grams) ORDER BY x.id)
-                 FROM checkout.sales_order_item x WHERE x.sales_order_seller_id = p.id) AS lines
+                 FROM checkout.sales_order_item x WHERE x.parcel_id = p.id) AS lines
          FROM checkout.fulfillment_task t
          JOIN checkout.parcel p ON p.id = t.parcel_id
          JOIN checkout.sales_order o ON o.id = t.order_id
          JOIN LATERAL (
            SELECT product_name, sku, barcode FROM checkout.sales_order_item
-            WHERE sales_order_seller_id = p.id ORDER BY id LIMIT 1
+            WHERE parcel_id = p.id ORDER BY id LIMIT 1
          ) i ON TRUE
         WHERE t.pick_date <= $1::date
           AND t.status IN ('TO_PICK', 'PICKED', 'PACKED')
@@ -262,7 +262,7 @@ export class FulfillmentService {
       const codeOf = `COALESCE(NULLIF(btrim(barcode), ''), NULLIF(btrim(sku), ''))`;
       const [line] = (await manager.query(
         `SELECT id::text AS id FROM checkout.sales_order_item
-          WHERE sales_order_seller_id = $1 AND picked_qty < quantity AND ${codeOf} = $2
+          WHERE parcel_id = $1 AND picked_qty < quantity AND ${codeOf} = $2
           ORDER BY id LIMIT 1
           FOR UPDATE`,
         [task.parcelId, scanned],
@@ -275,7 +275,7 @@ export class FulfillmentService {
       if (!line) {
         const [known] = (await manager.query(
           `SELECT 1 FROM checkout.sales_order_item
-            WHERE sales_order_seller_id = $1 AND ${codeOf} = $2 LIMIT 1`,
+            WHERE parcel_id = $1 AND ${codeOf} = $2 LIMIT 1`,
           [task.parcelId, scanned],
         )) as unknown[];
         // kutilgan kod aytilmaydi — qo‘lda terib o‘tkazib yuborilmasin
@@ -408,7 +408,7 @@ export class FulfillmentService {
       });
     const items = (await this.dataSource.query(
       `SELECT product_name AS "productName", quantity
-         FROM checkout.sales_order_item WHERE sales_order_seller_id = $1 ORDER BY id`,
+         FROM checkout.sales_order_item WHERE parcel_id = $1 ORDER BY id`,
       [row.parcelId],
     )) as Array<{ productName: string; quantity: number }>;
     const geo = await this.geoNames(
@@ -749,7 +749,7 @@ export class FulfillmentService {
          JOIN checkout.sales_order o ON o.id = t.order_id
          JOIN LATERAL (
            SELECT sku, barcode FROM checkout.sales_order_item
-            WHERE sales_order_seller_id = t.parcel_id ORDER BY id LIMIT 1
+            WHERE parcel_id = t.parcel_id ORDER BY id LIMIT 1
          ) i ON TRUE
         WHERE t.id = $1
         FOR UPDATE OF t`,

@@ -27,7 +27,7 @@ describe('payment.paid → confirmSalesOrder (C3.4)', () => {
             },
           ];
         }
-        if (sql.includes('FROM checkout.sales_order_seller')) return sellers;
+        if (sql.includes('FROM checkout.parcel')) return sellers;
         if (sql.includes('FROM checkout.sales_order_item')) {
           return [{ product_id: '77', product_name: 'Telefon', quantity: 1 }];
         }

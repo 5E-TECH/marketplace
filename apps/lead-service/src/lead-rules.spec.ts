@@ -39,6 +39,7 @@ describe('Lid qoidalari (BE-12; TZ 5-bo‘lim)', () => {
       deviceMaxLeads: 5,
       blacklistRejections: 2,
       finishedOrderNewLead: true,
+      noAnswerSms: false, // BE-49: 13-qoida SMS i sukutda o‘chiq (ega qarori)
     });
   });
 

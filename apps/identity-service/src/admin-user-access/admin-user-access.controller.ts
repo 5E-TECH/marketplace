@@ -75,6 +75,8 @@ export class AdminUserAccessController {
       authVersion?: number;
       /** BE-25 (FE-15 §7): tokendagi sessiya (qurilma) ID si. */
       sid?: string;
+      /** BE-78 (DZ-11): so‘rov telefon yoki planshetdan. */
+      remote?: boolean;
     },
   ) {
     return this.access.authorizeToken(
@@ -82,6 +84,7 @@ export class AdminUserAccessController {
       data.role,
       data.authVersion,
       data.sid,
+      data.remote === true,
     );
   }
 }

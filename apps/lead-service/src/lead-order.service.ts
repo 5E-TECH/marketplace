@@ -13,7 +13,10 @@ import {
   OperatorBonusService,
   RETURNED_AFTER_DELIVERY,
 } from './operator-bonus.service';
-import { expectedAffiliateCommission } from './order-commission';
+import {
+  expectedAffiliateCommission,
+  expectedPlatformIncome,
+} from './order-commission';
 
 /** Yetkazilgan buyurtmaning keyingi holatlari: DELIVERED hodisasi kelmay qolsa ham yetkazilgan kun yoziladi. */
 export const DELIVERED_LIKE = new Set<LeadOrderStatus>([
@@ -111,6 +114,9 @@ export class LeadOrderService {
           lead.refusedAt = at;
         const expected = expectedAffiliateCommission(event.items);
         if (expected !== null) lead.expectedCommission = String(expected);
+        // BE-102: sinov hisobotidagi platforma natijasi uchun
+        const platform = expectedPlatformIncome(event.items);
+        if (platform !== null) lead.platformIncome = String(platform);
         await leads.save(lead);
         // BE-31: Meta CAPI Purchase — birinchi yetkazilganda (lead_id + event unikal), summa — mijoz to‘lagan jami
         if (DELIVERED_LIKE.has(event.status) && lead.deliveredAt) {

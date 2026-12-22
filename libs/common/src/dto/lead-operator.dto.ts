@@ -97,6 +97,10 @@ export enum LeadErrorCode {
   STREAM_FRAUD_STOPPED = 'STREAM_FRAUD_STOPPED',
   /** Qayta ochish: sotuvchi bloklangan yoki o‘chirilgan — 409 (BE-55). */
   AFFILIATE_BLOCKED = 'AFFILIATE_BLOCKED',
+  /** BE-102: shu mahsulotda davri kesishadigan yetkazish rejimi sinovi bor — 409. */
+  DELIVERY_TEST_OVERLAP = 'DELIVERY_TEST_OVERLAP',
+  /** BE-102: sinov allaqachon tugagan yoki to‘xtatilgan — 409. */
+  DELIVERY_TEST_CLOSED = 'DELIVERY_TEST_CLOSED',
 }
 
 /** Operator holati (T4 operator_state). BREAK — yangi lid berilmaydi. */

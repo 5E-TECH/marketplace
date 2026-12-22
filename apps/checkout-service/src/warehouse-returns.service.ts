@@ -84,7 +84,7 @@ export class WarehouseReturnsService {
               COALESCE(SUM(i.quantity) FILTER (WHERE o.status = ANY($4::text[])), 0)::int AS "atCourier"
          FROM checkout.sales_order o
          JOIN checkout.parcel p ON p.sales_order_id = o.id
-         JOIN checkout.sales_order_item i ON i.sales_order_seller_id = p.id
+         JOIN checkout.sales_order_item i ON i.parcel_id = p.id
         WHERE o.source IS NOT NULL AND o.status = ANY($5::text[])
           AND COALESCE(i.wholesaler_id, p.shop_id) = $1
           AND i.variant_id = ANY($2::bigint[])
@@ -115,7 +115,7 @@ export class WarehouseReturnsService {
       `SELECT p.sales_order_id::text AS "orderId", i.variant_id::text AS "variantId",
               i.product_name AS "productName", i.sku, i.barcode, i.quantity
          FROM checkout.sales_order_item i
-         JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+         JOIN checkout.parcel p ON p.id = i.parcel_id
         WHERE p.sales_order_id = ANY($1::bigint[])
         ORDER BY i.id`,
       [orders.map((order) => order.orderId)],

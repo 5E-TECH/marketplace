@@ -184,7 +184,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     )) as Array<{ id: string }>;
     await db.query(
       `INSERT INTO checkout.sales_order_item
-         (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total, sku, weight_grams,
+         (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total, sku, weight_grams,
           base_price, recommended_price, approved_price, markup, affiliate_fee, call_center_fee, hidden_delivery,
           platform_service, barcode)
        VALUES ($1,$2,$3,901,1,262000,262000,'SQ-501',300,140000,251000,251000,11000,65000,10000,11000,25000,'SQ-501')`,
@@ -303,6 +303,15 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
   });
 
   it('migratsiyalar qaytariladi va qayta o‘tadi', async () => {
+    await db.undoLastMigration(); // eski do‘kon nomlari (BE-70)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.parcel_history') AS h,
+                EXISTS (SELECT 1 FROM information_schema.columns
+                         WHERE table_schema = 'checkout' AND table_name = 'sales_order_item'
+                           AND column_name = 'parcel_id') AS c`,
+      ),
+    ).toEqual([{ h: null, c: false }]);
     await db.undoLastMigration(); // muammoli buyurtmalar (BE-96)
     expect(
       await db.query(
@@ -642,7 +651,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     const id = await addOrder({ status: 'PICKING' });
     await addHistory(id, 'CONFIRMED', 'PICKING', '2027-01-14T09:36:00Z', '55');
     await db.query(
-      `INSERT INTO checkout.return_request (sales_order_id, sales_order_seller_id, shop_id, customer_id, status, reason, comment, requested_amount, source, created_by)
+      `INSERT INTO checkout.return_request (sales_order_id, parcel_id, shop_id, customer_id, status, reason, comment, requested_amount, source, created_by)
        SELECT $1, p.id, p.shop_id, NULL, 'SUBMITTED', 'OTHER', 'Rangi boshqa keldi', 0, 'STAFF', 7
          FROM checkout.parcel p WHERE p.sales_order_id = $1`,
       [id],
@@ -690,7 +699,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
           'idx_checkout_parcel_order',
         ],
         [
-          `SELECT 1 FROM checkout.sales_order_item WHERE sales_order_seller_id = 1`,
+          `SELECT 1 FROM checkout.sales_order_item WHERE parcel_id = 1`,
           'idx_checkout_sales_order_item_parcel',
         ],
         [
