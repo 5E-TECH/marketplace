@@ -2,6 +2,7 @@ import { applyDecorators } from '@nestjs/common';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { blankAsMissing } from './blank-as-missing';
 
 /** Provayder tokenlari 2–4 ming belgigacha bo‘ladi [taklif]. */
 export const LEAD_CAPTCHA_TOKEN_MAX = 4096;
@@ -16,9 +17,7 @@ export function LeadCaptchaTokenField(): PropertyDecorator {
         'Captcha vidjeti bergan token (BE-86). Faqat `428 CAPTCHA_REQUIRED` dan keyin yuboriladi; oddiy arizada ' +
         'e’tiborga olinmaydi. To‘g‘ri token — lid navbatga, yaroqsiz token — `400 CAPTCHA_INVALID`',
     }),
-    Transform(({ value }: { value: unknown }) =>
-      typeof value === 'string' ? value.trim() || undefined : value,
-    ),
+    Transform(blankAsMissing),
     IsOptional(),
     IsString({ message: 'captchaToken satr bo‘lishi kerak' }),
     MaxLength(LEAD_CAPTCHA_TOKEN_MAX, {

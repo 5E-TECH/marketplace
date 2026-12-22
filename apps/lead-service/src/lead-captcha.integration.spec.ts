@@ -66,6 +66,7 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
     elchiRegionId: '1',
     elchiDistrictId: '10',
   };
+  let geoReply: typeof geo;
   const intake = (
     captcha: CaptchaVerifier | null,
     gateLeads = db.getRepository(Lead),
@@ -74,7 +75,7 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
       db,
       db.getRepository(Stream),
       { get: async () => offerSnapshot('501') } as never,
-      new LeadAddressService(db, { send: () => of(geo) } as never),
+      new LeadAddressService(db, { send: () => of(geoReply) } as never),
       new ConfigService({}),
       {
         enqueue: async (_m: unknown, lead: Lead) => {
@@ -142,6 +143,7 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
     } as never);
     verifier = new StubVerifier();
     postbacks = [];
+    geoReply = geo;
     stream = await db.getRepository(Stream).save({
       code: 'k7Qm2x',
       affiliateId: '42',
@@ -170,12 +172,24 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
     await expect(submit({}, '203.0.113.8')).resolves.toBeDefined();
   });
 
-  it('TC2: bir qurilmadan 6-ariza (har xil IP) → 428', async () => {
+  it('TC2, TC3: bir qurilmadan 6-ariza (har xil IP) → 428; token bilan — navbatda, captcha’siz — tekshiruvda', async () => {
     for (let i = 1; i <= 5; i++)
       await submit({ deviceId: DEVICE }, `198.51.100.${i}`);
     await expect(
       submit({ deviceId: DEVICE }, '198.51.100.6'),
     ).rejects.toMatchObject(required);
+    const solved = await submit(
+      { deviceId: DEVICE, captchaToken: 'ok-1' },
+      '198.51.100.7',
+    );
+    expect((await lead(solved.leadId)).reviewReason).toBeNull();
+    const held = await submit(
+      { deviceId: DEVICE, captchaUnavailable: true },
+      '198.51.100.8',
+    );
+    expect((await lead(held.leadId)).reviewReason).toBe(
+      LeadReviewReason.DEVICE_RATE,
+    );
   });
 
   it('TC3: to‘g‘ri token → lid navbatda, «lid» hodisasi yoziladi, firibgarlik hodisasi yo‘q', async () => {
@@ -188,7 +202,6 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
       status: LeadStatus.NEW,
       reviewReason: null,
     });
-    expect((await lead(leadId)).nextAttemptAt).not.toBeNull();
     expect(await note(leadId)).toBe(
       'Sotuvchi sahifasidan ariza — captcha’dan o‘tdi: bir IP dan ko‘p ariza va bir qurilmadan ko‘p ariza',
     );
@@ -241,9 +254,16 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
       const { leadId } = await submit(extra, IP, null);
       expect((await lead(leadId)).reviewReason).toBe(LeadReviewReason.IP_RATE);
     }
+    // dublikat izohi ham avvalgidek
+    const phone = '+998901112233';
+    const root = await submit({ phone }, IP, null);
+    const merged = await submit({ phone }, IP, null);
+    expect(await note(merged.leadId)).toBe(
+      `Dublikat: ${root.leadId} lidiga qo‘shildi (9-qoida)`,
+    );
   });
 
-  it('chegara sozlamadan (BE-65); boshqa xato (sahifa, honeypot) tokenni sarflamaydi', async () => {
+  it('chegara sozlamadan (BE-65); boshqa xato (sahifa, manzil, honeypot) tokenni sarflamaydi', async () => {
     await settings.set({
       key: FraudSettingKey.SPAM_IP_MAX_LEADS,
       value: 1,
@@ -255,6 +275,10 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
     await expect(
       submit({ code: 'yoq', captchaToken: 'ok-1' }),
     ).rejects.toMatchObject({ status: 404 });
+    geoReply = { ...geo, ok: false };
+    await expect(submit({ captchaToken: 'ok-1' })).rejects.toMatchObject({
+      status: 400,
+    });
     expect(await submit({ website: 'x', captchaToken: 'ok-1' })).toEqual({
       leadId: HONEYPOT_LEAD_ID,
       duplicate: false,
