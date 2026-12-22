@@ -70,6 +70,9 @@ import {
   ProductOpenOrdersController,
   ProductOpenOrdersService,
 } from './product-open-orders.controller';
+// BE-107 (SAYT-3): mijoz kabineti
+import { CustomerOrdersController } from './customer-orders.controller';
+import { CustomerOrdersService } from './customer-orders.service';
 @Module({
   imports: [
     CommonConfigModule,
@@ -165,6 +168,7 @@ import {
     ProblemOrdersController,
     // BE-101 (ELC-7): Elchi quvvat prognozi — admin ko‘rinishi va yuborish tarixi
     ElchiForecastController,
+    CustomerOrdersController, // BE-107
   ],
   providers: [
     WarehouseReturnsService,
@@ -199,6 +203,7 @@ import {
     WholesalerHandoverService,
     ProblemOrdersService,
     ElchiForecastService,
+    CustomerOrdersService, // BE-107
     {
       provide: ELCHI_FORECAST_CHANNEL,
       inject: [ConfigService],

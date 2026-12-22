@@ -220,3 +220,6 @@ export * from './dto/operator-remote-access.dto';
 export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
 // BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
 export * from './dto/operator-shift.dto';
+// BE-107 (SAYT-3): mijoz kabineti — telefon va SMS kod bilan kirish, buyurtmalar tarixi
+export * from './dto/customer-cabinet.dto';
+export * from './security/customer-token.util';
