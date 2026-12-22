@@ -11,7 +11,7 @@ const DOC = 'docs/BE-130-SIRLAR.md';
 
 /** Nomi sirga o'xshaydigan env: kalit, parol, token yoki ichida paroli/tokeni bor manzil. */
 const SECRET_NAME =
-  /(^|_)(SECRET|TOKENS?|PASSWORD|PASSWD|PASS|PASSPHRASE|CREDENTIALS?|KEY|PRIVATE|SALT|PIN|DSN|LOGIN|APIKEY)(_|$)|WEBHOOK_URL$|DATABASE_URL$|^(REDIS|RABBITMQ|AMQP|MONGO|POSTGRES)_URL$/;
+  /(^|_)(SECRET|TOKENS?|PASSWORD|PASSWD|PASS|PASSPHRASE|CREDENTIALS?|KEY|PRIVATE|SALT|PIN|DSN|LOGIN|APIKEY)(_|$)|WEBHOOK_URL$|DATABASE_URL$|IDENTITY_FILE$|^(REDIS|RABBITMQ|AMQP|MONGO|POSTGRES)_URL$/;
 /**
  * Env nomi `config.get(this.configKey)` yoki yordamchi `value(config, 'X')` bilan o'qilsa ham topilsin: shunday
  * tugagan satr o'zgarmasga berilgan yoki funksiyaga uzatilgan. Massivdagi bo'lak (`['BOT_TOKEN', …]`) hisob emas.
@@ -42,6 +42,8 @@ export function envNames(path, source) {
         if (keep(name)) found.add(name);
   };
   if (path.startsWith('.github/')) add(WORKFLOW, () => true);
+  else if (/\.env\.([a-z]+\.)?example$/.test(path))
+    add(ENV_FILE); // restore.env.example ham
   else if (/\.ya?ml$/.test(path)) add(COMPOSE);
   // e2e ssenariysi: `${ADMIN_TOKEN}` — oldingi javobdan olingan qiymat, env — faqat `E2E_…`
   else if (path.startsWith('deploy/'))
@@ -59,8 +61,7 @@ export function envNames(path, source) {
       [new RegExp(`\\$\\{?${NAME}`, 'g')],
       (name) => SECRET_NAME.test(name) && !local.has(name),
     );
-  } else if (path.startsWith('.env.')) add(ENV_FILE);
-  else {
+  } else {
     add([...ACCESS, SECRET_LITERAL]);
     // const { X_SECRET, Y_TOKEN: y } = process.env
     for (const [, names] of source.matchAll(
@@ -113,9 +114,9 @@ const code = scan();
 const doc = registry();
 const section = (...ids) => ids.flatMap((id) => doc.get(id) ?? []);
 const server = section('1.1', '1.2', '1.3', '1.4', '1.5', '1.6');
-const tools = section('1.7', '1.8');
+const tools = section('1.7', '1.8', '1.11', '1.12');
 const notSecret = section('1.10');
-const openPr = section('1.11');
+const openPr = section('1.13');
 
 test('BE-130 TC1: koddagi har sir ro‘yxatda (yoki sababi bilan «sir emas»)', () => {
   assert.ok(code.size > 50, `skaner ishlamadi: ${code.size} ta nom`);

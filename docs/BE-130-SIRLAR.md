@@ -23,7 +23,7 @@ chiqqanda, 3.4 tartibi bilan. Shifrlangan nusxasi ikki odamda turadi (4-bo‘lim
 | --- | --- | --- | --- | --- | --- |
 | `SELF_EMPLOYED_SECRET_KEY` | api-gateway, finance | Sotuvchi JShShIR i (BE-25) | Eski JShShIR ochilmaydi (`reveal` 409), soliq hisobotida «ochilmadi» — o‘tgan oylar uchun ham, ariza qayta yuborilsa ham. Bir JShShIR ikki sotuvchida ekani ko‘rinmay qoladi (kalitli xesh) | Prod egasi | faqat sizganda |
 | `TWO_FACTOR_SECRET_KEY` | identity | Xodim 2FA siri va tiklash kodlari (BE-26) | 2FA li xodim kira olmaydi, tiklash kodi ham o‘tmaydi | Prod egasi | faqat sizganda |
-| `INTEGRATION_CREDENTIAL_SECRET` | payment, lead, checkout | Payme/Click siri, sotuvchining postback siri va Meta CAPI tokeni; niqoblangan telefon (BE-127) va qo‘ng‘iroqdagi raqam xeshi | To‘lov callback i ishlamaydi; postback va CAPI `FAILED` («qayta saqlang») — hammasi qayta kiritiladi. Eski va yangi telefon niqobi mos kelmaydi (takroriy xarid statistikasi), tuzatib bo‘lmaydi | Prod egasi | faqat sizganda |
+| `INTEGRATION_CREDENTIAL_SECRET` | payment, lead, checkout | Payme/Click siri, sotuvchining postback siri, Meta CAPI va TikTok tokeni; niqoblangan telefon (BE-127) va qo‘ng‘iroqdagi raqam xeshi | To‘lov callback i ishlamaydi; postback, CAPI va TikTok `FAILED` («qayta saqlang») — hammasi qayta kiritiladi. Eski va yangi telefon niqobi mos kelmaydi (takroriy xarid statistikasi), tuzatib bo‘lmaydi | Prod egasi | faqat sizganda |
 | `PAYOUT_SECRET_KEY` | api-gateway, finance | Sotuvchi kartasining provayder tokeni (BE-32) | Kartaga to‘lov to‘xtaydi; sotuvchilar kartani qayta ulaydi | Prod egasi | faqat sizganda |
 | `CALL_RECORDING_ENCRYPTION_KEY` | lead, api-gateway | Nizoli qo‘ng‘iroq yozuvi nusxasi, MinIO da (BE-52) | Eski nusxalar tinglanmaydi — provayderda ham o‘chgan bo‘lsa, dalil butunlay yo‘qoladi | Prod egasi | faqat sizganda |
 | `MARKETING_UNSUBSCRIBE_SECRET` | lead | Reklama SMS idagi obunadan chiqish havolasi imzosi (BE-108) | Yuborilgan SMS lardagi havolalar ishlamaydi — mijoz obunadan chiqa olmaydi (roziligi bazada qoladi) | Prod egasi | faqat sizganda |
@@ -34,7 +34,7 @@ Bazada doimiy ma’lumot shifrlamaydi — yo‘qolsa yangisi qo‘yiladi.
 
 | Nomi | Servis | Nima uchun | Almashtirilsa | Egasi [taklif] | Chastota [taklif] |
 | --- | --- | --- | --- | --- | --- |
-| `JWT_SECRET` | identity, api-gateway | Access token (1 soat) | Eski access token 401; brauzer refresh bilan yangisini oladi — **qayta kirish shart emas** (3.2) | Prod egasi | 6 oy; xodim ketganda |
+| `JWT_SECRET` | identity, api-gateway | Access token (1 soat); mijoz kabineti tokeni ham shundan (BE-107) | Eski access token 401; xodim, sotuvchi va optovik brauzeri refresh bilan yangisini oladi — **qayta kirish shart emas** (3.2). Mijoz kabinetida refresh yo‘q: mijoz SMS kod bilan qayta kiradi | Prod egasi | 6 oy; xodim ketganda |
 | `JWT_REFRESH_SECRET` | identity | Refresh token (7 kun) | Hamma qayta kiradi (access muddati tugashi bilan) | Prod egasi | 12 oy; sizganda |
 | `JWT_REGISTRATION_SECRET` | identity | Sotuvchi ro‘yxatdan o‘tish tokeni (30 daqiqa) | O‘rtada qolgan ro‘yxat boshidan. Berilmasa `JWT_SECRET` dan olinadi | Prod egasi | JWT bilan |
 | `OTP_HASH_SECRET` | identity | SMS kod xeshi va yuborilmagan kod shifri (5 daqiqa) | Yo‘ldagi SMS kodlar o‘tmaydi — yangi kod so‘raladi; doimiy ma’lumot yo‘qolmaydi. Berilmasa `JWT_SECRET` dan olinadi | Prod egasi | JWT bilan |
@@ -73,7 +73,7 @@ Bazada doimiy ma’lumot shifrlamaydi — yo‘qolsa yangisi qo‘yiladi.
 | `PAYOUT_API_TOKEN` | finance | Kartaga to‘lov provayderi (BE-32) | Avtomatik to‘lov to‘xtaydi, moliya qo‘lda to‘laydi | Prod egasi + moliya | 12 oy |
 | `SMS_WEBHOOK_URL` | notification | SMS provayder manzili (ichida token bo‘lishi mumkin) | SMS kod ketmaydi — sotuvchi kira olmaydi | Prod egasi | provayder talabi |
 | `EMAIL_WEBHOOK_URL` | notification | Email provayder manzili (ichida token bo‘lishi mumkin) | Email ketmaydi | Prod egasi | provayder talabi |
-| `TELEGRAM_BOT_TOKEN` | notification | Telegram bot (BotFather) | Eski token shu zahoti o‘ladi; bot xabarlari to‘xtaydi | Prod egasi | sizganda |
+| `TELEGRAM_BOT_TOKEN` | notification | Telegram bot (BotFather, BE-84) | Eski token shu zahoti o‘ladi; yangisi qo‘yilguncha bot xabari ketmaydi, ulanishlar bazada qoladi | Prod egasi | sizganda |
 | `CAPTCHA_SECRET_KEY` | lead | Captcha tekshiruvi (BE-86) | Shubhali ariza tekshiruvga tushadi, yo‘qolmaydi | Prod egasi | 12 oy |
 | `LANDING_REVALIDATE_SECRET` | api-gateway (va Storefront) | Sotuvchi sahifasi keshini yangilash (BE-55) | Ikkala repoda birga; farq bo‘lsa sahifa 2 daqiqa kech yangilanadi | Prod egasi | 12 oy |
 
@@ -87,14 +87,16 @@ Ikkala tomonda bir vaqtda almashadi (3.3). Mos kelmasa hodisa 401 oladi.
 | `TELEPHONY_WEBHOOK_SECRET` | api-gateway | Qo‘ng‘iroq hodisalari | Oraliqdagi qo‘ng‘iroq natijasi qo‘lda belgilanadi | Prod egasi | 12 oy |
 | `PAYOUT_WEBHOOK_SECRET` | api-gateway | To‘lov natijasi, karta ulanishi | `PAYING` da turgan to‘lov yo‘q paytda almashtiring | Prod egasi + moliya | 12 oy |
 | `SMS_INBOUND_WEBHOOK_SECRET` | api-gateway | Mijozning STOP javobi (BE-108) | STOP qabul qilinmaydi — oraliq qisqa bo‘lsin | Prod egasi | 12 oy |
+| `TELEGRAM_WEBHOOK_SECRET` | api-gateway, notification | Telegram xabarlari (`X-Telegram-Bot-Api-Secret-Token`, BE-84) | O‘zimizda almashadi: ikkala servis birga ko‘tariladi, `setWebhook` ni bot o‘zi qiladi. 32–256 belgi, faqat harf, raqam, `_`, `-` | Prod egasi | 12 oy |
 
 ### 1.6 Kuzatuv
 
 | Nomi | Servis | Nima uchun | Almashtirilsa | Egasi [taklif] | Chastota [taklif] |
 | --- | --- | --- | --- | --- | --- |
-| `MONITOR_TOKEN` | api-gateway | `GET /health/ops` | `MONITOR_OPS_TOKEN` bilan birga; farq bo‘lsa monitor `404` ogohlantiradi | Prod egasi | 12 oy |
+| `MONITOR_TOKEN` | api-gateway, prometheus | `GET /health/ops` va `GET /metrics` (BE-74) | `MONITOR_OPS_TOKEN` bilan birga; `prometheus` ham qayta ko‘tariladi (`up -d` o‘zi qiladi). Farq bo‘lsa monitor `404` ogohlantiradi | Prod egasi | 12 oy |
 | `MONITOR_OPS_TOKEN` | monitor | Yuqoridagi bilan bir xil qiymat | Shu | Prod egasi | 12 oy |
-| `ALERT_WEBHOOK_URL` | monitor | Ogohlantirish kanali (manzilda token bor) | Ogohlantirish kelmay qoladi — almashtirgach sinab ko‘ring (`docs/C4.6-RUNBOOK.md`) | Prod egasi | 12 oy |
+| `ALERT_WEBHOOK_URL` | monitor | Ogohlantirish kanali (manzilda token bor); zaxira serverida ham turadi | Ogohlantirish kelmay qoladi — almashtirgach sinab ko‘ring (`docs/C4.6-RUNBOOK.md`) | Prod egasi | 12 oy |
+| `GRAFANA_ADMIN_PASSWORD` | grafana (`deploy/logging`, ixtiyoriy) | Markaziy loglar paneli (BE-73) | Grafana env ni faqat birinchi ishga tushishda o‘qiydi — keyin panelning o‘zida almashtiriladi | Prod egasi | 12 oy |
 
 ### 1.7 GitHub Actions — `production` muhiti
 
@@ -138,6 +140,7 @@ joyda saqlanmasin**.
 | `payment.provider_config.secret_encrypted` | Payme/Click siri | `INTEGRATION_CREDENTIAL_SECRET` bilan shifrlangan |
 | `lead.stream.postback_secret_enc` | Sotuvchi postback siri | `INTEGRATION_CREDENTIAL_SECRET` bilan shifrlangan |
 | `lead.stream.capi_token_enc` | Meta CAPI tokeni | `INTEGRATION_CREDENTIAL_SECRET` bilan shifrlangan |
+| `lead.stream.tiktok_token_enc` | TikTok Events API tokeni (BE-111) | `INTEGRATION_CREDENTIAL_SECRET` bilan shifrlangan |
 | `finance.payout_card.token_cipher` | Karta tokeni | `PAYOUT_SECRET_KEY` bilan shifrlangan |
 | `finance.withdrawal_request.card_token_cipher` | Shu to‘lovdagi karta tokeni | `PAYOUT_SECRET_KEY` bilan shifrlangan |
 | `lead.affiliate_api_key.key_hash` | Sotuvchi API kaliti | Faqat xesh — tiklanmaydi, sotuvchi yangisini oladi |
@@ -148,30 +151,59 @@ joyda saqlanmasin**.
 | --- | --- |
 | `AUTH_TOKENS_IN_BODY` | `true/false` bayroq |
 | `MARKET_WEBHOOK_URL` | O‘z ochiq manzilimiz (`setup-elchi-integration.sh`) |
-| `TELEGRAM_WEBHOOK_URL` | O‘z ochiq manzilimiz (#208 BE-84, `dev` da hali yo‘q) |
+| `TELEGRAM_WEBHOOK_URL` | O‘z ochiq manzilimiz |
 | `TEST_DATABASE_URL` | Faqat CI va lokal test bazasi |
 | `PAYMENT_TEST_DATABASE_URL` | Faqat CI va lokal test bazasi |
 
-### 1.11 Ochiq PR lar (2026-12-22)
+### 1.11 Test (staging) muhiti (BE-129)
 
-`dev` da hali yo‘q (#204 BE-127 va #209 BE-138 merge bo‘lgan, yuqorida hisobga olingan). PR merge bo‘lgach qator tegishli
-bo‘limga ko‘chiriladi.
+`.env.staging` da 1.1–1.5 dagi sirlarning **o‘z** qiymatlari turadi — prod qiymati ko‘chirilmaydi (`scripts/staging/validate-env.sh`
+solishtiradi). Shifrlash kalitlarining nusxasi kerak emas: ma’lumot sintetik. Quyidagilar faqat staging uchun
+(`docs/BE-129-STAGING.md`).
+
+| Nomi | Qayerda | Nima uchun |
+| --- | --- | --- |
+| `STAGING_BASIC_AUTH_PASSWORD` | `.env.staging`, staging Caddy | Test saytiga kirish paroli; almashtirilsa eski cookie’lar ishlamaydi |
+| `STAGING_DEPLOY_SSH_KEY` | GitHub `staging` muhiti | Staging serveriga kirish, **base64** da. Prod bilan bitta serverda bo‘lsa prodga ham yo‘l ochadi — prod kaliti kabi saqlang |
+| `STAGING_DEPLOY_HOST` | GitHub `staging` muhiti | Server manzili |
+| `STAGING_DEPLOY_USER` | GitHub `staging` muhiti | Deploy foydalanuvchisi |
+| `STAGING_DEPLOY_KNOWN_HOSTS` | GitHub `staging` muhiti | Server host kaliti |
+
+### 1.12 Zaxira serveri (BE-75)
+
+| Nomi | Qayerda | Nima uchun |
+| --- | --- | --- |
+| `BACKUP_AGE_IDENTITY_FILE` | `/etc/elchi-restore.env`, faqat tiklash mashqi paytida | Baza va MinIO nusxasini ochadigan `age` **yopiq** kaliti faylining yo‘li. Kalit Dilshod va egada, serverda doim turmaydi. 4-bo‘limdagi kalitlar nusxasi uchun **boshqa** juftlik: aks holda bitta kalit bazani ham, uning shifrini ham ochadi |
+
+Shu kalitning ochiq yarmi — prod env dagi `BACKUP_AGE_RECIPIENT` (sir emas). Yo‘qolsa yoki sizsa — `docs/BE-75-ZAXIRA.md`.
+
+### 1.13 Ochiq PR lar (2026-12-22)
 
 | Nomi | PR | Nima o‘zgaradi |
 | --- | --- | --- |
-| `TELEGRAM_WEBHOOK_SECRET` | #208 BE-84 | Yangi webhook siri: api-gateway va notification, 32–256 belgi. Bot token bilan birga almashadi |
-| `GRAFANA_ADMIN_PASSWORD` | #212 BE-73 | Markaziy loglar paneli paroli (`deploy/logging`, ixtiyoriy) |
-| `lead.stream.tiktok_token_enc` | #206 BE-111 | Yangi shifrlangan ustun (`INTEGRATION_CREDENTIAL_SECRET`); `keys-open-check.mjs` uni biladi |
+| `WAL_ARCHIVE_MODE` | #216 BE-112 | `on` yoki `off` (sukut). Sir emas; xato qiymatda Postgres ko‘tarilmaydi, validator tekshiradi |
+| `WAL_ARCHIVE_TIMEOUT` | #216 BE-112 | Soniya, birliksiz (`300`, `5m` emas). Sir emas; validator tekshiradi. To‘liq tekshiruv — `wal-archive.sh config` |
 
-Yangi sir qo‘shmaydi, lekin mavjud kalitning ta’sirini oshiradi:
+Yangi sir qo‘shmaydi: WAL arxivi BE-75 dagi `BACKUP_SSH_KEY` va ochiq kalitdan foydalanadi. Qolgan sozlamalari (`WAL_KEEP_DAYS`,
+`WAL_SPOOL_MAX_MB`, `WAL_SPOOL_MIN_FREE_MB`) — uning o‘z hujjatida.
 
-- **#207 BE-107** — mijoz kabineti tokeni `JWT_SECRET` dan hosil qilinadi: u almashsa mijozlar SMS kod bilan qayta kiradi
-  (u yerda refresh yo‘q).
-- **#211 BE-74** — `MONITOR_TOKEN` ni Prometheus ham ishlatadi (`GET /metrics`): almashtirgach `prometheus` konteynerini
-  ham qayta ko‘taring.
-- **#213 BE-75** — baza va MinIO nusxasi `BACKUP_AGE_RECIPIENT` (ochiq kalit, sir emas) bilan shifrlanadi. Uning **shaxsiy** kaliti
-  bazani ochadi — 4-bo‘limdagi shaxsiy kalitlardan **boshqa** juftlik bo‘lsin.
-- **#205 BE-93, #210 BE-76** — sirlarga tegmaydi.
+### 1.14 Yangi sozlamalar — sir emas (BE-73, BE-74, BE-75, BE-84, BE-111, BE-129)
+
+Bu jadval sirlar bilan adashmaslik uchun: qiymati yashirin emas, lekin noto‘g‘ri joyga yozilsa ishlamaydi.
+
+| Sozlama | Qayerga yoziladi | Eslatma |
+| --- | --- | --- |
+| `LOG_LEVEL`, `LOG_FORMAT` | `.env.production` | Noma’lum qiymatda servislar ko‘tarilmaydi — validator tekshiradi |
+| `APP_ENV` | `.env.production` ga **yozilmaydi** (yoki `production`) | `staging` — faqat `.env.staging` |
+| `STAGING_SANDBOX_HOSTS`, `STAGING_*` | `.env.staging` | |
+| `LEAD_TIKTOK`, `LEAD_TIKTOK_SEND_PHONE` | `.env.production` | TikTok tokeni env da emas — oqim sozlamasida (1.9) |
+| `LEAD_TIKTOK_TEST_EVENT_CODE`, `TELEGRAM_API_URL` | faqat sinov | Prodda bo‘sh |
+| `TELEGRAM_WEBHOOK_URL` | `.env.production` | O‘z ochiq manzilimiz |
+| `MONITOR_PROMETHEUS_URL`, `LOKI_URL` | `.env.production` | Ichki manzil |
+| `BACKUP_AGE_RECIPIENT`, `BACKUP_REMOTE_KEEP_DAYS` | `.env.production` | Ochiq kalit va muddat |
+| `OPS_DISK_PATHS`, `OPS_DISK_MAX_PERCENT`, `BACKUP_MAX_AGE_HOURS`, `OPS_STATE_DIR` | cron qatori (ikkala server) | `.env.production` ga yozilsa **ta’siri yo‘q** — `ops-host-check.sh` uni o‘qimaydi |
+| `UPTIME_LEAD_URL`, `UPTIME_LANDING_URL`, `UPTIME_DATA_DIR`, `UPTIME_INTERVAL_MS`, `UPTIME_FAILURE_THRESHOLD` | zaxira serveri | `docs/BE-74-METRIKALAR.md` |
+| `RESTORE_ORDER_ID`, `RESTORE_MAX_AGE_HOURS` | zaxira serveri, `/etc/elchi-restore.env` | `docs/BE-75-ZAXIRA.md` |
 
 ## 2. Umumiy qoidalar
 
@@ -216,8 +248,9 @@ imzolangani uchun `JWT_SECRET` ni reja bo‘yicha almashtirish baribir sezilmayd
 1. Reja bo‘yicha — faqat `JWT_SECRET`; sizganda yoki BE-40 da — ikkalasi. Ikkalasi bir xil bo‘lmasin (aks holda 7 kunlik
    refresh token access o‘rnida ham o‘tadi).
 2. 2-bo‘lim 4-band. `identity-service` va `api-gateway` birga yangilanadi; oradagi bir necha soniyada 401 bo‘lishi mumkin.
-3. Tekshirish: eski access bilan `GET /api/v1/auth/me` → 401; qayta kirish → 201, yangi token → 200.
-4. `OTP_HASH_SECRET`, `JWT_REGISTRATION_SECRET`, `TWO_FACTOR_TOKEN_SECRET`, `FILE_LINK_SECRET` berilmagan bo‘lsa, ular ham
+3. Mijoz kabineti tokenida (BE-107, 1 soat) refresh yo‘q: `JWT_SECRET` almashsa mijoz SMS kod bilan qayta kiradi.
+4. Tekshirish: eski access bilan `GET /api/v1/auth/me` → 401; qayta kirish → 201, yangi token → 200.
+5. `OTP_HASH_SECRET`, `JWT_REGISTRATION_SECRET`, `TWO_FACTOR_TOKEN_SECRET`, `FILE_LINK_SECRET` berilmagan bo‘lsa, ular ham
    almashadi: yo‘ldagi SMS kod (5 daqiqa), ro‘yxat (30 daqiqa), havola (10 daqiqa) qayta so‘raladi. Alohida qo‘yilsa — yo‘q.
 
 ### 3.3 Webhook sirlari
@@ -241,7 +274,7 @@ faqat kalit sizganda. Boshlashdan oldin baza nusxasi va 4-bo‘limdagi kalitlar 
 | Kalit | Tartib |
 | --- | --- |
 | `TWO_FACTOR_SECRET_KEY` | `ADMIN_2FA=off` → deploy → superadmin har xodimning 2FA sini nolga tushiradi (`POST /admin/users/:id/2fa/reset`) → yangi kalit va `ADMIN_2FA=on` → deploy → xodimlar qayta ulaydi |
-| `INTEGRATION_CREDENTIAL_SECRET` | Yangi kalit → deploy → Payme/Click siri darhol qayta kiritiladi (ungacha to‘lov qabul qilinmaydi) → sotuvchilarga xabar: postback siri va CAPI tokenini qayta saqlash |
+| `INTEGRATION_CREDENTIAL_SECRET` | Yangi kalit → deploy → Payme/Click siri darhol qayta kiritiladi (ungacha to‘lov qabul qilinmaydi) → sotuvchilarga xabar: postback siri, CAPI va TikTok tokenini qayta saqlash |
 | `PAYOUT_SECRET_KEY` | `PAYING` da so‘rov qolmasin → yangi kalit → sotuvchilar kartani qayta ulaydi; ungacha to‘lov qo‘lda |
 | `SELF_EMPLOYED_SECRET_KEY` | **Avval qayta shifrlash skripti yozilsin** (`pinfl_cipher` va `pinfl_hash`). Skriptsiz: hamma oy uchun soliq reestrini yuklab oling (keyin ochilmaydi) → yangi kalit → kutilayotgan arizani rad eting, tasdiqlanganini **bekor qiling** (`revoke`) → sotuvchi qayta yuboradi. Qayta tasdiqlangunicha unga pul to‘lanmaydi |
 | `CALL_RECORDING_ENCRYPTION_KEY` | Fayl kalit versiyasini saqlaydi, lekin kod ikkinchi kalitni o‘qimaydi (BE-52, 2-taklif). `V2` yozilguncha almashtirmang |
@@ -264,7 +297,7 @@ olmay qoladi. `compose` — `docker compose --env-file .env.production -f docker
    servislar esa sog‘lom ko‘rinadi. Tartib:
    1. `compose stop api-gateway` (yangi so‘rov kirmasin).
    2. `compose exec rabbitmq rabbitmqctl list_queues name messages` — **hammasi 0**, `.retry` va `.dlq` ham. DLQ bo‘sh bo‘lmasa
-      avval `ops:rmq-dlq-replay`.
+      avval `docs/runbooks/NAVBATCHI.md` dagi `dlq_replay` bilan qaytaring.
    3. `RABBITMQ_PASSWORD` **va** `RABBITMQ_URL` → `up -d`. Yangi parol o‘zi qo‘llanadi.
 
    Compose’ga doimiy `hostname` qo‘yilgach (BE-40 3-bo‘lim; o‘zi ham bir marta shu tartibni talab qiladi) xabarlar qoladi, lekin

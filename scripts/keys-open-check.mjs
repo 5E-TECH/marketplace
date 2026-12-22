@@ -64,8 +64,6 @@ const COLUMNS = [
     "status = 'PAYING'",
   ],
 ];
-/** Migratsiyasi hali `dev` da yo'q (BE-111) — ustun bo'lmasa xato emas. */
-const NOT_YET = new Set(['tiktok_token_enc']);
 
 /** Shakl: iv:tag:matn (hex), AES-256-GCM, kalit — sirning SHA-256 i. Boshqa kalit bo'lsa tag mos kelmaydi. */
 function opens(payload, secret) {
@@ -104,7 +102,6 @@ try {
       ));
     } catch (error) {
       // ustun yoki jadval yo'q, ruxsat yo'q — «0 ta» deb o'tkazib yuborilmaydi
-      if (error.code === '42703' && NOT_YET.has(column)) continue;
       failed = true;
       console.log(`XATO ${table}.${column}: o‘qib bo‘lmadi (${error.message})`);
       continue;

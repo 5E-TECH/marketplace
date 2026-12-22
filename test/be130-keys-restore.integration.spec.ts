@@ -78,7 +78,7 @@ describeRestore(
         CREATE TABLE finance.withdrawal_request (card_token_cipher text, status text);
         CREATE TABLE identity.users (totp_secret_enc text, is_deleted boolean);
         CREATE TABLE payment.provider_config (secret_encrypted text, is_active boolean);
-        CREATE TABLE lead.stream (postback_secret_enc text, capi_token_enc text, is_deleted boolean)`);
+        CREATE TABLE lead.stream (postback_secret_enc text, capi_token_enc text, tiktok_token_enc text, is_deleted boolean)`);
     });
 
     afterAll(async () => {
