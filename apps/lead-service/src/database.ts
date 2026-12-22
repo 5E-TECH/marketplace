@@ -25,6 +25,7 @@ import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-devic
 import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
 import { AffiliateQualityDaily1800000010833 } from './migrations/1800000010833-affiliate-quality-daily';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
+import { Be127PiiMask1800000127000 } from './migrations/1800000127000-be127-pii-mask';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -61,5 +62,6 @@ export const LEAD_DB: DatabaseDefinition = {
     DeliveryTest1800000010760, // BE-102
     CallRecordingRetention1800000005210, // BE-52
     AffiliateQualityDaily1800000010833, // BE-83
+    Be127PiiMask1800000127000, // BE-127
   ],
 };
