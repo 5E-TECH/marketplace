@@ -12,6 +12,23 @@ const noDocker =
   spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0 &&
   'Docker yo‘q';
 
+test('BE-112: tiklash vaqti — faqat aniq shakl: tushunarsiz zona («UTC», «kecha») jimgina boshqa vaqt bo‘lib ketmaydi', async () => {
+  for (const wrong of [
+    '2026-12-22 14:05 UTC',
+    '2026-12-22',
+    'kecha',
+    '2026-12-22 14:05+5',
+    '2026-13-22 14:05',
+    '',
+  ]) {
+    const result = await run('sh', ['scripts/pitr-restore.sh', wrong], {
+      PATH: process.env.PATH,
+    });
+    assert.equal(result.status, 2, `${wrong}: ${result.stderr}`);
+    assert.match(result.stderr, /YYYY-MM-DD HH:MM/);
+  }
+});
+
 test(
   'BE-112 TC1, TC2: haqiqiy Postgres — arxiv uzluksiz, so‘ralgan paytga tiklanadi: oldingi lid bor, keyingisi yo‘q',
   { skip: noDocker, timeout: 240_000 },

@@ -126,7 +126,7 @@ Dump tayyor: /root/tiklash/elchi-pitr-20261222T090500Z.dump
 ```
 
 - **Vaqtni tanlash:** xatodan **oldingi** daqiqa. Bilmasangiz — bir necha vaqtga ketma-ket tiklab ko‘ring, har biri alohida dump.
-- «DIQQAT: arxiv so‘ralgan paytgacha YETMADI» — ko‘rsatilgan oraliqdagi yozuvlar arxivda yo‘q.
+- «DIQQAT: arxiv so‘ralgan paytgacha YETMADI» — ko‘rsatilgan vaqtdan keyingi yozuvlar arxivda yo‘q.
 - **Prod serverning o‘zida** tiklash uchun arxiv avval nusxalanadi. Faqat `tar` yoki `rsync -a` bilan: fayl vaqtlari saqlansin.
 
   ```sh

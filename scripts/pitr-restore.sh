@@ -25,15 +25,14 @@ keep=${2:-}
 usage() { printf "pitr-restore.sh '<YYYY-MM-DD HH:MM[:SS]>' [--keep] | latest [--keep]\n" >&2; exit 2; }
 case "$keep" in ''|--keep) ;; *) usage ;; esac
 epoch=
-case "$target" in
-  latest) ;;
-  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ [0-9][0-9]:[0-9][0-9]*)
-    # zona yozilmagan — Toshkent (UTC+5, yozgi vaqt yo'q)
-    case "${target#* }" in *Z|*+*|*-*) ;; *) target="$target+05:00" ;; esac
-    epoch=$(date -d "$target" +%s) || usage
-    ;;
-  *) usage ;;
-esac
+if [ "$target" != latest ]; then
+  # boshqa shakl («… UTC», «kecha») `date` da boshqacha tushunilishi mumkin — qabul qilinmaydi
+  printf '%s\n' "$target" |
+    grep -Eqx '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})?' || usage
+  # zona yozilmagan — Toshkent (UTC+5, yozgi vaqt yo'q)
+  case "${target#* }" in *Z|*+*|*-*) ;; *) target="$target+05:00" ;; esac
+  epoch=$(date -d "$target" +%s) || usage
+fi
 at() { date -u -d "@$1" "+${2:-%Y-%m-%d %H:%M:%S+00}"; }
 tashkent() { at $(($1 + 18000)) '%Y-%m-%d %H:%M:%S (Toshkent)'; }
 
@@ -168,9 +167,13 @@ docker logs "$name" > "$work/log" 2>&1
 query() { docker exec "$name" psql -X -U "$db_user" -d "$db_name" -v ON_ERROR_STOP=1 -At -F ' ' -c "$1" 2>> "$work/errors"; }
 if [ -n "$epoch" ]; then printf 'So‘ralgan payt:      %s\n' "$(tashkent "$epoch")"; fi
 last_tx=$(sed -n 's/.*last completed transaction was at log time //p' "$work/log" | tail -n 1)
-if [ -n "$last_tx" ]; then printf 'Oxirgi tranzaksiya: %s\n' "$(tashkent "$(date -d "$last_tx" +%s)")"; fi
-if [ -n "$short" ] && [ "$until" -lt "$epoch" ]; then
-  printf 'DIQQAT: arxiv so‘ralgan paytgacha YETMADI — shu oraliqdagi yozuvlar yo‘q: %s … %s\n' "$(tashkent "$until")" "$(tashkent "$epoch")"
+if [ -n "$last_tx" ]; then
+  last_tx=$(date -d "$last_tx" +%s)
+  printf 'Oxirgi tranzaksiya: %s\n' "$(tashkent "$last_tx")"
+fi
+# Arxiv ishlab turganda har 5 daqiqada yozuv bor (wal-archive.sh). Ikkinchi shart — fayl vaqtlari nusxalashda yo'qolgan bo'lsa ham
+if [ -n "$short" ] && { [ "$until" -lt "$epoch" ] || [ $((epoch - ${last_tx:-0})) -gt 900 ]; }; then
+  printf 'DIQQAT: arxiv so‘ralgan paytgacha YETMADI — undan keyingi yozuvlar yo‘q: %s\n' "$(tashkent "${last_tx:-$until}")"
 fi
 for table in lead.lead checkout.sales_order; do
   if [ "$(query "SELECT to_regclass('$table') IS NOT NULL")" = t ]; then
