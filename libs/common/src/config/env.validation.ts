@@ -10,6 +10,12 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
+  // BE-73: log shakli va eng past darajasi (AppLogger). Berilmasa: production — json va info, aks holda text va trace.
+  LOG_FORMAT: Joi.string().valid('json', 'text').empty('').optional(),
+  LOG_LEVEL: Joi.string()
+    .valid('fatal', 'error', 'warn', 'info', 'debug', 'trace')
+    .empty('')
+    .optional(),
   API_GATEWAY_PORT: Joi.number().port().default(3000),
   CORS_ORIGINS: Joi.string().allow('').optional(),
   // `TRUST_PROXY_HOPS` endi o'qilmaydi: ishonchli proksilar tarmoq bo'yicha

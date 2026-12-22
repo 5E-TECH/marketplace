@@ -1,5 +1,6 @@
 import type { EntityClassOrSchema } from '@nestjs/typeorm/dist/interfaces/entity-class-or-schema.type';
 import { DataSource, type MigrationInterface } from 'typeorm';
+import { describeError } from '../logging/redact';
 
 /**
  * Servis bazasi (BE-04): sxema, entity va migratsiyalar. Modul ham, migratsiya CLI ham shu ro‘yxatni ishlatadi —
@@ -200,13 +201,33 @@ async function protectMigrationHistory(
  * - `revert` — oxirgi migratsiya qaytariladi;
  * - `show` — hali yurgizilmagan migratsiyalar;
  * - `check` — `run`, keyin `schemaDrift` (jadval, ustun, tur, NULL, sukut): farq bo‘lsa — chiqish kodi 1.
- * Qaytaradi: chiqish kodi.
+ * Qaytaradi: chiqish kodi. Xato — niqoblangan matn va 1 (BE-73): TypeORM xatosining o‘zida so‘rov parametrlari va
+ * buzilgan qator (telefon, ism, manzil) bor, deploy jurnaliga tushmasin.
  */
 export async function runMigrationCli(
   def: DatabaseDefinition,
   args: string[],
   env: Env = process.env,
   log: (line: string) => void = console.log,
+): Promise<number> {
+  try {
+    return await migrationCommand(def, args, env, log);
+  } catch (error) {
+    const { name, message, stack, details } = describeError(
+      error instanceof Error ? error : new Error(String(error)),
+    );
+    log(
+      `${def.schema}: xato — ${stack ?? `${name}: ${message}`}${details ? ` ${JSON.stringify(details)}` : ''}`,
+    );
+    return 1;
+  }
+}
+
+async function migrationCommand(
+  def: DatabaseDefinition,
+  args: string[],
+  env: Env,
+  log: (line: string) => void,
 ): Promise<number> {
   const command = args[0] as Command;
   if (!COMMANDS.includes(command)) {

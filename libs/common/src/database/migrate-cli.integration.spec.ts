@@ -146,4 +146,22 @@ describeWithPostgres('BE-04 migratsiya CLI (PostgreSQL)', () => {
   it('noma’lum buyruq — 2, ulanish ochilmaydi', async () => {
     expect((await run([CreateItem1700000000001], 'drop')).code).toBe(2);
   });
+
+  it('BE-73: migratsiya yiqilsa — kod 1; buzilgan qatordagi telefon va ism jurnalga chiqmaydi, sabab qoladi', async () => {
+    class BadData1700000000005 implements MigrationInterface {
+      name = 'BadData1700000000005';
+      async up(q: QueryRunner) {
+        await q.query(
+          `INSERT INTO "${SCHEMA}"."item" ("name", "status") VALUES ($1, $2)`,
+          ['+998901234567', null],
+        );
+      }
+      async down() {}
+    }
+    const failed = await run([...ALL, BadData1700000000005], 'run');
+    expect(failed.code).toBe(1);
+    expect(failed.out).toContain('violates not-null constraint');
+    expect(failed.out).toContain('"code":"23502"');
+    expect(failed.out).not.toContain('998901234567');
+  });
 });
