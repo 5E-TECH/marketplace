@@ -108,6 +108,10 @@ import { AdminMetricsExportController } from './exports/admin-metrics-export.con
 import { WholesalerSalesExportController } from './exports/wholesaler-sales-export.controller';
 import { RecordingLinkService } from './calls/recording-link';
 import { TelephonyWebhookController } from './webhooks/telephony-webhook.controller';
+// BE-108
+import { SmsInboundWebhookController } from './webhooks/sms-inbound-webhook.controller';
+import { MarketingConsentController } from './leads/public-marketing-consent.controller';
+import { AdminMarketingConsentsController } from './leads/admin-marketing-consents.controller';
 import { PayoutWebhookController } from './webhooks/payout-webhook.controller';
 import { OperatorOrdersController } from './leads/operator-orders.controller';
 import { WarehouseController } from './warehouse/warehouse.controller';
@@ -377,6 +381,10 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // BE-107
     CustomerAuthController,
     CustomerOrdersController,
+    // BE-108
+    MarketingConsentController,
+    SmsInboundWebhookController,
+    AdminMarketingConsentsController,
   ],
   providers: [
     AppService,
