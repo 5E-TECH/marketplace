@@ -58,7 +58,7 @@ kuniga bir marta; matni Admin → Xabar shablonlari, `balance_check_mismatch`.
 1. Deploydan keyin `balance_check*` o‘zi ishlaydi — faqat `MONITOR_TOKEN`, `MONITOR_OPS_TOKEN` va `ALERT_WEBHOOK_URL`
    to‘ldirilgan bo‘lsin (BE-26). Zaxira skriptlari ham `ALERT_WEBHOOK_URL` ni `.env.production` dan oladi (hostda `curl`
    kerak).
-2. p95 ogohlantirishlari (Prometheus, ~200 MB xotira [taklif]) — `.env.production`:
+2. p95 ogohlantirishlari (Prometheus; 12 daqiqalik sinovda ~40 MB xotira oldi, prodda ko‘proq bo‘ladi) — `.env.production`:
 
    ```dotenv
    COMPOSE_PROFILES=tunnel,monitoring
@@ -158,7 +158,7 @@ avval shuni tekshiring.
 | `UPTIME_LEAD_URL`, `UPTIME_LANDING_URL` | majburiy | zaxira serveri |
 | `UPTIME_DATA_DIR` | `uptime-data` | zaxira serveri |
 | `UPTIME_INTERVAL_MS`, `UPTIME_FAILURE_THRESHOLD` | 60000, 2 [taklif] | zaxira serveri |
-| `OPS_DISK_PATHS`, `OPS_DISK_MAX_PERCENT` | `/`, 85 [taklif] | ikkala server, cron |
+| `OPS_DISK_PATHS`, `OPS_DISK_MAX_PERCENT` | `/` (zaxira yoki Docker alohida diskda bo‘lsa — bo‘sh joy bilan qo‘shing), 85 [taklif] | ikkala server, cron |
 | `BACKUP_MAX_AGE_HOURS` | 26 [taklif] | ikkala server, cron |
 | `OPS_STATE_DIR` | `~/.elchi-ops` | ikkala server, cron |
 
