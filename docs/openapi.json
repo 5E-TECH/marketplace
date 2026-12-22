@@ -16451,6 +16451,102 @@
         ]
       }
     },
+    "/api/v1/admin/finance/operator-bonuses/pdf": {
+      "get": {
+        "description": "Qatorlar va «Jami» — `GET /admin/finance/operator-bonuses` javobining `items` va `totals` i (qayta hisoblanmaydi). A4 albom, DejaVu shrift, har qatorda «Imzo» katagi. Yuklash auditda: `finance.operator-bonus.export` (`format: pdf`); audit yozilmasa fayl berilmaydi.",
+        "operationId": "AdminFinanceDocumentsController_bonusPdf",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy, `YYYY-MM` (Toshkent vaqti bo‘yicha 1-kun 00:00 dan keyingi oyning 1-kuni 00:00 gacha)",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF: `Content-Disposition: attachment; filename=\"operator-bonus_<YYYY-MM>.pdf\"`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`month` — YYYY-MM emas"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi (fayl berilmaydi)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operator bonus vedomosti (PDF) — BE-51 oylik hisobotidan",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/withdrawals/{id}/receipt": {
+      "get": {
+        "description": "Sotuvchi kabinetidagi kvitansiyaning o‘zi (`GET /affiliate/withdrawals/{id}/receipt`): to‘langan summa, ushlangan 1% soliq, kartaga o‘tgani, to‘lov sanasi, karta — faqat oxirgi 4 raqam. Summalar pul yechish yozuvidan. Faqat `PAID` so‘rov; boshqasi yoki yo‘q — 404. Yuklash auditda: `finance.withdrawal-receipt.download`.",
+        "operationId": "AdminFinanceDocumentsController_receipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF: `Content-Disposition: attachment; filename=\"kvitansiya_<id>.pdf\"`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "404": {
+            "description": "Kvitansiya topilmadi"
+          },
+          "503": {
+            "description": "Audit yozilmadi (fayl berilmaydi)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "To‘langan pul yechish kvitansiyasi (PDF) — moliya uchun",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
     "/api/v1/affiliate/income-statement": {
       "get": {
         "description": "Faqat o‘z «To‘landi» pul yechishlari (rad etilgan va qaytganlar kirmaydi). `year` berilmasa — joriy yil (Toshkent). To‘lov bo‘lmasa ham PDF (nollar bilan).",
