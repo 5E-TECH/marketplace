@@ -27,6 +27,7 @@ import { ProblemOrders1800000009600 } from './migrations/1800000009600-problem-o
 // BE-70: eski do‘kon nomlari (ko‘rinish, tarix jadvali, ustunlar)
 import { DropLegacySellerOrder1800000011700 } from './migrations/1800000011700-drop-legacy-seller-order';
 import { ElchiForecast1800000010100 } from './migrations/1800000010100-elchi-forecast';
+import { Be127OrderPiiMask1800000127001 } from './migrations/1800000127001-be127-order-pii-mask';
 import { Cart } from './entities/cart.entity';
 import { CartItem } from './entities/cart-item.entity';
 import { OutboxEvent } from '@app/common';
@@ -66,5 +67,6 @@ export const CHECKOUT_DB: DatabaseDefinition = {
     ProblemOrders1800000009600,
     DropLegacySellerOrder1800000011700,
     ElchiForecast1800000010100,
+    Be127OrderPiiMask1800000127001, // BE-127
   ],
 };
