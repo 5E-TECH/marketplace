@@ -7,11 +7,14 @@ export const ORDER_SMS_RPC = {
   RESEND: 'notification.order-sms.resend',
 } as const;
 
-/** Mijozga avtomatik buyurtma SMS lari (BE-24, BUY-6) — `notification.type` qiymatlari. */
+/** Mijozga avtomatik buyurtma SMS lari (BE-24, BE-126; BUY-6) — `notification.type` qiymatlari. */
 export const ORDER_SMS_TYPES = [
   'order_confirmed',
   'order_in_transit',
   'order_delivered',
+  // BE-126 (BUY-3, MOL-4)
+  'order_cancelled',
+  'order_return_requested',
 ] as const;
 export type OrderSmsType = (typeof ORDER_SMS_TYPES)[number];
 
@@ -54,7 +57,7 @@ export class OrderSmsResendRequestDto {
   @ApiProperty({
     example: 'order_confirmed',
     description:
-      'Qaysi SMS: shablon kodi (`order_confirmed | order_in_transit | order_delivered`) yoki jurnaldagi `title`',
+      'Qaysi SMS: shablon kodi (`order_confirmed | order_in_transit | order_delivered | order_cancelled | order_return_requested`) yoki jurnaldagi `title`',
   })
   @IsString()
   @IsNotEmpty()

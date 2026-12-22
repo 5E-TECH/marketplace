@@ -3,6 +3,10 @@ import {
   OrderStatusChangedEvent,
   WithdrawalPaidEvent,
 } from '@app/common';
+import {
+  be126SmsText,
+  CUSTOMER_SMS_STATUSES_BE126,
+} from './customer-order-sms';
 
 /** BE-24: SMS matnlari — dizayn taxtalaridan (xabar-mijoz-tasdiqlandi, xabar-mijoz-yolda, xabar-pul). */
 
@@ -46,6 +50,8 @@ export const CUSTOMER_SMS_STATUSES: ReadonlySet<LeadOrderStatus> = new Set([
   LeadOrderStatus.CONFIRMED,
   LeadOrderStatus.IN_TRANSIT,
   LeadOrderStatus.DELIVERED,
+  // BE-126: bekor qilindi (BUY-3), qaytarish so‘rovi qabul qilindi (MOL-4)
+  ...CUSTOMER_SMS_STATUSES_BE126,
 ]);
 
 export function customerSmsText(
@@ -83,7 +89,8 @@ export function customerSmsText(
         body: `Buyurtma ${order} yetkazildi: ${goods}. Xaridingiz uchun rahmat!`,
       };
     default:
-      return null;
+      // BE-126: bekor qilindi, qaytarish qabul qilindi
+      return be126SmsText(event);
   }
 }
 
