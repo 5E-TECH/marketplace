@@ -3,6 +3,7 @@
 // Config
 export * from './config/config.module';
 export * from './config/env.validation';
+export * from './config/staging-guard'; // BE-129
 
 // Enums & konstantalar
 export * from './enums';
