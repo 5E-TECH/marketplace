@@ -72,6 +72,7 @@ export * from './dto/operator-team.dto';
 export * from './dto/lead-admin.dto';
 export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
+export * from './dto/call-recording-retention.dto'; // BE-52
 export * from './dto/affiliate-income.dto';
 export * from './dto/withdrawal.dto';
 export * from './dto/payout-card.dto';
@@ -125,6 +126,8 @@ export * from './security/payout-token.util';
 export * from './security/totp.util';
 export * from './security/ssrf.util';
 export * from './security/redact-url';
+export * from './security/recording-cipher'; // BE-52
+export * from './files/recording-store'; // BE-52
 
 // Messaging
 export * from './messaging/reliable-rmq.server';
