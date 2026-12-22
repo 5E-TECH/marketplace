@@ -11743,7 +11743,7 @@
     },
     "/api/v1/leads": {
       "post": {
-        "description": "Ism, telefon, viloyat, tuman, ko‘cha/uy va yetkazish turi majburiy. Javob bazaga yozilgandan keyin (LID-3). Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12). Bir IP yoki bir qurilmadan (`deviceId`, BE-53) qisqa vaqtda ko‘p ariza — lid tekshiruvga tushadi (javob o‘zgarmaydi, 201).",
+        "description": "Ism, telefon, viloyat, tuman, ko‘cha/uy va yetkazish turi majburiy. Javob bazaga yozilgandan keyin (LID-3). Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12). Bir IP yoki bir qurilmadan (`deviceId`, BE-53) qisqa vaqtda ko‘p ariza — lid tekshiruvga tushadi (javob o‘zgarmaydi, 201). Captcha yoqilgan bo‘lsa (BE-86) shunday ariza avval 428 oladi: `captchaToken` bilan qayta yuborilsa — navbatga, `captchaUnavailable: true` bilan — tekshiruvga.",
         "operationId": "PublicLeadsController_createLead",
         "parameters": [
           {
@@ -11778,13 +11778,16 @@
             }
           },
           "400": {
-            "description": "Telefon, manzil yoki `deviceId` formati noto‘g‘ri; javobda maydon nomlari"
+            "description": "Telefon, manzil yoki `deviceId` formati noto‘g‘ri; javobda maydon nomlari. errorCode CAPTCHA_INVALID — captcha tokeni yaroqsiz (BE-86)"
           },
           "404": {
             "description": "Bunday sotuvchi sahifasi yo‘q"
           },
           "409": {
             "description": "errorCode LANDING_NOT_OPEN — sahifa hozir ariza qabul qilmaydi"
+          },
+          "428": {
+            "description": "errorCode CAPTCHA_REQUIRED — shubhali ariza, captcha kerak; lid yozilmadi (BE-86)"
           }
         },
         "summary": "Sotuvchi sahifasi formasidan ariza (lid)",
@@ -42850,6 +42853,15 @@
             "minLength": 8,
             "maxLength": 64,
             "description": "Mijoz qurilmasi identifikatori (BE-53, LID-5): brauzerda bir marta yaratiladi va saqlanadi. 8–64 belgi — lotin harfi, raqam, `-`, `_`. Bir qurilmadan qisqa vaqtda ko‘p ariza (sukut: 10 daqiqada 5 tadan ortiq) — ariza tekshiruvga tushadi (`DEVICE_RATE`), yo‘qolmaydi. Bo‘sh yoki yuborilmasa — qurilma qoidasi qo‘llanmaydi"
+          },
+          "captchaToken": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Captcha vidjeti bergan token (BE-86). Faqat `428 CAPTCHA_REQUIRED` dan keyin yuboriladi; oddiy arizada e’tiborga olinmaydi. To‘g‘ri token — lid navbatga, yaroqsiz token — `400 CAPTCHA_INVALID`"
+          },
+          "captchaUnavailable": {
+            "type": "boolean",
+            "description": "`428 CAPTCHA_REQUIRED` dan keyin captcha’ni ko‘rsatib bo‘lmasa (JS o‘chiq, vidjet yuklanmadi) — `true` va `captchaToken` siz qayta yuboriladi: lid yoziladi, lekin tekshiruvga tushadi (BE-86)"
           },
           "website": {
             "type": "string",

@@ -58,6 +58,7 @@ export * from './dto/order-tracking.dto';
 export * from './dto/return-request.dto';
 export * from './dto/admin-operations.dto';
 export * from './dto/lead.dto';
+export * from './dto/lead-captcha-fields'; // BE-86
 export * from './dto/lead-affiliate.dto';
 export * from './dto/lead-operator.dto';
 export * from './dto/lead-upsell.dto';

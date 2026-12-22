@@ -42,6 +42,8 @@ import { MarketingConsentController } from './marketing-consent.controller'; // 
 import { MarketingConsentService } from './marketing-consent.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
+import { CaptchaGateService } from './captcha/captcha-gate.service'; // BE-86
+import { captchaVerifierProvider } from './captcha/captcha.provider';
 import { LeadOfferController } from './lead-offer.controller';
 import { CapiService } from './capi.service';
 import { LeadOrderService } from './lead-order.service';
@@ -218,6 +220,8 @@ import { OperatorShiftService } from './operator-shift.service'; // BE-88
     AdminStreamService,
     AdminStreamListService,
     LandingService,
+    captchaVerifierProvider, // BE-86
+    CaptchaGateService,
     LeadIntakeService,
     SiteOrderService,
     MarketingConsentService, // BE-108
