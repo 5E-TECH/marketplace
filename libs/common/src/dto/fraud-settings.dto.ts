@@ -26,6 +26,11 @@ export enum FraudSettingKey {
   QUALITY_MIN_LEADS = 'quality_min_leads',
   /** Sifat davri, kun [taklif: 7]. */
   QUALITY_WINDOW_DAYS = 'quality_window_days',
+  /**
+   * BE-83 (SOT-8): sotuvchi kunlik reytingida sotilish % kamida (yetkazilgan / (yetkazilgan + rad)). 0 — chegara yo‘q
+   * (sukut, ega qarori 2026-12-22: sotilish % ko‘rinadi, chegarasi superadmin kiritsagina ishlaydi).
+   */
+  QUALITY_MIN_SALE_PERCENT = 'quality_min_sale_percent',
   /** Avtomatik tekshiruv oralig‘i, soat [taklif: 1]. Cron har soat uradi, tekshiruv shu oraliqda bir marta. */
   CHECK_INTERVAL_HOURS = 'check_interval_hours',
   /** Sotuvchining o‘z raqami: oxirgi shuncha soat lidlari tekshiriladi [taklif: 24]. */
