@@ -68,6 +68,8 @@ bo‘yicha **bo‘sh = bo‘linmaydi** (BE-95 gacha bo‘lgan xatti-harakat o‘
 - **Pul (Elchi `paid` / `partly_paid`)**: har posilka o‘z summasi bilan `finance.cod.settled` yuboradi; moliya
   solishtiruvi (BE-22, Elchi sverka) buyurtma bo‘yicha bitta posilkani kutadi — ikki qisman o‘tkazmani yig‘ish moliya
   tomonida (BE-110 bilan kelishib) qilinadi.
+- Admin ro‘yxati va tafsilotida buyurtma bitta qator (1-posilka vazifasi va posilkasi ko‘rsatiladi; «birinchi tovar»
+  ustunida bo‘lingan qatorning 1-bo‘lagi soni).
 - Admin/optovik ko‘rinishlarida (buyurtma tafsiloti, problem-orders, optovik paneli) ikkinchi posilka raqami va
   holatini ko‘rsatish; qaytarish (BE-44) — posilka bo‘yicha.
 - Agar EQ-28 boshqa bo‘lish usulini tanlasa (masalan, qatorni bo‘lmaslik yoki 2 dan ortiq posilka) —

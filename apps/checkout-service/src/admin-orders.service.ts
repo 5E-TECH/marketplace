@@ -287,7 +287,7 @@ export class AdminOrdersService {
                   t.picked_by::text AS "pickedBy", t.picked_at AS "pickedAt", t.packed_at AS "packedAt",
                   (SELECT i.barcode FROM checkout.sales_order_item i WHERE i.parcel_id = t.parcel_id
                     ORDER BY i.id LIMIT 1) AS barcode
-             FROM checkout.fulfillment_task t WHERE t.order_id = $1`,
+             FROM checkout.fulfillment_task t WHERE t.order_id = $1 ORDER BY t.id LIMIT 1`,
           [id],
         ),
         this.dataSource.query(

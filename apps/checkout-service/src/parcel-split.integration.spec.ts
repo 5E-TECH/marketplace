@@ -21,6 +21,7 @@ import { FulfillmentService } from './fulfillment.service';
 import { LeadOrderService } from './lead-order.service';
 import { LeadOrderStatusService } from './lead-order-status.service';
 import { ORDER_SPLIT_WEIGHT_ENV } from './parcel-split';
+import { SellerOrdersService } from './seller-orders.service';
 import { ShippingLabelService } from './shipping-label.service';
 import { INVENTORY_DB } from '../../inventory-service/src/database';
 import { InventoryService } from '../../inventory-service/src/inventory.service';
@@ -520,6 +521,19 @@ describeWithPostgres('BE-95 bir buyurtma — ikki posilka (PostgreSQL)', () => {
         .filter((line) => line.account !== 'COD_CLEARING')
         .reduce((sum, line) => sum + line.amount, 0),
     ).toBe(PRICE * 5);
+  });
+
+  it('admin ro‘yxatida bo‘lingan buyurtma bitta qator', async () => {
+    const orderId = await orderIdOf('9501');
+    const list = (await new SellerOrdersService(checkoutDs).adminListOrders({
+      page: 1,
+      limit: 100,
+    } as never)) as {
+      items: Array<{ id: string | number }>;
+    };
+    expect(
+      list.items.filter((item) => String(item.id) === orderId),
+    ).toHaveLength(1);
   });
 
   it('TC3 (checkout): takroriy «posilka yaratildi» xabari posilkani o‘zgartirmaydi, uchinchi posilka yo‘q', async () => {
