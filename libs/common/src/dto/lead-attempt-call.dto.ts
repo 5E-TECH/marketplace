@@ -7,6 +7,8 @@ export enum CallRecordingState {
   PENDING = 'PENDING',
   READY = 'READY',
   MISSING = 'MISSING',
+  /** BE-52 (TEL-6): saqlash muddati tugagan — tinglanmaydi. */
+  EXPIRED = 'EXPIRED',
 }
 
 /** Urinishdagi qo‘ng‘iroq (TEL-3): boshlanish, javob, davomiylik, yozuv. */

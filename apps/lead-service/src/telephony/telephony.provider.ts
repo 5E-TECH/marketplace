@@ -30,6 +30,18 @@ export class TelephonyUnknownError extends Error {}
 /** Provayder aniq rad etdi: qo‘ng‘iroq boshlanmadi. */
 export class TelephonyRejectedError extends Error {}
 
+/** BE-52: yozuvni yuklash kutish vaqti va chegarasi [taklif]. */
+export const RECORDING_FETCH_TIMEOUT_MS = 60_000;
+export const RECORDING_MAX_BYTES = 200 * 1024 * 1024;
+
+/** BE-52: provayderda yozuv yo‘q (404) — saqlash muddati tugagan yoki kalit noto‘g‘ri; qayta urinish foydasiz. */
+export class RecordingGoneError extends Error {}
+
+export interface FetchedRecording {
+  body: Buffer;
+  contentType: string;
+}
+
 /**
  * Telefoniya provayderi (EQ-02) — bitta joy: provayder tanlangach shu klass uning API siga yoziladi (yoki oraliq ko‘prik
  * quyidagi umumiy shaklni gapiradi). Hozirgi umumiy HTTP shakl (SMS adapteri kabi, BE-24):
@@ -86,6 +98,48 @@ export class TelephonyProvider {
       );
       return false;
     }
+  }
+
+  /**
+   * BE-52: nizoli yozuv nusxasi uchun audio — `GET {URL}/recordings/{ref}` (gateway tinglash oqimi bilan bir xil yo‘l).
+   * 404 — `RecordingGoneError`; boshqa xato — vaqtinchalik (keyinroq qayta urinadi).
+   */
+  async fetchRecording(recordingRef: string): Promise<FetchedRecording> {
+    const token = this.config.get<string>('TELEPHONY_API_TOKEN')?.trim();
+    const response = await fetch(
+      `${this.baseUrl()}/recordings/${encodeURIComponent(recordingRef)}`,
+      {
+        headers: {
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+          'accept-encoding': 'identity',
+        },
+        signal: AbortSignal.timeout(RECORDING_FETCH_TIMEOUT_MS),
+        redirect: 'error',
+      },
+    );
+    const contentType = (response.headers.get('content-type') ?? '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    if (response.status === 404) {
+      await response.body?.cancel();
+      throw new RecordingGoneError('provayderda yozuv yo‘q (HTTP 404)');
+    }
+    if (response.status !== 200 || !contentType.startsWith('audio/')) {
+      await response.body?.cancel();
+      throw new Error(
+        `provayder javobi yaroqsiz: HTTP ${response.status}, ${contentType || '—'}`,
+      );
+    }
+    const declared = Number(response.headers.get('content-length'));
+    if (declared > RECORDING_MAX_BYTES) {
+      await response.body?.cancel();
+      throw new Error(`yozuv juda katta: ${declared} bayt`);
+    }
+    const body = Buffer.from(await response.arrayBuffer());
+    if (!body.length || body.length > RECORDING_MAX_BYTES)
+      throw new Error(`yozuv hajmi yaroqsiz: ${body.length} bayt`);
+    return { body, contentType: contentType.slice(0, 40) };
   }
 
   private baseUrl(): string {

@@ -36,6 +36,8 @@ interface ParcelRow {
   attempts: number;
   /** Yaratish so'rovi Elchi ga yuborilganmi (`last_create_at` bor). */
   sent: boolean;
+  /** BE-95: bo'lingan buyurtmada posilka tartib raqami (bo'linmagan — 1). */
+  parcelSeq: number;
 }
 
 /**
@@ -127,6 +129,37 @@ export function fiscalProblem(event: OrderStatusChangedEvent): string | null {
   return null;
 }
 
+/** BE-95: bo'lingan buyurtmaning bitta posilkasi — navbat qatori uchun o'z tovarlari va COD i bilan hodisa. */
+interface SplitPayload {
+  seq: number;
+  payload: OrderStatusChangedEvent;
+}
+
+/**
+ * `order.status.changed.parcels` (BE-95) → har posilka uchun hodisa nusxasi: tovarlar, COD va yetkazish summasi shu
+ * posilkaniki (Elchi so'rovi va chek shundan). Bo'linmagan buyurtma — bo'sh ro'yxat.
+ */
+export function splitPayloads(event: OrderStatusChangedEvent): SplitPayload[] {
+  const parcels = Array.isArray(event.parcels) ? event.parcels : [];
+  if (parcels.length < 2) return [];
+  return parcels.map((part) => {
+    const payload: OrderStatusChangedEvent = {
+      ...event,
+      items: part.items,
+      codAmount: part.codAmount,
+      delivery: { ...event.delivery, cost: part.deliveryCost },
+    };
+    delete payload.parcels;
+    return { seq: part.seq, payload };
+  });
+}
+
+/** BE-95: hodisa ID si va maydoni 2-posilka uchun (1-posilka — BE-95 gacha bo'lgan shakl, takror kaliti o'zgarmaydi). */
+const seqSuffix = (row: { parcelSeq?: number }) =>
+  (row.parcelSeq ?? 1) > 1 ? `:p${row.parcelSeq}` : '';
+const seqField = (row: { parcelSeq?: number }) =>
+  (row.parcelSeq ?? 1) > 1 ? { parcelSeq: row.parcelSeq } : {};
+
 type BuildResult =
   | { body: CreateElchiShipmentInput }
   | { retry: string }
@@ -150,7 +183,7 @@ type BuildResult =
  *
  * Elchi ga buyurtma `mp-order:<orderId>` bilan boradi: eski har-do'kon yo'li
  * (`integration.shipment.create`, BE-18 gacha o'zgarmaydi) raqamli
- * `sales_order_seller.id` yuboradi va kalitlar to'qnashmaydi.
+ * `parcel.id` yuboradi va kalitlar to'qnashmaydi.
  */
 @Injectable()
 export class ParcelService {
@@ -184,9 +217,15 @@ export class ParcelService {
       },
       async (manager) => {
         if (event.status === LeadOrderStatus.CONFIRMED) {
-          const problem = this.invalidReason(event);
+          const parts = splitPayloads(event);
+          const problem =
+            this.invalidReason(event) ??
+            parts
+              .map((part) => this.invalidReason(part.payload))
+              .find(Boolean) ??
+            null;
           if (problem) await this.rejectEvent(manager, event, problem);
-          else await this.enqueue(manager, event);
+          else await this.enqueue(manager, event, parts);
         } else if (event.status === LeadOrderStatus.CANCELLED) {
           await this.requestCancel(manager, event);
         }
@@ -231,7 +270,7 @@ export class ParcelService {
       const [row] = (await manager.query(
         `SELECT id::text, order_id AS "orderId", status, payload,
                 shipment_id AS "shipmentId", attempts,
-                last_create_at IS NOT NULL AS "sent"
+                last_create_at IS NOT NULL AS "sent", parcel_seq AS "parcelSeq"
            FROM integration.parcel_request
           WHERE status IN ('PENDING','CANCEL_PENDING')
             AND next_attempt_at <= now()
@@ -253,18 +292,32 @@ export class ParcelService {
   private async enqueue(
     manager: EntityManager,
     event: OrderStatusChangedEvent,
+    parts: SplitPayload[],
   ): Promise<void> {
-    // order_id UNIQUE: «Tasdiqlandi» ikki marta kelsa ham bitta posilka (TC1).
-    // Faqat FAILED qator qayta jonlanadi (yangi «Tasdiqlandi» — qayta yuborish).
-    await manager.query(
-      `INSERT INTO integration.parcel_request (order_id, payload)
-       VALUES ($1, $2::jsonb)
-       ON CONFLICT (order_id) DO UPDATE
-         SET status = 'PENDING', payload = EXCLUDED.payload, attempts = 0,
-             next_attempt_at = now(), last_error = NULL, updated_at = now()
-       WHERE parcel_request.status = 'FAILED'`,
-      [String(event.orderId), JSON.stringify(event)],
-    );
+    // (order_id, parcel_seq) UNIQUE: «Tasdiqlandi» ikki marta kelsa ham har posilka bitta (TC1; BE-95 TC3 —
+    // takroriy hodisa uchinchi posilka yaratmaydi). Faqat FAILED qator qayta jonlanadi (yangi «Tasdiqlandi»).
+    const rows = parts.length ? parts : [{ seq: 1, payload: event }];
+    for (const [index, part] of rows.entries()) {
+      await manager.query(
+        `INSERT INTO integration.parcel_request (order_id, parcel_seq, payload)
+         VALUES ($1, $2, $3::jsonb)
+         ON CONFLICT (order_id, parcel_seq) DO UPDATE
+           SET status = 'PENDING', payload = EXCLUDED.payload, attempts = 0,
+               next_attempt_at = now(), last_error = NULL, updated_at = now()
+         WHERE parcel_request.status = 'FAILED'`,
+        [String(event.orderId), part.seq, JSON.stringify(part.payload)],
+      );
+      if (index > 0 || rows.length === 1) continue;
+      // BE-95: «Bekor qilindi» «Tasdiqlandi» dan oldin kelgan bo'lsa (1-posilka qatori bekor) — qolgan posilkalar
+      // ham yaratilmaydi. 1-qator qulflangan (ON CONFLICT), bekor qilish shu qulfni kutadi.
+      const [first] = (await manager.query(
+        `SELECT status FROM integration.parcel_request
+          WHERE order_id = $1 AND parcel_seq = 1`,
+        [String(event.orderId)],
+      )) as Array<{ status: ParcelStatus }>;
+      if (first?.status === 'CANCELLED' || first?.status === 'CANCEL_PENDING')
+        return;
+    }
   }
 
   /** To'liq bo'lmagan «Tasdiqlandi»: FAILED qator va `elchi.parcel.failed`. */
@@ -277,7 +330,7 @@ export class ParcelService {
     const [row] = (await manager.query(
       `INSERT INTO integration.parcel_request (order_id, status, payload, last_error)
        VALUES ($1, 'FAILED', $2::jsonb, $3)
-       ON CONFLICT (order_id) DO UPDATE
+       ON CONFLICT (order_id, parcel_seq) DO UPDATE
          SET payload = EXCLUDED.payload, last_error = EXCLUDED.last_error,
              updated_at = now()
        WHERE parcel_request.status = 'FAILED'
@@ -309,20 +362,28 @@ export class ParcelService {
     manager: EntityManager,
     event: OrderStatusChangedEvent,
   ): Promise<void> {
-    await manager.query(
-      `INSERT INTO integration.parcel_request (order_id, status, payload)
-       VALUES ($1, 'CANCELLED', $2::jsonb)
-       ON CONFLICT (order_id) DO UPDATE
-         SET status = CASE
+    const next = `CASE
                WHEN parcel_request.status IN ('PENDING','FAILED')
                     AND parcel_request.last_create_at IS NULL THEN 'CANCELLED'
                WHEN parcel_request.status IN ('PENDING','CREATED','FAILED')
                     THEN 'CANCEL_PENDING'
                ELSE parcel_request.status
-             END,
+             END`;
+    await manager.query(
+      `INSERT INTO integration.parcel_request (order_id, status, payload)
+       VALUES ($1, 'CANCELLED', $2::jsonb)
+       ON CONFLICT (order_id, parcel_seq) DO UPDATE
+         SET status = ${next},
              next_attempt_at = now(),
              updated_at = now()`,
       [String(event.orderId), JSON.stringify(event)],
+    );
+    // BE-95: bo'lingan buyurtmaning qolgan posilkalari ham (har biri Elchi da alohida bekor qilinadi)
+    await manager.query(
+      `UPDATE integration.parcel_request
+          SET status = ${next}, next_attempt_at = now(), updated_at = now()
+        WHERE order_id = $1 AND parcel_seq > 1`,
+      [String(event.orderId)],
     );
   }
 
@@ -500,8 +561,9 @@ export class ParcelService {
           aggregateId: String(row.orderId),
           eventType: ORDER_EVENTS.PARCEL_CREATED,
           payload: {
-            eventId: `${ORDER_EVENTS.PARCEL_CREATED}:${row.orderId}`,
+            eventId: `${ORDER_EVENTS.PARCEL_CREATED}:${row.orderId}${seqSuffix(row)}`,
             orderId: String(row.orderId),
+            ...seqField(row),
             shipmentId: String(result.shipment_id),
             qrCodeToken: result.qr_code_token,
             trackingUrl: result.tracking_url ?? null,
@@ -540,7 +602,7 @@ export class ParcelService {
     const receipt = this.withReceipt(row.orderId, event);
     return {
       body: {
-        external_order_id: elchiOrderRef(String(row.orderId)),
+        external_order_id: elchiOrderRef(String(row.orderId), row.parcelSeq),
         elchi_market_id: marketId,
         customer: {
           name: event.recipient.name,
@@ -641,7 +703,8 @@ export class ParcelService {
       await this.finishCancel(row, 'CANCELLED', null, null);
       return;
     }
-    const ref = row.shipmentId ?? elchiOrderRef(String(row.orderId));
+    const ref =
+      row.shipmentId ?? elchiOrderRef(String(row.orderId), row.parcelSeq);
     try {
       await this.elchi.cancelShipment(ref);
     } catch (error) {
@@ -927,6 +990,7 @@ export class ParcelService {
         String(row.orderId),
         row.payload.eventId,
         { reason, message },
+        row.parcelSeq,
       );
     });
   }
@@ -941,15 +1005,18 @@ export class ParcelService {
      */
     sourceEventId: string,
     failure: Pick<ElchiParcelFailedEvent, 'reason' | 'message'>,
+    parcelSeq = 1,
   ): Promise<void> {
+    const seq = { parcelSeq };
     await this.outbox.record(
       {
         aggregateType: 'order',
         aggregateId: orderId,
         eventType: ORDER_EVENTS.PARCEL_FAILED,
         payload: {
-          eventId: `${ORDER_EVENTS.PARCEL_FAILED}:${orderId}:${sourceEventId}`,
+          eventId: `${ORDER_EVENTS.PARCEL_FAILED}:${orderId}:${sourceEventId}${seqSuffix(seq)}`,
           orderId,
+          ...seqField(seq),
           ...failure,
           at: new Date().toISOString(),
         } satisfies ElchiParcelFailedEvent,
@@ -972,8 +1039,9 @@ export class ParcelService {
         aggregateId: String(row.orderId),
         eventType,
         payload: {
-          eventId: `${eventType}:${row.orderId}:${row.attempts + 1}`,
+          eventId: `${eventType}:${row.orderId}:${row.attempts + 1}${seqSuffix(row)}`,
           orderId: String(row.orderId),
+          ...seqField(row),
           shipmentId: row.shipmentId,
           message,
           at: new Date().toISOString(),

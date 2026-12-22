@@ -69,6 +69,10 @@ export enum LeadErrorCode {
   ADDRESS_NOT_CONFIRMED = 'ADDRESS_NOT_CONFIRMED',
   /** POST /leads: sotuvchi sahifasi hozir ariza qabul qilmaydi (holat OPEN emas) — 409 (BE-12, SF-02 TC8). */
   LANDING_NOT_OPEN = 'LANDING_NOT_OPEN',
+  /** POST /leads: shubhali ariza (IP yoki qurilma chegarasi) captcha’siz — 428, lid yozilmaydi (BE-86). */
+  CAPTCHA_REQUIRED = 'CAPTCHA_REQUIRED',
+  /** POST /leads: captcha tokeni soxta, eskirgan yoki ishlatilgan — 400 (BE-86). */
+  CAPTCHA_INVALID = 'CAPTCHA_INVALID',
   /** O‘tkazish: lid navbatda yoki operatorda emas (yopilgan, tekshiruvda, dublikat) — 409 (BE-35). */
   LEAD_NOT_TRANSFERABLE = 'LEAD_NOT_TRANSFERABLE',
   /** POST /storefront/orders: savatdagi mahsulot saytda sotuvda emas (narxi tasdiqlanmagan, olib tashlangan) — 409 (BE-34). */
@@ -97,6 +101,10 @@ export enum LeadErrorCode {
   STREAM_FRAUD_STOPPED = 'STREAM_FRAUD_STOPPED',
   /** Qayta ochish: sotuvchi bloklangan yoki o‘chirilgan — 409 (BE-55). */
   AFFILIATE_BLOCKED = 'AFFILIATE_BLOCKED',
+  /** BE-102: shu mahsulotda davri kesishadigan yetkazish rejimi sinovi bor — 409. */
+  DELIVERY_TEST_OVERLAP = 'DELIVERY_TEST_OVERLAP',
+  /** BE-102: sinov allaqachon tugagan yoki to‘xtatilgan — 409. */
+  DELIVERY_TEST_CLOSED = 'DELIVERY_TEST_CLOSED',
 }
 
 /** Operator holati (T4 operator_state). BREAK — yangi lid berilmaydi. */
@@ -831,6 +839,22 @@ export class OperatorStatsDto {
       'olindi» oynasi: buyurtma, tasdiq vaqti, sabab, kim qaror qildi, summa',
   })
   bonusCancellations: OperatorBonusCancellationDto[];
+
+  @ApiPropertyOptional({
+    example: 86.5,
+    nullable: true,
+    type: Number,
+    description:
+      'BE-89 (TEL-12): qo‘ng‘iroq sifati — shu davrda yozilgan baholarning o‘rtacha umumiy balli (0–100); baho yo‘q — ' +
+      'bo‘sh. Reytingga shu qo‘shiladi [taklif]',
+  })
+  qualityScore?: number | null;
+
+  @ApiPropertyOptional({
+    example: 5,
+    description: 'BE-89: shu davrda yozilgan qo‘ng‘iroq baholari soni',
+  })
+  qualityReviews?: number;
 }
 
 /**

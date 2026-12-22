@@ -17,8 +17,6 @@ import {
   UserNamesClient,
 } from '@app/common';
 import { FinanceController } from './finance.controller';
-import { FinanceService } from './finance.service';
-import { SellerFinanceService } from './seller-finance.service';
 import { WithdrawalController } from './ledger/withdrawal.controller';
 import { WithdrawalService } from './ledger/withdrawal.service';
 import { SelfEmployedController } from './ledger/self-employed.controller';
@@ -32,6 +30,9 @@ import { SettlementService } from './ledger/settlement.service';
 import { WholesalerBalanceService } from './ledger/wholesaler-balance.service';
 import { WholesalerSalesExportController } from './ledger/wholesaler-sales-export.controller';
 import { WholesalerSalesExportService } from './ledger/wholesaler-sales-export.service';
+// BE-125: Elchi oylik akt-sverkasi, komissioner hisoboti, ESF ma’lumoti
+import { LegalDocumentsDataController } from './ledger/legal-documents.controller';
+import { LegalDocumentsService } from './ledger/legal-documents.service';
 import { PlatformMetricsService } from './ledger/platform-metrics.service';
 import { ReconciliationController } from './ledger/reconciliation.controller';
 import { RemittanceService } from './ledger/remittance.service';
@@ -60,6 +61,13 @@ import { FinanceOutboxRelayService } from './finance-outbox-relay.service';
 import { BalanceMovementsController } from './ledger/balance-movements.controller';
 import { BalanceMovementsService } from './ledger/balance-movements.service';
 import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
+import { FinanceDocumentsController } from './ledger/finance-documents.controller';
+// BE-63: 1% soliq reestri va daromad ma’lumotnomasi
+import { TaxWithholdingController } from './ledger/tax-withholding.controller';
+// BE-110: takroriy xarid ulushi statistikasi
+import { RepeatShareController } from './ledger/repeat-share.controller';
+import { RepeatShareService } from './ledger/repeat-share.service';
+import { TaxWithholdingService } from './ledger/tax-withholding.service';
 @Module({
   imports: [
     CommonConfigModule,
@@ -128,16 +136,19 @@ import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
     AffiliateBalancesController,
     SettlementController,
     WholesalerSalesExportController, // BE-79
+    LegalDocumentsDataController, // BE-125
     ReconciliationController,
     SettlementResponseController,
     FinanceSettingsController,
     PayoutController,
     FinanceAccountsController, // BE-62
     BalanceMovementsController, // BE-25 / FE-07
+    TaxWithholdingController, // BE-63
+    FinanceDocumentsController, // BE-124
+    RepeatShareController, // BE-110
   ],
   providers: [
-    FinanceService,
-    SellerFinanceService,
+    RepeatShareService, // BE-110
     LedgerService,
     LedgerQueryService,
     BalanceCheckService,
@@ -166,6 +177,8 @@ import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
     // BE-25 / FE-07
     BalanceMovementsService,
     WithdrawalReceiptService,
+    TaxWithholdingService, // BE-63
+    LegalDocumentsService, // BE-125
   ],
 })
 export class FinanceModule {}

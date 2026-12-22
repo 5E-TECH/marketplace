@@ -62,6 +62,8 @@ export const INVENTORY_VARIANT_CELLS = 'inventory.variant-cells';
 export interface InventoryVariantCell {
   variantId: string;
   cell: string | null;
+  /** BE-59: yacheyka zonasi (ma’lumotnomadan). */
+  zone?: string | null;
 }
 
 /** inventory → catalog: CPA mahsulotining yagona faol varianti (SKU, shtrix-kod, optovik). */

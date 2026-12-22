@@ -146,4 +146,38 @@ describeWithPostgres('BE-04 migratsiya CLI (PostgreSQL)', () => {
   it('noma’lum buyruq — 2, ulanish ochilmaydi', async () => {
     expect((await run([CreateItem1700000000001], 'drop')).code).toBe(2);
   });
+
+  it('BE-73: migratsiya yiqilsa — kod 1; buzilgan qatordagi telefon va ism jurnalga chiqmaydi, sabab qoladi', async () => {
+    class BadData1700000000005 implements MigrationInterface {
+      name = 'BadData1700000000005';
+      async up(q: QueryRunner) {
+        await q.query(
+          `INSERT INTO "${SCHEMA}"."item" ("name", "qty") VALUES ($1, $2)`,
+          ['x', '+998901234567x'],
+        );
+      }
+      async down() {}
+    }
+    // TypeORM `logging: false` da ham yiqilgan migratsiyani o‘zi konsolga yozadi — u ham niqoblangan
+    const direct: string[] = [];
+    const spies = [
+      jest.spyOn(console, 'log').mockImplementation((...args) => {
+        direct.push(args.join(' '));
+      }),
+      ...[process.stdout, process.stderr].map((stream) =>
+        jest.spyOn(stream, 'write').mockImplementation((chunk) => {
+          direct.push(String(chunk));
+          return true;
+        }),
+      ),
+    ];
+    const failed = await run([...ALL, BadData1700000000005], 'run');
+    for (const spy of spies) spy.mockRestore();
+    expect(direct.join('')).toContain('BadData1700000000005');
+    expect(direct.join('')).not.toContain('998901234567');
+    expect(failed.code).toBe(1);
+    expect(failed.out).toContain('is out of range for type integer');
+    expect(failed.out).toContain('"code":"22003"');
+    expect(failed.out).not.toContain('998901234567');
+  });
 });

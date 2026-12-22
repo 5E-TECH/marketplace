@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { RmqQueue, rmqServer } from '@app/common';
+import { appLogger, RmqQueue, rmqServer } from '@app/common';
 import { CatalogModule } from './catalog.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(CatalogModule);
+  const app = await NestFactory.create(CatalogModule, {
+    logger: appLogger('catalog-service'), // BE-73
+  });
   const config = app.get(ConfigService);
 
   app.connectMicroservice(

@@ -2,6 +2,8 @@ import { Controller, Inject, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { ClientProxy, EventPattern, Payload } from '@nestjs/microservices';
 import {
+  BALANCE_CHECK_MISMATCH_EVENT,
+  BalanceCheckMismatchEvent,
   COD_RECONCILIATION_MISMATCH_EVENT,
   ELCHI_CHECK_MISMATCH_EVENT,
   ElchiCheckMismatchEvent,
@@ -27,9 +29,6 @@ import {
   ProductHiddenEvent,
   OrderAdminActionEvent,
   ReturnStatusChangedEvent,
-  SellerRegistrationCreatedEvent,
-  ShopApprovedEvent,
-  ShopRejectedEvent,
 } from './notification.events';
 
 @Controller()
@@ -139,6 +138,40 @@ export class NotificationEventsController {
         type: 'elchi_check_mismatch',
         ...content,
         data: { date: event.date, runId: event.runId, orders: event.orders },
+      })),
+    );
+  }
+
+  /**
+   * BE-74 (T8 «Pul»): kechki balans tekshiruvida farq — moliya va superadminga. Kuniga bir marta: tekshiruv shu kuni
+   * qo‘lda qayta yurgizilsa ham (`dedupeKey`).
+   */
+  @EventPattern(BALANCE_CHECK_MISMATCH_EVENT)
+  async balanceCheckMismatch(@Payload() event: BalanceCheckMismatchEvent) {
+    const recipients = await this.byRoles(['FINANCE', 'SUPERADMIN']);
+    if (!recipients.length) {
+      this.logger.warn(
+        `Balans tekshiruvida farq (${event.date}): faol moliya xodimi yoki superadmin yo‘q`,
+      );
+      return;
+    }
+    const content = await this.templates.render('balance_check_mismatch', {
+      date: event.date,
+      diffTotal: event.diffAbsTotal,
+      accountCount: event.accountCount,
+      journalCount: event.unbalancedJournalCount + event.grossMismatchCount,
+    });
+    await this.notifications.createForEvent(
+      {
+        consumer: EVENT_CONSUMERS.BALANCE_CHECK_MISMATCH,
+        eventId: event.eventId,
+      },
+      recipients.map((user) => ({
+        recipient: { userId: user.id, email: user.email, phone: user.phone },
+        type: 'balance_check_mismatch',
+        ...content,
+        data: { date: event.date, checkId: event.checkId },
+        dedupeKey: `balance-check:${event.date}:${user.id}`,
       })),
     );
   }
@@ -344,60 +377,6 @@ export class NotificationEventsController {
         data: { lots: event.lots.map((lot) => lot.lotId) },
       })),
     );
-  }
-
-  @EventPattern('seller.registration.created')
-  async sellerRegistered(@Payload() event: SellerRegistrationCreatedEvent) {
-    return this.notifications.create({
-      recipient: {
-        userId: event.sellerUserId,
-        email: event.email,
-        phone: event.phone,
-        telegramChatId: event.telegramChatId,
-      },
-      type: 'register',
-      ...(await this.templates.render('register', {
-        shopName: event.shopName,
-        sellerName: event.sellerName,
-      })),
-      data: { shopId: event.shopId },
-    });
-  }
-
-  @EventPattern('shop.approved')
-  async shopApproved(@Payload() event: ShopApprovedEvent) {
-    return this.notifications.create({
-      recipient: {
-        userId: event.sellerUserId,
-        email: event.email,
-        phone: event.phone,
-        telegramChatId: event.telegramChatId,
-      },
-      type: 'shop_approved',
-      ...(await this.templates.render('shop_approved', {
-        shopName: event.shopName,
-      })),
-      data: { shopId: event.shopId },
-    });
-  }
-
-  @EventPattern('shop.rejected')
-  async shopRejected(@Payload() event: ShopRejectedEvent) {
-    return this.notifications.create({
-      recipient: {
-        userId: event.sellerUserId,
-        email: event.email,
-        phone: event.phone,
-        telegramChatId: event.telegramChatId,
-      },
-      type: 'shop_rejected',
-      ...(await this.templates.render('shop_rejected', {
-        shopName: event.shopName,
-        reason: event.reason ?? '',
-        reasonSentence: event.reason ? ` Sabab: ${event.reason}` : '',
-      })),
-      data: { shopId: event.shopId },
-    });
   }
 
   @EventPattern('product.hidden')

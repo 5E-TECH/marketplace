@@ -1,0 +1,19 @@
+# BE-74 (T8 «Tezlik»): faqat gateway metrikasi. `docker-compose.prod.yml` dagi `monitoring` profili ishlatadi.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alert-rules.yml
+
+scrape_configs:
+  - job_name: api-gateway
+    metrics_path: /api/v1/metrics
+    # Fayl konteyner ichida MONITOR_TOKEN dan yaratiladi (compose `command`) — bu yerda qiymat yo'q.
+    authorization:
+      credentials_file: /tmp/monitor-token
+    # DNS hamma gateway nusxasini qaytaradi (BE-36): har biri alohida o'qiladi, qoidalar ularni qo'shadi.
+    dns_sd_configs:
+      - names: [api-gateway]
+        type: A
+        port: 3000

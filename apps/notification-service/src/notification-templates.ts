@@ -108,6 +108,19 @@ export const NOTIFICATION_TEMPLATES = {
     title: 'Elchi tekshiruvi: {date} — {newDiffCount} ta yangi farq',
     body: '{date}: Elchi bilan tekshiruvda {newDiffCount} ta posilkada yangi farq (jami ochiq {openDiffCount}): {orders}. Moliya → Elchi sverkasi.',
   },
+  balance_check_mismatch: {
+    name: 'Kechki balans tekshiruvida farq',
+    description:
+      'BE-74 (TZ T8 «Pul»: har kecha tekshiruv, farq 0): hisob balansi yozuvlar yig‘indisiga mos emas — moliya va superadminga, kuniga bir marta',
+    variables: {
+      date: 'Tekshiruv kuni',
+      diffTotal: 'Farqlar yig‘indisi, so‘m',
+      accountCount: 'Balansi mos kelmagan hisoblar soni',
+      journalCount: 'Yig‘indisi noto‘g‘ri jurnallar soni',
+    },
+    title: 'Balans tekshiruvida farq: {diffTotal} so‘m',
+    body: '{date} kechki tekshiruvda farq {diffTotal} so‘m: {accountCount} ta hisob, {journalCount} ta jurnal. To‘lovlarni o‘tkazishdan oldin tekshiring: Moliya → Hisoblar.',
+  },
 
   withdrawal_payout_failed: {
     name: 'Pul kartaga o‘tmadi (moliya)',
@@ -218,6 +231,33 @@ export const NOTIFICATION_TEMPLATES = {
     },
     title: 'Muammoli buyurtmalar: {total} ta',
     body: '{date}: 3 kundan ortiq bir holatda — {stale}, manzil noto‘g‘ri — {address}, mijoz qayta so‘ragan — {reasked}. Ro‘yxat: Nazoratchi → Muammoli buyurtmalar.',
+  },
+  call_review_quota_weekly: {
+    name: 'Qo‘ng‘iroq baholash kvotasi bajarilmadi (nazoratchi va adminga, haftalik)',
+    description:
+      'BE-89 (TZ TEL-12): hafta tugadi, ba’zi operatorlarga haftasiga kamida 5 ta qo‘ng‘iroq bahosi yozilmagan — nazoratchi va admin paneliga, haftasiga bir marta',
+    variables: {
+      weekStart: 'Hafta dushanbasi (KK.OO.YYYY)',
+      weekEnd: 'Hafta yakshanbasi (KK.OO.YYYY)',
+      count: 'Kvotasi bajarilmagan operatorlar soni',
+      required: 'Kvota (haftasiga kamida, 5)',
+      list: 'Operatorlar: «ism (4/5)»; ko‘p bo‘lsa «va yana N ta»',
+    },
+    title: 'Baholash kvotasi bajarilmadi: {count} operator',
+    body: '{weekStart}–{weekEnd} haftasida {count} operatorga {required} tadan kam baho yozildi: {list}. Kvota: Nazoratchi → Qo‘ng‘iroq baholari.',
+  },
+  elchi_forecast_failed: {
+    name: 'Elchi prognozi yuborilmadi (adminga)',
+    description:
+      'BE-101 (TZ ELC-7): kunlik Elchi quvvat prognozi kanal xatosi tufayli yuborilmadi (qayta urinishlar tugadi) — admin va superadminga, kuniga bir marta',
+    variables: {
+      date: 'Prognoz kuni (KK.OO.YYYY)',
+      channel: 'Kanal',
+      attempts: 'Urinishlar soni',
+      error: 'Oxirgi xato',
+    },
+    title: 'Elchi prognozi yuborilmadi',
+    body: '{date}: Elchi’ga quvvat prognozi yuborilmadi ({channel}, {attempts} urinish). Xato: {error}. Tarix: Admin → Elchi prognozi.',
   },
   price_orange: {
     name: 'To‘q sariq narx tasdiqlandi',

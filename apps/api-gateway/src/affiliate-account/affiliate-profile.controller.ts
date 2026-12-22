@@ -97,7 +97,6 @@ export class AffiliateProfileController {
           entityId: user.sub,
           meta: {
             status: info.status,
-            impersonatedBy: user.impersonatedBy ?? null,
             ip: ip ?? null,
           },
         },

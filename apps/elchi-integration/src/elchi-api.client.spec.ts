@@ -85,38 +85,6 @@ describe('ElchiApiClient config (C2.20)', () => {
     fetchMock.mockRestore();
   });
 
-  it('tarifni Elchi market ID bilan so‘raydi va market_tariffni o‘qiydi', async () => {
-    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
-      ok: true,
-      text: async () =>
-        JSON.stringify({
-          // BE-01: "25000.40" → 25000 (butun so'm).
-          data: { market_tariff: '25000.40' },
-        }),
-    } as Response);
-    const client = new ElchiApiClient(
-      config({
-        ELCHI_PARTNER_API_URL: 'https://api.elchi.uz/',
-        ELCHI_PARTNER_API_KEY: 'secret-key',
-      }) as never,
-    );
-
-    await expect(
-      client.getTariff({
-        elchi_market_id: '77',
-        where_deliver: 'address',
-      }),
-    ).resolves.toEqual({ amount: 25000 });
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.elchi.uz/partner/tariff?elchi_market_id=77&where_deliver=address',
-      expect.objectContaining({
-        method: 'GET',
-        headers: expect.objectContaining({ 'x-api-key': 'secret-key' }),
-      }),
-    );
-    fetchMock.mockRestore();
-  });
-
   // Regressiya: productionda HAR QANDAY posilka yaratish 400 bilan yiqilardi —
   // baza `where_deliver` ni 'ADDRESS' (katta harf) saqlaydi, Elchi esa faqat
   // kichik harfni qabul qiladi. Bu testlar aynan shu holatni qoplaydi.

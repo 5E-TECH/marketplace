@@ -440,7 +440,7 @@ describeWithPostgres('BE-17 ombor qabuli va saralash (PostgreSQL)', () => {
   it('BE-25 (OMB-2): yacheykalar variant bo‘yicha — noto‘g‘ri ID tashlanadi, qoldig‘i yo‘q variant chiqmaydi', async () => {
     await expect(
       inbound.variantCells(['842', '842', 'x', '123456']),
-    ).resolves.toEqual([{ variantId: '842', cell: 'B-02-1' }]);
+    ).resolves.toEqual([{ variantId: '842', cell: 'B-02-1', zone: 'B' }]);
     await expect(inbound.variantCells([])).resolves.toEqual([]);
   });
 

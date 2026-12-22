@@ -18,6 +18,8 @@ export const FINANCE_BALANCE_MOVEMENT_RPC = {
   LIST: 'finance.affiliate.movements',
   /** { affiliateId, id } → BalanceFile (faqat o‘z `PAID` so‘rovi, boshqasi 404) */
   RECEIPT: 'finance.withdrawal.receipt',
+  /** BE-124: { id } → AdminWithdrawalReceiptFile (moliya: istalgan sotuvchining `PAID` so‘rovi, boshqasi 404) */
+  ADMIN_RECEIPT: 'finance.withdrawal.receipt.admin',
 } as const;
 
 /** lead-service: sotuvchi o‘z sahifasi kodi bo‘yicha ID (o‘chirilgani ham); boshqaniki yoki yo‘q — `{ id: null }`. */
@@ -308,4 +310,13 @@ export interface BalanceFile {
   fileName: string;
   contentType: string;
   base64: string;
+}
+
+/** BE-124: moliya kvitansiyasi — fayl va audit uchun so‘rov ma’lumoti (summalar — pul yechish yozuvidan). */
+export interface AdminWithdrawalReceiptFile extends BalanceFile {
+  withdrawalId: string;
+  affiliateId: string;
+  amount: number;
+  taxAmount: number;
+  netAmount: number;
 }

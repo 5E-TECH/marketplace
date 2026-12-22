@@ -2,11 +2,15 @@
 
 > **Maqsad.** FE (seller-cabinet) va BE bir xil interfeysga qarab ishlashi uchun har
 > endpoint'ning **request/response shakli, validatsiya, rol, xato** aniq belgilangan.
-> Bu `MARKETPLACE_PLAN.md` (§5 model, §6 enum, §13 route) ni **to'ldiradi** — ular bilan
+> Bu `archive/MARKETPLACE_PLAN.md` (§5 model, §6 enum, §13 route) ni **to'ldiradi** — ular bilan
 > ziddiyat bo'lsa, model/enum manba, bu fayl esa "sim shakli" (wire format).
 >
 > **Maintenance rule.** Route/DTO/xato o'zgarsa — shu faylni ham yangilang. Swagger shu
 > kontraktdan generatsiya qilinadi (C0.3).
+
+> **Eskirgan joylari bor (BE-138).** Yo'llar, so'rov va javoblarning amaldagi ro'yxati — [`openapi.json`](./openapi.json)
+> (koddan). Bu fayldan umumiy konvensiyalar (§1), auth cookie'lari (§2.2.1) va BE-87 xabarlari (§8.11) amalda; do'kon
+> modeli (`/admin/shops`, `/seller/*`, eski `/admin/finance/*`) BE-29, BE-70 va BE-138 da o'chirilgan.
 
 Holat: **DRAFT** · 2026-07 · Qamrov: **Faza 1 MVP**. Faza 2/3 (storefront/cart/checkout/
 payment) — §12 placeholder.
@@ -133,7 +137,7 @@ FE cookie rejimiga o'tish uchun:
   himoyasi); ochiq (`public`) route'da esa cookie e'tiborsiz qoladi — so'rov
   anonim bajariladi.
 - Tokenni localStorage'ga yozmaslik va `Authorization` yubormaslik. Header
-  berilsa u cookie'dan **ustuvor** (impersonation tokeni shu orqali ishlaydi).
+  berilsa u cookie'dan **ustuvor**.
 - 401 oqimi o'zgarmaydi: muddati o'tgan access cookie ham yuboriladi → `401` →
   bir marta `POST /auth/refresh` (body'siz, cookie'dan o'qiladi). Refresh rad
   etilsa backend ikkala cookie'ni o'zi tozalaydi.
@@ -169,7 +173,7 @@ bitta IP'si bo'lib ko'rinadi: login limiti hammaga birdan ishlaydi. Batafsil:
 
 ### 2.3 OTP qarori (MVP)
 - **MVP'da telefon OTP YO'Q.** Sabab: sotuvchi baribir **admin approve**'dan o'tadi (soxta ro'yxat bloklanadi), SMS xarajati/murakkabligi keyinga. `phone` **unique** bilan himoyalanadi.
-- Buyer OTP (Faza 2) — keyin qo'shiladi. *(Bu qarorni o'zgartirmoqchi bo'lsangiz — ayting.)*
+- Mijoz (xaridor) SMS kod bilan kabinetiga kiradi — `/customer/auth/*`, `/customer/orders*` (BE-107): [`BE-107-MIJOZ-KABINETI.md`](./BE-107-MIJOZ-KABINETI.md).
 
 ### 2.4 Endpoints
 
@@ -470,7 +474,7 @@ qaror → xaridorga, refund → ikkalasiga).
 Admin §8.9 dagi ma'lumotning o'z do'koni kesimi — yangi hisob-kitob yo'q.
 **Faqat SELLER (do'kon egasi)**; OPERATOR → `403`. Do'kon token egasidan
 aniqlanadi (`seller.shop.get-me`); query'da `shopId` yuborilsa → `400`.
-Biznes qoidalari: `C3.9-SELLER-FINANCE.md`.
+Biznes qoidalari: `archive/C3.9-SELLER-FINANCE.md` (yo'llar BE-29 va BE-70 da o'chirilgan).
 
 **`GET /seller/finance/ledger`** — query: `page?, limit?(≤100), dateFrom?, dateTo?`
 (kun bo'yicha, `dateTo` kuni ham kiradi). Javob `FinanceLedgerPageDto` — admin bilan bir xil.
@@ -496,21 +500,10 @@ doim bugundan keyin): DAILY — ertaga, WEEKLY — dushanba, MONTHLY — oyning 
 
 ## 8. Admin / Platform Back-office
 
-> **Domen tavsifi va qamrov:** `ADMIN_TZ.md`. Bu yerda **wire format**. Barcha `/admin/*`
+> **Domen tavsifi va qamrov:** `archive/ADMIN_TZ.md`. Bu yerda **wire format**. Barcha `/admin/*`
 > route `ADMIN|SUPERADMIN` rol talab qiladi; **xavfli** amallar (payout, komissiya, provayder
 > kaliti, rol/o'chirish, sozlama) faqat **`SUPERADMIN`**. Har yozuv amali **audit'ga** yoziladi.
 > Belgilar: ⭐ MVP · ◻︎ keyin.
-
-### 8.1 Dashboard ⭐
-**`GET /admin/dashboard` · ADMIN**
-```jsonc
-// 200 data
-{ "shops": { "total": 120, "pending": 4, "active": 110, "suspended": 6 },
-  "users": { "sellers": 118, "buyers": 3400, "admins": 5 },
-  "orders": { "total": 5200, "today": 42 },
-  "gmv": 840000000, "revenue": 42000000 }   // revenue = komissiya
-```
-- ◻︎ Keyin: `?range=7d|30d` bilan grafik seriyalari, top do'kon/mahsulot.
 
 ### 8.2 Accountlar (users) ⭐
 **`GET /admin/users` · ADMIN** — pagination. Query: `role(Role)?, status(active|blocked)?, search?`.
@@ -521,7 +514,6 @@ doim bugundan keyin): DAILY — ertaga, WEEKLY — dushanba, MONTHLY — oyning 
 **`POST /admin/users/:id/unblock` · ADMIN** → `isActive=true`.
 **`POST /admin/users/:id/reset-password` · ADMIN ◻︎** → vaqtinchalik parol / reset havola.
 **`PATCH /admin/users/:id/role` · SUPERADMIN ✅ C6.5** — `{ "role":"ADMIN" }`. `authVersion` oshiriladi, eski access tokenlar va faol refresh sessiyalar darhol bekor qilinadi; oxirgi SUPERADMIN pasaymaydi → `409`; audit atomar yoziladi.
-**`POST /admin/users/:id/impersonate` · SUPERADMIN ✅ C6.5** → `{ impersonationToken, expiresIn:900, expiresAt, user }`. Token refreshsiz, 15 daqiqalik va `impersonatedBy` claimiga ega; audit majburiy.
 
 ### 8.3 Do'konlar (shops) ⭐
 **`GET /admin/shops` · ADMIN** — pagination. Query: `status(ShopStatus)?, search?`.
@@ -541,11 +533,6 @@ Tariflar do‘konda saqlanadi va approve paytidagi Elchi `POST /partner/markets`
 so‘roviga `tariff_home`/`tariff_center` sifatida yuboriladi. Retry snapshot aynan
 shu qiymatlarni saqlaydi. Elchi market allaqachon yaratilgan bo‘lsa, idempotent
 provisioning shu marketning tariflarini yangilaydi.
-
-**`POST /admin/integration/markets/sync-tariffs` · ADMIN / SUPERADMIN ✅ C1.46** —
-mavjud barcha Elchi marketlarini catalogdagi joriy tariflar bilan idempotent
-qayta provision qiladi; `{ total, updated, failed }` qaytaradi va auditga
-yoziladi. Shu backfill har kuni 02:30 da ham avtomatik bajariladi.
 
 Checkout `address.whereDeliver` maydoni `ADDRESS | CENTER` qabul qiladi
 (default `ADDRESS`). Qiymat delivery-preview tarif so‘roviga uzatiladi,
@@ -623,9 +610,6 @@ posilkasi yaratilmagan. Qatorda `orderStatus`, `paymentMethod` bor.
 **`GET /admin/integration/webhooks` · ADMIN / SUPERADMIN** — original payload
 bilan webhook tarixi; `eventId, shipmentId, sellerOrderId, status, dateFrom,
 dateTo` filtrlari va pagination.
-**`POST /admin/integration/shops/:id/reprovision` · ADMIN / SUPERADMIN** —
-catalogdagi joriy profil va tariflar bilan Elchi marketni idempotent qayta
-provision qiladi; natija auditga yoziladi, xatolar retry cron orqali tiklanadi.
 
 ### 8.11 Broadcast / bildirishnoma ✅ C6.8, BE-87
 **Shablonlar · ADMIN / SUPERADMIN.** Avtomatik xabarlar (ro‘yxatdan o‘tish,
@@ -650,7 +634,7 @@ segmentiga; `audience` so‘rovda yo‘q (javobda yangi xabar uchun doim `seller
   `{ broadcastId, offerId, offerName, action: "CREATE_STREAM" }` — FE «Sahifa yaratish» →
   `POST /affiliate/streams { offerId }`. Offersiz — `{ broadcastId }`. Mijoz ma’lumoti yo‘q.
 - **Kanallar** — kabinet xabari doim; `channels: ["sms","email"]` ixtiyoriy (SMS pulli). SMS 18:00–09:00 (Toshkent)
-  da yuborilmaydi — ertasi 09:00 ga suriladi (kabinet xabari darhol). Telegram — BE-84 dan keyin.
+  da yuborilmaydi — ertasi 09:00 ga suriladi (kabinet xabari darhol). Telegramga ketmaydi (BE-84 [taklif]).
 - **`POST /admin/broadcast/preview`** — `{ segment?, offerId?, channels?, title, body }` →
   `{ segment, offer, channels, title, body, recipientsCount, previewToken, smsDeferredUntil, smsAvailable }`. Hech
   narsa yuborilmaydi.
@@ -662,6 +646,17 @@ segmentiga; `audience` so‘rovda yo‘q (javobda yangi xabar uchun doim `seller
 - **`GET /admin/broadcasts` · ADMIN / SUPERADMIN** — tarix: `status`
   (`QUEUED|SENDING|DONE|FAILED`), `segment`, `offer`, `recipientsCount`, `sentCount`, `lastError`.
 Shablon tahriri va yuborish auditga yoziladi.
+
+**Telegram bot (BE-84, SOT-10) · AFFILIATE, WHOLESALER** (boshqa rol → `403`). Batafsil — `docs/BE-84-TELEGRAM-BOT.md`.
+- **`GET /notifications/telegram`** — `{ available, status: "NOT_LINKED|ACTIVE|DISCONNECTED", username, linkedAt,
+  disconnectedAt, disconnectReason: "CABINET|BOT|BLOCKED"|null, topics: [{ key, title, enabled }] }`. `available: false` —
+  bot serverda yoqilmagan, «Telegramni ulash» ko‘rsatilmaydi.
+- **`POST /notifications/telegram/link`** — `{ url, expiresAt }`: bir martalik havola (10 daqiqa), daqiqada 5 tagacha.
+  `503` — `TELEGRAM_NOT_CONFIGURED` yoki `TELEGRAM_UNAVAILABLE`.
+- **`DELETE /notifications/telegram`** — uzish; javob `GET` bilan bir xil.
+- **`PATCH /notifications/telegram/topics/:topic`** — `{ enabled }`; javob `GET` bilan bir xil. Rolga tegishli bo‘lmagan
+  tur — `404`. Faqat Telegramga ta’sir qiladi.
+- **`POST /webhooks/telegram`** — faqat Telegram uchun (`X-Telegram-Bot-Api-Secret-Token`).
 
 ### 8.12 Kontent / bannerlar ✅ C6.9
 **`POST /admin/content/banners/image` · ADMIN, SUPERADMIN** · `multipart/form-data`,
@@ -704,7 +699,7 @@ tugagan yoki o'chirilgan banner keyingi sahifa ochilishidayoq yo'qoladi.
 ### 8.13 Platforma sozlamalari ✅ C6.2
 **`GET /admin/settings` · ADMIN, SUPERADMIN** — joriy `{ commissionPercent, minimumOrderAmount, supportPhone, updatedBy, updatedAt }`.
 **`PUT /admin/settings` · SUPERADMIN** — to'liq `{ commissionPercent, minimumOrderAmount, supportPhone }`; komissiya `0..100`, summa manfiy emas, telefon bo'sh yoki `+998XXXXXXXXX`. O'zgarish eski/yangi qiymatlar va IP bilan auditga atomar yoziladi. Oddiy ADMIN uchun `403`.
-Checkout minimal summani va admin dashboard daromad hisobidagi komissiyani har so'rovda shu sozlamalardan oladi; servis restart talab qilinmaydi.
+Bu qiymatlarni hozir hech qaysi servis hisobda ishlatmaydi (`BE-138-ESKI-KOD.md`).
 
 ### 8.14 Admin jamoa ✅ C6.1
 **`GET /admin/team` · SUPERADMIN** · **`POST /admin/team` · SUPERADMIN** — `{ name, phone, role, password? }`. Parol berilmasa bir martalik `temporaryPassword` yaratiladi.
@@ -745,8 +740,8 @@ Rol o'zgartirish va o'chirish faol refresh sessiyalarni bekor qiladi. Har o'zgar
 | `/auth/*` (register,login,refresh) | ✅ | — | — | — |
 | `/categories` GET, `/storefront/banners` GET | ✅ | ✅ | ✅ | ✅ |
 | `/sellers/me`, `/products/*`, `/inventory/*`, `/seller/*`, `/files/upload` | — | ✅ | — | — |
-| `/admin/*` (dashboard, shops, users, orders ko'rish, kategoriya, `/admin/content/banners*` shu jumladan rasm yuklash) | — | — | ✅ | ✅ |
-| `/admin/finance/*`, `/admin/settings` PUT, `/admin/team/*`, `/admin/payments/providers`, `/admin/returns/:id/refund`, rol/impersonate | — | — | ❌ | ✅ |
+| `/admin/*` (shops, users, orders ko'rish, kategoriya, `/admin/content/banners*` shu jumladan rasm yuklash) | — | — | ✅ | ✅ |
+| `/admin/finance/*`, `/admin/settings` PUT, `/admin/team/*`, `/admin/payments/providers`, `/admin/returns/:id/refund`, rol | — | — | ❌ | ✅ |
 | `/webhooks/elchi` | ✅(HMAC) | — | — | — |
 
 ---

@@ -44,9 +44,9 @@ import { Shop } from './entities/shop.entity';
 import { Category } from './entities/category.entity';
 import { Product } from './entities/product.entity';
 import { ProductVariant } from './entities/product-variant.entity';
-import { Favorite } from './entities/favorite.entity';
-import { Review } from './entities/review.entity';
 import { Banner } from './entities/banner.entity';
+// BE-70: eski xaridor sevimlilari va sharhlari
+import { DropLegacyFavoriteReview1800000011702 } from './migrations/1800000011702-drop-legacy-favorite-review';
 
 /**
  * catalog-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`catalog.module.ts`) va migratsiya CLI
@@ -59,8 +59,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     Category,
     Product,
     ProductVariant,
-    Favorite,
-    Review,
     Banner,
     PricePolicy,
     ElchiTariffEntity,
@@ -105,5 +103,7 @@ export const CATALOG_DB: DatabaseDefinition = {
     CatalogOutbox1800000006800,
     BasePriceRequest1800000010000,
     PricePolicySchedule1800000010350,
+    // BE-70
+    DropLegacyFavoriteReview1800000011702,
   ],
 };

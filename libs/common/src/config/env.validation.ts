@@ -10,6 +10,17 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
+  // BE-73: log shakli va eng past darajasi (AppLogger). Berilmasa: production — json va info, aks holda text va trace.
+  LOG_FORMAT: Joi.string()
+    .valid('json', 'text')
+    .insensitive()
+    .empty('')
+    .optional(),
+  LOG_LEVEL: Joi.string()
+    .valid('fatal', 'error', 'warn', 'info', 'log', 'debug', 'trace', 'verbose')
+    .insensitive()
+    .empty('')
+    .optional(),
   API_GATEWAY_PORT: Joi.number().port().default(3000),
   CORS_ORIGINS: Joi.string().allow('').optional(),
   // `TRUST_PROXY_HOPS` endi o'qilmaydi: ishonchli proksilar tarmoq bo'yicha
@@ -106,6 +117,8 @@ export const envValidationSchema = Joi.object({
   OFFER_SCRIPTS_REQUIRED: Joi.string()
     .valid('on', 'off', 'true', 'false', '')
     .optional(),
+  // BE-110 (SAYT-5, EQ-29 — 2 yoki 3 tanlanmagan): takroriy xarid ulushi, % (catalog-service). 0 — o‘chiq (sukut).
+  REPEAT_PURCHASE_SHARE_PERCENT: Joi.number().min(0).less(100).optional(),
 
   // Integratsiya kalitlari shifri (AES)
   INTEGRATION_CREDENTIAL_SECRET: Joi.string().min(16).required(),
@@ -121,6 +134,11 @@ export const envValidationSchema = Joi.object({
   // Notification provider adapterlari (ixtiyoriy)
   EMAIL_WEBHOOK_URL: Joi.string().uri().optional(),
   SMS_WEBHOOK_URL: Joi.string().uri().optional(),
+  // BE-49: mijoz SMS idagi aloqa telefoni (EQ-05, [taklif]); berilmasa matn telefonsiz
+  CUSTOMER_SUPPORT_PHONE: Joi.string()
+    .pattern(/^\+998\d{9}$/)
+    .allow('')
+    .optional(),
   // BE-66: chora SMS i (sahifani to'xtatish, bloklash) — ega tasdiqlaguncha o'chiq (sukut)
   FRAUD_MEASURE_SMS: Joi.string()
     .valid('on', 'off', 'true', 'false')
@@ -153,6 +171,17 @@ export const envValidationSchema = Joi.object({
     .min(1)
     .max(1440)
     .default(30),
+  // BE-52 (T6): nizoli yozuv nusxasini shifrlash kaliti — 32 bayt (base64 yoki 64 hex). Yo'q bo'lsa nusxa olinmaydi
+  // (nizo belgisi va muddat baribir ishlaydi). Qiymat faqat .env/secret da; lead-service va api-gateway ga kerak
+  CALL_RECORDING_ENCRYPTION_KEY: Joi.string()
+    .pattern(/^(?:[0-9a-fA-F]{64}|[A-Za-z0-9+/]{43}=)$/)
+    .allow('')
+    .optional(),
+  // yopiq bucket (ochiq media bucketidan alohida) [taklif]
+  CALL_RECORDING_BUCKET: Joi.string()
+    .pattern(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+    .allow('')
+    .optional(),
   // BE-32: sotuvchi kartasiga to'lov provayderi (EQ-08). URL berilmasa kartaga avtomatik to'lov o'chiq —
   // moliya qo'lda «To'landi» bosadi (BE-23). O'zgaruvchilar finance-service va api-gateway ga kerak.
   // prod’da faqat https (karta tokeni va Bearer kalit ochiq kanalda ketmasin); http — lokal ko'prik uchun
@@ -211,9 +240,42 @@ export const envValidationSchema = Joi.object({
       then: Joi.required(),
       otherwise: Joi.optional().allow(''),
     }),
-  TELEGRAM_BOT_TOKEN: Joi.string().optional(),
+  // BE-86 (LID-6): shubhali arizada captcha (lead-service). Provayder — EQ-17 dan keyin; yo'q yoki `off` — captcha
+  // so'ralmaydi, shubhali ariza tekshiruvga tushadi. `siteverify` da manzil va kalit majburiy, prod'da faqat https.
+  CAPTCHA_PROVIDER: Joi.string().valid('off', 'siteverify', '').optional(),
+  CAPTCHA_VERIFY_URL: Joi.when('CAPTCHA_PROVIDER', {
+    is: 'siteverify',
+    then: Joi.when('NODE_ENV', {
+      is: 'production',
+      then: Joi.string()
+        .uri({ scheme: ['https'] })
+        .required(),
+      otherwise: Joi.string()
+        .uri({ scheme: ['https', 'http'] })
+        .required(),
+    }),
+    otherwise: Joi.string().allow('').optional(),
+  }),
+  CAPTCHA_SECRET_KEY: Joi.string().when('CAPTCHA_PROVIDER', {
+    is: 'siteverify',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
+  // BE-84 (SOT-10): Telegram bot. Shakli shu yerda tekshirilmaydi: qiymat yo‘q yoki noto‘g‘ri bo‘lsa faqat bot o‘chiq
+  // qoladi va notification-service logda aytadi (`telegram-api.ts`), hamma servis yiqilmaydi.
+  TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
+  TELEGRAM_WEBHOOK_URL: Joi.string().allow('').optional(),
+  TELEGRAM_WEBHOOK_SECRET: Joi.string().allow('').optional(),
+  TELEGRAM_API_URL: Joi.string().allow('').optional(),
 
   // C4.2 — xaridor posilka yetkazilgandan keyin necha kun ichida qaytarish
   // so'rovi yubora oladi (O'zbekiston qonuni / Uzum: sifatli tovar — 10 kun).
   RETURN_WINDOW_DAYS: Joi.number().integer().min(1).max(365).default(10),
+  // BE-95 (BUY-5, EQ-28): shu og‘irlikdan (gramm) og‘ir lid buyurtmasi ikki posilkaga bo‘linadi; bo‘sh — bo‘linmaydi
+  ORDER_SPLIT_WEIGHT_GRAMS: Joi.number()
+    .integer()
+    .min(1)
+    .max(1_000_000)
+    .empty('')
+    .optional(),
 });

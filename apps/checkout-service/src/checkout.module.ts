@@ -28,7 +28,6 @@ import { CheckoutService } from './checkout.service';
 import { ConfirmSalesOrderService } from './confirm-sales-order.service';
 import { ElchiWebhookService } from './elchi-webhook.service';
 import { ElchiLeadWebhookService } from './elchi-lead-webhook.service';
-import { ReviewEligibilityService } from './review-eligibility.service';
 import { ShippingLabelService } from './shipping-label.service';
 import { AdminIntegrationQueryService } from './admin-integration-query.service';
 import { CheckoutOutboxRelayService } from './checkout-outbox-relay.service';
@@ -56,6 +55,12 @@ import { FulfillmentService } from './fulfillment.service';
 import { ElchiParcelEventsService } from './elchi-parcel-events.service';
 import { ProblemOrdersController } from './problem-orders.controller';
 import { ProblemOrdersService } from './problem-orders.service';
+import { ElchiForecastController } from './elchi-forecast.controller';
+import { ElchiForecastService } from './elchi-forecast.service';
+import {
+  ELCHI_FORECAST_CHANNEL,
+  elchiForecastChannelFactory,
+} from './elchi-forecast.channel';
 
 import {
   ElchiCheckController,
@@ -65,6 +70,11 @@ import {
   ProductOpenOrdersController,
   ProductOpenOrdersService,
 } from './product-open-orders.controller';
+import { OrderPiiMaskController } from './pii/order-pii-mask.controller'; // BE-127
+import { OrderPiiMaskService } from './pii/order-pii-mask.service';
+// BE-107 (SAYT-3): mijoz kabineti
+import { CustomerOrdersController } from './customer-orders.controller';
+import { CustomerOrdersService } from './customer-orders.service';
 @Module({
   imports: [
     CommonConfigModule,
@@ -158,6 +168,10 @@ import {
     WholesalerHandoverController,
     // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi ro‘yxati, «Hal qilindi», qayta so‘rov hodisasi
     ProblemOrdersController,
+    // BE-101 (ELC-7): Elchi quvvat prognozi — admin ko‘rinishi va yuborish tarixi
+    ElchiForecastController,
+    OrderPiiMaskController, // BE-127
+    CustomerOrdersController, // BE-107
   ],
   providers: [
     WarehouseReturnsService,
@@ -169,7 +183,6 @@ import {
     ConfirmSalesOrderService,
     ElchiWebhookService,
     ElchiLeadWebhookService,
-    ReviewEligibilityService,
     ShippingLabelService,
     AdminIntegrationQueryService,
     ReturnRequestService,
@@ -192,6 +205,14 @@ import {
     WholesalerOrdersService,
     WholesalerHandoverService,
     ProblemOrdersService,
+    ElchiForecastService,
+    OrderPiiMaskService, // BE-127: muddati o‘tgan shaxsiy ma’lumotni niqoblash (sukut: o‘chiq)
+    CustomerOrdersService, // BE-107
+    {
+      provide: ELCHI_FORECAST_CHANNEL,
+      inject: [ConfigService],
+      useFactory: elchiForecastChannelFactory,
+    },
   ],
 })
 export class CheckoutModule {}

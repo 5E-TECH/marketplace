@@ -450,6 +450,9 @@ describeWithPostgres(
         labelReady: true,
         error: null,
         qrCodeToken: 'tok-7001', // BE-25: yorliqdagi QR — topshirish skani uchun
+        // BE-95: bo‘linmagan buyurtma — 1/1
+        seq: 1,
+        count: 1,
       });
     });
 
@@ -622,7 +625,7 @@ describeWithPostgres(
         (await check.parcels({ orderIds: [orderId] })).parcels[0]?.productName;
       const [extra] = (await checkoutDs.query(
         `INSERT INTO checkout.sales_order_item
-           (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
+           (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
             sku, barcode, wholesaler_id)
          SELECT p.id, 43, 'Termos 1 l', 902, 1, 120000, 120000, 'T-1', '4780012345999', 16
            FROM checkout.parcel p WHERE p.sales_order_id = $1
@@ -641,7 +644,7 @@ describeWithPostgres(
         other = added;
         await checkoutDs.query(
           `INSERT INTO checkout.sales_order_item
-             (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total)
+             (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total)
            VALUES ($1, 44, 'Choynak', 903, 1, 90000, 90000)`,
           [added.id],
         );
@@ -668,7 +671,7 @@ describeWithPostgres(
         );
         await checkoutDs.query(
           `INSERT INTO checkout.sales_order_item
-             (id, sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total)
+             (id, parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total)
            SELECT MIN(id) - 1, $1, 45, 'Dazmol', 904, 1, 150000, 150000 FROM checkout.sales_order_item`,
           [added.id],
         );
@@ -728,7 +731,7 @@ describeWithPostgres(
       } finally {
         await checkoutDs.query(
           `DELETE FROM checkout.sales_order_item
-            WHERE id = $1 OR sales_order_seller_id = $2::bigint`,
+            WHERE id = $1 OR parcel_id = $2::bigint`,
           [extra.id, other?.id ?? null],
         );
         if (other)
@@ -819,7 +822,7 @@ describeWithPostgres(
       });
     });
 
-    it('eski nom (sales_order_seller) ko‘rinish orqali ishlaydi: admin ro‘yxati va kartasi posilkani ko‘radi', async () => {
+    it('admin ro‘yxati va kartasi posilkani parcel jadvalidan ko‘radi (BE-70: eski ko‘rinish yo‘q)', async () => {
       const admin = new SellerOrdersService(checkoutDs);
       const order = await orderOf('7001');
       const card = await admin.adminGetOrder(order.id);
@@ -938,7 +941,7 @@ describeWithPostgres(
       // saytdan ko‘p tovarli buyurtma kabi: posilkaga ikkinchi tovar (bitta dona)
       await checkoutDs.query(
         `INSERT INTO checkout.sales_order_item
-           (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
+           (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
             sku, barcode, wholesaler_id)
          SELECT p.id, 43, 'Termos 1 l', 902, 1, 120000, 120000, 'T-1', '4780012345999', 16
            FROM checkout.parcel p WHERE p.sales_order_id = $1`,
