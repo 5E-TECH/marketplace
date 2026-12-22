@@ -42,6 +42,8 @@ import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
 import { LeadOfferController } from './lead-offer.controller';
 import { CapiService } from './capi.service';
+import { TiktokEventsController } from './tiktok-events.controller'; // BE-111
+import { TiktokEventsService } from './tiktok-events.service';
 import { LeadOrderService } from './lead-order.service';
 import { LeadStatsController } from './lead-stats.controller';
 import { LeadStatsService } from './lead-stats.service';
@@ -182,6 +184,7 @@ import { OperatorShiftService } from './operator-shift.service'; // BE-88
     LeadOpsController,
     LeadAddressController,
     LeadOfferController,
+    TiktokEventsController, // BE-111
     AdminStreamController,
     LeadIntakeController,
     VariantReportController,
@@ -247,6 +250,7 @@ import { OperatorShiftService } from './operator-shift.service'; // BE-88
     AffiliateMeasuresService, // BE-66
     LeadOrderService,
     CapiService,
+    TiktokEventsService, // BE-111
     AffiliateIdentityClient,
     UserNamesClient,
     FraudService,

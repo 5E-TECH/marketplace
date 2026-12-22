@@ -137,6 +137,13 @@ export class StreamService {
         : null;
       changes.capiTokenSetAt = patch.capiToken ? now : null;
     }
+    // BE-111: TikTok Events API tokeni — CAPI tokeni bilan bir xil shifrlash
+    if (patch.tiktokToken !== undefined) {
+      changes.tiktokTokenEnc = patch.tiktokToken
+        ? encryptSecret(patch.tiktokToken, this.secretKey())
+        : null;
+      changes.tiktokTokenSetAt = patch.tiktokToken ? now : null;
+    }
 
     if (Object.keys(changes).length)
       await this.streams.update(
@@ -270,6 +277,10 @@ export class StreamService {
         : null,
       capiTokenSetAt: stream.capiTokenEnc
         ? (stream.capiTokenSetAt?.toISOString() ?? null)
+        : null,
+      hasTiktokToken: !!stream.tiktokTokenEnc,
+      tiktokTokenSetAt: stream.tiktokTokenEnc
+        ? (stream.tiktokTokenSetAt?.toISOString() ?? null)
         : null,
       clicks: counts.clicks,
       leads: counts.leads,

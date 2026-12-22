@@ -27,6 +27,7 @@ import { AffiliateQualityDaily1800000010833 } from './migrations/1800000010833-a
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-shift';
 import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
+import { Be111TiktokEvents1800000011100 } from './migrations/1800000011100-be111-tiktok-events';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -65,5 +66,6 @@ export const LEAD_DB: DatabaseDefinition = {
     AffiliateQualityDaily1800000010833, // BE-83
     OperatorShift1800000010880, // BE-88
     StreamDistribution1800000010915, // BE-82
+    Be111TiktokEvents1800000011100, // BE-111
   ],
 };

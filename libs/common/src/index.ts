@@ -59,6 +59,7 @@ export * from './dto/return-request.dto';
 export * from './dto/admin-operations.dto';
 export * from './dto/lead.dto';
 export * from './dto/lead-affiliate.dto';
+export * from './dto/tiktok-events.dto'; // BE-111
 export * from './dto/lead-operator.dto';
 export * from './dto/lead-upsell.dto';
 export * from './dto/lead-events.dto';

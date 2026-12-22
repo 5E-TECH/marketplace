@@ -23,6 +23,7 @@ import { OperatorStateLog } from './operator-state-log.entity'; // BE-88
 import { SellerOperator } from './seller-operator.entity'; // BE-82
 import { Stream } from './stream.entity';
 import { StreamOperator } from './stream-operator.entity'; // BE-82
+import { TiktokDelivery } from './tiktok-delivery.entity'; // BE-111
 
 export {
   AffiliateApiKey,
@@ -50,6 +51,7 @@ export {
   SellerOperator, // BE-82
   Stream,
   StreamOperator, // BE-82
+  TiktokDelivery, // BE-111
 };
 
 /** lead sxemasidagi hamma jadval (outbox — BE-13 lead.confirmed uchun). */
@@ -79,4 +81,5 @@ export const LEAD_ENTITIES = [
   DeliveryTestPage, // BE-102
   OperatorShift, // BE-88
   OperatorStateLog, // BE-88
+  TiktokDelivery, // BE-111
 ];

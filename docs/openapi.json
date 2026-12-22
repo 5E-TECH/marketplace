@@ -12476,6 +12476,163 @@
         ]
       }
     },
+    "/api/v1/affiliate/tiktok-deliveries": {
+      "get": {
+        "description": "Filtrlar va `summary` — `GET /affiliate/capi-deliveries` niki bilan bir xil.",
+        "operationId": "AffiliateStreamsController_tiktokDeliveries",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "streamId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "3301",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: SKIPPED — «O‘tkazib yuborildi» (FAILED, urinish 0); FAILED — urinib, yetib bormagan",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "SENT",
+                "FAILED",
+                "SKIPPED"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: yozuv yaratilgan Toshkent kuni, shu kundan",
+            "schema": {
+              "example": "2027-01-08",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: yozuv yaratilgan Toshkent kuni, shu kun bilan",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          },
+          {
+            "name": "leadId",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: lid raqami («L-1284» qidiruvi)",
+            "schema": {
+              "example": "1284",
+              "type": "string"
+            }
+          },
+          {
+            "name": "event",
+            "required": false,
+            "in": "query",
+            "description": "FE-28 §5: hodisa",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "LEAD",
+                "PURCHASE"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateTiktokDeliveriesPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "TikTok Events API yuborish jurnali: Lead va Purchase, holat va xato sababi (BE-111)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/tiktok-deliveries/{id}": {
+      "get": {
+        "description": "Urinishlar (vaqt, javob kodi, xato), yuborilgan so‘rov (token yo‘q, mijoz IP si va telefon xeshi yashirilgan) va TikTok javobi (1 KB gacha). Faqat o‘z sahifasining qatori.",
+        "operationId": "AffiliateStreamsController_tiktokDelivery",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateDeliveryDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yozuv yo‘q yoki boshqa sotuvchiniki"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "TikTok Events API qatori tafsiloti (BE-111)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
     "/api/v1/affiliate/postbacks": {
       "get": {
         "description": "FE-28 §4–§5: qatorda `lastError`; `event` (sinov — `test`), `status` (SKIPPED — urinishsiz FAILED), `from`/`to` (Toshkent kuni), `leadId` filtrlari; `summary` — holatlar sanog‘i `status` filtrisiz.",
@@ -41626,6 +41783,14 @@
           "fbc": {
             "type": "string",
             "description": "Meta `_fbc` cookie"
+          },
+          "ttclid": {
+            "type": "string",
+            "description": "TikTok klik ID si: sahifa havolasidagi `ttclid` parametri (BE-111)"
+          },
+          "ttp": {
+            "type": "string",
+            "description": "TikTok `_ttp` cookie (BE-111)"
           }
         },
         "required": [
@@ -42295,6 +42460,17 @@
             "nullable": true,
             "description": "FE-28 §7: CAPI tokeni saqlangan vaqt. Bo‘sh — token yo‘q yoki BE-25 FE-28 dan oldin saqlangan"
           },
+          "hasTiktokToken": {
+            "type": "boolean",
+            "example": false,
+            "description": "TikTok Events API tokeni saqlanganmi (BE-111)"
+          },
+          "tiktokTokenSetAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "TikTok tokeni saqlangan vaqt (BE-111). Bo‘sh — token yo‘q"
+          },
           "clicks": {
             "type": "number",
             "example": 1240
@@ -42336,6 +42512,8 @@
           "hasCapiToken",
           "postbackSecretSetAt",
           "capiTokenSetAt",
+          "hasTiktokToken",
+          "tiktokTokenSetAt",
           "clicks",
           "leads",
           "sales",
@@ -42426,6 +42604,10 @@
           "capiToken": {
             "type": "string",
             "description": "Meta CAPI tokeni: faqat yoziladi (yuborish BE-31 da)"
+          },
+          "tiktokToken": {
+            "type": "string",
+            "description": "TikTok Events API access tokeni (BE-111): faqat yoziladi, javobda qaytmaydi; bo‘sh satr — o‘chirish. Chetdagi bo‘shliqlar olinadi"
           }
         }
       },
@@ -42909,6 +43091,130 @@
           "attempts",
           "request",
           "response"
+        ]
+      },
+      "AffiliateTiktokDeliveryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "601"
+          },
+          "streamCode": {
+            "type": "string",
+            "example": "k7Qm2x"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "LEAD",
+              "PURCHASE"
+            ],
+            "example": "LEAD"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED"
+            ],
+            "example": "SENT"
+          },
+          "attempts": {
+            "type": "number",
+            "example": 1
+          },
+          "value": {
+            "type": "number",
+            "example": 292000,
+            "nullable": true,
+            "description": "Purchase summasi, so‘m (UZS)"
+          },
+          "deliveredAt": {
+            "type": "string",
+            "example": "2027-01-14T09:33:00.000Z",
+            "nullable": true
+          },
+          "nextAttemptAt": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-14T09:32:00.000Z"
+          },
+          "leadId": {
+            "type": "string",
+            "example": "7001",
+            "description": "Lid ID — TikTok event_id"
+          },
+          "responseCode": {
+            "type": "number",
+            "example": 200,
+            "nullable": true,
+            "description": "HTTP kodi. TikTok xatoni ham 200 bilan qaytaradi — natija `status` da, TikTok kodi `lastError` da"
+          },
+          "lastError": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "TikTok xatosi yoki sabab (masalan, «40105: Access token is incorrect or has been revoked»)"
+          }
+        },
+        "required": [
+          "id",
+          "streamCode",
+          "event",
+          "status",
+          "attempts",
+          "value",
+          "deliveredAt",
+          "nextAttemptAt",
+          "createdAt",
+          "leadId",
+          "responseCode",
+          "lastError"
+        ]
+      },
+      "AffiliateTiktokDeliveriesPageDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "example": 12
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AffiliateDeliverySummaryDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffiliateTiktokDeliveryDto"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "page",
+          "limit",
+          "totalPages",
+          "summary",
+          "items"
         ]
       },
       "AffiliatePostbackDto": {

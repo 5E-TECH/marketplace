@@ -14,7 +14,12 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { IsLeadBigintId, LeadStatus, StreamTemplate } from './lead.dto';
+import {
+  IsLeadBigintId,
+  LeadStatus,
+  StreamTemplate,
+  trimLeadText,
+} from './lead.dto';
 import { UserLanguage } from './user-names.dto';
 
 // Lid-sotuv: sotuvchi (AFFILIATE) kabineti — offerlar, sotuvchi sahifalari, statistika (BE-25 shartnomasi).
@@ -348,6 +353,19 @@ export class UpdateAffiliateStreamBodyDto {
   @IsString()
   @MaxLength(512)
   capiToken: string;
+
+  @ApiPropertyOptional({
+    description:
+      'TikTok Events API access tokeni (BE-111): faqat yoziladi, javobda qaytmaydi; bo‘sh satr — o‘chirish. ' +
+      'Chetdagi bo‘shliqlar olinadi',
+  })
+  @Transform(trimLeadText)
+  @IsString()
+  @MaxLength(512)
+  @Matches(/^[\x21-\x7e]*$/, {
+    message: 'tiktokToken bo‘shliqsiz lotin harflari, raqam va belgilardan',
+  })
+  tiktokToken: string;
 }
 
 export class UpdateAffiliateStreamDto extends PartialType(
@@ -424,6 +442,20 @@ export class AffiliateStreamDto {
       'FE-28 §7: CAPI tokeni saqlangan vaqt. Bo‘sh — token yo‘q yoki BE-25 FE-28 dan oldin saqlangan',
   })
   capiTokenSetAt: string | null;
+
+  @ApiProperty({
+    example: false,
+    description: 'TikTok Events API tokeni saqlanganmi (BE-111)',
+  })
+  hasTiktokToken: boolean;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'TikTok tokeni saqlangan vaqt (BE-111). Bo‘sh — token yo‘q',
+  })
+  tiktokTokenSetAt: string | null;
 
   @ApiProperty({ example: 1240 }) clicks: number;
   @ApiProperty({ example: 37 }) leads: number;

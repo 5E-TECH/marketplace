@@ -380,6 +380,21 @@ export class CreateLandingClickDto extends LeadTrackingDto {
   @IsString()
   @MaxLength(255)
   fbc?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'TikTok klik ID si: sahifa havolasidagi `ttclid` parametri (BE-111)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  ttclid?: string;
+
+  @ApiPropertyOptional({ description: 'TikTok `_ttp` cookie (BE-111)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  ttp?: string;
 }
 
 export class LandingClickCreatedDto {
