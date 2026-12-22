@@ -22,7 +22,7 @@ o‘rnatilmagan.
 |---|---|
 | Telefon: `+998901234567`, `998…`, `+998 90 123-45-67`, `90 123 45 67`, `%2B998…`, boshqa davlat `+…` | `****4567` |
 | SMS / 2FA kodi: `kod 305918`, `"code":"305918"`, SMS matni | `******` |
-| Imzolangan havola: `/call-recordings/…`, `/signed-files/…`, `/exports/…`, `/marketing-consent/unsubscribe/…` | `…/[havola]` |
+| Imzolangan havola: `/call-recordings/…`, `/signed-files/…`, `/exports/…`, `/marketing-consent/unsubscribe/…`; Eskiz callback siri: `/webhooks/sms/eskiz/…` | `…/[havola]` |
 | So‘rov qatorida: `phone`, `q`, `search`, `name`, `token`, `key`, `signature`, `X-Amz-*` | `[yashirildi]` |
 | `Authorization`, `Cookie`, `X-Api-Key`, parol, sir, JWT, Telegram bot tokeni, `elk_…` kaliti, URL dagi parol | `[yashirildi]` |
 | 32 baytli bir martalik token (SMS tasdiq havolasi) | `[yashirildi]` |
@@ -144,8 +144,8 @@ so‘rov manzilini xato jurnaliga ham yozadi, u sayt blokidagi filtrdan o‘tmay
 - `Authorization` va `Cookie` ni Caddy o‘zi yashiradi. `X-Api-Key`, `X-Monitor-Token`, `X-Session-Id` va webhook imzolari
   o‘chiriladi.
 - BE-84 dagi Telegram webhook kaliti (`X-Telegram-Bot-Api-Secret-Token`) ham shu parchada — alohida o‘zgarish kerak emas.
-- Yangi token yo‘li qo‘shilsa — ikki joyda: `redact-url.ts` (`SIGNED`) va `Caddyfile` (`log_redacted_url`). Test
-  (`scripts/tests/caddyfile-log-redaction.test.mjs`) farqni ushlaydi.
+- Yangi token yo‘li qo‘shilsa — uch joyda: `redact-url.ts` (`SIGNED`), `Caddyfile` (`log_redacted_url`) va `config.alloy`. Test
+  (`caddyfile-log-redaction.test.mjs`, `log-retention-config.test.mjs`) farqni ushlaydi.
 
 ## Qolgani
 
