@@ -70,6 +70,9 @@ Tartib muhim: avval deploy (niqob va aylantirish), keyin yig‘uvchi — eski, n
 ham (volume’lar saqlanadi, bir necha o‘n soniya uzilish). Kam yuklangan vaqtda qiling. Eski konteynerlar bilan ularning
 eski, niqobsiz loglari ham o‘chadi; kerak bo‘lsa oldin ko‘chirib oling (ichida telefonlar bor — yopiq joyga).
 
+**RabbitMQ diqqat:** compose’da doimiy `hostname` yo‘q — qayta yaratilgan konteyner volume’dagi eski navbatlarni ko‘rmaydi va
+bo‘sh boshlanadi. Deploydan oldin hamma navbat va DLQ 0 bo‘lsin: [BE-130](BE-130-SIRLAR.md) 3.5.
+
 ```sh
 cd /srv/marketplace
 # tekshiruv: har konteynerda 20m / 5
