@@ -9,7 +9,7 @@ ALL va SELECTED hozir; OWN (sotuvchining o‘z operatori) EQ-23 ga bog‘liq —
 |---|---|---|
 | `ALL` (sukut) | Hamma operator — BE-82 gacha bo‘lgan xatti-harakat | — |
 | `SELECTED` | Sahifada tanlangan operatorlar (1–20 ta) | `selectedFallbackMinutes` (10 daqiqa [taklif]) o‘tsa — umumiy navbatga |
-| `OWN` | Sotuvchining o‘z operatorlari | Yo‘q [taklif]; OWN o‘chiq bo‘lsa yoki sotuvchida o‘z operatori qolmasa — hamma operatorga |
+| `OWN` | Sotuvchining o‘z operatorlari | Xuddi shu muddat [taklif]; OWN o‘chiq bo‘lsa yoki sotuvchida o‘z operatori qolmasa — darhol hamma operatorga |
 
 Navbat (`lead-queue.service.ts` → `pick`) ga faqat `WHERE` sharti qo‘shildi (`lead-distribution.ts`):
 
@@ -32,18 +32,28 @@ Navbat (`lead-queue.service.ts` → `pick`) ga faqat `WHERE` sharti qo‘shildi 
    qilingan lid o‘z operatorida qoladi.
 4. **Tanlangan operator keyin bloklansa** — tanlovda qoladi, lekin «Ishda» bo‘lolmaydi; muddat o‘tgach lid umumiy
    navbatga o‘tadi (lid yo‘qolmaydi).
-5. **OWN — muddatsiz**: sotuvchi o‘z operatorlarini tanlagan, platforma operatori qo‘ng‘iroq qilmaydi. Lid yo‘qolmasligi
-   uchun ikki himoya: (a) OWN sozlamada o‘chirilsa OWN sahifa lidlari hamma operatorga; (b) sotuvchida o‘z operatori
-   qolmasa ham — hamma operatorga.
+5. **OWN ham `selectedFallbackMinutes` dan keyin umumiy navbatga** o‘tadi: o‘z operatorlari oflayn, bloklangan yoki
+   o‘chirilgan bo‘lsa ham lid yo‘qolmaydi (identity bilan sinxronlash yo‘q). Qo‘shimcha: OWN sozlamada o‘chirilsa yoki
+   sotuvchida o‘z operatori qolmasa — darhol hamma operatorga. EQ-23 «ha» bo‘lsa OWN uchun alohida (uzunroq) muddat
+   yoki muddatsizlik qaror qilinadi.
 6. **Sotuvchining o‘z operatori faqat o‘z sotuvchisi sahifalaridan** lid oladi (ALL va OWN sahifalar; SELECTED da —
-   tanlangan bo‘lsa). Sahifasiz lid (sayt buyurtmasi) va boshqa sotuvchi lidlari unga berilmaydi.
+   tanlangan bo‘lsa). Sahifasiz lid (sayt buyurtmasi) va boshqa sotuvchi lidlari unga berilmaydi. **Bu cheklov faqat
+   OWN yoqilganda** ishlaydi: bayroq o‘chiq (sukut) bo‘lsa biriktirilgan operator oddiy platforma operatori — bayroq
+   funksiyani to‘liq o‘chiradi. Biriktirishni oldindan tayyorlab qo‘yish mumkin.
 7. **Operatorni sotuvchiga biriktirish (BE-80 gacha) — superadmin**: `PUT /admin/lead-distribution/own-operators/{id}`.
    Bitta operator — bitta sotuvchi (boshqasiga biriktirilgan — 409). Biriktirilganda boshqa sotuvchilarning SELECTED
    tanlovidan chiqariladi.
 8. **Sozlamalar alohida jadvalda** (`lead.lead_distribution_setting`), BE-48 `lead_rule_setting` da emas: kuchga kirish
    vaqti va tarix kerak emas (o‘zgarish darhol, audit gateway da). Ochiq PR #198 `lead-rule-settings.*` fayllarini
    o‘zgartirayotgani uchun ham ajratildi; kerak bo‘lsa keyin BE-48 ga ko‘chiriladi.
-9. Tanlash ro‘yxati (`GET /affiliate/distribution-operators`) sotuvchiga operatorning faqat ID va ismini beradi
+9. **Bron muddati tugab qaytgan SELECTED lid** — hisob `created_at` dan bo‘lgani uchun tanlanganlarga yangi oyna
+   berilmaydi, odatda darhol umumiy navbatda (tanlanganlar allaqachon imkon olgan).
+10. **Navbat hisoblagichlari va o‘rni rejimni hisobga olmaydi**: operator ekranidagi «N yangi lid» (`summary`) va
+   qizil ro‘yxatdagi navbat o‘rni umumiy navbat bo‘yicha — operator sonni ko‘rib «Navbat bo‘sh» olishi mumkin. Kerak
+   bo‘lsa alohida karta (FE bilan).
+11. Sahifa rejimi o‘zgarayotganda sahifa qatori `FOR NO KEY UPDATE` bilan qulflanadi — lid va klik qabuli (FK
+   tekshiruvi) kutmaydi.
+12. Tanlash ro‘yxati (`GET /affiliate/distribution-operators`) sotuvchiga operatorning faqat ID va ismini beradi
    (telefon yo‘q). Identity `active-by-role` ko‘pi bilan 100 operator qaytaradi — operatorlar soni oshsa sahifalash kerak.
 
 ## EQ-23 dan keyin qoladigan ish

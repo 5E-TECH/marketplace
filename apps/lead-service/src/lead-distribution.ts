@@ -26,7 +26,7 @@ export const DEFAULT_DISTRIBUTION_SETTINGS: Readonly<DistributionSettings> =
 /** Operatorning taqsimlash konteksti: o‘z sotuvchisi (bo‘lsa) va amaldagi sozlamalar. */
 export interface OperatorDistribution {
   operatorId: string;
-  /** Sotuvchining o‘z operatori bo‘lsa — sotuvchi ID si (faqat o‘sha sotuvchi sahifalaridan oladi). */
+  /** Sotuvchining o‘z operatori bo‘lsa va OWN yoqilgan — sotuvchi ID si (faqat o‘sha sotuvchi sahifalaridan oladi). */
   ownAffiliateId: string | null;
   settings: DistributionSettings;
 }
@@ -58,10 +58,12 @@ export async function loadOperatorDistribution(
     `SELECT affiliate_id::text AS id FROM lead.seller_operator WHERE operator_id = $1`,
     [operatorId],
   )) as Array<{ id: string }>;
+  const settings = await loadDistributionSettings(manager);
+  // OWN o‘chiq — biriktirish kuchga kirmaydi: operator oddiy platforma operatori (bayroq to‘liq o‘chiradi)
   return {
     operatorId,
-    ownAffiliateId: own?.id ?? null,
-    settings: await loadDistributionSettings(manager),
+    ownAffiliateId: settings.ownModeEnabled ? (own?.id ?? null) : null,
+    settings,
   };
 }
 
@@ -70,8 +72,9 @@ const M = StreamDistributionMode;
 /**
  * `alias` lid qatori uchun shart: shu operator bu lidni olishi mumkinmi.
  * - Platforma operatori: sahifasiz lid va ALL — ha; SELECTED — tanlanganlar yoki lid navbatga tushganidan
- *   `selectedFallbackMinutes` o‘tgan bo‘lsa (umumiy navbat); OWN — faqat OWN o‘chiq bo‘lsa yoki sotuvchining o‘z
- *   operatori qolmagan bo‘lsa (lid yo‘qolmaydi).
+ *   `selectedFallbackMinutes` o‘tgan bo‘lsa (umumiy navbat); OWN — OWN o‘chiq bo‘lsa, sotuvchining o‘z operatori
+ *   qolmagan bo‘lsa yoki xuddi shu muddat o‘tgan bo‘lsa [taklif] (o‘z operatorlari oflayn yoki bloklangan — lid
+ *   yo‘qolmaydi).
  * - Sotuvchining o‘z operatori: faqat o‘z sotuvchisi sahifalaridan (SELECTED da — tanlangan bo‘lsa).
  * - Mijoz aytgan qayta qo‘ng‘iroq egasi (4-qoida) — rejimdan qat’i nazar.
  * «Navbatga tushgan vaqt» — `created_at` yoki undan keyingi `next_attempt_at` (qayta qo‘ng‘iroq vaqti).
@@ -85,6 +88,8 @@ export function distributionCondition(
   const selected = `EXISTS (SELECT 1 FROM lead.stream_operator dso
       WHERE dso.stream_id = ds.id AND dso.operator_id = :distOp)`;
   const params: Record<string, unknown> = { distOp: ctx.operatorId };
+  // lid navbatga tushganidan beri `selectedFallbackMinutes` o‘tdi — umumiy navbat
+  const waited = `GREATEST(${l}.created_at, COALESCE(${l}.next_attempt_at, ${l}.created_at)) <= :distFallbackBefore`;
   let allowed: string;
   if (ctx.ownAffiliateId) {
     params.distOwnAffiliate = ctx.ownAffiliateId;
@@ -98,9 +103,8 @@ export function distributionCondition(
     );
     allowed = `NOT EXISTS (SELECT 1 FROM lead.stream ds WHERE ds.id = ${l}.stream_id AND NOT (
         ds.distribution_mode = '${M.ALL}'
-        OR (ds.distribution_mode = '${M.SELECTED}' AND (${selected}
-          OR GREATEST(${l}.created_at, COALESCE(${l}.next_attempt_at, ${l}.created_at)) <= :distFallbackBefore))
-        OR (ds.distribution_mode = '${M.OWN}' AND (CAST(:distOwnOff AS boolean) OR NOT EXISTS (
+        OR (ds.distribution_mode = '${M.SELECTED}' AND (${selected} OR ${waited}))
+        OR (ds.distribution_mode = '${M.OWN}' AND (CAST(:distOwnOff AS boolean) OR ${waited} OR NOT EXISTS (
           SELECT 1 FROM lead.seller_operator dsx WHERE dsx.affiliate_id = ds.affiliate_id)))))`;
   }
   return { sql: `(${l}.operator_id = :distOp OR ${allowed})`, params };

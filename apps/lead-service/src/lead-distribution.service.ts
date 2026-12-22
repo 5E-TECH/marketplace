@@ -334,7 +334,8 @@ export class LeadDistributionService {
       isLeadBigintId(streamId) && isLeadBigintId(affiliateId)
         ? await m.getRepository(Stream).findOne({
             where: { id: streamId, affiliateId, isDeleted: false },
-            ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+            // FOR NO KEY UPDATE: lid/klik qabulidagi FK tekshiruvi (FOR KEY SHARE) kutib qolmaydi
+            ...(lock ? { lock: { mode: 'for_no_key_update' as const } } : {}),
           })
         : null;
     if (!stream) throw new NotFoundException('Sahifa topilmadi');

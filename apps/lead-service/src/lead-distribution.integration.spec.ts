@@ -264,7 +264,7 @@ describeWithPostgres('BE-82 lid taqsimlash rejimlari (PostgreSQL)', () => {
       mode: Mode.OWN,
       operators: [],
     });
-    const lead = await seed(streamA, 120); // uzoq kutgan bo‘lsa ham umumiy navbatga o‘tmaydi
+    const lead = await seed(streamA, 5); // muddat (10 daqiqa) hali o‘tmagan
     const other = await seed(streamB, 1);
     await online(A, C, OWN_OP);
     expect(await take(C)).toBe(other.id);
@@ -281,6 +281,27 @@ describeWithPostgres('BE-82 lid taqsimlash rejimlari (PostgreSQL)', () => {
     const next = await seed(streamA);
     await distribution().setSettings({ ownModeEnabled: false, actorId: '1' });
     expect(await take(C)).toBe(next.id); // eng yangisi (7-qoida tartibi)
+  });
+
+  it('OWN: o‘z operatorlari oflayn — muddat o‘tgach lid umumiy navbatga (yo‘qolmaydi)', async () => {
+    await distribution().setSettings({ ownModeEnabled: true, actorId: '1' });
+    await own(OWN_OP, SELLER);
+    await setMode(Mode.OWN);
+    const waiting = await seed(streamA, 3);
+    const waited = await seed(streamA, 11);
+    await online(C); // OWN_OP oflayn
+    expect(await take(C)).toBe(waited.id);
+    await emptyFor(C);
+    expect(waiting.id).toBeDefined();
+  });
+
+  it('OWN o‘chiq (sukut): biriktirilgan operator oddiy platforma operatori — cheklov kuchga kirmaydi', async () => {
+    await own(OWN_OP, SELLER);
+    const site = await seed(null, 1);
+    const other = await seed(streamB);
+    await online(OWN_OP);
+    expect(await take(OWN_OP)).toBe(other.id);
+    expect(await take(OWN_OP)).toBe(site.id);
   });
 
   it('OWN: sotuvchida o‘z operatori qolmasa — lid hamma operatorga (yo‘qolmaydi)', async () => {
