@@ -168,6 +168,9 @@ import { AdminOperatorRemoteAccessController } from './remote-access/admin-opera
 import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
 // BE-127: shaxsiy ma’lumotni saqlash muddati sozlamasi
 import { AdminPiiRetentionController } from './admin/admin-pii-retention.controller';
+// BE-107 (SAYT-3): mijoz kabineti — SMS kod bilan kirish, buyurtmalar tarixi
+import { CustomerAuthController } from './customer/customer-auth.controller';
+import { CustomerOrdersController } from './customer/customer-orders.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -391,6 +394,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminOperatorRemoteAccessController,
     // BE-101
     AdminElchiForecastController,
+    // BE-107
+    CustomerAuthController,
+    CustomerOrdersController,
     // BE-108
     MarketingConsentController,
     SmsInboundWebhookController,

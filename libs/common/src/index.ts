@@ -227,3 +227,6 @@ export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
 export * from './dto/operator-shift.dto';
 export * from './dto/pii-retention.dto'; // BE-127: shaxsiy ma’lumotni saqlash muddati
 export * from './security/pii-mask'; // BE-127
+// BE-107 (SAYT-3): mijoz kabineti — telefon va SMS kod bilan kirish, buyurtmalar tarixi
+export * from './dto/customer-cabinet.dto';
+export * from './security/customer-token.util';
