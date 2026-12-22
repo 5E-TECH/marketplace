@@ -124,7 +124,10 @@ test('BE-36/BE-138: servis DB rollari — 9 sxema; eski SEARCH kaliti faqat esla
     DB_USERNAME_CATLOG: 'mkt_catalog',
   });
   assert.notEqual(typo.status, 0);
-  assert.match(typo.stderr, /Noma’lum servis DB roli kaliti: DB_USERNAME_CATLOG/);
+  assert.match(
+    typo.stderr,
+    /Noma’lum servis DB roli kaliti: DB_USERNAME_CATLOG/,
+  );
 
   const missing = await run(t, {
     ...validEnv,

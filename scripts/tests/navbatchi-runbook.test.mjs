@@ -135,6 +135,9 @@ const scriptAlerts = (() => {
     ...all('uptime-report.mjs', /'(uptime_report\w*)'/g),
     ...all('db-backup.sh', /ops-alert\.sh" (\w+) /g),
     ...all('db-restore-test.sh', /ops-alert\.sh" (\w+) /g),
+    // BE-75
+    ...all('minio-backup.sh', /\balert (\w+) "/g),
+    ...all('restore-drill.sh', /\balert (\w+) "/g),
   ];
   return [
     ...conditions.flatMap((name) => [`${name}_firing`, `${name}_resolved`]),
@@ -182,6 +185,11 @@ test('BE-74: uptime, zaxira va disk skriptlari yuboradigan har nom qo‘llanmada
     'uptime_report_below_target',
     'backup_failed',
     'restore_test_failed',
+    'minio_backup_stale_firing',
+    'minio_backup_firing',
+    'minio_backup_resolved',
+    'restore_drill_firing',
+    'restore_drill_passed',
   ])
     assert.ok(scriptAlerts.includes(known), `koddan topilmadi: ${known}`);
   for (const name of scriptAlerts)
