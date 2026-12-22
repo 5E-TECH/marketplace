@@ -29990,6 +29990,224 @@
           "admin"
         ]
       }
+    },
+    "/api/v1/marketing-consent": {
+      "get": {
+        "description": "Sotuvchi sahifasi va sayt formasidagi ixtiyoriy katakcha matni. Forma `marketingConsent: true` bilan shu `version` ni `marketingConsentVersion` da yuboradi. `provisional: true` — vaqtinchalik matn (yurist matni EQ-29 kelguncha) [taklif].",
+        "operationId": "MarketingConsentController_text",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingConsentTextDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reklama roziligi matni (joriy versiya)",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/marketing-consent/unsubscribe/{token}": {
+      "get": {
+        "description": "Niqoblangan raqam va hozirgi holat (SMS dagi havola).",
+        "operationId": "MarketingConsentController_unsubscribeInfo",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingUnsubscribeInfoDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Havola noto‘g‘ri yoki eskirgan"
+          }
+        },
+        "summary": "Obunadan chiqish havolasi — holat",
+        "tags": [
+          "storefront"
+        ]
+      },
+      "post": {
+        "description": "Raqam keyingi reklama kampaniyalariga kirmaydi (TC2). Takror bosish xavfsiz — `alreadyUnsubscribed: true`. Tranzaksion SMS (buyurtma holati, kod) bunga bog‘liq emas.",
+        "operationId": "MarketingConsentController_unsubscribe",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingUnsubscribeResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Havola noto‘g‘ri yoki eskirgan"
+          }
+        },
+        "summary": "Obunadan chiqish (reklama SMS dan)",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/webhooks/sms/inbound": {
+      "post": {
+        "description": "Matnning birinchi so‘zi STOP yoki СТОП bo‘lsa — reklama roziligi bekor qilinadi. Boshqa matn e’tiborsiz (`unsubscribed: false`). Takror yuborish xavfsiz.",
+        "operationId": "SmsInboundWebhookController_receive",
+        "parameters": [
+          {
+            "name": "X-Sms-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmsInboundWebhookDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmsInboundResultDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Imzo yo‘q yoki noto‘g‘ri"
+          }
+        },
+        "summary": "Kiruvchi SMS (mijoz javobi) — STOP obunadan chiqaradi (BE-108)",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
+    "/api/v1/admin/marketing-consents": {
+      "get": {
+        "description": "`status: null` — rozilik yozuvi yo‘q (reklama yuborilmaydi). Tarixda har berish/bekor qilish: manba, matn versiyasi, lid, vaqt (oxirgi 100 ta).",
+        "operationId": "AdminMarketingConsentsController_get",
+        "parameters": [
+          {
+            "name": "phone",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "+998901234567",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMarketingConsentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Telefon formati noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Raqamning reklama roziligi va tarixi",
+        "tags": [
+          "admin-marketing-consents"
+        ]
+      }
+    },
+    "/api/v1/admin/marketing-consents/revoke": {
+      "post": {
+        "description": "Raqam keyingi kampaniyalarga kirmaydi. Roziligi yo‘q yoki allaqachon bekor qilingan raqam — o‘zgarishsiz holat.",
+        "operationId": "AdminMarketingConsentsController_revoke",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminMarketingConsentRevokeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMarketingConsentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Telefon formati noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reklama roziligini bekor qilish (mijoz so‘rovi bilan)",
+        "tags": [
+          "admin-marketing-consents"
+        ]
+      }
     }
   },
   "info": {
@@ -31420,6 +31638,19 @@
             "type": "string",
             "example": "2026-11-16",
             "description": "Oferta va maxfiylik matni versiyasi"
+          },
+          "marketingConsent": {
+            "type": "boolean",
+            "example": true,
+            "description": "BE-108: mijoz reklama SMS olishga rozi (alohida, oldindan belgilanmagan katakcha). Yo‘q yoki false — rozilik yozilmaydi, ariza odatdagidek qabul qilinadi"
+          },
+          "marketingConsentVersion": {
+            "type": "string",
+            "enum": [
+              "marketing-2026-12-22-taklif"
+            ],
+            "example": "marketing-2026-12-22-taklif",
+            "description": "BE-108: mijozga ko‘rsatilgan reklama roziligi matni versiyasi (`GET /marketing-consent`). Berilmasa — joriy versiya yoziladi"
           },
           "deviceId": {
             "type": "string",
@@ -41897,6 +42128,19 @@
             "type": "string",
             "example": "2026-11-16",
             "description": "Mijoz rozi bo‘lgan oferta va maxfiylik matni versiyasi (SF-07)"
+          },
+          "marketingConsent": {
+            "type": "boolean",
+            "example": true,
+            "description": "BE-108: mijoz reklama SMS olishga rozi (alohida, oldindan belgilanmagan katakcha). Yo‘q yoki false — rozilik yozilmaydi, ariza odatdagidek qabul qilinadi"
+          },
+          "marketingConsentVersion": {
+            "type": "string",
+            "enum": [
+              "marketing-2026-12-22-taklif"
+            ],
+            "example": "marketing-2026-12-22-taklif",
+            "description": "BE-108: mijozga ko‘rsatilgan reklama roziligi matni versiyasi (`GET /marketing-consent`). Berilmasa — joriy versiya yoziladi"
           },
           "confirmMode": {
             "type": "string",
@@ -60310,6 +60554,227 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "MarketingConsentTextDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "marketing-2026-12-22-taklif"
+          },
+          "text": {
+            "type": "string",
+            "description": "Formada katakcha yonida ko‘rsatiladigan matn"
+          },
+          "provisional": {
+            "type": "boolean",
+            "description": "true — vaqtinchalik matn (yurist matni EQ-29 kelguncha) [taklif]"
+          }
+        },
+        "required": [
+          "version",
+          "text",
+          "provisional"
+        ]
+      },
+      "MarketingUnsubscribeInfoDto": {
+        "type": "object",
+        "properties": {
+          "phoneMasked": {
+            "type": "string",
+            "example": "****4567",
+            "description": "Niqoblangan raqam — mijoz o‘z raqamini taniydi"
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "Hozir reklama SMS olishga roziligi bormi"
+          }
+        },
+        "required": [
+          "phoneMasked",
+          "subscribed"
+        ]
+      },
+      "MarketingUnsubscribeResultDto": {
+        "type": "object",
+        "properties": {
+          "phoneMasked": {
+            "type": "string",
+            "example": "****4567",
+            "description": "Niqoblangan raqam — mijoz o‘z raqamini taniydi"
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "Hozir reklama SMS olishga roziligi bormi"
+          },
+          "alreadyUnsubscribed": {
+            "type": "boolean",
+            "description": "true — avval chiqqan edi (takror bosish xavfsiz)"
+          }
+        },
+        "required": [
+          "phoneMasked",
+          "subscribed",
+          "alreadyUnsubscribed"
+        ]
+      },
+      "SmsInboundWebhookDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "+998901234567",
+            "description": "Mijoz raqami"
+          },
+          "text": {
+            "type": "string",
+            "example": "STOP",
+            "description": "Mijoz yozgan matn"
+          }
+        },
+        "required": [
+          "from",
+          "text"
+        ]
+      },
+      "SmsInboundResultDto": {
+        "type": "object",
+        "properties": {
+          "unsubscribed": {
+            "type": "boolean",
+            "description": "STOP so‘zi tanildi va rozilik bekor qilindi"
+          }
+        },
+        "required": [
+          "unsubscribed"
+        ]
+      },
+      "MarketingConsentEventDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "GRANTED",
+              "REVOKED"
+            ],
+            "description": "Amal natijasi"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "LANDING",
+              "SITE",
+              "CABINET",
+              "UNSUBSCRIBE_LINK",
+              "SMS_STOP",
+              "ADMIN"
+            ]
+          },
+          "textVersion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Rozilik matni versiyasi (berishda)"
+          },
+          "leadId": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "source",
+          "textVersion",
+          "leadId",
+          "actorId",
+          "note",
+          "at"
+        ]
+      },
+      "AdminMarketingConsentDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "GRANTED",
+              "REVOKED"
+            ],
+            "nullable": true,
+            "description": "null — bu raqamda rozilik yozuvi yo‘q (reklama yuborilmaydi)"
+          },
+          "textVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "LANDING",
+              "SITE",
+              "CABINET",
+              "UNSUBSCRIBE_LINK",
+              "SMS_STOP",
+              "ADMIN"
+            ],
+            "nullable": true
+          },
+          "grantedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketingConsentEventDto"
+            }
+          }
+        },
+        "required": [
+          "phone",
+          "status",
+          "textVersion",
+          "source",
+          "grantedAt",
+          "revokedAt",
+          "history"
+        ]
+      },
+      "AdminMarketingConsentRevokeDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          },
+          "note": {
+            "type": "string",
+            "example": "Mijoz qo‘ng‘iroq qilib so‘radi",
+            "description": "Izoh (tarixga yoziladi)"
+          }
+        },
+        "required": [
+          "phone"
         ]
       }
     }
