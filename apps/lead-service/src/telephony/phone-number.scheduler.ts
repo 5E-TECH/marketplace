@@ -60,7 +60,8 @@ export class PhoneNumberScheduler {
     if (this.config.get<string>('LEAD_OUTBOX_RELAY') !== 'on') return;
     try {
       const rows = (await this.db.query(
-        `SELECT id::text AS id FROM lead.outbox_event WHERE event_type = $1 AND status = 'PENDING' ORDER BY id LIMIT 20`,
+        `SELECT e.id::text AS id FROM lead.outbox_event e WHERE e.event_type = $1 AND e.status = 'PENDING'
+          ORDER BY e.id LIMIT 20`,
         [PHONE_NUMBER_ALERT_EVENT],
       )) as Array<{ id: string }>;
       for (const { id } of rows)

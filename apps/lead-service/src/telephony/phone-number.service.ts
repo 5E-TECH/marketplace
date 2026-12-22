@@ -43,8 +43,8 @@ const PICK_LOCK = 'lead.phone_number.pick';
 const PICK_LOCK_TIMEOUT = '1s';
 /**
  * Provayderga so‘rov ketgan va natijasi hali aniq emas (javob yo‘q yoki yangi raqam saqlanmagan): eski raqam endi
- * platformaniki bo‘lmasligi mumkin, admin uni navbatga qaytarmaydi. Kunlik tekshiruv har kuni qayta so‘raydi; ikki kun
- * urinish bo‘lmasa (almashtirish uzib qo‘yilgan) — qaror adminda.
+ * platformaniki bo‘lmasligi mumkin, admin uni navbatga qaytarmaydi. Kunlik tekshiruv har kuni qayta so‘raydi; birinchi
+ * so‘rovdan ikki kun o‘tib ham aniqlanmasa — qaror adminda.
  */
 const REPLACING = `n.replace_requested_at > now() - interval '2 days'`;
 
@@ -97,18 +97,23 @@ export class PhoneNumberService {
     manager: EntityManager,
     fallback: string | null,
   ): Promise<string | null> {
-    const [spare] = (await manager.query(
-      `SELECT n.number FROM lead.phone_number n WHERE ${USABLE_NUMBER} ORDER BY random() LIMIT 1`,
-    )) as Array<{ number: string }>;
-    if (spare)
+    const anyNumber = async () =>
+      (
+        (await manager.query(
+          `SELECT n.number FROM lead.phone_number n WHERE ${USABLE_NUMBER} ORDER BY random() LIMIT 1`,
+        )) as Array<{ number: string }>
+      )[0]?.number;
+    if (await anyNumber())
       try {
         // ichki tranzaksiya (savepoint): qulf kutish xatosi qo‘ng‘iroq tranzaksiyasini buzmaydi
         const number = await manager.transaction((m) => this.next(m));
         if (number) return number;
       } catch (error) {
         if (!isLockTimeout(error)) throw error;
-        this.logger.warn('Raqamlar navbati band — navbatsiz raqam tanlandi');
-        return spare.number;
+        this.logger.warn('Raqamlar navbati band — navbatsiz raqam tanlanadi');
+        // qayta o‘qiladi: kutish paytida admin raqamni spam qilgan yoki o‘chirgan bo‘lishi mumkin
+        const number = await anyNumber();
+        if (number) return number;
       }
     if (!fallback) return null;
     const [known] = (await manager.query(

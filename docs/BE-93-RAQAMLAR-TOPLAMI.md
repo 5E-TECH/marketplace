@@ -36,7 +36,7 @@ keyinroq bajariladi (belgilangan va so‘ralgan raqamlar takrorlanmaydi).
 | Holat | Natija |
 |---|---|
 | Javob foizi chegaradan past, almashtirish ulanmagan (hozir) | `spam` (AUTO), audit, adminga xabar |
-| … almashtirish ulangan, provayder raqam berdi | eski — `REPLACED`, yangisi navbatda (to‘plamda o‘chiq yoki spam holda turgan bo‘lsa ham toza holatda), audit, xabar |
+| … almashtirish ulangan, provayder raqam berdi | eski — `REPLACED`, yangisi navbatda (so‘rovdan oldin to‘plamda o‘chiq yoki spam holda turgan bo‘lsa ham toza holatda), audit, xabar |
 | … provayder xatosi | raqam o‘zgarmaydi (spam belgisi bilan qoladi, ishlatilmaydi), `replaceError`, audit, ogohlantirish; ertaga o‘sha `requestId` bilan qayta |
 | … provayder raqam berdi, lekin bizda saqlanmadi | yangi raqam xabar, audit va jurnalda; ertaga o‘sha `requestId` bilan yakunlanadi |
 | Davrda qo‘ng‘iroq `minCalls` dan kam | baholanmaydi |
@@ -44,8 +44,8 @@ keyinroq bajariladi (belgilangan va so‘ralgan raqamlar takrorlanmaydi).
 Provayderga so‘rov ketishidan oldin raqam band qilinadi (`replace_requested_at`): admin belgini olgan yoki raqamni
 o‘chirgan bo‘lsa provayderga borilmaydi. So‘rov ketgach natija aniq bo‘lguncha (javob kutilmoqda, vaqt tugadi yoki yangi
 raqam saqlanmadi) admin raqamni o‘zgartira olmaydi — 409 `PHONE_NUMBER_REPLACING`: eski raqam endi platformaniki
-bo‘lmasligi mumkin. Provayder aniq rad etsa (`PhoneNumberRejectedError`) raqam darhol bo‘shaydi; ikki kun urinish
-bo‘lmasa ham. Bitta raqamdagi xato qolganlarini to‘xtatmaydi.
+bo‘lmasligi mumkin. Provayder aniq rad etsa (`PhoneNumberRejectedError`) raqam darhol bo‘shaydi; natija birinchi
+so‘rovdan ikki kun ichida aniqlanmasa — qaror yana adminda. Bitta raqamdagi xato qolganlarini to‘xtatmaydi.
 
 Admin qo‘lda spam qilgan raqam ham almashtiriladi; `INACTIVE` — yo‘q. Admin belgini olsa, javob foizi shu paytdan qaytadan
 hisoblanadi (eski qo‘ng‘iroqlar ertaga yana spam qilib qo‘ymasin).

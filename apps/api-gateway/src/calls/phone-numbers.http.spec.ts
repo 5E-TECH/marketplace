@@ -212,6 +212,10 @@ describe('BE-93: raqamlar to‘plami va hisobot — HTTP', () => {
       status: 200,
       body: { deleted: true },
     });
+    expect(lead.send).toHaveBeenLastCalledWith(
+      { cmd: PHONE_NUMBER_RPC.DELETE },
+      { id: '12' },
+    );
     const clean = {
       number: NUMBER,
       provider: null,
@@ -269,8 +273,14 @@ describe('BE-93: raqamlar to‘plami va hisobot — HTTP', () => {
     expect(
       await call('PUT', '/admin/settings/phone-numbers', { body }),
     ).toMatchObject({ status: 200, body: { minAnswerPercent: 25 } });
+    expect(lead.send).toHaveBeenLastCalledWith(
+      { cmd: PHONE_NUMBER_RPC.SETTING_SET },
+      { dto: body, actorId: '1' },
+    );
     expect(audited()).toEqual([
       expect.objectContaining({
+        actorId: '1',
+        entityType: 'PhoneNumber',
         action: 'telephony.number.settings.update',
         entityId: 'settings',
         meta: expect.objectContaining({
@@ -284,6 +294,8 @@ describe('BE-93: raqamlar to‘plami va hisobot — HTTP', () => {
       { minAnswerPercent: -1 },
       { windowDays: 0 },
       { minCalls: 0 },
+      { windowDays: 91 },
+      { minCalls: 10_001 },
       { minCalls: undefined },
       // bo‘sh maydon 0 («avtomatik belgi o‘chiq») bo‘lib qolmasin
       { minAnswerPercent: '' },
@@ -308,6 +320,18 @@ describe('BE-93: raqamlar to‘plami va hisobot — HTTP', () => {
       ['PATCH', '/admin/phone-numbers/12', { status: null }],
       ['PATCH', '/admin/phone-numbers/12', { spam: 'yes' }],
       ['PATCH', '/admin/phone-numbers/x', { spam: true }],
+      ['DELETE', '/admin/phone-numbers/x', {}],
+      ['PATCH', '/admin/phone-numbers/12', { spam: null }],
+      [
+        'PATCH',
+        '/admin/phone-numbers/12',
+        { spam: true, reason: 'x'.repeat(301) },
+      ],
+      [
+        'POST',
+        '/admin/phone-numbers',
+        { number: NUMBER, provider: 'x'.repeat(51) },
+      ],
       // NUL audit jsonb iga yozilmaydi: amal auditsiz o‘tib ketmasin
       ['PATCH', '/admin/phone-numbers/12', { spam: true, reason: 'abc\u0000' }],
       [

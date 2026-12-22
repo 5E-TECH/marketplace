@@ -33,7 +33,7 @@ export function phoneNumberMessage(
       if (!PHONE.test(String(newNumber ?? ''))) return null;
       return {
         title: `Raqam almashtirildi: ${number}`,
-        body: `Yangi raqam — ${newNumber}, to‘plamga qo‘shildi.${reason}${left}`,
+        body: `Yangi raqam — ${newNumber}, u to‘plamda.${reason}${left}`,
       };
     case PhoneNumberAlertKind.REPLACE_FAILED:
       return {

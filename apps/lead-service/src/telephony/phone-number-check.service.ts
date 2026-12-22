@@ -30,6 +30,8 @@ export const PHONE_NUMBER_CHECK_JOB = 'lead-phone-number-check';
 const NUMBER = /^\+998\d{9}$/;
 const ERROR_MAX = 300;
 const PROVIDER_MAX = 50;
+/** Osilib qolgan qo‘ng‘iroq tranzaksiyasi raqam qatorini ushlab tursa — shu raqam xato, qolganlari tekshiriladi. */
+const LOCK_TIMEOUT = '5s';
 /** Provayderda almashtiriladigan raqam: spam, lekin admin o‘chirib qo‘ymagan. */
 const PENDING_REPLACEMENT = `n.status = 'ACTIVE' AND n.spam_at IS NOT NULL AND n.deleted_at IS NULL`;
 
@@ -116,14 +118,18 @@ export class PhoneNumberCheckService {
       if (await this.judge(row, setting, now)) result.spam++;
     });
     if (!this.provisioner.isConfigured()) return result;
-    await each(
-      await this.numbers.rows(now, { where: PENDING_REPLACEMENT }),
-      async (row) => {
-        const replaced = await this.replace(row, now);
-        if (replaced) result.replaced++;
-        else if (replaced === false) result.failed++;
-      },
-    );
+    // avval natijasi noma’lum qolgan so‘rovlar: provayder bo‘shatgan raqamni boshqasiga berib yuborishi mumkin
+    for (const requested of ['IS NOT NULL', 'IS NULL'])
+      await each(
+        await this.numbers.rows(now, {
+          where: `${PENDING_REPLACEMENT} AND n.replace_requested_at ${requested}`,
+        }),
+        async (row) => {
+          const replaced = await this.replace(row, now);
+          if (replaced) result.replaced++;
+          else if (replaced === false) result.failed++;
+        },
+      );
     return result;
   }
 
@@ -134,15 +140,9 @@ export class PhoneNumberCheckService {
     now: Date,
   ): Promise<boolean> {
     const { reached, answered, answerRate } = callStats(row);
-    await this.db.query(
-      `UPDATE lead.phone_number SET checked_at = $2, checked_reached = $3, checked_answered = $4 WHERE id = $1`,
-      [row.id, now, reached, answered],
-    );
-    if (
-      reached < setting.minCalls ||
-      answered * 100 >= setting.minAnswerPercent * reached
-    )
-      return false;
+    const low =
+      reached >= setting.minCalls &&
+      answered * 100 < setting.minAnswerPercent * reached;
     const reason = `Javob foizi ${answerRate}% (chegara ${setting.minAnswerPercent}%), oxirgi ${setting.windowDays} kunda ${reached} qo‘ng‘iroq`;
     const meta = {
       number: row.number,
@@ -153,7 +153,12 @@ export class PhoneNumberCheckService {
       windowDays: setting.windowDays,
       minCalls: setting.minCalls,
     };
-    const marked = await this.db.transaction(async (m) => {
+    const marked = await this.transaction(async (m) => {
+      await m.query(
+        `UPDATE lead.phone_number SET checked_at = $2, checked_reached = $3, checked_answered = $4 WHERE id = $1`,
+        [row.id, now, reached, answered],
+      );
+      if (!low) return false;
       // admin shu orada holatni o‘zgartirgan bo‘lsa — uning qarori ustun
       const [, count] = (await m.query(
         `UPDATE lead.phone_number n SET spam_at = $2, spam_source = 'AUTO', spam_reason = $3, updated_at = now()
@@ -188,12 +193,18 @@ export class PhoneNumberCheckService {
     row: PhoneNumberStatsRow,
     now: Date,
   ): Promise<boolean | null> {
-    const [[claim]] = (await this.db.query(
-      `UPDATE lead.phone_number n SET replace_requested_at = now()
-        WHERE n.id = $1 AND ${PENDING_REPLACEMENT} AND n.replace_attempted_on IS DISTINCT FROM $2::date
-        RETURNING n.spam_at AS "spamAt", n.spam_reason AS "spamReason"`,
-      [row.id, tashkentDate(now)],
-    )) as [Array<Pick<PhoneNumberStatsRow, 'spamAt' | 'spamReason'>>, number];
+    const [[claim]] = await this.transaction(
+      (m) =>
+        // qayta urinishda vaqt birinchi so‘rovniki bo‘lib qoladi
+        m.query(
+          `UPDATE lead.phone_number n SET replace_requested_at = COALESCE(n.replace_requested_at, now())
+            WHERE n.id = $1 AND ${PENDING_REPLACEMENT} AND n.replace_attempted_on IS DISTINCT FROM $2::date
+            RETURNING n.spam_at AS "spamAt", n.spam_reason AS "spamReason"`,
+          [row.id, tashkentDate(now)],
+        ) as Promise<
+          [Array<Pick<PhoneNumberStatsRow, 'spamAt' | 'spamReason'>>, number]
+        >,
+    );
     if (!claim) return null;
     const current = { ...row, ...claim };
     let newNumber: string | null = null;
@@ -235,23 +246,30 @@ export class PhoneNumberCheckService {
       provider,
       reason: row.spamReason,
     };
-    const saved = await this.db.transaction(async (m) => {
+    const saved = await this.transaction(async (m) => {
       if (!(await this.lockOpen(m, row.id))) return false;
-      // Raqam to‘plamda bo‘lishi mumkin: admin uni provayder kabinetida ko‘rib o‘zi qo‘shgan yoki u ilgari o‘chirib
-      // qo‘yilgan (spam bo‘lgan). Provayder uni hozir yangi raqam qilib berdi — navbatga toza holatda kiradi
-      const [{ id }] = (await m.query(
-        `INSERT INTO lead.phone_number AS p (number, provider) VALUES ($1, $2)
-         ON CONFLICT (number) WHERE deleted_at IS NULL AND status <> 'REPLACED' DO UPDATE SET
-           stats_from = CASE WHEN p.status = 'ACTIVE' AND p.spam_at IS NULL THEN p.stats_from ELSE now() END,
-           status = 'ACTIVE', spam_at = NULL, spam_source = NULL, spam_reason = NULL, replace_error = NULL,
-           replace_requested_at = NULL, replace_attempted_on = NULL, updated_at = now()
-         RETURNING id::text AS id`,
-        [next.number, provider],
-      )) as Array<{ id: string }>;
+      // raqam to‘plamda bo‘lishi mumkin: admin uni provayder kabinetida ko‘rib o‘zi qo‘shgan yoki u avvaldan bor
       await m.query(
-        `UPDATE lead.phone_number SET status = 'REPLACED', replaced_by_id = $2, replace_error = NULL,
-                replace_requested_at = NULL, updated_at = now() WHERE id = $1`,
-        [row.id, id],
+        `INSERT INTO lead.phone_number (number, provider) VALUES ($1, $2)
+         ON CONFLICT (number) WHERE deleted_at IS NULL AND status <> 'REPLACED' DO NOTHING`,
+        [next.number, provider],
+      );
+      // So‘rovdan oldin o‘chiq yoki spam bo‘lgan raqamni provayder qaytadan yangi qilib berdi — navbatga toza kiradi.
+      // So‘rovdan keyingi holat (admin qarori, yangi spam) va o‘zining ochiq almashtirish so‘rovi saqlanadi
+      await m.query(
+        `UPDATE lead.phone_number n SET status = 'ACTIVE', spam_at = NULL, spam_source = NULL, spam_reason = NULL,
+                replace_error = NULL, replace_attempted_on = NULL, stats_from = now(), updated_at = now()
+          WHERE n.number = $1 AND n.deleted_at IS NULL AND n.status <> 'REPLACED' AND NOT (${USABLE_NUMBER})
+            AND n.replace_requested_at IS NULL
+            AND n.updated_at < (SELECT replace_requested_at FROM lead.phone_number WHERE id = $2)`,
+        [next.number, row.id],
+      );
+      await m.query(
+        `UPDATE lead.phone_number SET status = 'REPLACED', replace_error = NULL, replace_requested_at = NULL,
+                updated_at = now(), replaced_by_id = (
+                  SELECT id FROM lead.phone_number WHERE number = $2 AND deleted_at IS NULL AND status <> 'REPLACED')
+          WHERE id = $1`,
+        [row.id, next.number],
       );
       await this.log(m, row.id, PHONE_NUMBER_AUDIT.REPLACED, meta);
       await this.alert(m, now, {
@@ -288,7 +306,7 @@ export class PhoneNumberCheckService {
       error,
       reason: row.spamReason,
     };
-    const saved = await this.db.transaction(async (m) => {
+    const saved = await this.transaction(async (m) => {
       if (!(await this.lockOpen(m, row.id))) return false;
       await m.query(
         `UPDATE lead.phone_number SET replace_error = $2, replace_attempted_on = $3::date, updated_at = now(),
@@ -325,6 +343,13 @@ export class PhoneNumberCheckService {
   }
 
   // ------------------------------------------------------------------ yordamchi
+
+  private transaction<T>(work: (m: EntityManager) => Promise<T>): Promise<T> {
+    return this.db.transaction(async (m) => {
+      await m.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+      return work(m);
+    });
+  }
 
   private async alert(
     m: EntityManager,
