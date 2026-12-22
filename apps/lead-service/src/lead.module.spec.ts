@@ -7,6 +7,7 @@ import { AdminStreamController } from './admin-stream.controller';
 import { AdminStreamService } from './admin-stream.service';
 import { LeadModule } from './lead.module';
 import { CallReportService } from './telephony/call-report.service';
+import { CallService } from './telephony/call.service';
 import { PhoneNumberCheckService } from './telephony/phone-number-check.service';
 import { PhoneNumberController } from './telephony/phone-number.controller';
 import { PhoneNumberScheduler } from './telephony/phone-number.scheduler';
@@ -52,6 +53,9 @@ describe('BE-93 LeadModule ro‘yxati', () => {
         PhoneNumberScheduler,
         CallReportService,
       ]),
+    );
+    expect(Reflect.getMetadata('design:paramtypes', CallService)).toContain(
+      PhoneNumberService,
     );
   });
 });

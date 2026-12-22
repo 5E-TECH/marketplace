@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
@@ -43,6 +43,8 @@ export enum PhoneNumberErrorCode {
   PHONE_NUMBER_EXISTS = 'PHONE_NUMBER_EXISTS',
   /** Almashtirilgan raqam o‘zgartirilmaydi va o‘chirilmaydi — 409. */
   PHONE_NUMBER_REPLACED = 'PHONE_NUMBER_REPLACED',
+  /** Raqam hozir provayderda almashtirilmoqda — 409, keyinroq qayta uriniladi. */
+  PHONE_NUMBER_REPLACING = 'PHONE_NUMBER_REPLACING',
 }
 
 /** Ichki RPC nomlari (gateway → lead). */
@@ -394,7 +396,10 @@ export class UpdatePhoneNumberDto {
   reason?: string;
 }
 
-/** Tekshiruv chegarasi va davri (superadmin) — qiymatlar [taklif], EQ-26 dan keyin aniqlanadi. */
+/**
+ * Tekshiruv chegarasi va davri (superadmin) — qiymatlar [taklif], EQ-26 dan keyin aniqlanadi. `@Type(Number)` yo‘q
+ * ataylab: bo‘sh maydon (`""`) 0 ga aylanib, avtomatik belgini jim o‘chirib qo‘yardi.
+ */
 export class UpdatePhoneNumberSettingDto {
   @ApiProperty({
     example: PHONE_NUMBER_SETTING_DEFAULTS.minAnswerPercent,
@@ -403,7 +408,6 @@ export class UpdatePhoneNumberSettingDto {
     description:
       'Javob foizi shundan past bo‘lsa — spam; 0 — avtomatik belgi o‘chiq',
   })
-  @Type(() => Number)
   @IsInt()
   @Min(PHONE_NUMBER_SETTING_LIMITS.minAnswerPercent.min)
   @Max(PHONE_NUMBER_SETTING_LIMITS.minAnswerPercent.max)
@@ -415,7 +419,6 @@ export class UpdatePhoneNumberSettingDto {
     maximum: PHONE_NUMBER_SETTING_LIMITS.windowDays.max,
     description: 'Javob foizi hisoblanadigan davr, kun',
   })
-  @Type(() => Number)
   @IsInt()
   @Min(PHONE_NUMBER_SETTING_LIMITS.windowDays.min)
   @Max(PHONE_NUMBER_SETTING_LIMITS.windowDays.max)
@@ -428,7 +431,6 @@ export class UpdatePhoneNumberSettingDto {
     description:
       'Davrda mijozgacha yetgan qo‘ng‘iroq shundan kam bo‘lsa — raqam baholanmaydi',
   })
-  @Type(() => Number)
   @IsInt()
   @Min(PHONE_NUMBER_SETTING_LIMITS.minCalls.min)
   @Max(PHONE_NUMBER_SETTING_LIMITS.minCalls.max)
@@ -462,7 +464,10 @@ export enum PhoneNumberAlertKind {
   SPAM = 'SPAM',
   /** Provayder yangi raqam berdi, to‘plamga qo‘shildi. */
   REPLACED = 'REPLACED',
-  /** Provayder almashtira olmadi: raqam o‘zgarmadi, ertaga qayta uriniladi. */
+  /**
+   * Almashtirilmadi, ertaga qayta uriniladi. `newNumber` yo‘q — provayder xatosi, raqam o‘zgarmadi; bor — provayder
+   * yangi raqam berdi, lekin bizda saqlanmadi.
+   */
   REPLACE_FAILED = 'REPLACE_FAILED',
 }
 

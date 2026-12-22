@@ -1162,7 +1162,7 @@ log va ack. Mijoz raqami hodisada yo‘q.
 
 **Qachon:** kunlik tekshiruvda chiquvchi raqamning javob foizi chegaradan past chiqdi (BE-93, TEL-15): `SPAM` — spam
 deb belgilandi (almashtirish ulanmagan, EQ-02 gacha); `REPLACED` — provayder yangi raqam berdi; `REPLACE_FAILED` —
-provayder xatosi, raqam o‘zgarmadi.
+provayder xatosi, raqam o‘zgarmadi (`newNumber` bor bo‘lsa — provayder raqam berdi, lekin saqlanmadi).
 
 **Yuboruvchi:** lead-service, `PhoneNumberCheckService` (`apps/lead-service/src/telephony/`) — holat o‘zgarishi bilan
 bitta tranzaksiyada `lead.outbox_event` ga, agregat `phone_number`. Yuborish — `PhoneNumberScheduler.relayAlerts`: har

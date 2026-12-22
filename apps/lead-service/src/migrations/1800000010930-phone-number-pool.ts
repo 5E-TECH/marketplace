@@ -27,6 +27,7 @@ export class PhoneNumberPool1800000010930 implements MigrationInterface {
         "checked_reached" INT,
         "checked_answered" INT,
         "replaced_by_id" BIGINT,
+        "replace_requested_at" TIMESTAMPTZ,
         "replace_error" VARCHAR(300),
         "created_by" BIGINT,
         "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),

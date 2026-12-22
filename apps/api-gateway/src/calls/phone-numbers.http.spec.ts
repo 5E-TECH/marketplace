@@ -176,6 +176,10 @@ describe('BE-93: raqamlar to‘plami va hisobot — HTTP', () => {
     expect((await call('GET', `/calls/report?number=${NUMBER}`)).status).toBe(
       200,
     );
+    expect(lead.send).toHaveBeenLastCalledWith(
+      { cmd: PHONE_NUMBER_RPC.REPORT },
+      { query: { number: NUMBER } },
+    );
     lead.send.mockClear();
     for (const bad of [
       'from=2027-02-30',
@@ -260,6 +264,11 @@ describe('BE-93: raqamlar to‘plami va hisobot — HTTP', () => {
       { windowDays: 0 },
       { minCalls: 0 },
       { minCalls: undefined },
+      // bo‘sh maydon 0 («avtomatik belgi o‘chiq») bo‘lib qolmasin
+      { minAnswerPercent: '' },
+      { minAnswerPercent: false },
+      { minAnswerPercent: null },
+      { windowDays: '7' },
     ])
       expect(
         (

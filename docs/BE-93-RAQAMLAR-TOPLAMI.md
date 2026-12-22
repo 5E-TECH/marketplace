@@ -20,11 +20,11 @@ bo‘lmagan qism hozir; raqamni provayderda almashtirish — EQ-02 (provayder) v
 ## Navbat
 
 - Yangi qo‘ng‘iroqqa eng uzoq ishlatilmagan raqam beriladi (`ACTIVE`, spam emas). Tanlov qo‘ng‘iroq tranzaksiyasi
-  ichida: qo‘ng‘iroq yozilmasa navbat siljimaydi; bir vaqtdagi qo‘ng‘iroqlar turli raqam oladi (`SKIP LOCKED`).
+  ichida va navbat qulfi bilan: qo‘ng‘iroq yozilmasa navbat siljimaydi, parallel qo‘ng‘iroqlar ham navbat tartibida.
 - Tanlangan raqam `call.platform_number` da — hisobot shu bo‘yicha.
 - Ishlatiladigan raqam yo‘q — BE-15 dagidek: `TELEPHONY_CALLER_ID`, u ham bo‘lmasa provayder o‘zi tanlaydi. Istisno:
-  `TELEPHONY_CALLER_ID` to‘plamda spam, o‘chiq yoki almashtirilgan bo‘lsa (spam holda o‘chirib tashlangan bo‘lsa ham) —
-  ishlatilmaydi, raqamni provayder tanlaydi.
+  `TELEPHONY_CALLER_ID` to‘plamda bo‘lib, spam, o‘chiq, almashtirilgan yoki o‘chirib tashlangan bo‘lsa — ishlatilmaydi,
+  raqamni provayder tanlaydi. Uni qaytarish uchun raqam to‘plamga qayta qo‘shiladi.
 
 ## Kunlik tekshiruv
 
@@ -36,7 +36,12 @@ har soat uradi: 04:40 da servis o‘chiq bo‘lsa, tekshiruv o‘sha kuni keyinr
 | Javob foizi chegaradan past, almashtirish ulanmagan (hozir) | `spam` (AUTO), audit, adminga xabar |
 | … almashtirish ulangan, provayder raqam berdi | eski — `REPLACED`, yangisi navbatda, audit, xabar |
 | … provayder xatosi | raqam o‘zgarmaydi (spam belgisi bilan qoladi, ishlatilmaydi), `replaceError`, audit, ogohlantirish; ertaga o‘sha `requestId` bilan qayta |
+| … provayder raqam berdi, lekin bizda saqlanmadi | yangi raqam xabar, audit va jurnalda; ertaga o‘sha `requestId` bilan yakunlanadi |
 | Davrda qo‘ng‘iroq `minCalls` dan kam | baholanmaydi |
+
+Provayderga so‘rov ketishidan oldin raqam band qilinadi (`replace_requested_at`): admin belgini olgan yoki raqamni
+o‘chirgan bo‘lsa provayderga borilmaydi, so‘rov ketgach esa admin uni 409 `PHONE_NUMBER_REPLACING` bilan o‘zgartira
+olmaydi (jarayon uzilsa — ko‘pi bilan 1 soat). Bitta raqamdagi xato qolganlarini to‘xtatmaydi.
 
 Admin qo‘lda spam qilgan raqam ham almashtiriladi; `INACTIVE` — yo‘q. Admin belgini olsa, javob foizi shu paytdan qaytadan
 hisoblanadi (eski qo‘ng‘iroqlar ertaga yana spam qilib qo‘ymasin).
@@ -54,8 +59,8 @@ Xabar — `telephony.number.alert` hodisasi (outbox, `LEAD_OUTBOX_RELAY=on`), ha
 | `GET /calls/report?from&to&groupBy&operatorId&number` | nazoratchi, admin, superadmin | Soni, javob foizi, o‘rtacha davomiylik; kesim: `NUMBER` (sukut), `DAY`, `OPERATOR`, `CHANNEL` |
 | `GET /admin/phone-numbers?replaced` | admin, superadmin | To‘plam: holat, spam, joriy ko‘rsatkichlar, oxirgi tekshiruv |
 | `POST /admin/phone-numbers` `{number, provider?}` | admin, superadmin | Qo‘shish; 409 `PHONE_NUMBER_EXISTS` |
-| `PATCH /admin/phone-numbers/{id}` `{status?, spam?, reason?}` | admin, superadmin | `ACTIVE`/`INACTIVE`, spam belgisi; 409 `PHONE_NUMBER_REPLACED` |
-| `DELETE /admin/phone-numbers/{id}` | admin, superadmin | To‘plamdan olib tashlash (hisobot saqlanadi) |
+| `PATCH /admin/phone-numbers/{id}` `{status?, spam?, reason?}` | admin, superadmin | `ACTIVE`/`INACTIVE`, spam belgisi; 409 `PHONE_NUMBER_REPLACED`, `PHONE_NUMBER_REPLACING` |
+| `DELETE /admin/phone-numbers/{id}` | admin, superadmin | To‘plamdan olib tashlash (hisobot saqlanadi); 409 — yuqoridagidek |
 | `GET /admin/settings/phone-numbers` | admin, superadmin | Chegara va davr |
 | `PUT /admin/settings/phone-numbers` `{minAnswerPercent, windowDays, minCalls}` | superadmin | Keyingi tekshiruvdan |
 
@@ -71,6 +76,8 @@ Hisobot manbai va davr filtri — BE-15 `GET /calls` bilan bir xil: `totals.call
 4. **Tekshiruv vaqti** 04:40 (ish vaqtidan oldin; BE-83 00:40 va BE-52 03:20 bilan to‘qnashmaydi).
 5. **Hamma raqam spam bo‘lsa** qo‘ng‘iroqlar to‘xtamaydi (yuqoridagi zaxira); xabarda «Ishlatiladigan raqam qolmadi».
 6. **Hisobot davri** sukuti 7 kun, ko‘pi bilan 366 kun.
+7. **O‘chirib tashlangan raqam** env da qolgan bo‘lsa ham ishlatilmaydi: admin uni odatda provayderga qaytargani uchun
+   o‘chiradi, undan qo‘ng‘iroq rad etilardi.
 
 ## Keyin (EQ-02 va EQ-26 dan so‘ng)
 

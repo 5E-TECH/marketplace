@@ -141,7 +141,7 @@ export class AdminPhoneNumbersController {
   @ApiNotFoundResponse({ description: 'Raqam yo‘q' })
   @ApiConflictResponse({
     description:
-      'PHONE_NUMBER_REPLACED — almashtirilgan raqam o‘zgartirilmaydi',
+      'PHONE_NUMBER_REPLACED — almashtirilgan raqam o‘zgartirilmaydi; PHONE_NUMBER_REPLACING — hozir almashtirilmoqda',
   })
   async update(
     @Param('id', ParseLeadIdPipe) id: string,
@@ -165,11 +165,14 @@ export class AdminPhoneNumbersController {
   @ApiOperation({
     summary: 'Raqamni to‘plamdan olib tashlash',
     description:
-      'Eski qo‘ng‘iroqlar hisobotda qoladi; raqamni keyin qayta qo‘shish mumkin.',
+      'Eski qo‘ng‘iroqlar hisobotda qoladi; raqamni keyin qayta qo‘shish mumkin. O‘chirilgan raqam `TELEPHONY_CALLER_ID` da ' +
+      'yozilgan bo‘lsa ham qo‘ng‘iroqlarda ishlatilmaydi.',
   })
   @ApiOkResponse({ schema: { example: { deleted: true } } })
   @ApiNotFoundResponse({ description: 'Raqam yo‘q' })
-  @ApiConflictResponse({ description: 'PHONE_NUMBER_REPLACED' })
+  @ApiConflictResponse({
+    description: 'PHONE_NUMBER_REPLACED yoki PHONE_NUMBER_REPLACING',
+  })
   async remove(
     @Param('id', ParseLeadIdPipe) id: string,
     @CurrentUser() admin: JwtUser,

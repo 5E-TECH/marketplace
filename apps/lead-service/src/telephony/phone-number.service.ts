@@ -37,9 +37,10 @@ const LIVE_INDEX = 'uq_lead_phone_number_live';
 /** Yangi qo‘ng‘iroqda ishlatiladigan raqam (jadval — `lead.phone_number n`). */
 export const USABLE_NUMBER = `n.status = 'ACTIVE' AND n.spam_at IS NULL AND n.deleted_at IS NULL`;
 
-/** Navbat: eng uzoq ishlatilmagan raqam. */
-const NEXT_NUMBER = `SELECT n.id FROM lead.phone_number n WHERE ${USABLE_NUMBER}
-  ORDER BY n.last_used_at NULLS FIRST, n.id LIMIT 1 FOR UPDATE`;
+/** Navbat qulfi: qo‘ng‘iroqlar raqamni ketma-ket oladi (tranzaksiya — bir necha ms). */
+const PICK_LOCK = 'lead.phone_number.pick';
+/** Provayderga so‘rov ketgan raqamni admin shu vaqt ichida o‘zgartirmaydi; jarayon uzilsa keyingi soat qayta so‘raydi. */
+const REPLACING = `n.replace_requested_at > now() - interval '1 hour'`;
 
 export interface PhoneNumberStatsRow extends CallStatsRow {
   id: string;
@@ -81,34 +82,34 @@ export class PhoneNumberService {
   // ------------------------------------------------------------------ qo‘ng‘iroq
 
   /**
-   * Navbatdagi chiquvchi raqam — qo‘ng‘iroq tranzaksiyasi ichida: qo‘ng‘iroq yozilmasa navbat ham siljimaydi. Bir
-   * vaqtdagi qo‘ng‘iroqlar bir-birini kutmaydi (`SKIP LOCKED`) va turli raqam oladi; hamma raqam band bo‘lsagina
-   * kutadi. Ishlatiladigan raqam yo‘q — BE-15 dagidek `fallback` (`TELEPHONY_CALLER_ID`), lekin u to‘plamda spam,
-   * o‘chirilgan yoki almashtirilgan bo‘lsa — null (provayder o‘zi tanlaydi).
+   * Navbatdagi chiquvchi raqam — eng uzoq ishlatilmagani. Qo‘ng‘iroq tranzaksiyasi ichida: qo‘ng‘iroq yozilmasa navbat
+   * ham siljimaydi, parallel qo‘ng‘iroqlar ham navbat tartibida. Ishlatiladigan raqam yo‘q — BE-15 dagidek `fallback`
+   * (`TELEPHONY_CALLER_ID`); u to‘plamda bo‘lgan bo‘lsa (demak spam, o‘chiq, almashtirilgan yoki o‘chirib tashlangan) —
+   * null: provayder o‘zi tanlaydi.
    */
   async pick(
     manager: EntityManager,
     fallback: string | null,
   ): Promise<string | null> {
-    for (const lock of [`${NEXT_NUMBER} SKIP LOCKED`, NEXT_NUMBER]) {
-      const [next] = (await manager.query(lock)) as Array<{ id: string }>;
-      if (!next) continue;
-      const [[row]] = (await manager.query(
-        // `now()` — tranzaksiya boshi; navbat uchun tanlangan payt kerak
-        `UPDATE lead.phone_number SET last_used_at = clock_timestamp() WHERE id = $1 RETURNING number`,
-        [next.id],
-      )) as [Array<{ number: string }>, number];
-      return row.number;
-    }
+    await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+      PICK_LOCK,
+    ]);
+    const [rows] = (await manager.query(
+      // `now()` — tranzaksiya boshi; navbat uchun tanlangan payt kerak
+      `UPDATE lead.phone_number SET last_used_at = clock_timestamp()
+        WHERE id = (SELECT n.id FROM lead.phone_number n WHERE ${USABLE_NUMBER}
+                     ORDER BY n.last_used_at NULLS FIRST, n.id LIMIT 1 FOR UPDATE)
+        RETURNING number`,
+    )) as [Array<{ number: string }>, number];
+    if (rows.length) return rows[0].number;
     if (!fallback) return null;
     const [known] = (await manager.query(
-      `SELECT n.status = 'ACTIVE' AND n.spam_at IS NULL AS ok FROM lead.phone_number n
-        WHERE n.number = $1 ORDER BY n.id DESC LIMIT 1`,
+      `SELECT 1 FROM lead.phone_number WHERE number = $1 LIMIT 1`,
       [fallback],
-    )) as Array<{ ok: boolean }>;
-    if (!known || known.ok) return fallback;
+    )) as unknown[];
+    if (!known) return fallback;
     this.logger.warn(
-      'TELEPHONY_CALLER_ID to‘plamda spam yoki o‘chiq — raqamni provayder tanlaydi',
+      'Ishlatiladigan raqam yo‘q, TELEPHONY_CALLER_ID ham to‘plamdan chiqarilgan — raqamni provayder tanlaydi',
     );
     return null;
   }
@@ -169,6 +170,11 @@ export class PhoneNumberService {
       if (dto.spam === true && !before.spam)
         set.push(
           `spam_at = now(), spam_source = 'ADMIN', spam_reason = $${params.push(dto.reason || null)}`,
+        );
+      // belgi bor, admin sababini yozdi — sabab adminniki bo‘ladi (belgi vaqti o‘zgarmaydi)
+      if (dto.spam === true && before.spam && dto.reason)
+        set.push(
+          `spam_source = 'ADMIN', spam_reason = $${params.push(dto.reason)}`,
         );
       if (dto.spam === false && before.spam)
         set.push(
@@ -291,14 +297,21 @@ export class PhoneNumberService {
 
   private async lock(m: EntityManager, id: string): Promise<void> {
     const [row] = (await m.query(
-      `SELECT status FROM lead.phone_number WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+      `SELECT n.status, ${REPLACING} AS replacing FROM lead.phone_number n
+        WHERE n.id = $1 AND n.deleted_at IS NULL FOR UPDATE`,
       [id],
-    )) as Array<{ status: PhoneNumberStatus }>;
+    )) as Array<{ status: PhoneNumberStatus; replacing: boolean | null }>;
     if (!row) throw new NotFoundException('Raqam topilmadi');
     if (row.status === PhoneNumberStatus.REPLACED)
       throw new ConflictException({
         message: 'Almashtirilgan raqam o‘zgartirilmaydi',
         errorCode: PhoneNumberErrorCode.PHONE_NUMBER_REPLACED,
+      });
+    if (row.replacing)
+      throw new ConflictException({
+        message:
+          'Raqam hozir provayderda almashtirilmoqda — birozdan keyin qayta urinib ko‘ring',
+        errorCode: PhoneNumberErrorCode.PHONE_NUMBER_REPLACING,
       });
   }
 
@@ -309,7 +322,7 @@ export class PhoneNumberService {
   }
 }
 
-export function isDuplicateNumber(error: unknown): boolean {
+function isDuplicateNumber(error: unknown): boolean {
   const driver = (error as QueryFailedError)?.driverError as
     { code?: string; constraint?: string } | undefined;
   return (

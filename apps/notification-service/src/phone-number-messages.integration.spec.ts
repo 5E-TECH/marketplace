@@ -143,7 +143,22 @@ describeWithPostgres('BE-93 raqam xabarlari (PostgreSQL)', () => {
     expect(saved[0].body).toContain('Yangi raqam — +998712000009');
     expect(saved[2].title).toBe('Raqam almashtirilmadi: +998712000001');
     expect(saved[2].body).toContain('Provayder xatosi: provayder HTTP 503.');
+    expect(saved[2].body).toContain('Raqam o‘zgarmadi');
     expect(saved[2].body).toContain('Ishlatiladigan raqam qolmadi');
+    // provayder raqam bergan, bizda saqlanmagan: «o‘zgarmadi» deyilmaydi, yangi raqam ko‘rinadi
+    await controller.onAlert(
+      event({
+        eventId: 'e-3',
+        kind: PhoneNumberAlertKind.REPLACE_FAILED,
+        newNumber: '+998712000009',
+        error: 'baza xatosi',
+      }),
+    );
+    const [last] = (await rows()).slice(-1);
+    expect(last.body).toContain(
+      'Provayder yangi raqam berdi — +998712000009, lekin u saqlanmadi: baza xatosi.',
+    );
+    expect(last.body).not.toContain('o‘zgarmadi');
   });
 
   it('noto‘g‘ri hodisa tashlanadi; identity javob bermasa — istisno (hodisa qayta keladi)', async () => {
