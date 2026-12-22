@@ -11,22 +11,26 @@ const KIND_SQL: Record<LeadPiiKind, string> = {
   ordered: `(l.order_id IS NOT NULL OR l.status = 'CONFIRMED')`,
 };
 
+const heldSql = (lead: string) => `(
+  EXISTS (SELECT 1 FROM lead.complaint c
+           WHERE c.lead_id = ${lead}.id AND (c.status <> 'CLOSED' OR c.closed_at > $1))
+  OR EXISTS (SELECT 1 FROM lead.call c WHERE c.lead_id = ${lead}.id AND c.dispute_until > $2)
+  OR EXISTS (SELECT 1 FROM lead.fraud_incident f
+              WHERE (f.status = 'OPEN' OR f.closed_at > $1)
+                AND (f.lead_id = ${lead}.id OR f.evidence->'leadIds' ? ${lead}.id::text))
+  OR EXISTS (SELECT 1 FROM lead.outbox_event e
+              WHERE e.aggregate_id = ${lead}.id::text AND e.aggregate_type = 'lead' AND e.status = 'PENDING'
+                AND e.payload ?| ARRAY['customerPhone', 'phone']))`;
+
 /**
  * Lid (`l`) nizoli yoki ishi tugamagan — niqoblash kutadi, buyurtmasi ham (checkout shu ro‘yxatni so‘raydi). `$1` —
- * chegara (hozir − muddat), `$2` — hozir:
- * - shikoyat ochiq yoki chegaradan keyin yopilgan (BE-67);
+ * chegara (hozir − muddat), `$2` — hozir. Lidning o‘zida yoki unga qo‘shilgan dublikatda:
+ * - shikoyat (BE-67) yoki firibgarlik hodisasi (guruh dalilida ham) ochiq yoki chegaradan keyin yopilgan;
  * - qo‘ng‘iroq nizoli (BE-52: qaytarish so‘rovi, buyurtma nizosi, Elchi ziddiyati, firibgarlik — 1 yil);
- * - ochiq firibgarlik hodisasi (lidning o‘zi yoki guruh dalilida);
  * - raqam yozilgan hodisa hali yuborilmagan (`lead.confirmed`, SMS).
  */
-export const LEAD_PII_HELD_SQL = `(
-  EXISTS (SELECT 1 FROM lead.complaint c WHERE c.lead_id = l.id AND (c.status <> 'CLOSED' OR c.closed_at > $1))
-  OR EXISTS (SELECT 1 FROM lead.call c WHERE c.lead_id = l.id AND c.dispute_until > $2)
-  OR EXISTS (SELECT 1 FROM lead.fraud_incident f
-              WHERE f.status = 'OPEN' AND (f.lead_id = l.id OR f.evidence->'leadIds' ? l.id::text))
-  OR EXISTS (SELECT 1 FROM lead.outbox_event e
-              WHERE e.aggregate_id = l.id::text AND e.aggregate_type = 'lead' AND e.status = 'PENDING'
-                AND e.payload ?| ARRAY['customerPhone', 'phone']))`;
+export const LEAD_PII_HELD_SQL = `(${heldSql('l')}
+  OR EXISTS (SELECT 1 FROM lead.lead copy WHERE copy.merged_into_id = l.id AND ${heldSql('copy')}))`;
 
 /**
  * Lid muddati o‘tganmi (`$1`, `$2` — yuqoridagidek). Muddat oxirgi harakatdan sanaladi: lidning o‘zi yoki tarixi
@@ -122,24 +126,29 @@ const actionLeads = `(${evidenceLeads('r.evidence')}
   || CASE WHEN r.target_type = 'LEAD' AND r.target_id ~ '^[0-9]{1,18}$' THEN ARRAY[r.target_id::bigint] ELSE '{}' END
   || COALESCE((SELECT ${incidentLeads('f')} FROM lead.fraud_incident f WHERE f.id = r.incident_id), '{}'))`;
 
+const incidentDone = `f.status <> 'OPEN' AND f.closed_at <= $1 AND ${allMasked(incidentLeads('f'))}`;
+
 /**
- * Firibgarlik yozuvlaridagi manzil va matndagi raqamlar — yozuvdagi hamma lid niqoblangach (hodisa ochiq bo‘lsa —
- * yopilguncha kutadi). `fraud_action` da bu o‘zgarishni trigger ham tekshiradi.
+ * Firibgarlik yozuvlaridagi manzil va matndagi raqamlar — yozuvdagi hamma lid niqoblangan, hodisa yopilgan va yozuvning
+ * o‘ziga ham muddat (`$1` — chegara) o‘tgan bo‘lsa: niqoblangan lidga yangi yozilgan matn darhol yopilmaydi.
+ * `fraud_action` da bu o‘zgarishni trigger ham tekshiradi.
  */
 export const FRAUD_COPIES_SQL: readonly string[] = [
   `UPDATE lead.outbox_event e
       SET payload = jsonb_set(e.payload, '{reason}', to_jsonb(lead.pii_scrub_text(e.payload->>'reason')))
      FROM lead.fraud_incident f
     WHERE e.aggregate_type = 'fraud' AND e.status <> 'PENDING' AND e.payload->>'incidentId' = f.id::text
-      AND lead.pii_scrub_text(e.payload->>'reason') <> e.payload->>'reason'
-      AND f.status <> 'OPEN' AND ${allMasked(incidentLeads('f'))}`,
+      AND e.created_at <= $1 AND lead.pii_scrub_text(e.payload->>'reason') <> e.payload->>'reason'
+      AND ${incidentDone}`,
   `UPDATE lead.fraud_action r
       SET reason = lead.pii_scrub_text(r.reason), evidence = lead.pii_scrub_evidence(r.evidence)
     WHERE (lead.pii_scrub_text(r.reason) <> r.reason OR lead.pii_scrub_evidence(r.evidence) <> r.evidence)
-      AND NOT EXISTS (SELECT 1 FROM lead.fraud_incident f WHERE f.id = r.incident_id AND f.status = 'OPEN')
+      AND r.created_at <= $1
+      AND NOT EXISTS (SELECT 1 FROM lead.fraud_incident f
+                       WHERE f.id = r.incident_id AND (f.status = 'OPEN' OR f.closed_at > $1))
       AND ${allMasked(actionLeads)}`,
   `UPDATE lead.fraud_incident f
       SET summary = lead.pii_scrub_text(f.summary), evidence = lead.pii_scrub_evidence(f.evidence)
     WHERE (lead.pii_scrub_text(f.summary) <> f.summary OR lead.pii_scrub_evidence(f.evidence) <> f.evidence)
-      AND f.status <> 'OPEN' AND ${allMasked(incidentLeads('f'))}`,
+      AND ${incidentDone}`,
 ];

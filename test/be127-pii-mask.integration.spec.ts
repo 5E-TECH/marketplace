@@ -363,12 +363,21 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
        VALUES ('SUPERVISOR', $1, 42, 501, 'Shikoyat', 7, 'NEW')`,
       [leadId],
     );
-  const incident = async (leadId: string, status = 'OPEN') =>
+  const incident = async (
+    leadId: string | null,
+    status = 'OPEN',
+    closedAgo?: number,
+  ) =>
     (
       (await lead.query(
-        `INSERT INTO lead.fraud_incident (rule, status, subject_key, lead_id, summary, evidence, detected_at)
-         VALUES ('SELF_ORDER', $2, 'lead:' || $1::text, $1::bigint, 'x', '{}', $3) RETURNING id::text AS id`,
-        [leadId, status, ago(900)],
+        `INSERT INTO lead.fraud_incident (rule, status, subject_key, lead_id, summary, evidence, detected_at, closed_at)
+         VALUES ('SELF_ORDER', $2, 'lead:' || COALESCE($1::text, '-'), $1::bigint, 'x', '{}', $3, $4) RETURNING id::text AS id`,
+        [
+          leadId,
+          status,
+          ago(900),
+          closedAgo === undefined ? null : ago(closedAgo),
+        ],
       )) as Array<{ id: string }>
     )[0].id;
   const disputedCall = async (leadId: string, at = 300, until = -65) =>
@@ -382,7 +391,11 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
       )) as Array<{ id: string }>
     )[0].id;
   /** Eski sayt buyurtmasi: telefon manzil matnida, holat posilkada. */
-  const legacyOrder = async (status: string, parcelStatus: string) => {
+  const legacyOrder = async (
+    status: string,
+    parcelStatus: string,
+    parcelAgo = 1400,
+  ) => {
     const id = await addLeadOrder(
       checkout,
       { shop: '9', status, createdAt: ago(1500), legacy: true },
@@ -394,7 +407,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     );
     await checkout.query(
       `UPDATE checkout.parcel SET status = $2, updated_at = $3 WHERE sales_order_id = $1`,
-      [id, parcelStatus, ago(1400)],
+      [id, parcelStatus, ago(parcelAgo)],
     );
     return id;
   };
@@ -634,7 +647,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     await expect(night()).resolves.toMatchObject({ leads: { leads: 0 } });
     await expect(dump()).resolves.toEqual(before);
 
-    // hammasi hal bo‘lib, yana to‘liq muddat o‘tgach — niqoblanadi
+    // hal bo‘ldi: shikoyat va firibgarlik yopilganidan ham to‘liq muddat o‘tishi kerak — hozircha faqat hodisasi ketgani
     await lead.query(
       `UPDATE lead.complaint SET status = 'CLOSED', closed_at = $1, closed_by = 7, close_comment = 'Hal bo‘ldi'`,
       [ago(10)],
@@ -644,11 +657,12 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
       [ago(10)],
     );
     await lead.query(`UPDATE lead.outbox_event SET status = 'PROCESSED'`);
-    await expect(night()).resolves.toMatchObject({ leads: { leads: 3 } });
+    await expect(night()).resolves.toMatchObject({ leads: { leads: 1 } });
+    expect(isPiiPhoneToken((await leadRow(pending)).phone_e164)).toBe(true);
     expect(isPiiPhoneToken((await leadRow(complained)).phone_e164)).toBe(false);
     await expect(
       night(new Date(NOW.getTime() + 366 * DAY)),
-    ).resolves.toMatchObject({ leads: { leads: 2 } });
+    ).resolves.toMatchObject({ leads: { leads: 4 } });
     const [row] = (await lead.query(
       `SELECT evidence FROM lead.fraud_incident WHERE subject_key = 'address:1'`,
     )) as any[];
@@ -748,7 +762,20 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     ],
     ['lidida ochiq shikoyat', 0, (o) => complaint(o.leadId)],
     ['lidida ochiq firibgarlik hodisasi', 0, (o) => incident(o.leadId)],
+    [
+      'lidida firibgarlik hodisasi yaqinda yopilgan',
+      0,
+      (o) => incident(o.leadId, 'RESOLVED', 20),
+    ],
     ['lidida nizoli qo‘ng‘iroq', 0, (o) => disputedCall(o.leadId)],
+    [
+      'lidining dublikatida ochiq shikoyat',
+      0,
+      async (o) =>
+        complaint(
+          await addLead(LeadStatus.MERGED, 1400, { mergedIntoId: o.leadId }),
+        ),
+    ],
   ];
   it.each(orderGuards)('buyurtma — %s', async (_name, orders, arrange) => {
     const o = await addOrder('SETTLED', 1500);
@@ -776,6 +803,16 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
         await addOrder(status, 1500, 'CONFIRMED');
     for (const status of ['DRAFT', 'PENDING_PAYMENT', 'PAID', 'CONFIRMED'])
       await legacyOrder(status, 'ON_THE_ROAD');
+    await legacyOrder('CONFIRMED', 'DELIVERED', 30); // posilka yaqinda yetkazilgan
+    const noParcel = await legacyOrder('CONFIRMED', 'DELIVERED');
+    await checkout.query(
+      `DELETE FROM checkout.sales_order_item WHERE parcel_id IN (SELECT id FROM checkout.parcel WHERE sales_order_id = $1)`,
+      [noParcel],
+    );
+    await checkout.query(
+      `DELETE FROM checkout.parcel WHERE sales_order_id = $1`,
+      [noParcel],
+    );
     for (const status of [
       LeadStatus.NEW,
       LeadStatus.BOOKED,
@@ -885,7 +922,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
       await checkout.query(sql, [text]);
 
     const callId = await disputedCall(leadId, 1400, 1000);
-    const incidentId = await incident(leadId, 'RESOLVED');
+    const incidentId = await incident(leadId, 'RESOLVED', 1400);
     for (const sql of [
       `INSERT INTO lead.lead_attempt (lead_id, operator_id, outcome, comment) VALUES (${leadId}, 41, 'REJECTED', $1)`,
       `INSERT INTO lead.complaint (source, lead_id, affiliate_id, product_id, text, created_by, status, closed_at, closed_by, close_comment)
@@ -893,10 +930,10 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
       `UPDATE lead.call SET dispute_note = $1`,
       `INSERT INTO lead.call_recording_log (call_id, action, meta) VALUES (${callId}, 'dispute.set', jsonb_build_object('note', $1::text))`,
       `UPDATE lead.fraud_incident SET summary = $1, evidence = jsonb_build_object('text', $1::text, 'comment', $1::text, 'orderId', '${orderId}')`,
-      `INSERT INTO lead.fraud_action (incident_id, action, target_type, target_id, reason, evidence)
-       VALUES (${incidentId}, 'WARN', 'AFFILIATE', '42', $1, jsonb_build_object('note', $1::text, 'n', 5))`,
-      `INSERT INTO lead.outbox_event (aggregate_type, aggregate_id, event_type, payload, status)
-       VALUES ('fraud', '${incidentId}', 'fraud.measure.applied', jsonb_build_object('incidentId', '${incidentId}', 'reason', $1::text), 'PROCESSED')`,
+      `INSERT INTO lead.fraud_action (incident_id, action, target_type, target_id, reason, evidence, created_at)
+       VALUES (${incidentId}, 'WARN', 'AFFILIATE', '42', $1, jsonb_build_object('note', $1::text, 'n', 5), '${old}')`,
+      `INSERT INTO lead.outbox_event (aggregate_type, aggregate_id, event_type, payload, status, created_at)
+       VALUES ('fraud', '${incidentId}', 'fraud.measure.applied', jsonb_build_object('incidentId', '${incidentId}', 'reason', $1::text), 'PROCESSED', '${old}')`,
     ])
       await lead.query(sql, [text]);
     await lead.query(`UPDATE lead.lead_history SET created_at = $1`, [old]);
@@ -917,6 +954,42 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
       `SELECT evidence->'n' AS n FROM lead.fraud_action`,
     )) as any[];
     expect(action.n).toBe(5);
+  });
+
+  it('niqoblangan lidga yangi yozilgan firibgarlik matni muddatigacha turadi; ochiq va lidsiz hodisa tegilmaydi', async () => {
+    const id = await addLead(LeadStatus.REJECTED, 900);
+    await enable();
+    await night();
+    const fresh = await incident(id, 'RESOLVED', 1);
+    await incident(await addLead(LeadStatus.NEW, 900), 'RESOLVED', 900);
+    await incident(null, 'RESOLVED', 900);
+    await lead.query(
+      `INSERT INTO lead.fraud_incident (rule, status, subject_key, lead_id, summary, evidence, detected_at, closed_at)
+       VALUES ('SELF_ORDER', 'OPEN', 'x:1', $1, 'x', '{}', $2, NULL)`,
+      [id, ago(900)],
+    );
+    await lead.query(
+      `UPDATE lead.fraud_incident SET summary = 'Yangi raqam 93 555 44 33', evidence = '{"text": "93 555 44 33"}'`,
+    );
+    await lead.query(
+      `INSERT INTO lead.fraud_action (incident_id, action, target_type, target_id, reason, evidence, created_at)
+       VALUES ($1, 'WARN', 'AFFILIATE', '42', '93 555 44 33', '{}', $2)`,
+      [fresh, ago(1)],
+    );
+    const before = await dump();
+    await night(new Date(NOW.getTime() + DAY));
+    await expect(dump()).resolves.toEqual(before);
+
+    // shu matnning o‘ziga ham muddat o‘tdi — faqat o‘sha hodisa va chorasi
+    await night(new Date(NOW.getTime() + 366 * DAY));
+    const rows = (await lead.query(
+      `SELECT id::text AS id FROM lead.fraud_incident WHERE summary LIKE '%***%'`,
+    )) as Array<{ id: string }>;
+    expect(rows).toEqual([{ id: fresh }]);
+    const [action] = (await lead.query(
+      `SELECT reason FROM lead.fraud_action`,
+    )) as any[];
+    expect(action.reason).toBe('***');
   });
 
   it('matndagi raqam qoidasi: ikkala sxemada bir xil; sana, summa va buyurtma raqami qoladi', async () => {

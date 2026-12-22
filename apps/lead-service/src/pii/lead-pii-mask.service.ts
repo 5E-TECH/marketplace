@@ -183,6 +183,8 @@ export class LeadPiiMaskService {
   private async maskSharedRecords(run: LeadPiiMaskRun): Promise<void> {
     const terms = await this.settings.terms();
     if (!terms) return;
+    const days = [terms.leadDays, terms.orderDays].filter((d) => d !== null);
+    const cutoff = new Date(run.now.getTime() - Math.min(...days) * DAY_MS);
     await this.db.transaction(async (m) => {
       const phones = (
         (await m.query(
@@ -209,7 +211,7 @@ export class LeadPiiMaskService {
             ),
           );
       for (const sql of FRAUD_COPIES_SQL)
-        copies += affectedRows(await m.query(sql));
+        copies += affectedRows(await m.query(sql, [cutoff]));
       if (!copies) return;
       await this.journal(m, run, terms, 0, copies);
       run.copies += copies;

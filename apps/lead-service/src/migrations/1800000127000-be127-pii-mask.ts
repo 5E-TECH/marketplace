@@ -51,6 +51,11 @@ export class Be127PiiMask1800000127000 implements MigrationInterface {
       CREATE INDEX "idx_lead_lead_pii_masked" ON "lead"."lead" ("pii_masked_at")
         WHERE "pii_masked_at" IS NOT NULL
     `);
+    // dublikatdagi nizo asosiy lidni ham ushlab turadi
+    await q.query(`
+      CREATE INDEX "idx_lead_lead_merged_into" ON "lead"."lead" ("merged_into_id")
+        WHERE "merged_into_id" IS NOT NULL
+    `);
     // lid hodisalari nusxasi (`lead.confirmed` va SMS) lid bo‘yicha topiladi
     await q.query(`
       CREATE INDEX "idx_lead_outbox_event_aggregate" ON "lead"."outbox_event" ("aggregate_id")
@@ -134,6 +139,7 @@ export class Be127PiiMask1800000127000 implements MigrationInterface {
     await q.query(`DROP TABLE "lead"."pii_mask_run"`);
     await q.query(`DROP TABLE "lead"."pii_retention_setting"`);
     await q.query(`DROP INDEX "lead"."idx_lead_outbox_event_aggregate"`);
+    await q.query(`DROP INDEX "lead"."idx_lead_lead_merged_into"`);
     await q.query(`DROP INDEX "lead"."idx_lead_lead_pii_masked"`);
     await q.query(`
       ALTER TABLE "lead"."lead"

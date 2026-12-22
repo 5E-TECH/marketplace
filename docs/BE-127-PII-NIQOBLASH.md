@@ -45,8 +45,9 @@ yozuvlaridagi raqam. Izoh, sabab va firibgarlik matnlarida telefon raqami `***` 
 Matn qoidasining chegarasi:
 - mavjud operator yoki shahar kodi bilan boshlangan 9 xonali son (masalan, `901234567` posilka raqami) telefondan
   farqlanmaydi — u ham yopiladi;
-- niqoblangandan **keyin** yozilgan izoh qayta tekshirilmaydi;
-- lidga bog‘lanmagan chora sababi (admin sahifani qo‘lda to‘xtatgani) tegilmaydi.
+- niqoblangandan **keyin** yozilgan izoh qayta tekshirilmaydi; firibgarlik matnlari — hodisa yopilganidan muddat o‘tgach
+  tekshiriladi;
+- lidga bog‘lanmagan firibgarlik yozuvi (sotuvchi, sahifa yoki operator bo‘yicha hodisa va chora matni) tegilmaydi.
 
 Bazadagi CHECK niqoblangan qatorga to‘liq raqam, ism yoki manzilni qaytib yozdirmaydi.
 
@@ -67,8 +68,8 @@ Ochiq lid va yakunlanmagan buyurtma hech qachon niqoblanmaydi (eski saytdagi to�
 - nizoli buyurtma — nizo ochiq ekan; yopilgach — nizoning 1 yili (`keep_until`) tugaguncha va yopilganidan to‘liq muddat
   o‘tguncha;
 - Elchi ziddiyati — 1 yil; hal bo‘lmagan qaytarish so‘rovi — hal bo‘lguncha;
-- lidda ochiq shikoyat, nizoli qo‘ng‘iroq (BE-52) yoki ochiq firibgarlik hodisasi (guruh dalilida ham) — lid ham, uning
-  **buyurtmasi ham** kutadi. Checkout buni lead-service dan so‘raydi; javob bo‘lmasa, o‘sha kecha buyurtma niqoblanmaydi;
+- lidda yoki uning dublikatida shikoyat, firibgarlik hodisasi (guruh dalilida ham; ikkalasi ham yopilganidan to‘liq muddat
+  o‘tguncha) yoki nizoli qo‘ng‘iroq (BE-52) — lid ham, uning **buyurtmasi ham** kutadi. Checkout buni lead-service dan so‘raydi; javob bo‘lmasa, o‘sha kecha buyurtma niqoblanmaydi;
 - yuborilmagan hodisa bor yozuv — yuborilguncha.
 
 ## Telefon bo‘yicha qidiruvlarga ta’siri
@@ -98,7 +99,8 @@ Ochiq lid va yakunlanmagan buyurtma hech qachon niqoblanmaydi (eski saytdagi to�
 4. **Ikki alohida muddat** (lid va buyurtma): asoslari har xil, yurist har xil muddat aytishi mumkin. Biri `null` bo‘lsa — shu
    qism ishlamaydi.
 5. **Muddat chegarasi 90–3650 kun**: 90 — telefon va manzil bo‘yicha qidiradigan eng uzun qoida oynasi.
-6. **Yopilgan nizo**: 1 yil (TEL-6 dagidek) va yopilganidan to‘liq muddat — qaysi biri kechroq.
+6. **Yopilgan nizo**: 1 yil (TEL-6 dagidek) va yopilganidan to‘liq muddat — qaysi biri kechroq. Shikoyat va firibgarlik
+   hodisasi — yopilganidan to‘liq muddat.
 7. **`fraud_action` jurnali** faqat qo‘shiladi qoidasi saqlanadi, bitta istisno bilan: telefonni niqobga va dalildagi manzilni
    `NULL` ga almashtirish, matndagi raqamni yopish (trigger boshqa har qanday o‘zgarishni rad etadi).
 8. **Vaqt va hajm**: 03:40 / 04:10, partiya 200, kechasiga 20 000.
