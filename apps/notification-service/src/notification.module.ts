@@ -43,6 +43,10 @@ import { SellerSegmentService } from './seller-segment.service';
 import { NotificationEventsController } from './notification-events.controller';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
+import {
+  LeadMarketingConsentGate,
+  MARKETING_CONSENT_GATE,
+} from './marketing-consent.gate';
 
 const entities = NOTIFICATION_DB.entities;
 
@@ -137,6 +141,8 @@ const entities = NOTIFICATION_DB.entities;
     EmailAdapter,
     TelegramAdapter,
     SmsAdapter,
+    // BE-108: reklama SMS i yuborilishidan oldin rozilik (lead-service)
+    { provide: MARKETING_CONSENT_GATE, useClass: LeadMarketingConsentGate },
     {
       provide: NOTIFICATION_ADAPTERS,
       inject: [EmailAdapter, TelegramAdapter, SmsAdapter],

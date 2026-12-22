@@ -1,5 +1,10 @@
 import { Column, Entity, Index } from 'typeorm';
-import { AffiliateStreamStatus, BaseEntity, StreamTemplate } from '@app/common';
+import {
+  AffiliateStreamStatus,
+  BaseEntity,
+  StreamDistributionMode,
+  StreamTemplate,
+} from '@app/common';
 
 /** Sotuvchi sahifasi (oqim): bitta sotuvchi, bitta mahsulot, unikal kod (T3, SOT-3). */
 @Entity('stream')
@@ -97,4 +102,13 @@ export class Stream extends BaseEntity {
 
   @Column({ name: 'admin_stop_reason', type: 'text', nullable: true })
   adminStopReason: string | null;
+
+  /** BE-82 (16-qoida): lidni kim qo‘ng‘iroq qiladi — sukut ALL (hamma operator). */
+  @Column({
+    name: 'distribution_mode',
+    type: 'varchar',
+    length: 10,
+    default: StreamDistributionMode.ALL,
+  })
+  distributionMode: StreamDistributionMode;
 }

@@ -160,6 +160,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'POST /admin/orders/:id/returns',
     // BE-67: mijoz shikoyatini yozadi (lid kartasidan yoki buyurtma bo‘yicha); ro‘yxat va yopish — faqat admin
     'POST /admin/complaints',
+    // BE-88 (OPR-9): faqat o‘z smenalari va hisoboti (ID tokendan; boshqa operator — 403, TC3)
+    'GET /operator/shifts',
+    'GET /operator/shifts/report',
   ],
   // Operator ishi + navbat xulosasi, o‘tkazish va qizil ro‘yxat, lidlar ro‘yxati (qayta ochish — faqat admin).
   // BE-18: buyurtmalar ro‘yxati va kartasi (TC12, FE-26), bekor qilish (BUY-3).
@@ -216,6 +219,13 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'POST /operator/leads/:id/upsell/decline',
     'POST /supervisor/leads/:id/transfer',
     'PUT /operator/state',
+    // BE-88 (OPR-9): smena jadvali (CRUD) va ish vaqti hisoboti — faqat o‘z jamoasi (admin, superadmin — hammasi)
+    'GET /supervisor/shifts',
+    'POST /supervisor/shifts',
+    'PATCH /supervisor/shifts/:id',
+    'DELETE /supervisor/shifts/:id',
+    'GET /supervisor/shifts/report',
+    'GET /supervisor/shifts/report/csv',
     // BE-67: nazoratchi shikoyat yozadi (manba — SUPERVISOR); ro‘yxat va yopish — faqat admin
     'POST /admin/complaints',
   ],
