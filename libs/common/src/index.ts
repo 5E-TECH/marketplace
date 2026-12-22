@@ -74,6 +74,7 @@ export * from './dto/lead-admin.dto';
 export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
 export * from './dto/call-recording-retention.dto'; // BE-52
+export * from './dto/call-review.dto'; // BE-89
 export * from './dto/affiliate-income.dto';
 export * from './dto/withdrawal.dto';
 export * from './dto/payout-card.dto';
