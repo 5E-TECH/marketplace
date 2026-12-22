@@ -51,7 +51,7 @@ optional_secrets='
 JWT_REGISTRATION_SECRET:1:rad OTP_HASH_SECRET:1:rad TWO_FACTOR_TOKEN_SECRET:1:rad FILE_LINK_SECRET:1:ha
 TWO_FACTOR_SECRET_KEY:32:rad PAYOUT_SECRET_KEY:32:ha CALL_RECORDING_ENCRYPTION_KEY:44:ha MARKETING_UNSUBSCRIBE_SECRET:32:ha
 CREATIVE_UPLOAD_ACCESS_KEY:1:ha CREATIVE_UPLOAD_SECRET_KEY:1:ha SEED_ADMIN_PASSWORD:4:rad TUNNEL_TOKEN:1:ha BACKUP_SSH_KEY:1:ha
-TELEPHONY_API_TOKEN:1:ha PAYOUT_API_TOKEN:1:ha SMS_WEBHOOK_URL:1:rad EMAIL_WEBHOOK_URL:1:rad TELEGRAM_BOT_TOKEN:1:rad
+TELEPHONY_API_TOKEN:1:ha PAYOUT_API_TOKEN:1:ha SMS_WEBHOOK_URL:1:rad EMAIL_WEBHOOK_URL:1:rad TELEGRAM_BOT_TOKEN:1:ha
 CAPTCHA_SECRET_KEY:1:ha LANDING_REVALIDATE_SECRET:32:ha
 ELCHI_WEBHOOK_SECRET:16:rad TELEPHONY_WEBHOOK_SECRET:16:ha PAYOUT_WEBHOOK_SECRET:16:ha SMS_INBOUND_WEBHOOK_SECRET:16:ha
 TELEGRAM_WEBHOOK_SECRET:32:ha
@@ -117,6 +117,55 @@ needs CREATIVE_UPLOAD_SECRET_KEY "$(env_value CREATIVE_UPLOAD_SECRET_KEY)" CREAT
 captcha=$(env_value CAPTCHA_PROVIDER | grep -x siteverify || true)
 needs CAPTCHA_PROVIDER "$captcha" CAPTCHA_VERIFY_URL
 needs CAPTCHA_PROVIDER "$captcha" CAPTCHA_SECRET_KEY
+
+# BE-129: prodda stub bo'lsa servis ko'tarilmaydi (libs/common/src/config/staging-guard.ts — ro'yxat va qoida shundan;
+# scripts/tests/production-env-secrets.test.mjs solishtiradi). Aks holda xato konteynerlar almashgandan keyin bilinardi.
+case "$(env_value APP_ENV)" in
+  '' | production) ;;
+  *)
+    printf 'APP_ENV prodda bo‘sh yoki production bo‘ladi (staging — faqat .env.staging da, docs/BE-129-STAGING.md)\n' >&2
+    exit 1
+    ;;
+esac
+provider_urls='ELCHI_PARTNER_API_URL SMS_WEBHOOK_URL EMAIL_WEBHOOK_URL TELEPHONY_API_URL PAYOUT_API_URL CAPTCHA_VERIFY_URL LANDING_REVALIDATE_URL TELEGRAM_API_URL'
+for key in $provider_urls; do
+  # faqat host: sxema, login, port va yo'lsiz. Stub — nomda alohida `stub` so'zi (provider-stub, stub.example.uz)
+  if env_value "$key" | sed -n 's|^[A-Za-z][A-Za-z0-9+.-]*://||p' | sed -e 's|[/?#].*$||' -e 's|^.*@||' -e 's|:[0-9]*$||' |
+    grep -Eiq '(^|[.-])stub([.-]|$)'; then
+    printf '%s prodda stubga qaragan — servislar ishga tushmaydi (docs/BE-129-STAGING.md)\n' "$key" >&2
+    exit 1
+  fi
+done
+if env_value ELCHI_FORECAST_CHANNEL | grep -Eixq 'stub'; then
+  printf 'ELCHI_FORECAST_CHANNEL=stub prodda ishlatilmaydi — servislar ishga tushmaydi (docs/BE-129-STAGING.md)\n' >&2
+  exit 1
+fi
+
+# BE-73: noma'lum qiymatda hamma servis Joi xatosi bilan ko'tarilmaydi
+if [ -n "$(env_value LOG_LEVEL)" ] && ! env_value LOG_LEVEL | grep -Eixq 'fatal|error|warn|info|log|debug|trace|verbose'; then
+  printf 'LOG_LEVEL noma’lum: fatal, error, warn, info, log, debug, trace yoki verbose (docs/BE-73-LOGLAR.md)\n' >&2
+  exit 1
+fi
+if [ -n "$(env_value LOG_FORMAT)" ] && ! env_value LOG_FORMAT | grep -Eixq 'json|text'; then
+  printf 'LOG_FORMAT json yoki text bo‘ladi (docs/BE-73-LOGLAR.md)\n' >&2
+  exit 1
+fi
+
+# BE-112: WAL arxivi (ixtiyoriy) — xato qiymatda («5m») Postgres ko'tarilmaydi. To'liq tekshiruv: wal-archive.sh config
+case "$(env_value WAL_ARCHIVE_MODE)" in
+  '' | on | off) ;;
+  *)
+    printf 'WAL_ARCHIVE_MODE faqat on yoki off — aks holda Postgres ko‘tarilmaydi\n' >&2
+    exit 1
+    ;;
+esac
+case "$(env_value WAL_ARCHIVE_TIMEOUT)" in
+  *[!0-9]*)
+    printf 'WAL_ARCHIVE_TIMEOUT — soniyada, birliksiz butun son (masalan 300), aks holda Postgres ko‘tarilmaydi\n' >&2
+    exit 1
+    ;;
+esac
+
 if [ -n "$not_set" ]; then
   printf 'Ma’lumot: sozlanmagan ixtiyoriy sirlar (nima uchun — docs/BE-130-SIRLAR.md):%s\n' "$not_set" >&2
 fi

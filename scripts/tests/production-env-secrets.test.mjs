@@ -1,7 +1,7 @@
 // BE-130: validate-production-env.sh sirlarni qanday tekshiradi. Qiymatlar sintetik.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -164,4 +164,72 @@ test('BE-130: imkoniyat yoqilgan, siri yo‘q — deploydan oldin xato', (t) => 
       assert.match(result.stderr, new RegExp(`${switchKey} yoqilgan.*${key}`));
     }
   }
+});
+
+test('BE-129: prodda stub, staging belgisi va stub prognoz kanali o‘tmaydi', (t) => {
+  const list = (source, pattern) =>
+    pattern.exec(source)[1].match(/[A-Z][A-Z_]+/g);
+  const guard = readFileSync(
+    resolve('libs/common/src/config/staging-guard.ts'),
+    'utf8',
+  );
+  const keys = list(guard, /PROVIDER_URL_KEYS = \[([^\]]+)\]/);
+  assert.deepEqual(
+    list(readFileSync(validator, 'utf8'), /^provider_urls='([^']+)'$/m),
+    keys,
+    'staging-guard.ts dagi PROVIDER_URL_KEYS bilan bir xil bo‘lsin',
+  );
+  const secrets = {
+    TELEPHONY_WEBHOOK_SECRET: LONG,
+    PAYOUT_WEBHOOK_SECRET: LONG,
+    PAYOUT_SECRET_KEY: LONG,
+    LANDING_REVALIDATE_SECRET: LONG,
+  };
+  for (const key of keys)
+    for (const url of [
+      'http://provider-stub:4010/x',
+      'https://u:p@STUB.example.uz/x?y',
+    ]) {
+      const result = run(t, { ...secrets, [key]: url });
+      assert.notEqual(result.status, 0, `${key}=${url}`);
+      assert.match(result.stderr, new RegExp(`${key} prodda stubga`));
+    }
+  // faqat hostdagi alohida so'z: yo'l, login yoki «stubborn» — stub emas
+  for (const url of [
+    'https://sms.example.uz/stub',
+    'https://stub@sms.example.uz/',
+    'https://stubborn.uz',
+  ])
+    assert.equal(run(t, { SMS_WEBHOOK_URL: url }).status, 0, url);
+
+  for (const [key, value, ok] of [
+    ['APP_ENV', '', true],
+    ['APP_ENV', 'production', true],
+    ['APP_ENV', 'staging', false],
+    ['APP_ENV', 'prod', false],
+    ['ELCHI_FORECAST_CHANNEL', 'off', true],
+    ['ELCHI_FORECAST_CHANNEL', 'Stub', false],
+  ]) {
+    const result = run(t, { [key]: value });
+    assert.equal(result.status === 0, ok, `${key}=${value}`);
+    if (!ok) assert.match(result.stderr, new RegExp(key));
+  }
+});
+
+test('BE-73, BE-112: log va WAL sozlamasi — xato qiymat deploydan oldin, yo‘q bo‘lsa jim', (t) => {
+  for (const [key, good, bad] of [
+    ['LOG_LEVEL', ['', 'INFO', 'debug'], ['baland']],
+    ['LOG_FORMAT', ['json', 'Text'], ['xml']],
+    ['WAL_ARCHIVE_MODE', ['', 'on', 'off'], ['yes', 'ON', 'always']],
+    ['WAL_ARCHIVE_TIMEOUT', ['', '0', '300'], ['5m', '-1', '1.5', '300s']],
+  ]) {
+    for (const value of good)
+      assert.equal(run(t, { [key]: value }).status, 0, `${key}=${value}`);
+    for (const value of bad) {
+      const result = run(t, { [key]: value });
+      assert.notEqual(result.status, 0, `${key}=${value}`);
+      assert.match(result.stderr, new RegExp(key));
+    }
+  }
+  assert.doesNotMatch(run(t).stderr, /WAL_|LOG_|APP_ENV/);
 });
