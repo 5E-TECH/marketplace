@@ -16352,6 +16352,337 @@
         ]
       }
     },
+    "/api/v1/admin/finance/legal/elchi-act": {
+      "get": {
+        "description": "ELCHI ledger hisobining oylik harakati: qoldiqlar, hisoblangan, Elchi ushlagan va qaytarish bilan bekor qilingan summalar, turlar va kunlar bo‘yicha. Oy — yozuv ledgerga tushgan vaqt (Toshkent): yopilgan oy raqami o‘zgarmaydi. Butun so‘m. `ledger.ok` — hisob keshi va yozuvlar tengligi (MOL-1).",
+        "operationId": "AdminLegalDocumentsController_elchiAct",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy (Toshkent vaqti): ledgerga shu oyda yozilgan yozuvlar. Kelajak oy — 400",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElchiActDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`month` — YYYY-MM emas yoki kelajak oy"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; faylda — cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Ledger so‘rovi muddatdan oshdi (`RECONCILIATION_TIMEOUT`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Elchi bilan oylik akt-sverka (ma’lumot)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/legal/elchi-act/pdf": {
+      "get": {
+        "description": "Raqamlar — `GET /admin/finance/legal/elchi-act` javobining o‘zi. Yuklash auditda: `finance.elchi-act.export`; audit yozilmasa fayl berilmaydi.",
+        "operationId": "AdminLegalDocumentsController_elchiActPdf",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy (Toshkent vaqti): ledgerga shu oyda yozilgan yozuvlar. Kelajak oy — 400",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF: `Content-Disposition: attachment; filename=\"elchi-akt_<YYYY-MM>.pdf\"`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`month` — YYYY-MM emas yoki kelajak oy"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; faylda — cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi (fayl berilmaydi). Ledger so‘rovi muddatdan oshdi (`RECONCILIATION_TIMEOUT`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Elchi bilan oylik akt-sverka (PDF, vaqtinchalik shakl)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/legal/commission-report": {
+      "get": {
+        "description": "Davrdagi haftalik akt-sverkalar (akt oxirgi kuni bo‘yicha), tovarlar, akt muzlatilgandan keyingi qaytarishlar. `totals.base` = optovik akt-sverkalari jami yig‘indisi. `provisional` bo‘sh bo‘lmasa raqamlar o‘zgarishi mumkin. Katalog javob bermasa nom va rekvizitlar `null` — summalarga ta’siri yo‘q. Butun so‘m.",
+        "operationId": "AdminLegalDocumentsController_commissionReport",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Davr boshi — Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Davr oxiri — Toshkent kuni (kiradi); `from ≤ to`, ko‘pi bilan 366 kun. Bu aktlar davri (sotuv sanasi emas): haftalik akt oxirgi kuni (yakshanba) tushgan davrga kiradi",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "wholesalerId",
+            "required": true,
+            "in": "query",
+            "description": "Optovik (komitent) ID si",
+            "schema": {
+              "example": "501",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr yoki `wholesalerId` noto‘g‘ri; davr 366 kundan uzun"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; faylda — cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "404": {
+            "description": "Optovik topilmadi"
+          },
+          "503": {
+            "description": "Ledger so‘rovi muddatdan oshdi (`RECONCILIATION_TIMEOUT`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Komissioner hisoboti (ma’lumot): optovik va davr bo‘yicha",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/legal/commission-report/pdf": {
+      "get": {
+        "description": "Raqamlar — `GET /admin/finance/legal/commission-report` javobidan, komitentning bazaviy narxida; sotuv narxi va farq PDF da yo‘q. Akt, tovar va qaytarish qatorlari jami 1000 dan oshsa — 400. Yuklash auditda: `finance.commission-report.export`.",
+        "operationId": "AdminLegalDocumentsController_commissionReportPdf",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Davr boshi — Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Davr oxiri — Toshkent kuni (kiradi); `from ≤ to`, ko‘pi bilan 366 kun. Bu aktlar davri (sotuv sanasi emas): haftalik akt oxirgi kuni (yakshanba) tushgan davrga kiradi",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "wholesalerId",
+            "required": true,
+            "in": "query",
+            "description": "Optovik (komitent) ID si",
+            "schema": {
+              "example": "501",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF: `Content-Disposition: attachment; filename=\"komissioner-hisoboti_<optovik>_<from>_<to>.pdf\"`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr yoki `wholesalerId` noto‘g‘ri; davr 366 kundan uzun; qatorlar ko‘p"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; faylda — cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "404": {
+            "description": "Optovik topilmadi"
+          },
+          "503": {
+            "description": "Audit yozilmadi yoki optovik rekvizitlari olinmadi — katalog jim (fayl berilmaydi). Ledger so‘rovi muddatdan oshdi (`RECONCILIATION_TIMEOUT`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Komissioner hisoboti (PDF, vaqtinchalik shakl)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/legal/esf-export": {
+      "get": {
+        "description": "Har qator — aktga kirgan bitta tovar qatori (`Sotuv`) yoki akt muzlatilgandan keyingi qaytarish (`Qaytarish`, manfiy, qaytarish yozilgan kun davrida). Faqat bank fayli olingan (muzlatilgan) aktlar: qolganlari hali o‘zgarishi mumkin. Davr yakuniy bo‘lmasa fayl nomida `_yakuniy-emas`, optovik filtri bilan — `_optovik-<id>`. CSV — UTF-8 BOM, «;», oqim bilan; JSON — ko‘pi bilan 10000 qator (oshsa 400). Yuklash auditda: `finance.esf-data.export`.",
+        "operationId": "AdminLegalDocumentsController_esfExport",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Davr boshi — Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Davr oxiri — Toshkent kuni (kiradi); `from ≤ to`, ko‘pi bilan 366 kun. Bu aktlar davri (sotuv sanasi emas): haftalik akt oxirgi kuni (yakshanba) tushgan davrga kiradi",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "wholesalerId",
+            "required": false,
+            "in": "query",
+            "description": "Optovik ID si; berilmasa — hamma optovik",
+            "schema": {
+              "example": "501",
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "csv",
+              "type": "string",
+              "enum": [
+                "csv",
+                "json"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fayl: `Content-Disposition: attachment; filename=\"esf-malumot_<from>_<to>[_optovik-<id>][_yakuniy-emas].<csv|json>\"`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr, `wholesalerId` yoki `format` noto‘g‘ri; JSON uchun qatorlar ko‘p"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; faylda — cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "404": {
+            "description": "Berilgan optovik topilmadi"
+          },
+          "503": {
+            "description": "Katalog javob bermadi yoki audit yozilmadi. Ledger so‘rovi muddatdan oshdi (`RECONCILIATION_TIMEOUT`). Tayyorlash paytida ledger o‘zgarsa: JSON — 503, CSV — yuklash uziladi (sarlavha allaqachon ketgan)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ESF uchun ma’lumot (CSV yoki JSON, vaqtinchalik format)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
     "/api/v1/admin/finance/tax/withholding": {
       "get": {
         "description": "Faqat «To‘landi» (PAID) pul yechishlar — rad etilgan, kartaga o‘tmagan va teskari yozilganlar kirmaydi. Oy — to‘lov jurnali vaqti (Toshkent). `ledger` — TAX hisobidagi oy yozuvlari bilan solishtiruv (`ok` = reestr jami teng). JShShIR — niqob; to‘liq raqam faqat eksportda.",
@@ -46646,6 +46977,669 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "ElchiActLineDto": {
+        "type": "object",
+        "properties": {
+          "journalKind": {
+            "type": "string",
+            "enum": [
+              "ORDER_DELIVERED",
+              "ORDER_REFUSED",
+              "ORDER_REVERSAL",
+              "ELCHI_SETTLEMENT",
+              "WITHDRAWAL_PAID",
+              "WHOLESALER_PAID"
+            ]
+          },
+          "lineKind": {
+            "type": "string",
+            "enum": [
+              "WHOLESALER_BASE",
+              "AFFILIATE_FEE",
+              "AFFILIATE_MARKUP",
+              "CALL_CENTER_FEE",
+              "PLATFORM_SERVICE",
+              "PLATFORM_MARKUP",
+              "HIDDEN_DELIVERY",
+              "REFUSAL_FEE",
+              "COD_RECEIVABLE",
+              "ELCHI_KEPT",
+              "DELIVERY_ROUNDING",
+              "WITHDRAWAL",
+              "WITHDRAWAL_TAX",
+              "WITHDRAWAL_NET",
+              "WHOLESALER_PAYOUT"
+            ]
+          },
+          "orders": {
+            "type": "number",
+            "example": 12,
+            "description": "Buyurtmalar soni"
+          },
+          "amount": {
+            "type": "number",
+            "example": 132000,
+            "description": "Ledgerdagi ishora bilan: + platforma qarzi, − Elchi oldi"
+          }
+        },
+        "required": [
+          "journalKind",
+          "lineKind",
+          "orders",
+          "amount"
+        ]
+      },
+      "ElchiActDayDto": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "example": "2026-12-14"
+          },
+          "accrued": {
+            "type": "number"
+          },
+          "withheld": {
+            "type": "number"
+          },
+          "cancelled": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "day",
+          "accrued",
+          "withheld",
+          "cancelled"
+        ]
+      },
+      "ElchiActReturnedKeptDto": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "number"
+          },
+          "amount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "orders",
+          "amount"
+        ]
+      },
+      "ElchiActLedgerCheckDto": {
+        "type": "object",
+        "properties": {
+          "accountBalance": {
+            "type": "number",
+            "description": "ELCHI hisobi keshi (hold + available), hozir"
+          },
+          "entriesSum": {
+            "type": "number",
+            "description": "ELCHI hisobining hamma yozuvlari yig‘indisi"
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Kesh = yozuvlar yig‘indisi (MOL-1) va boshlang‘ich qoldiq + harakatlar = yakuniy qoldiq"
+          }
+        },
+        "required": [
+          "accountBalance",
+          "entriesSum",
+          "ok"
+        ]
+      },
+      "ElchiActDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "from": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-31"
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "Oy tugagan — akt raqamlari o‘zgarmaydi"
+          },
+          "opening": {
+            "type": "number",
+            "description": "Oy boshidagi qoldiq: + platforma Elchi’ga qarzdor, − ortiqcha ushlangan"
+          },
+          "accrued": {
+            "type": "number",
+            "description": "Hisoblandi: yashirin yetkazish va rad to‘lovi (ORDER_DELIVERED, ORDER_REFUSED)"
+          },
+          "withheld": {
+            "type": "number",
+            "description": "Elchi o‘tkazmadan ushlab qoldi (ELCHI_SETTLEMENT)"
+          },
+          "cancelled": {
+            "type": "number",
+            "description": "Qaytarish bilan bekor qilindi (ORDER_REVERSAL)"
+          },
+          "closing": {
+            "type": "number",
+            "description": "Oy oxiridagi qoldiq = opening + accrued − withheld − cancelled"
+          },
+          "creditTurnover": {
+            "type": "number",
+            "description": "Oylik kredit aylanmasi: shu oy musbat yozuvlari yig‘indisi"
+          },
+          "debitTurnover": {
+            "type": "number",
+            "description": "Oylik debet aylanmasi: shu oy manfiy yozuvlari yig‘indisi (musbat son)"
+          },
+          "entries": {
+            "type": "number",
+            "example": 40
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiActLineDto"
+            }
+          },
+          "days": {
+            "description": "Faqat yozuv bor kunlar",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiActDayDto"
+            }
+          },
+          "returnedKept": {
+            "description": "Yakuniy qoldiq ichida: Elchi ushlagan, buyurtmasi esa qaytarilgan yashirin yetkazish (BE-62 ochiq savoli)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiActReturnedKeptDto"
+              }
+            ]
+          },
+          "deliveryRounding": {
+            "type": "number",
+            "description": "Ma’lumot uchun, aktga kirmaydi: shu oy yetkazish yaxlitlash qoldig‘i (BE-54, PLATFORM_SERVICE)"
+          },
+          "ledger": {
+            "$ref": "#/components/schemas/ElchiActLedgerCheckDto"
+          },
+          "payerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "payerTin": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "month",
+          "from",
+          "to",
+          "closed",
+          "opening",
+          "accrued",
+          "withheld",
+          "cancelled",
+          "closing",
+          "creditTurnover",
+          "debitTurnover",
+          "entries",
+          "lines",
+          "days",
+          "returnedKept",
+          "deliveryRounding",
+          "ledger",
+          "payerName",
+          "payerTin"
+        ]
+      },
+      "LegalPartyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "501"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "tin": {
+            "type": "string",
+            "nullable": true,
+            "description": "STIR"
+          },
+          "contractNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "contractDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-11-01"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tin",
+          "contractNumber",
+          "contractDate"
+        ]
+      },
+      "CommissionReportActDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "number": {
+            "type": "string",
+            "example": "AS-000012"
+          },
+          "periodStart": {
+            "type": "string",
+            "example": "2026-12-07"
+          },
+          "periodEnd": {
+            "type": "string",
+            "example": "2026-12-13"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "READY",
+              "EXPORTED",
+              "PAID",
+              "NETTED",
+              "VOID"
+            ]
+          },
+          "items": {
+            "type": "number",
+            "example": 3
+          },
+          "totalAmount": {
+            "type": "number",
+            "example": 420000,
+            "description": "Akt-sverka «Tovarlar jami»"
+          },
+          "debtDeducted": {
+            "type": "number",
+            "nullable": true,
+            "description": "Oldingi qaytarishlar qarzi; READY aktda hali noma’lum — `null`"
+          },
+          "payable": {
+            "type": "number",
+            "nullable": true,
+            "description": "O‘tkaziladigan summa; READY aktda hali noma’lum — `null`"
+          },
+          "paidOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-15"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "periodStart",
+          "periodEnd",
+          "status",
+          "items",
+          "totalAmount",
+          "debtDeducted",
+          "payable",
+          "paidOn"
+        ]
+      },
+      "CommissionReportProductDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "nullable": true,
+            "example": "88"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Katalogdan; javob bermasa — `null`"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 3
+          },
+          "base": {
+            "type": "number",
+            "example": 420000,
+            "description": "Bazaviy narx × soni"
+          },
+          "sale": {
+            "type": "number",
+            "example": 753000,
+            "description": "Sotuv narxi × soni"
+          }
+        },
+        "required": [
+          "productId",
+          "productName",
+          "quantity",
+          "base",
+          "sale"
+        ]
+      },
+      "CommissionReportReturnDto": {
+        "type": "object",
+        "properties": {
+          "actNumber": {
+            "type": "string",
+            "example": "AS-000012",
+            "description": "Tovar kirgan akt"
+          },
+          "orderNumber": {
+            "type": "string",
+            "example": "L-1183"
+          },
+          "productId": {
+            "type": "string",
+            "nullable": true
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true
+          },
+          "quantity": {
+            "type": "number",
+            "example": 1
+          },
+          "base": {
+            "type": "number",
+            "example": 140000
+          },
+          "sale": {
+            "type": "number",
+            "example": 251000
+          },
+          "returnedOn": {
+            "type": "string",
+            "example": "2026-12-20"
+          }
+        },
+        "required": [
+          "actNumber",
+          "orderNumber",
+          "productId",
+          "productName",
+          "quantity",
+          "base",
+          "sale",
+          "returnedOn"
+        ]
+      },
+      "SaleSplitDto": {
+        "type": "object",
+        "properties": {
+          "affiliate": {
+            "type": "number",
+            "description": "Sotuvchi haqi va ustama ulushi (AFFILIATE)"
+          },
+          "callCenter": {
+            "type": "number",
+            "description": "Qo‘ng‘iroq markazi haqi"
+          },
+          "elchi": {
+            "type": "number",
+            "description": "Elchi — yashirin yetkazish"
+          },
+          "platform": {
+            "type": "number",
+            "description": "Platforma xizmati va ustama ulushi"
+          }
+        },
+        "required": [
+          "affiliate",
+          "callCenter",
+          "elchi",
+          "platform"
+        ]
+      },
+      "CommissionReportTotalsDto": {
+        "type": "object",
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "description": "Aktlardagi tovar soni"
+          },
+          "base": {
+            "type": "number",
+            "description": "Komitentga tegishli (bazaviy) — ledger yozuvlaridan; optovik akt-sverkalari yig‘indisiga teng (TC2)"
+          },
+          "sale": {
+            "type": "number"
+          },
+          "saleMinusBase": {
+            "type": "number",
+            "description": "sale − base: savdo va bazaviy narx farqi (platforma daromadi emas — tarkibi `split`)"
+          },
+          "split": {
+            "$ref": "#/components/schemas/SaleSplitDto"
+          },
+          "returnedQuantity": {
+            "type": "number",
+            "description": "Shu davrda yozilgan qaytarishlar soni (dona)"
+          },
+          "returnedBase": {
+            "type": "number"
+          },
+          "returnedSale": {
+            "type": "number"
+          },
+          "readyReturnedBase": {
+            "type": "number",
+            "description": "READY aktda turgan, lekin allaqachon qaytgan tovar (bazaviy) — bank faylida aktdan chiqadi"
+          },
+          "readyReturnedSale": {
+            "type": "number"
+          },
+          "netBase": {
+            "type": "number",
+            "description": "base − returnedBase − readyReturnedBase"
+          },
+          "netSale": {
+            "type": "number",
+            "description": "sale − returnedSale − readyReturnedSale"
+          },
+          "debtDeducted": {
+            "type": "number",
+            "description": "Muzlatilgan aktlarda ushlangan qarz"
+          },
+          "paid": {
+            "type": "number",
+            "description": "To‘langan aktlar bo‘yicha o‘tkazilgan"
+          },
+          "awaitingPayment": {
+            "type": "number",
+            "description": "Bank faylida, to‘lov kutilmoqda"
+          },
+          "readyBase": {
+            "type": "number",
+            "description": "Hali muzlatilmagan (READY) aktlar jami"
+          }
+        },
+        "required": [
+          "quantity",
+          "base",
+          "sale",
+          "saleMinusBase",
+          "split",
+          "returnedQuantity",
+          "returnedBase",
+          "returnedSale",
+          "readyReturnedBase",
+          "readyReturnedSale",
+          "netBase",
+          "netSale",
+          "debtDeducted",
+          "paid",
+          "awaitingPayment",
+          "readyBase"
+        ]
+      },
+      "CommissionReportNotInActDto": {
+        "type": "object",
+        "properties": {
+          "holdItems": {
+            "type": "number",
+            "description": "Elchi puli kelmagan (HOLD) qatorlar soni"
+          },
+          "holdAmount": {
+            "type": "number"
+          },
+          "availableItems": {
+            "type": "number",
+            "description": "Puli kelgan, lekin aktga hali kirmagan (muddati o‘tmagan, qaytarish so‘rovi yoki xato ochiq)"
+          },
+          "availableAmount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "holdItems",
+          "holdAmount",
+          "availableItems",
+          "availableAmount"
+        ]
+      },
+      "CommissionReportLedgerCheckDto": {
+        "type": "object",
+        "properties": {
+          "entriesSum": {
+            "type": "number",
+            "description": "Akt qatorlariga mos ledger yozuvlari yig‘indisi"
+          },
+          "actsSum": {
+            "type": "number",
+            "description": "Optovik akt-sverkalari jami yig‘indisi"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entriesSum",
+          "actsSum",
+          "ok"
+        ]
+      },
+      "CommissionReportDto": {
+        "type": "object",
+        "properties": {
+          "wholesaler": {
+            "$ref": "#/components/schemas/LegalPartyDto"
+          },
+          "from": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-31"
+          },
+          "deliveredFrom": {
+            "type": "string",
+            "nullable": true,
+            "description": "Aktlardagi eng erta yetkazilgan kun"
+          },
+          "deliveredTo": {
+            "type": "string",
+            "nullable": true
+          },
+          "provisional": {
+            "type": "array",
+            "description": "Bo‘sh — davr yakuniy; aks holda raqamlar o‘zgarishi mumkin",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PERIOD_NOT_ENDED",
+                "LAST_WEEK_OPEN",
+                "READY_ACTS",
+                "RETURN_WINDOW_NOT_SET"
+              ]
+            }
+          },
+          "acts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionReportActDto"
+            }
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionReportProductDto"
+            }
+          },
+          "returns": {
+            "description": "Shu davrda (qaytarish yozilgan kun) qaytgan, tovari muzlatilgan aktda bo‘lgan qatorlar",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionReportReturnDto"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CommissionReportTotalsDto"
+          },
+          "outstandingDebt": {
+            "type": "number",
+            "description": "Komitentning hali ushlanmagan qaytarish qarzi — hisobot tuzilgan paytda (davr oxirida emas)"
+          },
+          "notInAct": {
+            "description": "Davr oxirigacha yetkazilgan, hech bir aktga kirmagan sotuv",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommissionReportNotInActDto"
+              }
+            ]
+          },
+          "ledger": {
+            "$ref": "#/components/schemas/CommissionReportLedgerCheckDto"
+          },
+          "payerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "payerTin": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "wholesaler",
+          "from",
+          "to",
+          "deliveredFrom",
+          "deliveredTo",
+          "provisional",
+          "acts",
+          "products",
+          "returns",
+          "totals",
+          "outstandingDebt",
+          "notInAct",
+          "ledger",
+          "payerName",
+          "payerTin"
         ]
       },
       "TaxWithholdingRowDto": {
