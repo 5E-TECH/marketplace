@@ -28,7 +28,6 @@ export * from './dto/category.dto';
 export * from './dto/banner.dto';
 export * from './dto/product.dto';
 export * from './dto/storefront.dto';
-export * from './dto/search.dto';
 export * from './dto/cart.dto';
 export * from './dto/order-events.dto';
 export * from './dto/lead-order.dto';
@@ -39,7 +38,6 @@ export * from './dto/creative.dto';
 export * from './dto/inventory.dto';
 export * from './dto/notification.dto';
 export * from './dto/admin-shop.dto';
-export * from './dto/admin-dashboard.dto';
 export * from './dto/platform-metrics.dto';
 export * from './dto/metrics-gates.dto'; // BE-123
 export * from './dto/admin-user.dto';
