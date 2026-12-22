@@ -28,6 +28,21 @@ export class PlatformSettings {
   @Column({ name: 'support_phone', type: 'varchar', length: 13, default: '' })
   supportPhone: string;
 
+  /** BE-85: akademiya testidan o‘tish chegarasi, % [taklif: 80]. */
+  @Column({
+    name: 'academy_pass_percent',
+    type: 'numeric',
+    precision: 5,
+    scale: 2,
+    default: 80,
+    transformer: numericTransformer,
+  })
+  academyPassPercent: number;
+
+  /** BE-85: bir kurs testiga sutkada urinishlar, 0 — cheksiz [taklif: 5]. */
+  @Column({ name: 'academy_daily_attempts', type: 'smallint', default: 5 })
+  academyDailyAttempts: number;
+
   @Column({ name: 'updated_by', type: 'bigint', nullable: true })
   updatedBy: string | null;
 
