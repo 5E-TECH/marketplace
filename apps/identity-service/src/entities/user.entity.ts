@@ -54,4 +54,11 @@ export class User extends BaseEntity {
   /** BE-90 (OPR-10): profil tili — operator lid kartasidagi offer skripti shu tilda. */
   @Column({ type: 'varchar', length: 2, default: UserLanguage.UZ })
   language: UserLanguage;
+
+  /**
+   * BE-78 (DZ-11): telefon yoki planshetdan (masofadan) ishlash ruxsati, sukut — o‘chiq. Faqat operatorga tekshiriladi
+   * (`REMOTE_GATED_ROLES`); o‘chirilsa `authVersion` oshadi — ochiq sessiyalar tugaydi.
+   */
+  @Column({ name: 'remote_allowed', type: 'boolean', default: false })
+  remoteAllowed: boolean;
 }
