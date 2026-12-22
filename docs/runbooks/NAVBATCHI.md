@@ -223,7 +223,7 @@ Servislar Redis’ga o‘zi qayta ulanadi. Batafsil — [BE-36](../BE-36-KOP-NUS
 
 ### `lead_errors_firing`
 
-**Ma’nosi:** oxirgi 5 daqiqada `POST /leads` ga 3 va undan ko‘p so‘rov 5xx bilan qaytdi. Mijoz arizasi **yozilmadi**, reklama puli
+**Ma’nosi:** oxirgi 5 daqiqada `POST /leads` ga 3 va undan ko‘p so‘rov 5xx bilan qaytdi. Ariza katta ehtimol bilan **yozilmadi**, reklama puli
 esa ketyapti. `uptime_lead_firing` jim turishi mumkin: u faqat o‘qishni tekshiradi.
 
 **Birinchi qadamlar:**
