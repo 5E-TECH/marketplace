@@ -24,11 +24,11 @@ regexes = ['''(?i)REPLACE_WITH|change_me|_test_pass|_dev_pass|parol''', '''^[A-Z
 # To'ldirilgan env fayl nomi qanday bo'lsa ham (.env.production.bak-…) repoga tushmasin
 [[rules]]
 id = "env-file"
-description = "Env fayl commit qilingan (faqat .env.example va .env.production.example mumkin)"
+description = "Env fayl commit qilingan (faqat namunalar mumkin: .env.example, .env.<muhit>.example)"
 path = '''(^|/)\.env(\..+)?$'''
 
 [[rules.allowlists]]
-paths = ['''(^|/)\.env(\.production)?\.example$''']
+paths = ['''(^|/)\.env(\.[a-z]+)?\.example$''']
 
 # Testlardagi sintetik kalitlar. Faqat umumiy «entropiya» va URL paroli qoidalari o'chadi — aniq shakldagi kalitlar (AWS, Telegram,
 # SSH, JWT, Elchi) testda ham topiladi.
