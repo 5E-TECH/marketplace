@@ -693,6 +693,8 @@ describeWithPostgres(
     });
 
     it('migratsiya qaytariladi va qayta o‘tadi', async () => {
+      await db.undoLastMigration(); // BE-95 (ikki posilka)
+      await db.undoLastMigration(); // BE-110 (takroriy xarid belgisi)
       await db.undoLastMigration(); // BE-70 (eski do‘kon nomlari)
       await db.undoLastMigration(); // BE-101 (Elchi prognozi)
       await db.undoLastMigration();

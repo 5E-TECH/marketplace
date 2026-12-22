@@ -75,6 +75,7 @@ export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
 export * from './dto/call-recording-retention.dto'; // BE-52
 export * from './dto/affiliate-income.dto';
+export * from './dto/repeat-purchase.dto'; // BE-110
 export * from './dto/withdrawal.dto';
 export * from './dto/payout-card.dto';
 // BE-25 / FE-07: sotuvchi balans harakatlari va kvitansiya (finance)
@@ -214,5 +215,6 @@ export * from './dto/elchi-forecast.dto';
 export * from './dto/warehouse-sku.dto';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 export * from './dto/operator-remote-access.dto';
+export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
 // BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
 export * from './dto/operator-shift.dto';

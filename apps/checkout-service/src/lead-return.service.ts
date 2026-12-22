@@ -376,8 +376,11 @@ export class LeadReturnService {
       `SELECT (SELECT h.from_status FROM checkout.order_status_history h
                 WHERE h.order_id = $1::bigint AND h.to_status = 'RETURN_REQUESTED' AND h.accepted = TRUE
                 ORDER BY h.id DESC LIMIT 1) AS "before",
-              EXISTS (SELECT 1 FROM checkout.elchi_webhook_event w
-                       WHERE w.order_id = $1::bigint AND w.status = 'paid' AND w.result <> 'REJECTED') AS paid`,
+              -- BE-95: bo‘lingan buyurtmada hamma posilka puli kelgan bo‘lishi kerak
+              (SELECT COUNT(DISTINCT w.shipment_id) FROM checkout.elchi_webhook_event w
+                WHERE w.order_id = $1::bigint AND w.status = 'paid' AND w.result <> 'REJECTED')
+                >= (SELECT GREATEST(COALESCE(MAX(p.parcel_count), 1), 1) FROM checkout.parcel p
+                     WHERE p.sales_order_id = $1::bigint) AS paid`,
       [orderId],
     )) as Array<{ before: LeadOrderStatus | null; paid: boolean }>;
     if (row?.paid) return LeadOrderStatus.REMITTED;
