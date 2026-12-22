@@ -162,6 +162,7 @@ import { AdminOperatorRemoteAccessController } from './remote-access/admin-opera
 import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
+import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
 
 @Module({
   imports: [
@@ -170,6 +171,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // Rate limiting — umumiy chegara va saqlagich (BE-36: REDIS_URL bilan nusxalar orasida umumiy).
     RateLimitModule,
     gatewayThrottlerModule(),
+    HttpMetricsModule, // BE-74 (T8): so‘rov davomiyligi, GET /metrics
     // Servislarga RMQ client'lari
     ClientsModule.registerAsync([
       {
