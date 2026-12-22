@@ -381,7 +381,7 @@ export class LeadOrderService {
             };
         await manager.query(
           `INSERT INTO checkout.sales_order_item
-             (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price,
+             (parcel_id, product_id, product_name, variant_id, quantity, unit_price,
               line_total, sku, weight_grams, base_price, recommended_price, approved_price, markup,
               affiliate_fee, call_center_fee, hidden_delivery, platform_service, barcode, wholesaler_id,
               mxik_code, package_code, wholesaler_tin, is_upsell)

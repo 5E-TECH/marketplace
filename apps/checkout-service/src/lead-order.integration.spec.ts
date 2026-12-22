@@ -435,7 +435,7 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
               i.variant_id::text AS "variantId", i.sku, i.mxik_code AS "mxikCode",
               i.package_code AS "packageCode", i.wholesaler_tin AS "wholesalerTin"
          FROM checkout.sales_order_item i
-         JOIN checkout.sales_order_seller s ON s.id = i.sales_order_seller_id
+         JOIN checkout.parcel s ON s.id = i.parcel_id
         WHERE s.sales_order_id = $1`,
       [order.id],
     )) as Array<Record<string, unknown>>;
@@ -553,7 +553,7 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
           `SELECT i.base_price::int AS "basePrice", i.approved_price::int AS "approvedPrice",
                   i.unit_price::int AS "salePrice"
              FROM checkout.sales_order_item i
-             JOIN checkout.sales_order_seller s ON s.id = i.sales_order_seller_id
+             JOIN checkout.parcel s ON s.id = i.parcel_id
              JOIN checkout.sales_order o ON o.id = s.sales_order_id
             WHERE o.lead_id = $1`,
           [leadId],
@@ -1036,9 +1036,9 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
       expect(meta).toEqual({ confirmedBy: null, confirmedVia: 'SMS' });
       const items = (await checkoutDs.query(
         `SELECT i.product_id::text AS "productId", i.quantity, i.unit_price::int AS "unitPrice",
-                i.wholesaler_id::text AS "wholesalerId", i.sales_order_seller_id::text AS parcel
+                i.wholesaler_id::text AS "wholesalerId", i.parcel_id::text AS parcel
            FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+           JOIN checkout.parcel p ON p.id = i.parcel_id
           WHERE p.sales_order_id = $1 ORDER BY i.id`,
         [order.id],
       )) as Array<Record<string, unknown>>;
@@ -1149,9 +1149,9 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
       const items = (await checkoutDs.query(
         `SELECT i.product_id::text AS "productId", i.unit_price::int AS "unitPrice", i.markup::int AS markup,
                 i.affiliate_fee::int AS "affiliateFee", i.platform_service::int AS "platformService",
-                i.is_upsell AS upsell, i.sales_order_seller_id::text AS parcel
+                i.is_upsell AS upsell, i.parcel_id::text AS parcel
            FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+           JOIN checkout.parcel p ON p.id = i.parcel_id
           WHERE p.sales_order_id = $1 ORDER BY i.id`,
         [order.id],
       )) as Array<Record<string, unknown>>;
@@ -1301,7 +1301,7 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
         await status.transition({ orderId: id, to, actor: elchi });
       const [item] = (await checkoutDs.query(
         `SELECT i.id::text FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id WHERE p.sales_order_id = $1`,
+           JOIN checkout.parcel p ON p.id = i.parcel_id WHERE p.sales_order_id = $1`,
         [id],
       )) as Array<{ id: string }>;
       return { id, itemId: item.id };
@@ -1463,7 +1463,7 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
       });
       const [item] = (await checkoutDs.query(
         `SELECT i.id::text FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id WHERE p.sales_order_id = $1`,
+           JOIN checkout.parcel p ON p.id = i.parcel_id WHERE p.sales_order_id = $1`,
         [transit],
       )) as Array<{ id: string }>;
       await expect(request(transit, item.id)).rejects.toMatchObject({

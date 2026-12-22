@@ -28,7 +28,7 @@ describe('C6.4 admin order actions', () => {
             },
           ];
         }
-        if (sql.includes('FROM checkout.sales_order_seller WHERE')) {
+        if (sql.includes('FROM checkout.parcel WHERE')) {
           return [
             { id: '21', shop_id: '7' },
             { id: '22', shop_id: '8' },
@@ -45,7 +45,6 @@ describe('C6.4 admin order actions', () => {
     const payment = {
       send: jest.fn(() => of({ status: 'REFUNDED', idempotent: false })),
     };
-    const finance = { send: jest.fn(() => of({ idempotent: false })) };
     const notifications = { emit: jest.fn(() => of(undefined)) };
     const catalog = {
       send: jest.fn((_pattern, payload) =>
@@ -58,7 +57,6 @@ describe('C6.4 admin order actions', () => {
       undefined,
       inventory as never,
       payment as never,
-      finance as never,
       notifications as never,
       catalog as never,
     );
@@ -66,16 +64,14 @@ describe('C6.4 admin order actions', () => {
       service,
       inventory,
       payment,
-      finance,
       notifications,
       catalog,
       queries,
     };
   }
 
-  it('TC1/TC3/TC5: paid refund payment, stock va har seller ledgerini qaytaradi', async () => {
-    const { service, inventory, payment, finance, notifications, queries } =
-      setup();
+  it('TC1/TC3/TC5: paid refund payment va stockni qaytaradi (BE-70: eski seller ledger yo‘q)', async () => {
+    const { service, inventory, payment, notifications, queries } = setup();
     await expect(
       service.adminRefundOrder({
         orderId: '10',
@@ -95,7 +91,6 @@ describe('C6.4 admin order actions', () => {
         items: [{ variantId: '3', quantity: 2 }],
       }),
     );
-    expect(finance.send).toHaveBeenCalledTimes(2);
     expect(notifications.emit).toHaveBeenCalledWith(
       'order.refunded',
       expect.objectContaining({
@@ -106,7 +101,7 @@ describe('C6.4 admin order actions', () => {
   });
 
   it('TC2: REFUNDED order takror chaqirilsa side effect qaytarmaydi', async () => {
-    const { service, inventory, payment, finance } = setup({
+    const { service, inventory, payment } = setup({
       status: 'REFUNDED',
     });
     await expect(
@@ -118,7 +113,6 @@ describe('C6.4 admin order actions', () => {
     ).resolves.toMatchObject({ idempotent: true });
     expect(payment.send).not.toHaveBeenCalled();
     expect(inventory.send).not.toHaveBeenCalled();
-    expect(finance.send).not.toHaveBeenCalled();
   });
 
   it('TC4: COD order refund qilinmaydi', async () => {

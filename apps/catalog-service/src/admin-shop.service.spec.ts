@@ -1,4 +1,3 @@
-import { of } from 'rxjs';
 import { ConflictException } from '@nestjs/common';
 import { ShopStatus } from '@app/common';
 import { AdminShopService } from './admin-shop.service';
@@ -22,15 +21,8 @@ function makeService(shop?: any) {
     createQueryBuilder: jest.fn(() => qb),
   };
   const products: any = { count: jest.fn(() => Promise.resolve(4)) };
-  const notifEmit = jest.fn(() => of(undefined));
-  const intgEmit = jest.fn(() => of(undefined));
-  const service = new AdminShopService(
-    shops,
-    products,
-    { emit: notifEmit } as never,
-    { emit: intgEmit } as never,
-  );
-  return { service, shops, products, qb, notifEmit, intgEmit };
+  const service = new AdminShopService(shops, products);
+  return { service, shops, products, qb };
 }
 
 describe('AdminShopService (C1.7)', () => {
@@ -81,7 +73,7 @@ describe('AdminShopService (C1.7)', () => {
     });
   });
 
-  it('TC2: approve -> ACTIVE + save (event YO‘Q — u publishShopApproved da)', async () => {
+  it('TC2: approve -> ACTIVE + save', async () => {
     const shop: any = {
       id: '9',
       ownerUserId: '42',
@@ -89,15 +81,12 @@ describe('AdminShopService (C1.7)', () => {
       phone: '+998901234567',
       status: ShopStatus.PENDING,
     };
-    const { service, shops, notifEmit, intgEmit } = makeService(shop);
+    const { service, shops } = makeService(shop);
 
     const result = await service.adminApprove('9');
 
     expect(result.status).toBe(ShopStatus.ACTIVE);
     expect(shops.save).toHaveBeenCalled();
-    // approve endi emit qilmaydi — emit-after-consistency (gateway oxirida)
-    expect(notifEmit).not.toHaveBeenCalled();
-    expect(intgEmit).not.toHaveBeenCalled();
   });
 
   it('TC2 idempotent: allaqachon ACTIVE -> save chaqirilmaydi', async () => {
@@ -108,41 +97,6 @@ describe('AdminShopService (C1.7)', () => {
 
     expect(result.status).toBe(ShopStatus.ACTIVE);
     expect(shops.save).not.toHaveBeenCalled();
-  });
-
-  it('TC2b: publishShopApproved -> shop.approved HAM notification HAM integration', async () => {
-    const { service, notifEmit, intgEmit } = makeService();
-    const event = {
-      sellerUserId: '42',
-      shopId: '9',
-      shopName: 'Zamon',
-      phone: '+998901234567',
-    };
-
-    await service.publishShopApproved(event);
-
-    expect(notifEmit).toHaveBeenCalledWith('shop.approved', event);
-    expect(intgEmit).toHaveBeenCalledWith('shop.approved', event);
-  });
-
-  it('TC3: reject -> REJECTED + shop.rejected (notification), integration EMAS', async () => {
-    const shop: any = {
-      id: '9',
-      ownerUserId: '42',
-      name: 'Zamon',
-      phone: '+998',
-      status: ShopStatus.PENDING,
-    };
-    const { service, notifEmit, intgEmit } = makeService(shop);
-
-    const result = await service.adminReject('9', 'Hujjat yetarli emas');
-
-    expect(result.status).toBe(ShopStatus.REJECTED);
-    expect(notifEmit).toHaveBeenCalledWith(
-      'shop.rejected',
-      expect.objectContaining({ shopId: '9', reason: 'Hujjat yetarli emas' }),
-    );
-    expect(intgEmit).not.toHaveBeenCalled();
   });
 
   it('C1.32 TC1: detail profil va product count qaytaradi', async () => {
@@ -177,7 +131,6 @@ describe('AdminShopService (C1.7)', () => {
       [ShopStatus.ACTIVE, (s: AdminShopService) => s.adminSuspend('9')],
       [ShopStatus.SUSPENDED, (s: AdminShopService) => s.adminActivate('9')],
       [ShopStatus.PENDING, (s: AdminShopService) => s.adminApprove('9')],
-      [ShopStatus.PENDING, (s: AdminShopService) => s.adminReject('9', 'x')],
     ] as const) {
       const { service } = makeService({
         id: '9',

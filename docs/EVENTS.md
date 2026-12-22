@@ -32,7 +32,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `fraud.fee.overdue` | `LEAD_EVENTS.FRAUD_FEE_OVERDUE` | lead-service (outbox) | notification-service (admin va superadmin paneli, BE-65) |
 | `lead.callback.reminder` | `LEAD_EVENTS.CALLBACK_REMINDER` | lead-service (outbox) | notification-service (operator paneli, BE-66) |
 | `order.returned` | `ORDER_EVENTS.RETURNED` | checkout-service (outbox, BE-44) | finance-service |
-| `finance.cod.settled` | — (satr) | 1-versiya: checkout (eski marketplace); 2-versiya: checkout `ElchiLeadWebhookService` (outbox, BE-21) | finance-service |
+| `finance.cod.settled` | — (satr) | 2-versiya: checkout `ElchiLeadWebhookService` (outbox, BE-21). 1-versiya BE-70 da o‘chirildi | finance-service |
 | `inventory.lot.blocked` | `LOT_BLOCKED_EVENT` | inventory-service (to‘g‘ridan-to‘g‘ri, `eventId` bilan — istisno, BE-68) | notification-service (admin; BE-58 dan partiya egasi optovik kabineti ham) |
 | `inventory.lot.expiry-warning` | `LOT_EXPIRY_WARNING_EVENT` | inventory-service (kunlik va qabulda, outbox, BE-58) | notification-service (optovik kabineti) |
 | `inventory.lot.stale-weekly` | `STALE_LOTS_WEEKLY_EVENT` | inventory-service (haftalik, outbox, BE-98) | notification-service (optovik kabineti) |
@@ -156,7 +156,7 @@ faqat belgi (`NotificationService.claimEvent`, consumer `notification.verificati
   RPC bilan olinadi. Outbox kerak emas; har sotuvchiga xabar baribir `processOnce` bilan — consumer
   `notification.broadcast`, `eventId` = `broadcast:<xabar id>:<sotuvchi id>` (uzilgan bo‘lak qayta ishlansa ikkinchi
   xabar yo‘q). Batafsil — `docs/BE-87-OMMAVIY-XABAR.md`.
-- Eski marketplace hodisalari (`payment.paid`, `shop.approved`, `order.created`, `return.status-changed`,
+- Eski marketplace hodisalari (`payment.paid`, `order.created`, `return.status-changed`,
   `product.hidden`, `catalog.product.changed` va boshqalar) — lid-sotuvga tegishli emas, bu hujjatga kirmaydi.
 
 ### Qabul qilish: `ReliableRmqServer`
@@ -496,11 +496,10 @@ holat bilan bitta tranzaksiyada; checkout relay `finance_queue_v2` ga yuboradi.
 
 **Qachon:** Elchi buyurtma pulini o‘tkazdi. Moliya yozuvlari `HOLD` dan `AVAILABLE` ga o‘tadi va sverka qilinadi.
 
-Ikki versiya bor, qabul qiluvchi ularni `schemaVersion` bo‘yicha ajratadi:
+Qabul qiluvchi faqat `schemaVersion: 2` ni ishlaydi:
 
-- **1-versiya** — eski marketplace, lid-sotuvga tegishli emas. `FinanceCodSettledEvent`
-  (`libs/common/src/dto/finance.dto.ts`). Yuboruvchi — checkout `ElchiWebhookService`
-  (`apps/checkout-service/src/elchi-webhook.service.ts`), outbox, agregat `sales_order_seller`.
+- **1-versiya** (eski marketplace, `cod_reconciliation`) — BE-70 da yuboruvchi ham, qabul qiluvchi ham o‘chirildi;
+  versiyasiz hodisa kelib qolsa finance-service ogohlantirish yozib tashlaydi (`docs/BE-70-ESKI-KOD-TOZALASH.md`).
 - **2-versiya** — lid-sotuv. `FinanceRemittanceEvent` (`libs/common/src/dto/order-events.dto.ts`):
 
 | Maydon | Turi | Ma’nosi |
@@ -1228,5 +1227,6 @@ qator `FAILED` bo‘ladi va qo‘lda ko‘riladi. Qabul qiluvchi — inventory-s
    `catalog.wholesaler.change-*` va `identity.phone.changed` — outbox orqali, har birida `eventId`, notification-service
    da `processOnce`. Outboxsiz qolganlari — «Outbox» bo‘limidagi «Istisnolar» (asosi bilan).
 
-Eski marketplace hodisalari (`payment.paid`, `shop.approved`, `order.created`, `return.status-changed` va boshqalar)
+Eski marketplace hodisalari (`payment.paid`, `order.created`, `return.status-changed` va boshqalar; `shop.approved`,
+`shop.rejected`, `seller.registration.created`, `finance.payout.requested`, `finance.refund.requested` — BE-70 da o‘chirildi)
 lid-sotuvga tegishli emas va bu ro‘yxatga kiritilmadi.
