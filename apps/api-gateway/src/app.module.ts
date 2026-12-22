@@ -76,6 +76,7 @@ import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholdi
 import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
+import { AdminLegalDocumentsController } from './legal-documents/admin-legal-documents.controller'; // BE-125
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
 import { AdminModerationController } from './admin/admin-moderation.controller';
 import { OpsHealthController } from './ops-health.controller';
@@ -311,6 +312,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
     AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
