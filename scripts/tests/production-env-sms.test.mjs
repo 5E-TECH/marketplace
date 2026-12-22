@@ -57,6 +57,9 @@ test('BE-71: to‘liq Eskiz sozlamasi o‘tadi; ESKIZ_FROM bo‘sh — 4546 haqi
   const unnamed = audit(t, { ...eskiz, ESKIZ_PASSWORD: "'maxfiy $x # y'" });
   assert.equal(unnamed.status, 0, unnamed.stderr);
   assert.match(unnamed.stderr, /4546/);
+  // qo'shtirnoqdagi bo'shliq va qiymatdan keyingi izoh — joyida
+  for (const ESKIZ_FROM of ["'Elchi Uz'", '"Elchi Uz"', 'Elchi # izoh'])
+    assert.equal(audit(t, { ...eskiz, ESKIZ_FROM }).status, 0, ESKIZ_FROM);
 });
 
 test('BE-71: chala yoki noto‘g‘ri sozlama deployni to‘xtatadi', (t) => {
@@ -70,6 +73,19 @@ test('BE-71: chala yoki noto‘g‘ri sozlama deployni to‘xtatadi', (t) => {
     [{ ...eskiz, ESKIZ_CALLBACK_SECRET: '' }, /ESKIZ_CALLBACK_SECRET/],
     [{ ...eskiz, ESKIZ_CALLBACK_SECRET: 'qisqa' }, /ESKIZ_CALLBACK_SECRET/],
     [{ ...eskiz, ESKIZ_CALLBACK_URL: '' }, /ESKIZ_CALLBACK_URL/],
+    [
+      {
+        ...eskiz,
+        ESKIZ_CALLBACK_URL:
+          'https://api.marketplace.example.com/api/v1/webhooks/sms/eskiz',
+      },
+      /namuna domen/,
+    ],
+    // fayl shell bilan ham o'qiladi (`. ./.env.production`)
+    [{ ...eskiz, ESKIZ_FROM: 'Elchi Uz' }, /ESKIZ_FROM da maxsus belgi/],
+    [{ ...eskiz, ESKIZ_PASSWORD: 'maxfiy;ls' }, /ESKIZ_PASSWORD da maxsus/],
+    [{ ...eskiz, ESKIZ_PASSWORD: 'maxfiy$x' }, /ESKIZ_PASSWORD da maxsus/],
+    [{ ...eskiz, ESKIZ_PASSWORD: '"maxfiy$x"' }, /ESKIZ_PASSWORD da maxsus/],
     [
       {
         ...eskiz,

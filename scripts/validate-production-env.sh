@@ -153,6 +153,18 @@ sms_fail() {
   printf 'SMS sozlamasi: %s (docs/BE-71-SMS-ESKIZ.md)\n' "$1" >&2
   exit 1
 }
+# Deploy va zaxira skriptlari bu faylni `. ./.env.production` bilan ham o'qiydi: qo'shtirnoqsiz bo'shliq, $, ; yoki &
+# shell buyrug'iga aylanadi — deploy va tungi zaxira yiqiladi, parol bo'lagi CI logiga chiqadi.
+for key in ESKIZ_EMAIL ESKIZ_PASSWORD ESKIZ_FROM ESKIZ_API_URL ESKIZ_CALLBACK_URL ESKIZ_CALLBACK_SECRET; do
+  case "$(sed -n "s/^$key=//p" "$env_file" | tail -n 1)" in
+    "'"*) continue ;;
+    '"'*) unsafe='[$`\\]' ;;
+    *) unsafe='[^A-Za-z0-9_@%+=:,./-]' ;;
+  esac
+  if sms_env "$key" | grep -q "$unsafe"; then
+    sms_fail "$key da maxsus belgi yoki bo‘shliq bor — qiymatni 'bir tirnoqqa' oling"
+  fi
+done
 sms_provider=$(sms_env SMS_PROVIDER | tr '[:upper:]' '[:lower:]')
 case "$sms_provider" in
   eskiz)
@@ -173,6 +185,9 @@ case "$sms_provider" in
     else
       sms_env ESKIZ_CALLBACK_URL | grep -Eq '^https://[^/?#]+/api/v1/webhooks/sms/eskiz/?$' ||
         sms_fail 'ESKIZ_CALLBACK_URL=https://<API domeni>/api/v1/webhooks/sms/eskiz bo‘lsin (sirsiz)'
+      if sms_env ESKIZ_CALLBACK_URL | grep -q 'example\.com'; then
+        sms_fail 'ESKIZ_CALLBACK_URL da namuna domen — o‘z API domeningizni yozing'
+      fi
       sms_env ESKIZ_CALLBACK_SECRET | grep -Eq '^[A-Za-z0-9_-]{32,128}$' ||
         sms_fail 'ESKIZ_CALLBACK_SECRET — 32–128 ta harf, raqam, _ yoki -'
     fi
