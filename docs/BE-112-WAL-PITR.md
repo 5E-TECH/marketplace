@@ -30,10 +30,12 @@ zaxira serveri ──(har 5 daqiqada: yangi WAL kelyaptimi)──▶ kanal      
   segments/<segment>.gz.age                                              fayl vaqti — segment yopilgan payt
 ```
 
-- **Yo‘qotish oynasi:** 5 daqiqa (segment yopilishi) + 5 daqiqa (yuborish oralig‘i) + yuborishning o‘zi ≈ **10 daqiqa**.
+- **Yo‘qotish oynasi:** ko‘pi bilan 5 daqiqa (segment yopilishi) + 5 daqiqa (yuborish oralig‘i) ≈ **10 daqiqa**
+  ([o‘lchangan](#sinovlar): eng yomoni 592 soniya).
 - Segment navbatdan faqat zaxira serveri checksum ini tekshirib qabul qilgandan keyin o‘chadi.
 - Asosiy nusxa unga kerakli hamma WAL yetib borgandan keyingina e’lon qilinadi: e’lon qilingani albatta ochiladi.
-- Klaster raqami — har bir `initdb` da yangi. Server almashsa, yangi baza eskisining arxivi ustiga yozmaydi.
+- Klaster raqami — har bir `initdb` da yangi. Server almashsa, yangi baza eskisining arxivi ustiga yozmaydi. Baza volume’i
+  yo‘qolib, navbat qolgan bo‘lsa, eski bazaning yuborilmagan oxirgi segmentlari ham o‘z papkasiga ketadi.
 - Kunlik `.dump` (BE-26, BE-75) **qoladi**: u alohida format, eski holat (30 kun) va oylik mashq shundan.
 
 ## O‘rnatish (bir marta)
@@ -56,8 +58,11 @@ WAL_ARCHIVE_TIMEOUT=300
 
 ```sh
 cd /srv/marketplace
-docker compose --env-file .env.production -f docker-compose.prod.yml up -d postgres      # baza bir necha soniya qayta ishga tushadi
+sh scripts/wal-archive.sh config       # «WAL sozlamasi to‘g‘ri (arxiv: on)» — faqat shundan keyin:
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --wait postgres      # baza bir necha soniya qayta ishga tushadi
 ```
+
+> ⚠️ `config` ni **har o‘zgartirishdan keyin** yurgizing: `5m` yoki `yoq` kabi xato qiymatda Postgres umuman ko‘tarilmaydi.
 
 **3. Birinchi asosiy nusxa** (deploy foydalanuvchisi bilan). Birinchi safar 1–2 daqiqa kutib turishi mumkin: Postgres
 navbat katalogi tayyor bo‘lgach qayta urinadi.
@@ -76,8 +81,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now elchi-wal-ship.timer
 journalctl -fu elchi-wal-ship        # har 5 daqiqada «WAL arxivi: …, uzilish: -»
 ```
 
-Asosiy nusxa birinchisi olingan soatda takrorlanadi. Boshqa soatga surish: o‘sha soatda bir marta
-`sh scripts/wal-archive.sh base --force`.
+Asosiy nusxa har kuni oldingisi boshlangan soatda takrorlanadi (±15 daqiqa). Tungi soatga surish: o‘sha soatda bir marta
+`sh scripts/wal-archive.sh base --force`. Skriptni `sudo` bilan yurgizmang: `backups/wal` root niki bo‘lib qoladi.
 
 **5. Kuzatuv — zaxira serverida.** Prod server butunlay o‘chsa, xabar faqat shu yerdan ketadi. BE-74 dagi papkaga
 (`/srv/elchi-monitor/scripts/`, yonida `ops-alert.sh`) `scripts/wal-check.sh` ni qo‘ying. Cron `/srv/elchi-backups` ni o‘qiy
@@ -99,7 +104,7 @@ Ikkala serverda soat to‘g‘ri bo‘lsin (`timedatectl` — `synchronized: yes
 | TC3 | `sudo systemctl stop elchi-wal-ship.timer elchi-wal-base.timer`; 20–25 daqiqada zaxira serveridan `wal_stale_firing`; `start` → `wal_stale_resolved` |
 
 **O‘chirish:** taymerlarni `disable --now` qiling, zaxira serveridagi cron qatorini oling, `WAL_ARCHIVE_MODE=off`,
-`up -d postgres`. Navbatdagi qoldiq: `docker compose … exec -u root postgres sh -c 'rm -f /var/lib/postgresql/wal-spool/*.gz'`.
+`up -d postgres`. Navbatdagi qoldiq: `docker compose … exec -u root postgres find /var/lib/postgresql/wal-spool -name '*.gz' -delete`.
 Qayta yoqilsa, arxivdagi uzilishni skript o‘zi topadi va yangi asosiy nusxa oladi.
 
 ## Tiklash
@@ -107,7 +112,8 @@ Qayta yoqilsa, arxivdagi uzilishni skript o‘zi topadi va yangi asosiy nusxa ol
 `scripts/pitr-restore.sh` bazaning so‘ralgan paytdagi holatini **alohida, tarmoqsiz** konteynerda tiklaydi va oddiy dump qilib
 beradi. Prodga tegmaydi.
 
-**Zaxira serverida** (kod va image — BE-75, 7-qadam; bo‘sh joy — bazaning ikki barobari):
+**Zaxira serverida** (kod va image — BE-75, 7-qadam). Diskda joy kerak: ochilgan baza + dump + shu asosiy nusxadan keyingi hamma
+WAL. Yetmasa skript boshlamaydi va qancha kerakligini aytadi.
 
 ```sh
 sudo install -d -m 700 /run/elchi-restore
@@ -127,10 +133,17 @@ Dump tayyor: /root/tiklash/elchi-pitr-20261222T090500Z.dump
 
 - **Vaqtni tanlash:** xatodan **oldingi** daqiqa. Bilmasangiz — bir necha vaqtga ketma-ket tiklab ko‘ring, har biri alohida dump.
 - «DIQQAT: arxiv so‘ralgan paytgacha YETMADI» — ko‘rsatilgan vaqtdan keyingi yozuvlar arxivda yo‘q.
-- **Prod serverning o‘zida** tiklash uchun arxiv avval nusxalanadi. Faqat `tar` yoki `rsync -a` bilan: fayl vaqtlari saqlansin.
+- «DIQQAT: arxivda UZILISH» — oradagi segment yo‘q, undan keyingisi tiklanmadi. «WAL oxirigacha qo‘llanmadi» yoki «Postgres
+  tiklanmadi» — segment **buzilgan**: undan oldingi vaqtga tiklash mumkin.
+- To‘xtatsangiz (Ctrl+C) yoki SSH uzilsa, ochiq nusxa o‘chiriladi. «OCHIQ NUSXA O‘CHMADI» chiqsa — ko‘rsatilgan buyruqni bajaring.
+- **Prod serverning o‘zida** faqat boshqa iloj bo‘lmasa: arxivning hammasi shu diskka ko‘chadi va shu yerda ochiladi. Avval hajmini
+  solishtiring: zaxira serverida `du -sh /srv/elchi-backups/wal`, prodda `df -h`. Nusxalash faqat `tar` yoki `rsync -a` bilan: fayl
+  vaqtlari saqlansin.
 
   ```sh
+  cd /srv/marketplace
   sudo install -d -o "$USER" -m 700 /srv/tiklash /run/elchi-restore
+  (umask 077; cat > /run/elchi-restore/key.txt)                   # yopiq kalitni qo‘yib, Ctrl+D
   ssh -i /srv/elchi-secrets/backup_ed25519 elchi-backup@<zaxira server> 'tar -cf - -C /srv/elchi-backups wal' | tar -xf - -C /srv/tiklash
   BACKUP_DIR=/srv/tiklash BACKUP_AGE_IDENTITY_FILE=/run/elchi-restore/key.txt sh scripts/pitr-restore.sh '2026-12-22 14:05'
   ```
@@ -145,18 +158,20 @@ marta ketmasin) bu yerda ham kuchda. Zaxirada yo‘q narsalar va sirlar — [BE-
 **Server butunlay yo‘qolgan bo‘lsa:** yangi serverda avval baza tiklanadi, `WAL_ARCHIVE_MODE` **keyin** yoqiladi. Teskarisi bo‘lib
 qolgan bo‘lsa, arxivda ikkita klaster ko‘rinadi (skript aytadi) — eskisini `PITR_CLUSTER=<papka nomi>` bilan tanlang.
 
-Oxirida: `sudo rm -r /run/elchi-restore`, dumplarni ham o‘chiring — ular **shifrlanmagan**.
+Oxirida: `sudo rm -r /run/elchi-restore`, prodda tiklangan bo‘lsa `/srv/tiklash` ham. Dumplarni ham o‘chiring — ular
+**shifrlanmagan**.
 
 ## Ogohlantirishlar
 
 Kanal va shakl — BE-26/BE-74 niki (`ALERT_WEBHOOK_URL`, `scripts/ops-alert.sh`). `<nom>_firing` bir marta keladi, tuzalsa
-`<nom>_resolved`.
+`<nom>_resolved` (`wal_archive_failed` dan tashqari).
 
 | Nom | Qayerdan | Ma’nosi | Birinchi qadam |
 |---|---|---|---|
-| `wal_archive` | prod | 20 daqiqadan beri zaxira serveriga yangi WAL yetmagan. Baza ishlayapti, lekin hozir yo‘qolsa shu vaqtdan keyingi hamma narsa yo‘qoladi | `detail` dagi sabab. «SSH» — zaxira serveri, kalit, `known_hosts`; «zaxira serverida disk» — `df -h`; «navbatga yozolmayapti» — `docker compose logs postgres`. Tuzatgach `sh scripts/wal-archive.sh ship` |
+| `wal_archive_failed` | prod | Skriptning o‘zi ishga tushmadi: env fayli o‘qilmaydi yoki disk to‘la. Soatiga bir marta keladi, «resolved» i yo‘q | `df -h`; `cd /srv/marketplace && sh scripts/wal-archive.sh ship` — xatosini o‘qing |
+| `wal_archive` | prod | 20 daqiqadan beri zaxira serveriga yangi WAL yetmagan. Baza ishlayapti, lekin hozir yo‘qolsa shu vaqtdan keyingi hamma narsa yo‘qoladi | `detail` dagi sabab. «SSH» — zaxira serveri, kalit, `known_hosts`; «zaxira serverida disk» — `df -h`; «navbatga yozolmayapti» — `docker compose logs postgres`; «archive_command skripti ishlamaydi» — `ls -l deploy/wal/spool.sh` (644 bo‘lsin). Tuzatgach `sh scripts/wal-archive.sh ship` |
 | `wal_stale` | zaxira serveri | O‘sha holat, zaxira serveridan qaralganda | `wal_archive` ham kelgan bo‘lsa — o‘sha. Kelmagan bo‘lsa prod server yoki taymer to‘xtagan: `systemctl list-timers 'elchi-wal*'` |
-| `wal_gap` | prod | Arxivda uzilish: bitta yoki ko‘p segment yo‘q. Uzilish va undan keyingi asosiy nusxa orasidagi vaqtga tiklab **bo‘lmaydi** | Yangi asosiy nusxa 15 daqiqada o‘zi olinadi, tekshiring: `journalctl -u elchi-wal-base`. «diskda … MB qoldi» — avval diskni bo‘shating |
+| `wal_gap` | prod | Arxivda uzilish: bitta yoki ko‘p segment yo‘q. Uzilish va undan keyingi asosiy nusxa orasidagi vaqtga tiklab **bo‘lmaydi** | «diskda … MB qoldi» — avval **diskni bo‘shating**: segment tashlanib turganda nusxa olinmaydi. Keyin yangi asosiy nusxa 10–25 daqiqada o‘zi olinadi: `journalctl -u elchi-wal-base` |
 | `wal_base` | prod | 26 soatdan beri yangi asosiy nusxa yo‘q: tiklash sekinlashadi, zaxira serverida eski WAL yig‘iladi | `journalctl -u elchi-wal-base`; keyin `sh scripts/wal-archive.sh base --force` |
 
 ## Disk to‘lib baza to‘xtamaydi
@@ -169,7 +184,8 @@ serveri ishlamay qolsa:
    **arxivlanmaydi**, Postgres ularni odatdagidek qayta ishlatadi. Baza ishlayveradi, `wal_gap` darhol keladi.
 3. Aloqa tiklangach navbat o‘zi ketadi va yangi asosiy nusxa olinadi.
 
-Ya’ni tanlov ataylab: arxivda uzilish — bazaning to‘xtashidan yaxshi. Skript fayli yo‘qolsa ham (`test ! -f …`) baza to‘xtamaydi.
+Ya’ni tanlov ataylab: arxivda uzilish — bazaning to‘xtashidan yaxshi. Navbatga yozuvchi skriptning o‘zi ishlamay qolsa ham
+(fayl yo‘q, o‘qilmaydi, xato) baza to‘xtamaydi; `wal-archive.sh` buni har 5 daqiqada tekshiradi va aytadi.
 
 ## [taklif]lar (ega tasdiqlaydi)
 
@@ -191,8 +207,26 @@ Ya’ni tanlov ataylab: arxivda uzilish — bazaning to‘xtashidan yaxshi. Skri
   ma’lumot bor.
 - Server provayder snapshot’idan orqaga qaytarilsa, segment raqamlari takrorlanadi: zaxira serverida `wal/<klaster>` papkasini boshqa
   nomga o‘tkazing va `sh scripts/wal-archive.sh base --force`.
+- `scripts/validate-production-env.sh` (deploy tekshiruvi) `WAL_*` ni hali tekshirmaydi — shuning uchun 2-qadamdagi `config`.
 - Proddan o‘chirilgan yoki niqoblangan shaxsiy ma’lumot (BE-127) arxivda yana 7–8 kun turadi (kunlik dumpda — 30 kun).
 
 ## Sinovlar
 
-SINOVLAR_BU_YERGA
+`npm run test:ops`: `wal-spool.test.mjs` (navbat, disk chegaralari), `wal-archive.test.mjs` (yuborish, uzilish, saqlash muddati,
+ogohlantirishlar), `wal-pitr.test.mjs` — haqiqiy PostgreSQL 16, `docker-compose.prod.yml` dagi xizmatning o‘zi bilan (Docker kerak).
+
+Lokal sinov (2026-12-22): prod compose fayli, `postgres:16-alpine`, haqiqiy migratsiyalar, age va SSH bitta kompyuterda; soniyasiga
+bitta lid yozildi, sozlama yuqoridagidek (300 s, har 5 daqiqada).
+
+| | Natija |
+|---|---|
+| RPO | 45 daqiqa davomida har 5 soniyada o‘lchandi: arxiv yoshi eng ko‘pi **592 s**, o‘rtacha 280 s. Eng noqulay paytda (yuborishdan 3 soniya oldin) baza o‘chirildi va faqat arxivdan tiklandi: oxirgi **590 s** yo‘qoldi. Chegara — 3600 s |
+| TC1 | 45 daqiqada 11 segment, uzilish yo‘q; har yuborishda tekshirildi |
+| TC2 | Roppa-rosa 40 daqiqa oldingi vaqtga: prodda shu paytgacha 380 lid — tiklanganida ham 380, oxirgi raqami bir xil; keyingi 2 317 tasidan bittasi ham yo‘q |
+| TC3 | SSH xizmati o‘chirildi, oxirgi WAL vaqti sinov uchun 25 daqiqa orqaga surildi — `wal_archive_firing`, tiklangach `wal_archive_resolved`. Zaxira serveridagi `wal_stale` — avtomat testda |
+| Disk to‘lishi | 1 GB lik diskda, zaxira serverisiz 3,6 GB WAL yozildi: baza to‘xtamadi, 625 MB bo‘sh qoldi. Taqqoslash uchun himoyasiz `archive_command` da disk 100% to‘ldi va yozuv to‘xtadi |
+| Uzilish | Tiklash ochish paytida (Ctrl+C), dump paytida (`TERM`) va chiqish oqimi yopilganda to‘xtatildi: konteyner, volume va yarim dump qolmadi |
+| Tezlik | 650 MB lik baza: asosiy nusxa 27 s, tiklash 32 s. ~30 ta to‘la segment (~480 MB WAL) 19 s da yuborildi |
+| Birinchi deploy | Arxiv o‘chiq holda konteyner qayta yaratildi, ma’lumot joyida, uzilish 1 soniyadan kam |
+
+Prodda hech narsa bajarilmagan.
