@@ -8,6 +8,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   CommonConfigModule,
   ensureSchema,
+  MinioRecordingStore,
+  RECORDING_STORE,
   RmqClient,
   RmqQueue,
   rmqOptions,
@@ -62,6 +64,9 @@ import { UserNamesClient } from './user-names.client';
 import { CallController } from './telephony/call.controller';
 import { CallService } from './telephony/call.service';
 import { TelephonyProvider } from './telephony/telephony.provider';
+import { CallRecordingController } from './telephony/call-recording.controller';
+import { CallRecordingRetentionService } from './telephony/call-recording-retention.service';
+import { CallRecordingScheduler } from './telephony/call-recording.scheduler';
 import { FraudScheduler } from './fraud.scheduler';
 import { FraudSettingsController } from './fraud-settings.controller';
 import { FraudSettingsService } from './fraud-settings.service';
@@ -179,6 +184,7 @@ import { DeliveryTestService } from './delivery-test.service';
     WholesalerAnalyticsController, // BE-99
     FraudSettingsController, // BE-65
     DeliveryTestController, // BE-102
+    CallRecordingController, // BE-52
   ],
   providers: [
     TelephonyProvider,
@@ -232,6 +238,14 @@ import { DeliveryTestService } from './delivery-test.service';
     WholesalerAnalyticsService, // BE-99
     FraudSettingsService, // BE-65
     DeliveryTestService, // BE-102
+    // BE-52: yozuv muddati, nizoli yozuv nusxasi (yopiq MinIO)
+    CallRecordingRetentionService,
+    CallRecordingScheduler,
+    {
+      provide: RECORDING_STORE,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => new MinioRecordingStore(config),
+    },
   ],
 })
 export class LeadModule {}
