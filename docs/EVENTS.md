@@ -63,6 +63,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `finance.payout.card-bound`, `finance.payout.status` | `PAYOUT_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri — istisno, BE-32; token shifrlangan) | finance-service |
 | `finance.wholesaler.paid` | `SETTLEMENT_PAID_EVENT` | finance-service (outbox, BE-47 → BE-68) | notification-service |
 | `lead.site.confirm-sms` | `LEAD_EVENTS.SITE_CONFIRM_SMS` | lead-service (outbox, BE-34) | notification-service |
+| `lead.no-answer.sms` | `LEAD_EVENTS.NO_ANSWER_SMS` | lead-service (outbox, BE-49) | notification-service (mijozga SMS) |
 | `call.status`, `call.completed`, `recording.ready` | `CALL_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri — istisno, BE-15) | lead-service |
 | `auth.verification-code.requested` | `VERIFICATION_CODE_EVENT` | identity-service (outbox + darhol yuborish, BE-06 → BE-68) | notification-service |
 
@@ -105,7 +106,7 @@ marta: hodisa takror kelishi mumkin.
 | Relay | Qachon ishlaydi | Qaysi hodisa → qaysi navbat |
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); `checkout.problem-orders.daily` → notification (BE-96); boshqa nom — `FAILED` |
-| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms` → notification; `fraud.fee.hold|release|cancel` → finance |
+| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms`, `lead.no-answer.sms` (BE-49) → notification; `fraud.fee.hold|release|cancel` → finance |
 | inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98) → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
@@ -1086,6 +1087,26 @@ muddati, ISO 8601).
 
 **Qabul qiluvchi:** notification-service, `SiteOrderSmsController.send`
 (`apps/notification-service/src/site-order-sms.controller.ts`) — SMS adapteri orqali; bir hodisaga bitta.
+
+### `lead.no-answer.sms`
+
+**Qachon:** operator lidga ikkinchi marta muvaffaqiyatsiz urinish yozdi («javob bermadi», «band», «telefon o‘chiq»;
+TZ 5-bo‘lim 13-qoida, BE-49) va lid qoidalari sozlamasida `no_answer_sms = 1` (sukutda 0 — hodisa yozilmaydi). Bir
+lidga bitta: urinishlar lidning butun tarixi bo‘yicha sanaladi. Sayt SMS tasdig‘idagi (`confirm_mode = SMS`),
+tekshiruvdagi (`review_reason`) va dublikat sifatida qo‘shilgan lidga yozilmaydi [taklif].
+
+**Yuboruvchi:** lead-service, `LeadQueueService.submitResult` → `enqueueNoAnswerSms`
+(`apps/lead-service/src/no-answer-sms.event.ts`). Outbox, natija bilan bitta tranzaksiyada, agregat `lead`; commitdan
+keyin relay darhol chaqiriladi (cron 10 s — zaxira).
+
+**Maydonlar** — `LeadNoAnswerSmsEvent` (`libs/common/src/dto/lead-events.dto.ts`): `eventId`, `leadId`, `phone`
+(`+998XXXXXXXXX`), `at` (ikkinchi urinish vaqti, ISO 8601).
+
+**Qabul qiluvchi:** notification-service, `NoAnswerSmsController.onNoAnswer`
+(`apps/notification-service/src/no-answer-sms.controller.ts`) — `NotificationService` (BE-24 mijoz SMS yo‘li: qayta
+urinish 24 soatgacha), tur `lead_no_answer`. Bir hodisaga bir marta (`processOnce`, consumer
+`notification.lead-no-answer-sms`), bir lidga bitta SMS (`dedupeKey` = `lead-no-answer:<leadId>`). 21:00–09:00
+(Toshkent) da yuborilmaydi — ertasi 09:00 ga suriladi (`sms-quiet-hours.ts`). Matn — `docs/BE-49-13-QOIDA-SMS.md`.
 
 ### `auth.verification-code.requested`
 

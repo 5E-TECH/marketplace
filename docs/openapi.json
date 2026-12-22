@@ -25558,7 +25558,8 @@
                 "booking_minutes",
                 "max_new_bookings",
                 "reminder_minutes",
-                "finished_order_new_lead"
+                "finished_order_new_lead",
+                "no_answer_sms"
               ],
               "type": "string"
             }
@@ -25645,7 +25646,8 @@
                 "booking_minutes",
                 "max_new_bookings",
                 "reminder_minutes",
-                "finished_order_new_lead"
+                "finished_order_new_lead",
+                "no_answer_sms"
               ],
               "type": "string"
             }
@@ -53200,7 +53202,8 @@
               "booking_minutes",
               "max_new_bookings",
               "reminder_minutes",
-              "finished_order_new_lead"
+              "finished_order_new_lead",
+              "no_answer_sms"
             ],
             "example": "booking_minutes"
           },
@@ -53320,7 +53323,8 @@
               "booking_minutes",
               "max_new_bookings",
               "reminder_minutes",
-              "finished_order_new_lead"
+              "finished_order_new_lead",
+              "no_answer_sms"
             ],
             "example": "booking_minutes"
           },
@@ -53416,7 +53420,8 @@
               "booking_minutes",
               "max_new_bookings",
               "reminder_minutes",
-              "finished_order_new_lead"
+              "finished_order_new_lead",
+              "no_answer_sms"
             ],
             "example": "booking_minutes"
           },
