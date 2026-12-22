@@ -66,6 +66,9 @@ import { AffiliateBalanceController } from './withdrawals/affiliate-balance.cont
 import { AffiliateProfileController } from './affiliate-account/affiliate-profile.controller';
 import { AffiliateSelfEmployedController } from './affiliate-account/affiliate-self-employed.controller';
 import { AdminSelfEmployedController } from './withdrawals/admin-self-employed.controller';
+// BE-63: 1% soliq reestri va sotuvchi daromad ma’lumotnomasi
+import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholding.controller';
+import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
 import { AdminModerationController } from './admin/admin-moderation.controller';
@@ -275,6 +278,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
+    AdminTaxWithholdingController,
+    AffiliateIncomeStatementController,
     WholesalerSettlementsController,
     // BE-30: optovik kabineti
     WholesalerCabinetController,

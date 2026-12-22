@@ -281,6 +281,8 @@ exports[`BE-05: gateway yo‘llari va rollar ADMIN va SUPERADMIN ro‘yxati qoti
     "GET /admin/finance/settlements/:id/act.pdf",
     "GET /admin/finance/settlements/bank-file",
     "GET /admin/finance/settlements/settings",
+    "GET /admin/finance/tax/withholding",
+    "GET /admin/finance/tax/withholding/export",
     "GET /admin/finance/withdrawals",
     "GET /admin/fraud/actions",
     "GET /admin/fraud/blacklist",

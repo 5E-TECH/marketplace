@@ -16352,6 +16352,143 @@
         ]
       }
     },
+    "/api/v1/admin/finance/tax/withholding": {
+      "get": {
+        "description": "Faqat «To‘landi» (PAID) pul yechishlar — rad etilgan, kartaga o‘tmagan va teskari yozilganlar kirmaydi. Oy — to‘lov jurnali vaqti (Toshkent). `ledger` — TAX hisobidagi oy yozuvlari bilan solishtiruv (`ok` = reestr jami teng). JShShIR — niqob; to‘liq raqam faqat eksportda.",
+        "operationId": "AdminTaxWithholdingController_registry",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy (Toshkent vaqti): to‘lov jurnali shu oyda yozilgan",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxWithholdingRegistryDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "month: YYYY-MM"
+          },
+          "403": {
+            "description": "Faqat FINANCE va SUPERADMIN"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Oylik 1% soliq reestri: har sotuvchi (JShShIR) bo‘yicha to‘langan va ushlangan",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/tax/withholding/export": {
+      "get": {
+        "description": "Ustunlar: №, sotuvchi ID, F.I.Sh., JShShIR, to‘lovlar soni, to‘langan summa, ushlangan 1%, kartaga o‘tkazilgan, to‘lov sanalari; oxirida «Jami». CSV — UTF-8 BOM, «;». Audit (`tax-withholding.export`) yozilmasa — 503.",
+        "operationId": "AdminTaxWithholdingController_export",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy (Toshkent vaqti): to‘lov jurnali shu oyda yozilgan",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "xlsx",
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fayl: `Content-Disposition: attachment; filename=\"soliq-reestri_<YYYY-MM>.<csv|xlsx>\"`"
+          },
+          "400": {
+            "description": "month: YYYY-MM; format: csv | xlsx"
+          },
+          "403": {
+            "description": "Faqat FINANCE va SUPERADMIN"
+          },
+          "503": {
+            "description": "Audit yozilmadi yoki JShShIR kaliti sozlanmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reestr fayli (CSV yoki XLSX) — to‘liq JShShIR bilan; har yuklash auditda",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/affiliate/income-statement": {
+      "get": {
+        "description": "Faqat o‘z «To‘landi» pul yechishlari (rad etilgan va qaytganlar kirmaydi). `year` berilmasa — joriy yil (Toshkent). To‘lov bo‘lmasa ham PDF (nollar bilan).",
+        "operationId": "AffiliateIncomeStatementController_statement",
+        "parameters": [
+          {
+            "name": "year",
+            "required": false,
+            "in": "query",
+            "description": "Yil (Toshkent vaqti); berilmasa — joriy yil",
+            "schema": {
+              "example": "2026",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF, `Content-Disposition: attachment; filename=\"daromad-malumotnomasi_<yil>.pdf\"`"
+          },
+          "400": {
+            "description": "year: YYYY"
+          },
+          "503": {
+            "description": "Audit yozilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Daromad ma’lumotnomasi (PDF): yil bo‘yicha oyma-oy to‘langan va ushlangan 1%",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
     "/api/v1/wholesaler/settlements": {
       "get": {
         "operationId": "WholesalerSettlementsController_list",
@@ -44573,6 +44710,191 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "TaxWithholdingRowDto": {
+        "type": "object",
+        "properties": {
+          "affiliateId": {
+            "type": "string",
+            "example": "42"
+          },
+          "applicationId": {
+            "type": "string",
+            "nullable": true,
+            "example": "7"
+          },
+          "fullName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Aliyev Vali"
+          },
+          "pinflMasked": {
+            "type": "string",
+            "nullable": true,
+            "example": "**********1234",
+            "description": "JShShIR niqobi (oxirgi 4 raqam). To‘liq raqam faqat eksportda — yuklash auditga yoziladi"
+          },
+          "payments": {
+            "type": "number",
+            "example": 1
+          },
+          "gross": {
+            "type": "number",
+            "example": 1000000,
+            "description": "To‘langan summa (brutto)"
+          },
+          "tax": {
+            "type": "number",
+            "example": 10000,
+            "description": "Ushlangan 1%"
+          },
+          "net": {
+            "type": "number",
+            "example": 990000,
+            "description": "Kartaga o‘tkazilgan"
+          },
+          "paidDates": {
+            "example": [
+              "2026-12-14"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "withdrawalIds": {
+            "example": [
+              "15"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "affiliateId",
+          "applicationId",
+          "fullName",
+          "pinflMasked",
+          "payments",
+          "gross",
+          "tax",
+          "net",
+          "paidDates",
+          "withdrawalIds"
+        ]
+      },
+      "TaxWithholdingTotalsDto": {
+        "type": "object",
+        "properties": {
+          "sellers": {
+            "type": "number"
+          },
+          "payments": {
+            "type": "number"
+          },
+          "gross": {
+            "type": "number"
+          },
+          "tax": {
+            "type": "number"
+          },
+          "net": {
+            "type": "number"
+          },
+          "withoutPinfl": {
+            "type": "number",
+            "description": "JShShIRsiz qatorlar (maqom qo‘lda belgilangan)"
+          }
+        },
+        "required": [
+          "sellers",
+          "payments",
+          "gross",
+          "tax",
+          "net",
+          "withoutPinfl"
+        ]
+      },
+      "TaxWithholdingLedgerCheckDto": {
+        "type": "object",
+        "properties": {
+          "taxEntriesSum": {
+            "type": "number",
+            "description": "TAX hisobidagi shu oy yozuvlari yig‘indisi"
+          },
+          "taxEntries": {
+            "type": "number"
+          },
+          "withdrawnSum": {
+            "type": "number",
+            "description": "Shu jurnallarda sotuvchi hisobidan yechilgan summa"
+          },
+          "diff": {
+            "type": "number"
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Reestr jami = TAX hisobidagi oy yozuvlari"
+          },
+          "taxAccountBalance": {
+            "type": "number"
+          },
+          "taxAccountEntriesSum": {
+            "type": "number"
+          },
+          "taxAccountOk": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "taxEntriesSum",
+          "taxEntries",
+          "withdrawnSum",
+          "diff",
+          "ok",
+          "taxAccountBalance",
+          "taxAccountEntriesSum",
+          "taxAccountOk"
+        ]
+      },
+      "TaxWithholdingRegistryDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaxWithholdingRowDto"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/TaxWithholdingTotalsDto"
+          },
+          "ledger": {
+            "$ref": "#/components/schemas/TaxWithholdingLedgerCheckDto"
+          },
+          "payerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "payerTin": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "month",
+          "rows",
+          "totals",
+          "ledger",
+          "payerName",
+          "payerTin"
         ]
       },
       "WholesalerProfileDto": {

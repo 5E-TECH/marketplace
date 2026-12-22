@@ -87,6 +87,8 @@ export * from './dto/wholesaler-attention.dto';
 export * from './dto/finance-reconciliation.dto';
 // BE-62: moliya hisoblari va Elchi hisobi
 export * from './dto/finance-accounts.dto';
+// BE-63: 1% soliq reestri va daromad ma’lumotnomasi
+export * from './dto/tax-withholding.dto';
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
 export * from './dto/elchi-check.dto';

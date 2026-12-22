@@ -261,6 +261,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/finance/cod-reconciliation',
     'POST /admin/finance/cod-reconciliation/run',
     'GET /admin/finance/settlements/settings',
+    // BE-63: 1% soliq reestri va eksporti (CSV/XLSX) — faqat FINANCE va SUPERADMIN
+    'GET /admin/finance/tax/withholding',
+    'GET /admin/finance/tax/withholding/export',
     'GET /admin/finance/reconciliation/days',
     // FE-19 §6: kun eksporti (CSV/PDF) [taklif: TZ «eksport faqat admin»]
     'GET /admin/finance/reconciliation/days/:day/export',
@@ -543,6 +546,25 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       expect((await reachable(role)).filter((k) => keys.includes(k))).toEqual(
         [],
       );
+  });
+
+  it('BE-63 (TC4): soliq reestri — faqat FINANCE va SUPERADMIN (ADMIN 403); ma’lumotnoma — faqat AFFILIATE', async () => {
+    const registry = [
+      'GET /admin/finance/tax/withholding',
+      'GET /admin/finance/tax/withholding/export',
+    ];
+    for (const role of Object.values(Role))
+      expect(
+        (await reachable(role)).filter((k) => registry.includes(k)),
+      ).toEqual(
+        role === Role.FINANCE || role === Role.SUPERADMIN ? registry : [],
+      );
+    const statement = ['GET /affiliate/income-statement'];
+    expect(EXPECTED[Role.AFFILIATE]).toEqual(expect.arrayContaining(statement));
+    for (const role of Object.values(Role).filter((r) => r !== Role.AFFILIATE))
+      expect(
+        (await reachable(role)).filter((k) => statement.includes(k)),
+      ).toEqual([]);
   });
 
   it('BE-65: sotuvchi sifati (`affiliate/quality`) — faqat AFFILIATE', async () => {
