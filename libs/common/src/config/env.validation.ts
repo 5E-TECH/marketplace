@@ -229,7 +229,30 @@ export const envValidationSchema = Joi.object({
       then: Joi.required(),
       otherwise: Joi.optional().allow(''),
     }),
-  TELEGRAM_BOT_TOKEN: Joi.string().optional(),
+  // BE-84 (SOT-10): Telegram bot. Uchalasi (token, webhook manzili va kaliti) berilmaguncha bot o‘chiq (sukut).
+  TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
+  // gateway’ning ochiq manzili: https://<API domeni>/api/v1/webhooks/telegram (Telegram faqat https qabul qiladi)
+  TELEGRAM_WEBHOOK_URL: Joi.string()
+    .uri({ scheme: ['https'] })
+    .allow('')
+    .optional(),
+  // `X-Telegram-Bot-Api-Secret-Token` — Telegram faqat shu belgilarni qabul qiladi
+  TELEGRAM_WEBHOOK_SECRET: Joi.string()
+    .pattern(/^[A-Za-z0-9_-]{32,256}$/)
+    .allow('')
+    .optional(),
+  // sinov stub’i yoki o‘z Bot API serveri; bo‘sh — https://api.telegram.org. Prod’da faqat https (manzilda token bor)
+  TELEGRAM_API_URL: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string()
+      .uri({ scheme: ['https'] })
+      .allow('')
+      .optional(),
+    otherwise: Joi.string()
+      .uri({ scheme: ['https', 'http'] })
+      .allow('')
+      .optional(),
+  }),
 
   // C4.2 — xaridor posilka yetkazilgandan keyin necha kun ichida qaytarish
   // so'rovi yubora oladi (O'zbekiston qonuni / Uzum: sifatli tovar — 10 kun).
