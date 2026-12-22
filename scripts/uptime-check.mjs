@@ -91,11 +91,20 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  if (targets.length < 2) {
-    console.error('UPTIME_LEAD_URL va UPTIME_LANDING_URL kerak');
+  // noto'g'ri manzil (masalan qo'shtirnoq bilan — `docker --env-file` ularni olib tashlamaydi) jim o'tib ketmasin
+  const { ALERT_WEBHOOK_URL: webhook } = process.env;
+  if (
+    targets.length < 2 ||
+    ![...targets.map((target) => target.url), webhook || 'http://yoq'].every(
+      (url) => URL.canParse(url),
+    )
+  ) {
+    console.error(
+      'UPTIME_LEAD_URL, UPTIME_LANDING_URL va ALERT_WEBHOOK_URL to‘g‘ri manzil bo‘lishi kerak (qo‘shtirnoqsiz)',
+    );
     process.exit(2);
   }
-  if (!process.env.ALERT_WEBHOOK_URL)
+  if (!webhook)
     console.error(
       'OGOHLANTIRISH: ALERT_WEBHOOK_URL yo‘q — xabar yuborilmaydi, faqat jurnal',
     );

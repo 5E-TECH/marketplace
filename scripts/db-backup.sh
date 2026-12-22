@@ -7,18 +7,21 @@ ENV_FILE=${APP_ENV_FILE:-.env.production}
 BACKUP_DIR=${BACKUP_DIR:-backups}
 KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
 
-# BE-74: har qanday xato (env yo'q, pg_dump, tashqi serverga yuborish — kodlar pastda) — navbatchiga xabar.
+# BE-74: har qanday xato (pg_dump, disk, tashqi serverga yuborish — kodlar pastda) — navbatchiga xabar.
 script_dir=$(dirname "$0")
 partial=''
 on_exit() {
   code=$?
+  trap '' HUP PIPE # SSH uzilgan bo'lsa ham xabar ketsin
   if [ -n "$partial" ]; then rm -f "$partial"; fi
   if [ "$code" -ne 0 ]; then
     sh "$script_dir/ops-alert.sh" backup_failed "Zaxira nusxa olinmadi (db-backup.sh, chiqish kodi $code)" || true
   fi
 }
 trap on_exit EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
+trap 'exit 141' PIPE
 trap 'exit 143' TERM
 
 test -f "$ENV_FILE"

@@ -34,7 +34,7 @@ printf '/dev/x 100 1 1 %s%% %s\\n' "\${DISK_USED:-40}" "$2"
   // manzil faqat env faylida — GitHub Actions zaxirasi ham shunday chaqiradi (production-backup.yml)
   await writeFile(
     envFile,
-    `DB_USERNAME=test\nDB_NAME=test\nALERT_WEBHOOK_URL=${webhook.url}\n`,
+    `DB_USERNAME=test\nDB_NAME=test\nALERT_WEBHOOK_URL="${webhook.url}"  # navbatchi kanali\n`,
   );
   const { ALERT_WEBHOOK_URL: _, ...parentEnv } = process.env;
   const env = {
@@ -86,6 +86,28 @@ test('BE-74: webhook ishlamasa yoki berilmasa ham zaxira xatosi o‘z chiqish ko
   assert.match(missing.stderr, /ALERT_WEBHOOK_URL yo‘q/);
 });
 
+test('BE-74: SSH uzilib stderr/stdout yopilsa ham (GitHub Actions zaxirasi) xabar ketadi', async (t) => {
+  const { env, webhook } = await setup(t);
+  const script = resolve('scripts/db-backup.sh');
+  // chiqishni o'qiydigan tomon darhol yopiladi — keyingi har yozish SIGPIPE
+  await run(
+    'bash',
+    ['-c', 'set -o pipefail; (sleep 0.3; sh "$0") 2>&1 | true', script],
+    { env: { ...env, DUMP_EXIT: '7' } },
+  );
+  assert.deepEqual(
+    webhook.sent.map((alert) => alert.status),
+    ['backup_failed'],
+  );
+  // dump tayyor, lekin «Backup tayyor» yozishda uzildi: tashqi serverga yuborilmadi — bu ham «olinmadi»
+  await run(
+    'bash',
+    ['-c', 'set -o pipefail; (sleep 0.3; sh "$0") 2>&1 | true', script],
+    { env },
+  );
+  assert.equal(webhook.sent.length, 2);
+});
+
 test('BE-74: matndagi qo‘shtirnoq va yangi qator JSON ni buzmaydi', async (t) => {
   const { env, webhook } = await setup(t);
   const detail = 'disk "C:\\data"\nto‘ldi';
@@ -125,4 +147,12 @@ test('BE-74 TC4: zaxira umuman olinmagan va disk to‘lgan — soatlik tekshiruv
 
   await sh('ops-host-check.sh', { DISK_USED: '84' });
   assert.deepEqual(statuses().slice(4), ['disk_resolved']);
+
+  // belgi yozib bo'lmasa (disk to'la) ham ikkala tekshiruv o'tadi
+  const broken = await sh('ops-host-check.sh', {
+    DISK_USED: '100',
+    OPS_STATE_DIR: '/proc/yoq',
+  });
+  assert.equal(broken.status, 0);
+  assert.deepEqual(statuses().slice(5), ['disk_firing', 'backup_stale_firing']);
 });

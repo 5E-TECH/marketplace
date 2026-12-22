@@ -45,6 +45,8 @@ const prometheusConditions = new Set();
 let prometheusFailures = 0;
 /** BE-74 (T8 «Pul»): 03:00 cron + 2 soat zaxira — finance `BALANCE_CHECK_STALE_MS` bilan bir xil [taklif]. */
 const BALANCE_CHECK_MAX_AGE_HOURS = 26;
+/** Oxirgi ma'lum tekshiruv vaqti; hali yo'q (yangi baza) yoki finance javob bermayapti — monitor ishga tushgan paytdan. */
+let balanceCheckedAt = new Date().toISOString();
 /** Ochiq ko'rsatkich ogohlantirishlari: nom → true (takror yuborilmaydi, me'yorga qaytsa «hal bo'ldi»). */
 const openConditions = new Map();
 /** `health/ops` ketma-ket o'qilmagan marta (noto'g'ri token — 404, gateway yo'q): chegaradan keyin ogohlantirish. */
@@ -242,23 +244,25 @@ export async function checkOps() {
     );
   // BE-74: moliya xodimlariga xabarni finance-service o'zi yuboradi, bu — navbatchiga
   const balance = data?.balanceCheck;
-  if (balance) {
+  if (balance?.checkedAt) {
+    // farq saqlanib qolsa — har kechki tekshiruvdan keyin yana bitta xabar (summa o'zgargan bo'lishi mumkin)
+    if (balance.ok === false && balance.checkedAt !== balanceCheckedAt)
+      openConditions.delete('balance_check');
+    balanceCheckedAt = balance.checkedAt;
     await condition(
       'balance_check',
       balance.ok === false,
       `Kechki balans tekshiruvida farq ${balance.diffAbsTotal} so‘m (${balance.checkedAt})`,
       'Balans tekshiruvi: farq 0',
     );
-    const ageHours = balance.checkedAt
-      ? (Date.now() - Date.parse(balance.checkedAt)) / 3_600_000
-      : Infinity;
-    await condition(
-      'balance_check_stale',
-      ageHours > BALANCE_CHECK_MAX_AGE_HOURS,
-      `Kechki balans tekshiruvi ${BALANCE_CHECK_MAX_AGE_HOURS} soatdan beri o‘tmagan (oxirgisi: ${balance.checkedAt ?? 'yo‘q'})`,
-      'Kechki balans tekshiruvi o‘tdi',
-    );
   }
+  await condition(
+    'balance_check_stale',
+    Date.now() - Date.parse(balanceCheckedAt) >
+      BALANCE_CHECK_MAX_AGE_HOURS * 3_600_000,
+    `Kechki balans tekshiruvi ${BALANCE_CHECK_MAX_AGE_HOURS} soatdan beri o‘tmagan yoki natijasi o‘qilmayapti (${balanceCheckedAt} dan)`,
+    'Kechki balans tekshiruvi o‘tdi',
+  );
   // BE-36: REDIS_URL berilgan, lekin Redis'ga ulanmagan — limit nusxalar orasida bo'linmaydi. Gateway (so'rov tushgan
   // nusxa) va lead-service (lid API kaliti). Qayta ulanishdagi bir necha soniya ogohlantirmasin — ketma-ket
   // `threshold` marta buzilsa (MONITOR_FAILURE_THRESHOLD, API uzilishi kabi). Javob bo'lmagan maydon (servis javob

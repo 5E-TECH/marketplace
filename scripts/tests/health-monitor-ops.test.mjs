@@ -197,19 +197,55 @@ test('BE-74: balans tekshiruvida farq va eskirgan tekshiruv — alohida ogohlant
   await checkOps();
   assert.equal(sent.length, 1);
 
+  // keyingi kecha ham farq bor (summa boshqa) — yana bitta xabar
+  balanceCheck = { ok: false, diffAbsTotal: 5000000, checkedAt: hoursAgo(0) };
+  await checkOps();
+  await checkOps();
+  assert.equal(sent.length, 2);
+  assert.match(sent.pop(), /^balance_check_firing: .* 5000000 so‘m/);
+
   // tekshiruv 27 soatdan beri o'tmagan
   balanceCheck = { ok: true, diffAbsTotal: 0, checkedAt: hoursAgo(27) };
   await checkOps();
   assert.equal(sent[1], 'balance_check_resolved: Balans tekshiruvi: farq 0');
   assert.match(sent[2], /^balance_check_stale_firing: .*26 soatdan beri/);
 
-  balanceCheck = { ok: null, diffAbsTotal: 0, checkedAt: null };
-  await checkOps(); // hali bir marta ham o'tmagan — ochiq qoladi
+  balanceCheck = null;
+  await checkOps(); // o'qilmadi — ochiq qoladi
   balanceCheck = { ok: true, diffAbsTotal: 0, checkedAt: hoursAgo(0) };
   await checkOps();
   assert.deepEqual(sent.slice(3), [
     'balance_check_stale_resolved: Kechki balans tekshiruvi o‘tdi',
   ]);
+});
+
+// BE-74: yangi (bo'sh) bazada birinchi kechagacha soxta xabar yo'q; natija 26 soat o'qilmasa — jim qolmaydi.
+test('BE-74: balans tekshiruvi hali o‘tmagan yoki natijasi o‘qilmayapti — 26 soatdan keyin ogohlantirish', async (t) => {
+  process.env.MONITOR_API_URL = 'http://monitor6.test/api/v1/health/readiness';
+  process.env.ALERT_WEBHOOK_URL = 'http://alerts6.test';
+  process.env.MONITOR_OPS_TOKEN = 'monitor-token-0123456789';
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  let balanceCheck = { ok: null, diffAbsTotal: 0, checkedAt: null };
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    if (url === process.env.ALERT_WEBHOOK_URL) {
+      sent.push(JSON.parse(options.body).status);
+      return { ok: true, status: 200 };
+    }
+    return { ok: true, json: async () => ({ data: { balanceCheck } }) };
+  });
+  t.mock.method(console, 'log', () => undefined);
+  const { checkOps } = await import(
+    `../health-monitor.mjs?stale=${Date.now()}`
+  );
+  await checkOps();
+  t.mock.timers.tick(25 * 3_600_000);
+  balanceCheck = null; // finance javob bermayapti
+  await checkOps();
+  assert.deepEqual(sent, []);
+  t.mock.timers.tick(2 * 3_600_000);
+  await checkOps();
+  assert.deepEqual(sent, ['balance_check_stale_firing']);
 });
 
 // BE-74 TC1: Prometheus qoidasi yondi (`firing`) → navbatchiga o'sha kanal orqali; `pending` — hali yo'q.

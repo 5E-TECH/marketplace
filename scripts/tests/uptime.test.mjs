@@ -147,4 +147,33 @@ test('BE-74 TC5: oylik hisobotda lid qabul uptime foizi, uzilishlar va maqsad', 
   assert.match(empty.stdout, /Lid qabul: ma’lumot yo‘q/);
   assert.equal(webhook.sent[2].status, 'uptime_report_below_target');
   assert.equal((await report('2026-13')).status, 2);
+
+  // bitta tekshiruv «100%» — lekin maqsad bajarildi deyilmaydi
+  await writeFile(
+    join(dir, 'uptime-2026-09.jsonl'),
+    '{"at":"2026-09-10T00:00:00Z","target":"lead","ok":true}\n',
+  );
+  const sparse = await report('2026-09', '--send');
+  assert.match(
+    sparse.stdout,
+    /Lid qabul: 100\.000% .*ANIQLANMADI, qamrov past/,
+  );
+  assert.equal(webhook.sent[3].status, 'uptime_report_below_target');
+});
+
+test('BE-74: noto‘g‘ri manzil (docker --env-file qo‘shtirnoqni qoldiradi) — ishga tushmaydi', async () => {
+  const { status, stderr } = await run(
+    'node',
+    [resolve('scripts/uptime-check.mjs')],
+    {
+      env: {
+        ...process.env,
+        ALERT_WEBHOOK_URL: '"http://a.test"',
+        UPTIME_LEAD_URL: 'http://b.test',
+        UPTIME_LANDING_URL: 'http://c.test',
+      },
+    },
+  );
+  assert.equal(status, 2);
+  assert.match(stderr, /qo‘shtirnoqsiz/);
 });

@@ -13,6 +13,8 @@ import { notify, positiveInt, tashkentMonth } from './ops-notify.mjs';
 
 /** TZ T8 «Ishonchlilik». */
 const TARGET_PERCENT = 99.9;
+/** Shundan kam qamrovda foizga ishonib bo'lmaydi — «bajarildi» deyilmaydi [taklif]. */
+const MIN_COVERAGE_PERCENT = 95;
 const MAX_INCIDENTS = 10;
 const TITLES = { lead: 'Lid qabul', landing: 'Sotuvchi sahifasi' };
 
@@ -92,13 +94,20 @@ function describe(id, checks) {
       );
   }
   const minutes = (count) => Math.ceil((count * intervalMs) / 60_000);
-  const met = uptime >= TARGET_PERCENT;
+  const coverage = Math.min(100, (checks.length / expectedChecks()) * 100);
+  const enough = coverage >= MIN_COVERAGE_PERCENT;
+  const met = uptime >= TARGET_PERCENT && enough;
+  const verdict = met
+    ? 'bajarildi'
+    : uptime < TARGET_PERCENT
+      ? 'BAJARILMADI'
+      : 'ANIQLANMADI, qamrov past';
   return {
     met,
     lines: [
-      `${TITLES[id]}: ${percent(uptime)}% (maqsad ${TARGET_PERCENT}% — ${met ? 'bajarildi' : 'BAJARILMADI'}); ` +
+      `${TITLES[id]}: ${percent(uptime)}% (maqsad ${TARGET_PERCENT}% — ${verdict}); ` +
         `uzilish ~${minutes(failed.length)} daqiqa, ${incidents.length} marta; ` +
-        `tekshiruvlar ${checks.length}, qamrov ${percent(Math.min(100, (checks.length / expectedChecks()) * 100))}%`,
+        `tekshiruvlar ${checks.length}, qamrov ${percent(coverage)}%`,
       ...incidents
         .sort((a, b) => b.count - a.count)
         .slice(0, MAX_INCIDENTS)

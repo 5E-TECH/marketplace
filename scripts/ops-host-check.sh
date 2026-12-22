@@ -21,7 +21,7 @@ mkdir -p "$state_dir" || true
 condition() {
   mark="$state_dir/$1.open"
   if [ -n "$2" ]; then
-    [ -e "$mark" ] || { sh "$script_dir/ops-alert.sh" "$1_firing" "$2" && : > "$mark"; } || true
+    [ -e "$mark" ] || { sh "$script_dir/ops-alert.sh" "$1_firing" "$2" && touch "$mark"; } || true
   elif [ -e "$mark" ]; then
     sh "$script_dir/ops-alert.sh" "$1_resolved" "$3" && rm -f "$mark" || true
   fi

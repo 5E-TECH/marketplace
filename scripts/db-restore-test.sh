@@ -6,13 +6,16 @@ script_dir=$(dirname "$0")
 container="marketplace-restore-test-$$"
 on_exit() {
   code=$?
+  trap '' HUP PIPE # SSH uzilgan bo'lsa ham xabar ketsin
   docker rm -f "$container" >/dev/null 2>&1 || true
   if [ "$code" -ne 0 ]; then
     sh "$script_dir/ops-alert.sh" restore_test_failed "Zaxirani tiklash sinovi yiqildi (${backup:-nusxa topilmadi}, chiqish kodi $code)" || true
   fi
 }
 trap on_exit EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
+trap 'exit 141' PIPE
 trap 'exit 143' TERM
 
 backup=${1:-}
