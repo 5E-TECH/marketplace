@@ -10,6 +10,7 @@ import { AddFraudCenter1795824000000 } from './migrations/1795824000000-add-frau
 import { SiteOrder1798070400000 } from './migrations/1798070400000-site-order';
 import { OperatorStateSince1798416000000 } from './migrations/1798416000000-operator-state-since';
 import { Telephony1798675200000 } from './migrations/1798675200000-telephony';
+import { PhoneNumberPool1800000010930 } from './migrations/1800000010930-phone-number-pool';
 import { LeadUpsell1799366400000 } from './migrations/1799366400000-lead-upsell';
 import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-bonus';
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
@@ -24,7 +25,6 @@ import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-opera
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
 import { AffiliateQualityDaily1800000010833 } from './migrations/1800000010833-affiliate-quality-daily';
-import { PhoneNumberPool1800000010930 } from './migrations/1800000010930-phone-number-pool';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 import { LEAD_ENTITIES } from './entities';
 
@@ -47,6 +47,7 @@ export const LEAD_DB: DatabaseDefinition = {
     SiteOrder1798070400000,
     OperatorStateSince1798416000000,
     Telephony1798675200000,
+    PhoneNumberPool1800000010930, // BE-93
     LeadUpsell1799366400000,
     OperatorBonus1799452800000,
     AdminStreamStop1799539200000,
@@ -62,6 +63,5 @@ export const LEAD_DB: DatabaseDefinition = {
     DeliveryTest1800000010760, // BE-102
     CallRecordingRetention1800000005210, // BE-52
     AffiliateQualityDaily1800000010833, // BE-83
-    PhoneNumberPool1800000010930, // BE-93
   ],
 };

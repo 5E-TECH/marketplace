@@ -195,6 +195,7 @@ import { DeliveryTestService } from './delivery-test.service';
     LeadStatsController,
     LeadSupervisorController,
     CallController,
+    PhoneNumberController, // BE-93
     BlacklistController, // BE-64
     LeadRuleSettingsController, // BE-48
     ComplaintController, // BE-67
@@ -203,7 +204,6 @@ import { DeliveryTestService } from './delivery-test.service';
     DeliveryTestController, // BE-102
     OperatorReleaseController, // BE-78
     CallRecordingController, // BE-52
-    PhoneNumberController, // BE-93
   ],
   providers: [
     TelephonyProvider,
