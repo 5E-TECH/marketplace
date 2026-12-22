@@ -44,7 +44,8 @@ Oldin [BE-75](BE-75-ZAXIRA.md#ornatish-bir-marta) ning 1–5-qadamlari bajarilga
 `BACKUP_AGE_RECIPIENT` ishlaydi).
 
 > ⚠️ Bu PR ning **birinchi deployida** arxiv o‘chiq bo‘lsa ham `postgres` konteyneri bir marta qayta yaratiladi (compose dagi
-> xizmat ta’rifi o‘zgardi): baza bir necha soniya javob bermaydi, ma’lumot volume’da qoladi. Tinch vaqtda deploy qiling.
+> xizmat ta’rifi o‘zgardi): baza bir necha soniya javob bermaydi, ma’lumot volume’da qoladi. Tinch vaqtda deploy qiling. BE-73
+> (log sozlamasi) ham shuni talab qiladi: birga deploy qilinsa, qayta yaratish bitta.
 
 **1. Disk — prod serverda.** `df -h /var/lib/docker`: kamida 10 GB bo‘sh joy. Kamroq bo‘lsa, 2-qadamda `WAL_SPOOL_MAX_MB` va
 `WAL_SPOOL_MIN_FREE_MB` ni kichraytiring ([nima uchun](#disk-tolib-baza-toxtamaydi)).
@@ -62,7 +63,8 @@ sh scripts/wal-archive.sh config       # «WAL sozlamasi to‘g‘ri (arxiv: on)
 docker compose --env-file .env.production -f docker-compose.prod.yml up -d --wait postgres      # baza bir necha soniya qayta ishga tushadi
 ```
 
-> ⚠️ `config` ni **har o‘zgartirishdan keyin** yurgizing: `5m` yoki `yoq` kabi xato qiymatda Postgres umuman ko‘tarilmaydi.
+> ⚠️ `config` ni **har o‘zgartirishdan keyin** yurgizing: `5m` yoki `yoq` kabi xato qiymatda Postgres umuman ko‘tarilmaydi. Deploy
+> (`validate-production-env.sh`) shu ikki qiymatni o‘zi ham tekshiradi, `config` esa qolganlarini ham.
 
 **3. Birinchi asosiy nusxa** (deploy foydalanuvchisi bilan). Birinchi safar 1–2 daqiqa kutib turishi mumkin: Postgres
 navbat katalogi tayyor bo‘lgach qayta urinadi.
@@ -151,8 +153,8 @@ Dump tayyor: /root/tiklash/elchi-pitr-20261222T090500Z.dump
 **Bitta yozuv kerak bo‘lsa** (tasodifan o‘chirilgan): `--keep` bilan tiklang, konteyner ochiq qoladi —
 `docker exec -it elchi-pitr psql -U <DB_USERNAME> -d <DB_NAME>`. Prodga qo‘lda ko‘chiriladi.
 
-**Butun bazani almashtirish.** Qarorni ega beradi. Tartib kunlik zaxiraniki bilan **bir xil** — navbatchi qo‘llanmasi, «Bazani
-tiklash» (BE-76, 4.6-bo‘lim): 2-qadamdan boshlab, `dump=` ga shu fayl qo‘yiladi. U yerdagi ogohlantirishlar (to‘lov va SMS ikkinchi
+**Butun bazani almashtirish.** Qarorni ega beradi. Tartib kunlik zaxiraniki bilan **bir xil** — navbatchi qo‘llanmasi, [«Bazani
+tiklash»](runbooks/NAVBATCHI.md#46-bazani-tiklash): 2-qadamdan boshlab, `dump=` ga shu fayl qo‘yiladi. U yerdagi ogohlantirishlar (to‘lov va SMS ikkinchi
 marta ketmasin) bu yerda ham kuchda. Zaxirada yo‘q narsalar va sirlar — [BE-75](BE-75-ZAXIRA.md#zaxirada-yoq-narsalar).
 
 **Server butunlay yo‘qolgan bo‘lsa:** yangi serverda avval baza tiklanadi, `WAL_ARCHIVE_MODE` **keyin** yoqiladi. Teskarisi bo‘lib
@@ -163,7 +165,7 @@ Oxirida: `sudo rm -r /run/elchi-restore`, prodda tiklangan bo‘lsa `/srv/tiklas
 
 ## Ogohlantirishlar
 
-Kanal va shakl — BE-26/BE-74 niki (`ALERT_WEBHOOK_URL`, `scripts/ops-alert.sh`). `<nom>_firing` bir marta keladi, tuzalsa
+Navbatchi uchun qisqasi — [NAVBATCHI](runbooks/NAVBATCHI.md#uptime-zaxira-va-disk-ogohlantirishlari). Kanal va shakl — BE-26/BE-74 niki (`ALERT_WEBHOOK_URL`, `scripts/ops-alert.sh`). `<nom>_firing` bir marta keladi, tuzalsa
 `<nom>_resolved` (`wal_archive_failed` dan tashqari).
 
 | Nom | Qayerdan | Ma’nosi | Birinchi qadam |
@@ -207,7 +209,6 @@ Ya’ni tanlov ataylab: arxivda uzilish — bazaning to‘xtashidan yaxshi. Navb
   ma’lumot bor.
 - Server provayder snapshot’idan orqaga qaytarilsa, segment raqamlari takrorlanadi: zaxira serverida `wal/<klaster>` papkasini boshqa
   nomga o‘tkazing va `sh scripts/wal-archive.sh base --force`.
-- `scripts/validate-production-env.sh` (deploy tekshiruvi) `WAL_*` ni hali tekshirmaydi — shuning uchun 2-qadamdagi `config`.
 - Proddan o‘chirilgan yoki niqoblangan shaxsiy ma’lumot (BE-127) arxivda yana 7–8 kun turadi (kunlik dumpda — 30 kun).
 
 ## Sinovlar
