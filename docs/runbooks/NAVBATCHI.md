@@ -1,6 +1,6 @@
 # Navbatchi qo‘llanmasi: ogohlantirishlar, uzilishlar va qo‘lda ish tartibi
 
-BE-76 · TZ T8 «Kuzatuv», QA-05 TC13. Holat: `dev` `ea0212a4` va BE-74, 2026-12-22.
+BE-76 · TZ T8 «Kuzatuv», QA-05 TC13. Holat: `dev` `ea0212a4`, BE-74 va BE-73, 2026-12-22.
 
 Ogohlantirish keldimi — [2-bo‘lim](#2-monitor-ogohlantirishlari) dan nomini toping. Ogohlantirish yo‘q, lekin nimadir
 ishlamayapti — [4-bo‘lim](#4-holatlar). Bu yerdagi server buyruqlari 2026-12-22 da prod compose faylining lokal nusxasida
@@ -63,11 +63,25 @@ dlq_replay() { compose run --rm --no-deps -T -v "$PWD/scripts/rmq-dlq-replay.mjs
 - Sozlamani o‘chirish — qatorni bo‘shatish (`NOM=`). Uchta istisno: `SMS_WEBHOOK_URL`, `MONITOR_TOKEN` va
   `ELCHI_PARTNER_API_KEY` bo‘sh qolsa **qayta ko‘tarilgan hamma servis yiqiladi**; ularni faqat `#` bilan izohga oling.
   `ADMIN_2FA` ham bo‘sh bo‘lmaydi — `off`. `CAPTCHA_PROVIDER` da noma’lum qiymat ham, `siteverify` ni manzil va kalitsiz yoqish
-  ham hamma servisni yiqitadi.
+  ham hamma servisni yiqitadi. `LOG_LEVEL` va `LOG_FORMAT` da noma’lum qiymat ham.
 - Butun stackni ko‘tarishdan (`compose up -d`, servis nomisiz) oldin `grep '^DOMAIN=' .env.production` qiymat ko‘rsatsin. Domen
   faqat GitHub secret’ida bo‘lsa, Caddy domensiz ko‘tariladi va sayt ochilmay qoladi.
 - Serverda `npm run ops:rmq-dlq-replay` ishlamaydi: u yerda `node_modules` yo‘q, image ichida esa bu skript yo‘q.
   `dlq_replay` funksiyasi skriptni konteynerga ulab beradi.
+
+**Loglar** ([BE-73](../BE-73-LOGLAR.md)). Bizning servislarda har qator — bitta JSON: `time`, `level`, `service`, `requestId`,
+`msg`. Har so‘rov va hodisa ham bitta `info` qator, shuning uchun `--tail 100` da xato ko‘rinmay qolishi mumkin — darajasi
+bo‘yicha saralang:
+
+```sh
+xatolar() { compose logs --no-log-prefix "$@" | grep -E '"level":"(warn|error|fatal)"'; }
+xatolar --since 30m lead-service
+compose logs --no-log-prefix --since 24h | grep '<so‘rov ID>'     # bitta so‘rov, hamma servis bo‘yicha
+```
+
+So‘rov ID si — xato javobidagi `requestId` yoki javobning `X-Request-Id` sarlavhasi; shikoyat qilgan odamdan shuni so‘rang.
+Telefon logda oxirgi 4 raqam bilan (`****4567`), kod va tokenlar yashirilgan — raqam bo‘yicha oxirgi 4 xonasi bilan qidiring.
+Har konteynerda oxirgi ~100 MB log turadi; undan eskisi — Grafana’da, agar server mas’uli yig‘uvchini yoqqan bo‘lsa.
 - Navbat va baza chiqishida mijoz ma’lumoti bo‘ladi. Uni kanalga, Trello’ga yoki skrinshotga qo‘ymang.
 
 ## 2. Monitor ogohlantirishlari
@@ -133,7 +147,7 @@ bermayapti.
 ```sh
 compose ps -a                                       # Restarting yoki Exited bormi
 queues | grep _v2 | grep -vE 'dlq|retry'            # oxirgi ustun 0 — tinglovchi yo‘q
-compose logs --tail 100 <servis>
+compose logs --tail 100 <servis>                    # faqat xatolar: xatolar --since 30m <servis>
 compose up -d <servis>                              # to‘xtagan bo‘lsa
 ```
 
@@ -233,7 +247,7 @@ esa ketyapti. `uptime_lead_firing` jim turishi mumkin: u faqat o‘qishni tekshi
 3. Xatoning o‘zi:
 
    ```sh
-   compose logs --since 10m lead-service | grep -i error | tail -20
+   xatolar --since 10m lead-service | tail -20
    compose logs --since 10m postgres | tail -20
    ```
 
@@ -300,7 +314,7 @@ bilinmaydi.
 sql <<'SQL'
 SELECT id, started_at, finished_at, ok, diff_abs_total FROM finance.balance_check ORDER BY id DESC LIMIT 3;
 SQL
-compose logs --since 26h finance-service | grep -iE 'balans|error' | tail -20
+compose logs --since 26h finance-service | grep -E 'balans|"level":"(error|fatal)"' | tail -20
 ```
 
 Oxirgi qator eski bo‘lsa — servis 03:00 da ishlamagan yoki tekshiruv xato bergan; panelda qo‘lda ishga tushirish tugmasi yo‘q, keyingisi
@@ -365,7 +379,7 @@ Bular bo‘yicha kanalga xabar **kelmaydi**. Navbat boshida bir marta tekshiring
 |---|---|---|
 | SMS ketmayapti | `notification-service` logi: `SMS kod yuborilmadi`, `SMS adapteri sozlanmagan` | [4.2](#42-sms-ishlamaydi) |
 | Telefoniya ishlamayapti | `lead-service` logi: `Qo‘ng‘iroq … boshlanmadi`, `natijasi noma’lum` | [4.3](#43-telefoniya-ishlamaydi--qolda-rejim) |
-| Tasdiqlangan lid buyurtma bo‘lmayapti | `checkout-service` logi: `Lid …: buyurtma yaratilmadi` (5-urinishdan `ERROR`) | Server |
+| Tasdiqlangan lid buyurtma bo‘lmayapti | `checkout-service` logi: `Lid …: buyurtma yaratilmadi` (5-urinishdan `"level":"error"`) | Server |
 | Hodisa yuborilmayapti (outbox) | pastdagi so‘rov: `PENDING` o‘sib boradi yoki `FAILED` bor | `LEAD_OUTBOX_RELAY`, `ELCHI_OUTBOX_RELAY` `on` mi; keyin server |
 | Kunlik Elchi tekshiruvi yiqildi | `finance-service` logi, 10:00: `Elchi tekshiruvi bajarilmadi` | Moliya qayta ishga tushiradi |
 | Captcha provayderi javob bermayapti (faqat `CAPTCHA_PROVIDER=siteverify`) | `lead-service` logi: `captcha tekshirilmadi`, `captcha adapteri xatosi` | Ariza yo‘qolmaydi, tekshiruvga tushadi. Cho‘zilsa — `CAPTCHA_PROVIDER=off`, `compose up -d lead-service` |
@@ -822,7 +836,8 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `LEAD_CAPI`, `LEAD_TIKTOK` | lead-service | Meta va TikTok hodisalari yuborilmaydi, navbatda yig‘iladi. Lid qabuliga ta’siri yo‘q |
 | `LEAD_CAPI_TEST_EVENT_CODE`, `LEAD_TIKTOK_TEST_EVENT_CODE` | lead-service | **Prodda bo‘sh bo‘lsin**: aks holda hodisalar sinov sifatida ketadi |
 | `CAPTCHA_PROVIDER` (`off` yoki `siteverify`) | lead-service | Shubhali ariza captcha’siz tekshiruvga tushadi (sukut). Yoqishdan oldin landing 428 ni qo‘llashi kerak ([BE-86](../BE-86-CAPTCHA.md)) |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_URL`, `TELEGRAM_WEBHOOK_SECRET` | notification-service; kalit api-gateway da ham | Uchalasi to‘g‘ri bo‘lmasa faqat bot o‘chiq. Yoqishdan oldin Caddy jurnalida kalitni yashirish shart ([BE-84](../BE-84-TELEGRAM-BOT.md)) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_URL`, `TELEGRAM_WEBHOOK_SECRET` | notification-service; kalit api-gateway da ham | Uchalasi to‘g‘ri bo‘lmasa faqat bot o‘chiq. Yoqishdan oldin Caddy BE-73 dagi `Caddyfile` bilan ishlayotgani tekshiriladi — u jurnalda kalitni yashiradi ([BE-84](../BE-84-TELEGRAM-BOT.md)) |
+| `LOG_LEVEL` (`info`, vaqtincha `debug`) | hamma servis | `info` (sukut). Noma’lum qiymatda servislar ko‘tarilmaydi ([BE-73](../BE-73-LOGLAR.md)) |
 | Shaxsiy ma’lumotni niqoblash (superadmin → sozlamalar) | lead-service, checkout-service | Hech narsa niqoblanmaydi (sukut). Yoqish **qaytarilmaydi**: oldin zaxira va yurist muddati ([BE-127](../BE-127-PII-NIQOBLASH.md)) |
 | `ADMIN_2FA` (`on` yoki `off`, bo‘sh emas) | identity-service | `off` — admin faqat parol bilan kiradi |
 | `SELF_EMPLOYED_SECRET_KEY` | api-gateway, finance-service | Sotuvchi arizasi 503. Almashtirilsa eski JShShIR ochilmaydi |
@@ -837,7 +852,6 @@ Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
 |---|---|---|
 | [#213](https://github.com/5E-TECH/marketplace/pull/213) BE-75 | MinIO zaxirasi, zaxira nusxani shifrlash, oylik tiklash mashqi | 4.6: tashqi nusxa shifrlangan, avval ochiladi; MinIO ham tiklanadi |
 | [#216](https://github.com/5E-TECH/marketplace/pull/216) BE-112 | Vaqt nuqtasiga tiklash (sukutda o‘chiq) | 4.6: yo‘qotish 24 soatdan ~10 daqiqagacha kamayadi |
-| [#212](https://github.com/5E-TECH/marketplace/pull/212) BE-73 | Markaziy loglar, niqob, so‘rov ID zanjiri | `grep` qilinadigan log qatorlari JSON ichida bo‘ladi |
 | [#214](https://github.com/5E-TECH/marketplace/pull/214) BE-130 | Sirlar ro‘yxati va almashtirish tartibi | 6-bo‘limdan havola |
 | [#215](https://github.com/5E-TECH/marketplace/pull/215) BE-129 | Sinov (staging) muhiti | 7-bo‘limdagi mashqlar o‘sha yerda o‘tkaziladi |
 | [#181](https://github.com/5E-TECH/marketplace/pull/181) BE-97 | Ogohlantirish `stock_count_discrepancy` | 5-bo‘limga bitta qator, omborga |
@@ -876,6 +890,7 @@ sinov lidida «Javob bermadi» kiriting, qayting. Sana, kim va natija kartaga yo
 ## 9. Boshqa hujjatlar
 
 - [C4.6-RUNBOOK](../C4.6-RUNBOOK.md) — deploy, monitor sozlamasi, zaxira, 2FA, Swagger.
+- [BE-73](../BE-73-LOGLAR.md) — log shakli, niqob, so‘rov ID si, markaziy qidiruv (Grafana) va saqlash muddati.
 - [BE-74](../BE-74-METRIKALAR.md) — tezlik, tashqi uptime, balans, zaxira va disk ogohlantirishlari: o‘rnatish, chegaralar.
 - [BE-40](../BE-40-ISHGA-TUSHIRISH.md) — ishga tushirish, toza baza, yangi bazadan qaytish.
 - BE-02 — ishonchli navbatlar va DLQ. Alohida hujjati yo‘q: [EVENTS](../EVENTS.md) («Yetkazish qoidalari»),

@@ -112,7 +112,7 @@ loglar» paneli), erkin LogQL uchun **Editor**. Navbatdan chiqqan odamning hisob
 | TC | Qanday |
 |---|---|
 | TC1 | Sinov lidi yuboring, javobdagi `X-Request-Id` ni panelda qidiring: `api-gateway`, `lead-service`; ochiq buyurtmali mijozda yoki tasdiqdan keyin `checkout-service` ham |
-| TC2 | 1-qadamdagi `docker inspect` — har konteynerda `20m 5`; `du -sh /var/lib/docker/containers` vaqt o‘tib ham ~2,2 GB dan oshmaydi (prod 19 × 100 MB + yig‘uvchi 3 × 100 MB; frontend va Storefront bunga kirmaydi — pastda «Qolgani») |
+| TC2 | 1-qadamdagi `docker inspect` — har konteynerda `20m 5`; `du -sh /var/lib/docker/containers` vaqt o‘tib ham ~2,2 GB dan oshmaydi (prod 19 × 100 MB, profillar bilan; yig‘uvchi 3 × 100 MB; frontend va Storefront bunga kirmaydi — pastda «Qolgani») |
 | TC3 | Grafana → Explore: `{service=~".+"} \|~ "998[0-9]{9}"` — bo‘sh |
 | TC4 | `docker compose … logs caddy \| grep -E 'call-recordings/\|signed-files/'` — faqat `[yashirildi]` |
 | TC5 | 31-kuni: panelda eng eski log 30 kundan oshmagan; `docker compose … logs loki` da compactor xatosi yo‘q |
@@ -143,15 +143,12 @@ so‘rov manzilini xato jurnaliga ham yozadi, u sayt blokidagi filtrdan o‘tmay
 
 - `Authorization` va `Cookie` ni Caddy o‘zi yashiradi. `X-Api-Key`, `X-Monitor-Token`, `X-Session-Id` va webhook imzolari
   o‘chiriladi.
-- BE-84 (PR #208, `docs/BE-84-TELEGRAM-BOT.md` 0-qadam) taklif qilgan `X-Telegram-Bot-Api-Secret-Token` ham shu
-  parchada — u yerdagi alohida o‘zgarish kerak emas [taklif].
+- BE-84 dagi Telegram webhook kaliti (`X-Telegram-Bot-Api-Secret-Token`) ham shu parchada — alohida o‘zgarish kerak emas.
 - Yangi token yo‘li qo‘shilsa — ikki joyda: `redact-url.ts` (`SIGNED`) va `Caddyfile` (`log_redacted_url`). Test
   (`scripts/tests/caddyfile-log-redaction.test.mjs`) farqni ushlaydi.
 
 ## Qolgani
 
-- `search-service` `main.ts` iga tegilmadi: BE-138 (PR #209) servisni butunlay o‘chiradi. U merge qilinmasa —
-  `appLogger('search-service')` qo‘shiladi. RMQ qatorlari va so‘rov ID si unda ham ishlaydi, faqat JSON va niqobsiz.
 - Frontend va Storefront o‘z compose’ida: `logging` bloki u yerda ham kerak (alohida repo). Ungacha ularning loglari
   aylantirilmaydi, Grafana’da `service="boshqa"`. Muqobil — serverda `/etc/docker/daemon.json` (`log-opts`) hamma yangi
   konteyner uchun.
