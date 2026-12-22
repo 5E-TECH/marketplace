@@ -27,9 +27,6 @@ import {
   ProductHiddenEvent,
   OrderAdminActionEvent,
   ReturnStatusChangedEvent,
-  SellerRegistrationCreatedEvent,
-  ShopApprovedEvent,
-  ShopRejectedEvent,
 } from './notification.events';
 
 @Controller()
@@ -344,60 +341,6 @@ export class NotificationEventsController {
         data: { lots: event.lots.map((lot) => lot.lotId) },
       })),
     );
-  }
-
-  @EventPattern('seller.registration.created')
-  async sellerRegistered(@Payload() event: SellerRegistrationCreatedEvent) {
-    return this.notifications.create({
-      recipient: {
-        userId: event.sellerUserId,
-        email: event.email,
-        phone: event.phone,
-        telegramChatId: event.telegramChatId,
-      },
-      type: 'register',
-      ...(await this.templates.render('register', {
-        shopName: event.shopName,
-        sellerName: event.sellerName,
-      })),
-      data: { shopId: event.shopId },
-    });
-  }
-
-  @EventPattern('shop.approved')
-  async shopApproved(@Payload() event: ShopApprovedEvent) {
-    return this.notifications.create({
-      recipient: {
-        userId: event.sellerUserId,
-        email: event.email,
-        phone: event.phone,
-        telegramChatId: event.telegramChatId,
-      },
-      type: 'shop_approved',
-      ...(await this.templates.render('shop_approved', {
-        shopName: event.shopName,
-      })),
-      data: { shopId: event.shopId },
-    });
-  }
-
-  @EventPattern('shop.rejected')
-  async shopRejected(@Payload() event: ShopRejectedEvent) {
-    return this.notifications.create({
-      recipient: {
-        userId: event.sellerUserId,
-        email: event.email,
-        phone: event.phone,
-        telegramChatId: event.telegramChatId,
-      },
-      type: 'shop_rejected',
-      ...(await this.templates.render('shop_rejected', {
-        shopName: event.shopName,
-        reason: event.reason ?? '',
-        reasonSentence: event.reason ? ` Sabab: ${event.reason}` : '',
-      })),
-      data: { shopId: event.shopId },
-    });
   }
 
   @EventPattern('product.hidden')

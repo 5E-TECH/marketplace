@@ -264,7 +264,6 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     // BE-63: 1% soliq reestri va eksporti (CSV/XLSX) — faqat FINANCE va SUPERADMIN
     'GET /admin/finance/tax/withholding',
     'GET /admin/finance/tax/withholding/export',
-    'GET /admin/finance/ledger',
     'GET /admin/finance/reconciliation/days',
     // FE-19 §6: kun eksporti (CSV/PDF) [taklif: TZ «eksport faqat admin»]
     'GET /admin/finance/reconciliation/days/:day/export',
@@ -278,8 +277,6 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/finance/reconciliation/elchi-check/items',
     'POST /admin/finance/reconciliation/elchi-check/items/:id/resolve',
     'POST /admin/finance/reconciliation/elchi-check/run',
-    'GET /admin/finance/reports',
-    'GET /admin/finance/reports/reconciliation',
     'GET /admin/finance/settlements',
     'GET /admin/finance/settlements/:id',
     'GET /admin/finance/settlements/:id/act.pdf',
@@ -391,6 +388,29 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       statuses.set(route.key, await statusOf(route));
     expect([...statuses.values()].every((status) => status === 401)).toBe(true);
     expect(statuses.get('GET /admin/leads')).toBe(401);
+  });
+
+  it('BE-70 TC8: eski do‘kon moliyasi yo‘llari o‘chirilgan (404), kunlik COD sverkasi qoldi', () => {
+    const keys = [...new Set(routes.map((route) => route.key))];
+    for (const key of [
+      'GET /admin/finance/ledger',
+      'GET /admin/finance/payouts',
+      'GET /admin/finance/reports',
+      'GET /admin/finance/reports/reconciliation',
+      'POST /admin/finance/payouts/:id/approve',
+      'POST /admin/finance/payouts/:id/hold',
+      'POST /admin/finance/payouts/:id/release',
+      'GET /admin/finance/commissions',
+      'POST /admin/finance/commissions',
+      'PATCH /admin/finance/commissions/:id',
+    ])
+      expect([key, keys.includes(key)]).toEqual([key, false]);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'GET /admin/finance/cod-reconciliation',
+        'POST /admin/finance/cod-reconciliation/run',
+      ]),
+    );
   });
 
   it('BE-29 TC1: eski do‘kon yo‘llari ro‘yxatdan o‘chirilgan (404)', () => {

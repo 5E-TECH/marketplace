@@ -159,7 +159,7 @@ export class LeadReturnService {
         `SELECT i.id::text, i.product_id::text AS "productId", i.quantity, i.unit_price::text AS "unitPrice",
                 p.id::text AS "parcelId", p.shop_id::text AS "shopId"
            FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+           JOIN checkout.parcel p ON p.id = i.parcel_id
           WHERE p.sales_order_id = $1`,
         [orderId],
       )) as Array<{
@@ -205,7 +205,7 @@ export class LeadReturnService {
       const parcel = items[0];
       const [created] = (await manager.query(
         `INSERT INTO checkout.return_request
-           (sales_order_id, sales_order_seller_id, shop_id, customer_id, status, reason, comment,
+           (sales_order_id, parcel_id, shop_id, customer_id, status, reason, comment,
             requested_amount, source, created_by)
          VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, 'STAFF', $8)
          RETURNING id::text`,

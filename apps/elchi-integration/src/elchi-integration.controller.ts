@@ -9,7 +9,6 @@ import {
 import { ParcelService } from './parcel.service';
 import {
   ElchiIntegrationService,
-  ShopApprovedEvent,
   UpdateMarketTariffsInput,
 } from './elchi-integration.service';
 
@@ -26,12 +25,6 @@ export class ElchiIntegrationController {
     @Payload() event: OrderStatusChangedEvent,
   ): Promise<void> {
     await this.parcels.onOrderStatusChanged(event);
-  }
-
-  /** Sotuvchi approve bo'lganda Elchi market provisioning (event-driven). */
-  @EventPattern('shop.approved')
-  async onShopApproved(@Payload() event: ShopApprovedEvent): Promise<void> {
-    await this.service.onShopApproved(event);
   }
 
   /** Elchi geo (viloyat/tuman) keshini sinxronlash (admin/cron chaqiradi). */
