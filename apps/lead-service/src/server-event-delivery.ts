@@ -1,4 +1,4 @@
-import { Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import {
@@ -113,7 +113,11 @@ export async function jsonResponse(
  * Reklama tarmog‘iga server hodisalari: navbat, qayta urinish va sotuvchi jurnali (BE-31 dan ajratilgan, BE-111).
  * Lead — yangi lid, Purchase — buyurtma birinchi marta yetkazilganda. Faqat sotuvchi sahifasi lidlari: API lidida IP va
  * brauzer sotuvchi serveriniki [taklif]. Tarmoqqa xos qism (sozlama, so‘rov shakli, javobni o‘qish) — voris klassda.
+ *
+ * `@Injectable()` shu yerda ham shart: usiz konstruktor turlari yozilmaydi va o‘z konstruktori yo‘q vorisga Nest baza va
+ * sozlamani bermaydi.
  */
+@Injectable()
 export abstract class ServerEventDelivery {
   protected abstract readonly logger: Logger;
   protected abstract readonly channel: ServerEventChannel;

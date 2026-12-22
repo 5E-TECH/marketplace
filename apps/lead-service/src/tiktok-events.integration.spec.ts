@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { createServer, IncomingHttpHeaders, Server } from 'http';
 import { AddressInfo } from 'net';
 import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
 import { of } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
@@ -135,17 +136,32 @@ describe('BE-111: TikTok hodisasi (sof funksiyalar)', () => {
       expect(isPermanentTiktokError(c)).toBe(false);
   });
 
-  it('LeadModule: servis va jurnal controlleri ulangan, CapiService TikTok navbatini oladi', () => {
+  it('LeadModule: servis va jurnal controlleri ulangan; Nest DI baza, sozlama va TikTok navbatini haqiqatan beradi', async () => {
     expect(Reflect.getMetadata('providers', LeadModule)).toContain(
       TiktokEventsService,
     );
     expect(Reflect.getMetadata('controllers', LeadModule)).toContain(
       TiktokEventsController,
     );
-    // `@Optional()`: turi yo‘qolsa TikTok jim o‘chib qolardi
-    expect(Reflect.getMetadata('design:paramtypes', CapiService)[2]).toBe(
-      TiktokEventsService,
-    );
+    const db = {};
+    const config = new ConfigService({});
+    const module = await Test.createTestingModule({
+      controllers: [TiktokEventsController],
+      providers: [
+        CapiService,
+        TiktokEventsService,
+        { provide: DataSource, useValue: db },
+        { provide: ConfigService, useValue: config },
+      ],
+    }).compile();
+    const service = module.get(TiktokEventsService);
+    expect(service).toMatchObject({ db, config });
+    // `@Optional()`: topilmasa xato bermay, TikTok jim o‘chib qolardi
+    expect(module.get(CapiService)).toMatchObject({
+      db,
+      config,
+      tiktok: service,
+    });
   });
 });
 
