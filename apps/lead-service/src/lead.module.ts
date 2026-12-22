@@ -100,6 +100,10 @@ import { DeliveryTestService } from './delivery-test.service';
 import { CallReviewModule } from './call-review/call-review.module'; // BE-89
 import { OperatorShiftController } from './operator-shift.controller'; // BE-88
 import { OperatorShiftService } from './operator-shift.service'; // BE-88
+import { LeadPiiMaskScheduler } from './pii/lead-pii-mask.scheduler'; // BE-127
+import { LeadPiiMaskService } from './pii/lead-pii-mask.service';
+import { PiiRetentionController } from './pii/pii-retention.controller';
+import { PiiRetentionSettingService } from './pii/pii-retention-setting.service';
 
 /** Lid xizmati (BE-10). Manzil — BE-38; offer va sahifalar — BE-11; lid qabul qilish — BE-12; operator navbati — BE-13; admin lidlari — BE-42; statistika — BE-28; nazoratchi va firibgarlik — BE-35. */
 @Module({
@@ -208,6 +212,7 @@ import { OperatorShiftService } from './operator-shift.service'; // BE-88
     OperatorReleaseController, // BE-78
     CallRecordingController, // BE-52
     OperatorShiftController, // BE-88
+    PiiRetentionController, // BE-127
   ],
   providers: [
     TelephonyProvider,
@@ -271,6 +276,10 @@ import { OperatorShiftService } from './operator-shift.service'; // BE-88
     FraudSettingsService, // BE-65
     DeliveryTestService, // BE-102
     OperatorShiftService, // BE-88
+    // BE-127: muddati o‘tgan shaxsiy ma’lumotni niqoblash (sukut: o‘chiq)
+    PiiRetentionSettingService,
+    LeadPiiMaskService,
+    LeadPiiMaskScheduler,
     // BE-52: yozuv muddati, nizoli yozuv nusxasi (yopiq MinIO)
     CallRecordingRetentionService,
     CallRecordingScheduler,

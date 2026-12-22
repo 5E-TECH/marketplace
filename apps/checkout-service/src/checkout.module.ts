@@ -70,6 +70,8 @@ import {
   ProductOpenOrdersController,
   ProductOpenOrdersService,
 } from './product-open-orders.controller';
+import { OrderPiiMaskController } from './pii/order-pii-mask.controller'; // BE-127
+import { OrderPiiMaskService } from './pii/order-pii-mask.service';
 @Module({
   imports: [
     CommonConfigModule,
@@ -165,6 +167,7 @@ import {
     ProblemOrdersController,
     // BE-101 (ELC-7): Elchi quvvat prognozi — admin ko‘rinishi va yuborish tarixi
     ElchiForecastController,
+    OrderPiiMaskController, // BE-127
   ],
   providers: [
     WarehouseReturnsService,
@@ -199,6 +202,7 @@ import {
     WholesalerHandoverService,
     ProblemOrdersService,
     ElchiForecastService,
+    OrderPiiMaskService, // BE-127: muddati o‘tgan shaxsiy ma’lumotni niqoblash (sukut: o‘chiq)
     {
       provide: ELCHI_FORECAST_CHANNEL,
       inject: [ConfigService],
