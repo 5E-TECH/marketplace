@@ -16,18 +16,14 @@ odatdagidek ko‘tariladi. Kabinet xabarlari va SMS bunga bog‘liq emas.
 | `TELEGRAM_WEBHOOK_SECRET` | api-gateway va notification-service | 32–256 belgi, faqat harf, raqam, `_`, `-`; masalan `openssl rand -hex 32` |
 | `TELEGRAM_API_URL` | notification-service | Ixtiyoriy: soxta Bot API (sinov). Bo‘sh — `https://api.telegram.org` |
 
-0. **Avval Caddy jurnali.** `deploy/Caddyfile` dagi API bloki so‘rov sarlavhalarini JSON jurnalga yozadi va
-   `X-Telegram-Bot-Api-Secret-Token` ni yashirmaydi — webhook kaliti jurnalga ochiq tushadi. Kalitni bilgan odam soxta
-   `/stop` yuborib sotuvchini uzib qo‘yishi mumkin (o‘zini ulay olmaydi: havola tokeni kerak). Yoqishdan oldin API
-   blokidagi `format json` o‘rniga (bu kartada `deploy/` ga tegilmadi — Dilshod hududi):
+0. **Avval Caddy jurnali.** Webhook kaliti `X-Telegram-Bot-Api-Secret-Token` sarlavhasida keladi; uni bilgan odam soxta
+   `/stop` yuborib sotuvchini uzib qo‘yishi mumkin (o‘zini ulay olmaydi: havola tokeni kerak). BE-73 dan beri
+   `deploy/Caddyfile` (`log_redacted`) uni jurnaldan o‘chiradi. Yoqishdan oldin serverda shu versiya ishlayotganini
+   tekshiring — `1` yoki undan katta son chiqishi kerak:
 
-   ```
-   format filter {
-   	wrap json
-   	fields {
-   		request>headers>X-Telegram-Bot-Api-Secret-Token delete
-   	}
-   }
+   ```sh
+   docker compose --env-file .env.production -f docker-compose.prod.yml exec caddy \
+     grep -c 'X-Telegram-Bot-Api-Secret-Token delete' /etc/caddy/Caddyfile
    ```
 
 1. Uch qiymatni env faylga qo‘shing, `api-gateway` va `notification-service` ni qayta ishga tushiring.

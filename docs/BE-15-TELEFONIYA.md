@@ -55,7 +55,7 @@ shakli). 503 — provayder qayta yuboradi; takror `eventId` bir marta ishlanadi.
 Audit: `call.recording.listen`, `call.recording.download` (yozilmasa havola berilmaydi), `call.recording.play` (har ijro
 boshlanishi, havola egasi nomidan), `call.recording.denied` (har rol), `operator.phone.set`, `operator.phone.delete`.
 
-Havola tokeni gateway logida yashiriladi (`redactUrl`); Caddy access logida ham yashirilsin (deploy, Dilshod).
+Havola tokeni gateway logida yashiriladi (`redactUrl`); Caddy jurnalida ham (`deploy/Caddyfile`, `log_redacted` — BE-73).
 
 **Suhbat va bron [taklif]:** suhbat ketayotganda bron muddati tugasa lid navbatga qaytmaydi (qo‘ng‘iroq tugagach yoki
 operator «Tugatish» bosgach qaytadi); lid boshqa operatorga o‘tgan bo‘lsa ham suhbat tugamaguncha o‘sha mijozga ikkinchi
