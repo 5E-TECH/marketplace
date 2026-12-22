@@ -30907,6 +30907,112 @@
           "admin-marketing-consents"
         ]
       }
+    },
+    "/api/v1/admin/settings/pii-retention": {
+      "get": {
+        "operationId": "AdminPiiRetentionController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiiRetentionSettingDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Shaxsiy ma’lumotni saqlash muddati va niqoblash holati",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "put": {
+        "description": "DIQQAT: niqoblangan ism, telefon va manzil tiklanmaydi. Yoqilgandan keyin jarayon har kecha (Toshkent 03:40 va 04:10) muddati o‘tgan yozuvlarni niqoblaydi; nizoli buyurtma muddati uzayadi, summa va statistika o‘zgarmaydi. O‘chirilsa — keyingi partiyadan oldin to‘xtaydi. To‘rttala maydon ham yuboriladi; asos (`comment`) auditga yoziladi.",
+        "operationId": "AdminPiiRetentionController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePiiRetentionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PiiRetentionSettingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Muddat chegaradan tashqari, yoqish uchun muddat yo‘q yoki asos yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Niqoblashni yoqish/o‘chirish va muddatlar (superadmin)",
+        "tags": [
+          "admin-settings"
+        ]
+      }
     }
   },
   "info": {
@@ -62425,6 +62531,89 @@
         },
         "required": [
           "phone"
+        ]
+      },
+      "PiiRetentionSettingDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "Sukut: o‘chiq"
+          },
+          "leadRetentionDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null
+          },
+          "orderRetentionDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null
+          },
+          "comment": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Kim o‘zgartirgan; hech qachon o‘zgartirilmagan — null"
+          },
+          "updatedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          }
+        },
+        "required": [
+          "enabled",
+          "leadRetentionDays",
+          "orderRetentionDays",
+          "comment",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "UpdatePiiRetentionDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "Kunlik jarayon yoqilganmi. `true` uchun kamida bitta muddat berilishi shart. DIQQAT: niqoblash qaytarilmaydi"
+          },
+          "leadRetentionDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "minimum": 90,
+            "maximum": 3650,
+            "description": "Buyurtmasiz yopilgan lid muddati, kun (oxirgi harakatdan). `null` — bu lidlar niqoblanmaydi"
+          },
+          "orderRetentionDays": {
+            "type": "number",
+            "nullable": true,
+            "example": null,
+            "minimum": 90,
+            "maximum": 3650,
+            "description": "Yakunlangan buyurtma va uning lidi muddati, kun (oxirgi holatdan). `null` — buyurtmalar niqoblanmaydi"
+          },
+          "comment": {
+            "type": "string",
+            "example": "EQ-35: yurist xulosasi, 2027-01-10",
+            "minLength": 3,
+            "maxLength": 500,
+            "description": "Asos majburiy: kim va qaysi qaror bilan (auditga)"
+          }
+        },
+        "required": [
+          "enabled",
+          "leadRetentionDays",
+          "orderRetentionDays",
+          "comment"
         ]
       }
     }
