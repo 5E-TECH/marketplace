@@ -1,0 +1,134 @@
+# BE-129: staging kirish darvozasi. Hamma host faqat parol yoki IP ro'yxati bilan ochiladi.
+# Ishga tushirish — caddy-entrypoint.sh orqali: parol xeshi va cookie kalitini u tayyorlaydi, qiymat yo'q bo'lsa
+# Caddy ko'tarilmaydi.
+# BE-73: jurnalda token, kalit va telefon bo'lmasin (sinovchilar o'z raqamini kiritishi mumkin). deploy/Caddyfile dagi
+# parchaning aynan nusxasi — bir xilligini scripts/tests/staging-gate.test.mjs tekshiradi.
+(log_redacted) {
+	format filter {
+		wrap json
+		fields {
+			import log_redacted_url request>uri
+			import log_redacted_url request>headers>Referer
+			request>headers>X-Api-Key delete
+			request>headers>X-Monitor-Token delete
+			request>headers>X-Session-Id delete
+			request>headers>X-Telegram-Bot-Api-Secret-Token delete
+			request>headers>X-Elchi-Signature delete
+			request>headers>X-Payout-Signature delete
+			request>headers>X-Sms-Signature delete
+			request>headers>X-Telephony-Signature delete
+		}
+	}
+}
+
+# Caddy 2.10 bitta maydonga bitta filtr beradi — hamma qoida bitta regexda:
+# havola tokeni | maxfiy parametr | O'zbekiston raqami (oxirgi 4 xona qoladi).
+(log_redacted_url) {
+	{args[0]} regexp `(?i)(/(?:call-recordings|signed-files|exports|marketing-consent/unsubscribe|tasdiq)/)[^/?#]+|([?&](?:[\w-]*phone|tel|q|query|search|(?:full_?|customer_?)?name|[\w-]*token|(?:api_?)?key|[\w-]*secret|[\w-]*password|sig|sign|[\w-]*signature|x-amz-credential)=)[^&#]+|(?:\+|%2B)?998\d{5}(\d{4})` "$1$2[yashirildi]$3"
+}
+
+{
+	admin off
+	email {$TLS_EMAIL}
+	servers {
+		trusted_proxies static private_ranges
+		# X-Forwarded-For o'ngdan chapga o'qiladi: mijoz o'zi yozgan IP (chapdagi) ro'yxatdan o'tkazib yubormasin
+		trusted_proxies_strict
+	}
+	log {
+		import log_redacted
+	}
+}
+
+(staging_headers) {
+	encode zstd gzip
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	log {
+		output stdout
+		import log_redacted
+	}
+}
+
+# Parol so'ralmaydi, agar: IP ro'yxatda (STAGING_IP_RULE — caddy-entrypoint.sh, ro'yxat bo'sh bo'lsa qoida ham yo'q), yoki parol bir marta to'g'ri kiritilgan (darvoza cookie'si bor). Cookie shart:
+# kabinet API'ga `Authorization: Bearer …` yuboradi, basic auth esa aynan shu sarlavhani egallaydi.
+#
+# DIQQAT: faqat `route` ichida, birinchi qatorda import qilinadi. `route` direktivalarni yozilgan tartibda bajaradi:
+# parol tekshiruvi hamma `handle` dan oldin turadi, Set-Cookie esa parol to'g'ri bo'lgandagina qo'yiladi (401 da emas).
+(staging_gate) {
+	@need_password {
+		{$STAGING_IP_RULE}
+		not header_regexp Cookie (^|;\s*)staging_gate={$STAGING_GATE_TOKEN}(;|$)
+	}
+	basic_auth @need_password bcrypt "Elchi staging" {
+		{$STAGING_BASIC_AUTH_USER} {$STAGING_BASIC_AUTH_HASH}
+	}
+	header @need_password +Set-Cookie "staging_gate={$STAGING_GATE_TOKEN}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax{$STAGING_COOKIE_SUFFIX}"
+	# Darvoza paroli backendga o'tmaydi
+	@basic header Authorization Basic*
+	request_header @basic -Authorization
+}
+
+(staging_api) {
+	handle_path /media/* {
+		reverse_proxy minio:9000
+	}
+	handle /api/* {
+		reverse_proxy api-gateway:3000
+	}
+}
+
+# ── API ──────────────────────────────────────────────────────────────────────
+{$DOMAIN} {
+	import staging_headers
+	route {
+		import staging_gate
+		import staging_api
+		respond 404
+	}
+}
+
+# ── Kabinet va admin panel ───────────────────────────────────────────────────
+# API shu hostda ham bor (`/api/v1`): boshqa hostga so'rov preflight (OPTIONS) yuboradi, unda esa parol ham, cookie ham
+# bo'lmaydi. Staging build: VITE_API_URL=/api/v1
+{$APP_DOMAIN} {
+	import staging_headers
+	header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {$API_ORIGIN}; media-src 'self' blob: {$API_ORIGIN}; font-src 'self' data:; connect-src 'self' {$API_ORIGIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+	route {
+		import staging_gate
+		import staging_api
+		reverse_proxy frontend:8080
+	}
+}
+
+# ── Xaridor sayti ────────────────────────────────────────────────────────────
+{$SITE_DOMAIN} {
+	import staging_headers
+	route {
+		import staging_gate
+		reverse_proxy storefront:3001
+	}
+}
+
+# ── Sotuvchi sahifasi (landing) ──────────────────────────────────────────────
+{$LANDING_DOMAIN} {
+	import staging_headers
+	route {
+		import staging_gate
+		reverse_proxy {$LANDING_UPSTREAM}
+	}
+}
+
+# ── Provayder stubi paneli: SMS kodlar, posilka holati, karta ulash ──────────
+{$STUB_DOMAIN} {
+	import staging_headers
+	route {
+		import staging_gate
+		reverse_proxy provider-stub:4010
+	}
+}

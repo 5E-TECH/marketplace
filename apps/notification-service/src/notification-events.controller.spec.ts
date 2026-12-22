@@ -232,6 +232,41 @@ describe('NotificationEventsController', () => {
     );
   });
 
+  it('BE-74 TC3: balans tekshiruvida farq — moliya va superadminga, kuniga bir marta', async () => {
+    identitySend.mockReset();
+    identitySend.mockImplementation((_cmd, { role }: { role: string }) =>
+      of(
+        role === 'FINANCE'
+          ? [{ id: '5', phone: '+998900000005', email: null }]
+          : [{ id: '1', phone: '+998900000001', email: 'a@x.uz' }],
+      ),
+    );
+    await controller.balanceCheckMismatch({
+      eventId: 'balance-check:12',
+      checkId: '12',
+      date: '2026-12-22',
+      diffAbsTotal: 21000,
+      accountCount: 1,
+      unbalancedJournalCount: 1,
+      grossMismatchCount: 2,
+    });
+    expect(createForEvent).toHaveBeenCalledWith(
+      {
+        consumer: 'notification.balance-check-mismatch',
+        eventId: 'balance-check:12',
+      },
+      ['5', '1'].map((id) =>
+        expect.objectContaining({
+          recipient: expect.objectContaining({ userId: id }),
+          type: 'balance_check_mismatch',
+          title: 'Balans tekshiruvida farq: 21000 so‘m',
+          body: '2026-12-22 kechki tekshiruvda farq 21000 so‘m: 1 ta hisob, 3 ta jurnal. To‘lovlarni o‘tkazishdan oldin tekshiring: Moliya → Hisoblar.',
+          dedupeKey: `balance-check:2026-12-22:${id}`,
+        }),
+      ),
+    );
+  });
+
   it('BE-32: kartaga o‘tmadi va 24 soat — faqat moliyaga', async () => {
     identitySend.mockReset();
     identitySend.mockReturnValue(

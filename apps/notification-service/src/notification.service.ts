@@ -50,6 +50,8 @@ export const EVENT_CONSUMERS = {
   LOT_STALE_WEEKLY: 'notification.lot-stale-weekly',
   COD_MISMATCH: 'notification.cod-mismatch',
   ELCHI_CHECK_MISMATCH: 'notification.elchi-check-mismatch',
+  // BE-74: kechki balans tekshiruvida farq — moliya va superadminga
+  BALANCE_CHECK_MISMATCH: 'notification.balance-check-mismatch',
   ELCHI_STATUS_CONFLICT: 'notification.elchi-status-conflict',
   WITHDRAWAL_PAID: 'notification.withdrawal-paid',
   WITHDRAWAL_FAILED_SELLER: 'notification.withdrawal-failed.seller',

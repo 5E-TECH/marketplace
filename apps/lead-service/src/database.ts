@@ -10,6 +10,7 @@ import { AddFraudCenter1795824000000 } from './migrations/1795824000000-add-frau
 import { SiteOrder1798070400000 } from './migrations/1798070400000-site-order';
 import { OperatorStateSince1798416000000 } from './migrations/1798416000000-operator-state-since';
 import { Telephony1798675200000 } from './migrations/1798675200000-telephony';
+import { PhoneNumberPool1800000010930 } from './migrations/1800000010930-phone-number-pool';
 import { LeadUpsell1799366400000 } from './migrations/1799366400000-lead-upsell';
 import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-bonus';
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
@@ -29,6 +30,7 @@ import { Be108MarketingConsent1800000010808 } from './migrations/1800000010808-b
 import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-shift';
 import { CallReview1800000010890 } from './migrations/1800000010890-call-review'; // BE-89
 import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
+import { Be111TiktokEvents1800000011100 } from './migrations/1800000011100-be111-tiktok-events';
 import { Be127PiiMask1800000127000 } from './migrations/1800000127000-be127-pii-mask';
 import { LEAD_ENTITIES } from './entities';
 
@@ -51,6 +53,7 @@ export const LEAD_DB: DatabaseDefinition = {
     SiteOrder1798070400000,
     OperatorStateSince1798416000000,
     Telephony1798675200000,
+    PhoneNumberPool1800000010930, // BE-93
     LeadUpsell1799366400000,
     OperatorBonus1799452800000,
     AdminStreamStop1799539200000,
@@ -70,6 +73,7 @@ export const LEAD_DB: DatabaseDefinition = {
     OperatorShift1800000010880, // BE-88
     CallReview1800000010890, // BE-89
     StreamDistribution1800000010915, // BE-82
+    Be111TiktokEvents1800000011100, // BE-111
     Be127PiiMask1800000127000, // BE-127
   ],
 };
