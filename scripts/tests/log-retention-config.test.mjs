@@ -74,3 +74,12 @@ test('BE-73: loglar tashqariga ochilmaydi', { skip }, () => {
     'Docker soketi root huquqi bilan teng',
   );
 });
+
+test('BE-73: gateway niqobidagi har havola yo‘li Alloy da ham bor', () => {
+  const source = readFileSync('libs/common/src/security/redact-url.ts', 'utf8');
+  const paths = /const SIGNED =\s*\/\(\\\/\(\?:([^)]+)\)/.exec(source)?.[1];
+  assert.ok(paths, 'redact-url.ts dagi SIGNED topilmadi');
+  const rules = readFileSync('deploy/logging/config.alloy', 'utf8');
+  for (const path of paths.replaceAll('\\/', '/').split('|'))
+    assert.ok(rules.includes(path), `${path} — config.alloy da yo‘q`);
+});

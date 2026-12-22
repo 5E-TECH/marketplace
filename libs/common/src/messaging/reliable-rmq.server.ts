@@ -217,13 +217,13 @@ export class ReliableRmqServer extends ServerRMQ {
     }
     if ((message as { isDisposed?: boolean } | null)?.isDisposed) {
       const request = context.getMessage() as AmqpMessage;
+      this.settle(context.getChannelRef() as AmqpChannel, request, 'ack');
       this.logProcessed(
         'RPC',
         context.getPattern(),
         request,
         (message as { err?: unknown }).err,
       );
-      this.settle(context.getChannelRef() as AmqpChannel, request, 'ack');
     }
   }
 
@@ -271,8 +271,8 @@ export class ReliableRmqServer extends ServerRMQ {
         // Exception filtri xatoni Observable ichida qaytaradi — oxirigacha kutiladi
         if (isObservable(result))
           await lastValueFrom(result, { defaultValue: undefined });
-        this.logProcessed('Hodisa', pattern, message);
         this.settle(channel, message, 'ack');
+        this.logProcessed('Hodisa', pattern, message);
       } catch (error) {
         await this.retryOrDeadLetter(pattern, channel, message, error);
       } finally {

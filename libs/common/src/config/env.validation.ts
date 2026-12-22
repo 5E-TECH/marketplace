@@ -11,9 +11,14 @@ export const envValidationSchema = Joi.object({
     .valid('development', 'production', 'test')
     .default('development'),
   // BE-73: log shakli va eng past darajasi (AppLogger). Berilmasa: production — json va info, aks holda text va trace.
-  LOG_FORMAT: Joi.string().valid('json', 'text').empty('').optional(),
+  LOG_FORMAT: Joi.string()
+    .valid('json', 'text')
+    .insensitive()
+    .empty('')
+    .optional(),
   LOG_LEVEL: Joi.string()
-    .valid('fatal', 'error', 'warn', 'info', 'debug', 'trace')
+    .valid('fatal', 'error', 'warn', 'info', 'log', 'debug', 'trace', 'verbose')
+    .insensitive()
     .empty('')
     .optional(),
   API_GATEWAY_PORT: Joi.number().port().default(3000),

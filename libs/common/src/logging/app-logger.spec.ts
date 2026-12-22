@@ -114,6 +114,29 @@ describe('AppLogger (BE-73)', () => {
     expect(text).not.toContain('998901234567');
   });
 
+  it('yaroqsiz xabar logger’ni yiqitmaydi: qator baribir yoziladi, so‘rov davom etadi', () => {
+    const broken = new Proxy(
+      {},
+      {
+        ownKeys: () => {
+          throw new Error(`o‘qilmadi ${PHONE}`);
+        },
+      },
+    );
+    for (const format of ['json', 'text'] as const) {
+      const logger = use(new AppLogger('x', { format }));
+      logger.error(broken);
+      logger.error(
+        Object.assign(new Error('x'), { message: { phone: PHONE } as never }),
+      );
+      logger.log(new Map([[{ a: 1 }, 1]]));
+    }
+    expect(lines).toHaveLength(6);
+    expect(lines[0]).toContain('Log xabari o‘qilmadi');
+    expect(lines[1]).toContain('****4567');
+    expect(lines.join('')).not.toContain('998901234567');
+  });
+
   it('LOG_FORMAT va LOG_LEVEL; berilmasa prod — json va info', () => {
     process.env.NODE_ENV = 'production';
     const prod = use(new AppLogger('x'));
@@ -122,7 +145,7 @@ describe('AppLogger (BE-73)', () => {
     expect(json().map((l) => l.msg)).toEqual(['ko‘rinadi']);
 
     lines.length = 0;
-    process.env.LOG_LEVEL = 'error';
+    process.env.LOG_LEVEL = 'ERROR'; // katta-kichik harf farqsiz
     const quiet = use(new AppLogger('x'));
     quiet.warn('yo‘q');
     quiet.error('bor');
@@ -165,6 +188,10 @@ describe('AppLogger (BE-73)', () => {
           },
         },
       );
+    // `message` obyekt bo‘lsa ham (kutubxona xatosi) chiqish kodi 1 va asl sabab yo‘qolmaydi
+    const odd = run(`e.message = { sabab: 'x' }; throw e;`);
+    expect(odd.status).toBe(1);
+    expect(odd.stdout + odd.stderr).toContain('sabab');
     for (const code of [
       'setTimeout(() => { throw e; });',
       'Promise.reject(e);',

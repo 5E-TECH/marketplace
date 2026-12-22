@@ -69,12 +69,18 @@ loki.process "docker" {
 	// xatosidagi `DETAIL: Key (phone)=(+998…)`, cloudflared xatosidagi manzil) —
 	// yo'q. Qavs ichidagi qism almashtiriladi.
 	stage.replace {
-		expression = "((?:\\+|%2B)?998(?:[ ().-]{0,3}\\d){5})[ ().-]{0,3}\\d{4}"
+		expression = "(?i)((?:\\+|%2B)?998(?:(?:[ ().+-]|%2[089]){0,3}\\d){5})(?:(?:[ ().+-]|%2[089]){0,3}\\d){4}"
 		replace    = "****"
 	}
 
 	stage.replace {
-		expression = "/(?:call-recordings|signed-files|exports|marketing-consent/unsubscribe|tasdiq)/([^/?#\\s\"\\\\]+)"
+		expression = "(?i)/(?:call-recordings|signed-files|exports|marketing-consent/unsubscribe|tasdiq)/([^/?#\\s\"\\\\]+)"
+		replace    = "[yashirildi]"
+	}
+
+	// So'rov qatoridagi qiymatlar — Caddyfile `log_redacted_url` bilan bir xil ro'yxat
+	stage.replace {
+		expression = "(?i)[?&](?:[\\w-]*phone|tel|q|query|search|(?:full_?|customer_?)?name|[\\w-]*token|(?:api_?)?key|[\\w-]*secret|[\\w-]*password|sig|sign|[\\w-]*signature|x-amz-credential)=([^&#\\s\"\\\\]+)"
 		replace    = "[yashirildi]"
 	}
 

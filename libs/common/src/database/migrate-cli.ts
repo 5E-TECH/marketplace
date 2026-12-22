@@ -1,6 +1,7 @@
 import type { EntityClassOrSchema } from '@nestjs/typeorm/dist/interfaces/entity-class-or-schema.type';
 import { DataSource, type MigrationInterface } from 'typeorm';
 import { describeError } from '../logging/redact';
+import { RedactedTypeOrmLogger } from './typeorm-logger';
 
 /**
  * Servis bazasi (BE-04): sxema, entity va migratsiyalar. Modul ham, migratsiya CLI ham shu ro‘yxatni ishlatadi —
@@ -37,6 +38,7 @@ export function migrationDataSource(
     synchronize: false,
     migrationsRun: false,
     logging: false,
+    logger: new RedactedTypeOrmLogger(), // BE-73
   });
 }
 

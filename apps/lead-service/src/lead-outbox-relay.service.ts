@@ -11,6 +11,7 @@ import {
   OutboxStatus,
   RequestContext,
   RmqClient,
+  runInEventContext,
 } from '@app/common';
 
 /**
@@ -72,7 +73,9 @@ export class LeadOutboxRelayService {
           try {
             await firstValueFrom(client.emit(event.eventType, event.payload));
           } catch {
-            this.logger.warn(`Lead outbox qayta urinadi (id=${event.id})`);
+            runInEventContext(event, () =>
+              this.logger.warn(`Lead outbox qayta urinadi (id=${event.id})`),
+            );
             continue;
           }
           event.status = OutboxStatus.PROCESSED;

@@ -31,6 +31,10 @@ o‘rnatilmagan.
 | JSON ichidagi ism va manzil (`customerName`, `addressLine` …) [taklif] | `[yashirildi]` |
 | Xato obyekti (TypeORM) | faqat nom, matn, stack, SQLSTATE; `parameters` va `detail` chiqmaydi |
 
+**Ortiqcha niqob.** «kod»/`code` dan keyingi har 6 xonali son, 4/51–55 bilan boshlangan 16 xonali va 3–6 bilan
+boshlangan 14 xonali son ham yashiriladi (kod, karta, JShShIR dan farqi yo‘q). Buyurtma, lid va summa odatda bunga
+tushmaydi.
+
 **Chegaralar.** Prefikssiz 9 xona (`901234567`) faqat maydon nomi bilan taniladi (`"phone":"901234567"`): oddiy matnda
 u summa yoki ID dan farq qilmaydi. Ism oddiy gapda tanilmaydi. Shuning uchun birinchi to‘siq — kod: telefon, kod,
 token log argumentiga berilmaydi. Buni `log-calls.spec.ts` tekshiradi (hamma `apps/` va `libs/` log chaqiruvlari,
@@ -76,8 +80,11 @@ docker inspect --format '{{.Name}} {{index .HostConfig.LogConfig.Config "max-siz
 (…)`. Bu bizning loggerdan o‘tmaydi. Qayta ishga tushirish kerak emas, sozlama volume’da saqlanadi:
 
 ```sh
-docker compose --env-file .env.production -f docker-compose.prod.yml exec postgres \
-  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ALTER SYSTEM SET log_error_verbosity = '"'terse'"'" -c "SELECT pg_reload_conf()"'
+docker compose --env-file .env.production -f docker-compose.prod.yml exec -T postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+ALTER SYSTEM SET log_error_verbosity = 'terse';
+SELECT pg_reload_conf();
+SQL
 ```
 
 **3. Yig‘uvchi.** `.env.production` ga `GRAFANA_ADMIN_PASSWORD` (kamida 20 tasodifiy belgi), keyin:
@@ -105,7 +112,7 @@ loglar» paneli), erkin LogQL uchun **Editor**. Navbatdan chiqqan odamning hisob
 | TC | Qanday |
 |---|---|
 | TC1 | Sinov lidi yuboring, javobdagi `X-Request-Id` ni panelda qidiring: `api-gateway`, `lead-service`; ochiq buyurtmali mijozda yoki tasdiqdan keyin `checkout-service` ham |
-| TC2 | `du -sh /var/lib/docker/containers` — vaqt o‘tib ham ~1,9 GB dan (19 × 100 MB) oshmaydi |
+| TC2 | 1-qadamdagi `docker inspect` — har konteynerda `20m 5`; `du -sh /var/lib/docker/containers` vaqt o‘tib ham ~2,2 GB dan oshmaydi (prod 19 × 100 MB + yig‘uvchi 3 × 100 MB; frontend va Storefront bunga kirmaydi — pastda «Qolgani») |
 | TC3 | Grafana → Explore: `{service=~".+"} \|~ "998[0-9]{9}"` — bo‘sh |
 | TC4 | `docker compose … logs caddy \| grep -E 'call-recordings/\|signed-files/'` — faqat `[yashirildi]` |
 | TC5 | 31-kuni: panelda eng eski log 30 kundan oshmagan; `docker compose … logs loki` da compactor xatosi yo‘q |

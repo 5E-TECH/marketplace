@@ -77,13 +77,21 @@ export class AppLogger extends ConsoleLogger {
   ): void {
     if (this.json) {
       for (const message of messages) {
-        const line = this.jsonLine(message, context, logLevel, errorStack);
+        const line = orFallback(
+          () => this.jsonLine(message, context, logLevel, errorStack),
+          (reason) => this.jsonLine(reason, context, logLevel, undefined),
+        );
         process[writeStreamType ?? 'stdout'].write(`${line}\n`);
       }
       return;
     }
     super.printMessages(
-      messages.map((message) => textMessage(message)),
+      messages.map((message) =>
+        orFallback(
+          () => textMessage(message),
+          (reason) => reason,
+        ),
+      ),
       context,
       logLevel,
       writeStreamType,
@@ -127,6 +135,18 @@ export class AppLogger extends ConsoleLogger {
       if (shrink >= 16 || Buffer.byteLength(line) <= MAX_LINE_BYTES)
         return line;
     }
+  }
+}
+
+/**
+ * Log yozish ishni yiqitmasin: xabar o‘qilmasa (getter xato tashlaydi, buzilgan obyekt) — o‘rniga shu haqda qator.
+ * Xato matni ataylab qo‘shilmaydi: unda xabarning niqoblanmagan qismi bo‘lishi mumkin.
+ */
+function orFallback<T>(build: () => T, fallback: (reason: string) => T): T {
+  try {
+    return build();
+  } catch {
+    return fallback('Log xabari o‘qilmadi (yaroqsiz obyekt)');
   }
 }
 
@@ -174,13 +194,15 @@ function cut(text: string, max: number): string {
 }
 
 function logFormat(value: string | undefined): LogFormat | undefined {
-  return value === 'json' || value === 'text' ? value : undefined;
+  const format = value?.trim().toLowerCase();
+  return format === 'json' || format === 'text' ? format : undefined;
 }
 
-/** `info` → info va undan jiddiylari. Noma’lum qiymat — undefined (sukut ishlaydi). */
+/** `info` → info va undan jiddiylari; Nest nomi (`log`, `verbose`) ham. Noma’lum qiymat — undefined (sukut ishlaydi). */
 function levelsFrom(value: string | undefined): LogLevel[] | undefined {
-  const from = LEVELS.findIndex(([level, name]) =>
-    [level, name].includes(value ?? ''),
+  const wanted = value?.trim().toLowerCase();
+  const from = LEVELS.findIndex(
+    ([level, name]) => wanted === level || wanted === name,
   );
   return from < 0 ? undefined : LEVELS.slice(from).map(([level]) => level);
 }
@@ -218,8 +240,11 @@ export function appLogger(service: string): AppLogger {
   const logger = new AppLogger(service);
   Logger.overrideLogger(logger);
   process.on('uncaughtException', (error: unknown) => {
-    logger.fatal(error, 'Process');
-    process.exit(1);
+    try {
+      logger.fatal(error, 'Process');
+    } finally {
+      process.exit(1);
+    }
   });
   return logger;
 }

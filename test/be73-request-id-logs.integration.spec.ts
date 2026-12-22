@@ -34,6 +34,29 @@ interface LogLine {
   msg: string;
 }
 
+const withSideQueues = (queue: string) => [
+  queue,
+  deadLetterQueue(queue),
+  retryQueue(queue),
+];
+
+/** Har tekshiruv o‘z kanalida: yo‘q navbat (404) kanalni yopadi va keyingi javoblarni yaroqsiz qiladi. */
+async function queueInUse(
+  connection: amqp.ChannelModel,
+  queue: string,
+): Promise<boolean> {
+  const channel = await connection.createChannel();
+  channel.on('error', () => undefined);
+  try {
+    const { consumerCount, messageCount } = await channel.checkQueue(queue);
+    await channel.close();
+    return consumerCount > 0 || messageCount > 0;
+  } catch (error) {
+    if ((error as { code?: number }).code === 404) return false;
+    throw error;
+  }
+}
+
 /** Katalog va geo — namuna javoblar (haqiqiy RMQ orqali). */
 @Controller()
 class StubController {
@@ -167,19 +190,13 @@ describeWithInfra(
       if (!new URL(databaseUrl!).pathname.toLowerCase().includes('test'))
         throw new Error('TEST_DATABASE_URL nomida "test" bo‘lishi kerak');
       connection = await amqp.connect(rabbitUrl!);
-      // Navbat nomlari haqiqiy — shu brokerda dev servislar ishlab tursa, xabarlarini olib qo‘ymaymiz
-      const probe = await connection.createChannel();
-      probe.on('error', () => undefined); // yo‘q navbat — kanal yopiladi (404)
-      for (const queue of QUEUES) {
-        const busy = await probe.checkQueue(queue).then(
-          (state) => state.consumerCount > 0,
-          () => false,
-        );
-        if (busy)
+      // Navbat nomlari haqiqiy: shu brokerda dev servislar ishlasa yoki xabar qolgan bo‘lsa — tegmaymiz (test oxirida
+      // navbatlar o‘chiriladi)
+      for (const queue of QUEUES.flatMap(withSideQueues))
+        if (await queueInUse(connection, queue))
           throw new Error(
-            `${queue} band: TEST_RABBITMQ_URL da servis ishlayapti`,
+            `${queue} band yoki ichida xabar bor — TEST_RABBITMQ_URL da alohida broker ishlating`,
           );
-      }
       ownsQueues = true;
 
       db = new Client({ connectionString: databaseUrl });
@@ -317,8 +334,11 @@ describeWithInfra(
       const requestId = response.headers.get('x-request-id')!;
       expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
       await waitFor(
-        'lead-service logi',
-        () => of('lead-service', requestId).length > 0,
+        'gateway va lead-service logi',
+        () =>
+          ['api-gateway', 'lead-service'].every(
+            (service) => of(service, requestId).length > 0,
+          ),
         5_000,
       );
       expect(of('lead-service', requestId)).toEqual([

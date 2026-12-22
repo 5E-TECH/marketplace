@@ -23,6 +23,12 @@ describe('redactText (BE-73 log niqobi)', () => {
       'Key (phone)=(****4567) already exists.',
     ],
     ['chet el +79161234567', 'chet el ****4567'],
+    ['/x?b=%2B998%2090%20123%2045%2067', '/x?b=****4567'],
+    ['/x?b=998+90+123+45+67', '/x?b=****4567'],
+    [
+      '{"phones":["901234567","935554433"]}',
+      '{"phones":["****4567","****4433"]}',
+    ],
     [`${PHONE}, +998935554433`, '****4567, ****4433'],
   ])('telefon — oxirgi 4 raqam: %s', (input, expected) => {
     expect(redactText(input)).toBe(expected);
@@ -34,6 +40,9 @@ describe('redactText (BE-73 log niqobi)', () => {
     ['kod: 305918', 'kod: ******'],
     ['{"code":"305918"}', '{"code":"******"}'],
     ['otp=305918', 'otp=******'],
+    ['kodi: 305918', 'kodi: ******'],
+    ['tasdiqlash kodi 305918', 'tasdiqlash kodi ******'],
+    ['{"otpCode":"305918"}', '{"otpCode":"******"}'],
     [
       '305918 — ro‘yxatdan o‘tish kodi. 5 daqiqa amal qiladi.',
       '****** — ro‘yxatdan o‘tish kodi. 5 daqiqa amal qiladi.',
@@ -49,6 +58,17 @@ describe('redactText (BE-73 log niqobi)', () => {
     [`"https://api.x.uz/api/v1/signed-files/${TOKEN}"`, TOKEN],
     [`Authorization: Bearer ${TOKEN}`, TOKEN],
     [`authorization: Basic bWFya2V0OnBhcm9s`, 'bWFya2V0OnBhcm9s'],
+    ['Authorization: Token abcdef123456', 'abcdef123456'],
+    ['"authorization":"ApiKey abcdef123456"', 'abcdef123456'],
+    ['authorization: Digest username="u", nonce=x', 'username'],
+    ['ELCHI_PARTNER_API_KEY=abcdef123', 'abcdef123'],
+    ['elchiApiKey: abcdef123', 'abcdef123'],
+    ['MINIO_ACCESS_KEY=abcdef123', 'abcdef123'],
+    [
+      'Config validation error: "CALL_RECORDING_ENCRYPTION_KEY" with value "4f3cab12" fails to match the required pattern: /x/',
+      '4f3cab12',
+    ],
+    ["/api/v1/products?q=To'lqin", 'lqin'],
     [`{"accessToken":"${TOKEN}"}`, TOKEN],
     [`token olindi ${TOKEN} keyin`, TOKEN],
     [`https://elchimarket.uz/buyurtma/tasdiq/${RANDOM_32}`, RANDOM_32],
@@ -91,6 +111,8 @@ describe('redactText (BE-73 log niqobi)', () => {
     'GET /api/v1/admin/orders?status=NEW&page=2&dateFrom=2026-12-01 → 200 (12ms)',
     'PAYOUT_SECRET_KEY sozlanmagan — to‘lov hodisasi qabul qilinmadi',
     'Elchi’dan QR token olinmadi — vaqt tugadi',
+    'at write (/app/dist/apps/api-gateway/src/exports/csv-stream.js:41:5)',
+    "Cannot find module '/app/src/exports/report-file.ts'",
   ])('oddiy log o‘zgarmaydi: %s', (line) => {
     expect(redactText(line)).toBe(line);
   });
@@ -102,11 +124,21 @@ describe('redactText (BE-73 log niqobi)', () => {
     expect(redactText(once)).toBe(once);
   });
 
-  it('juda uzun matnda ham tez (regex osilib qolmaydi)', () => {
-    const started = Date.now();
-    for (const chunk of ['a', '-', 'token', '"\\', '998 ', 'x@', '0'])
-      redactText(chunk.repeat(20_000));
-    expect(Date.now() - started).toBeLessThan(3_000);
+  // Regressiya: `[\\w-]*secret` kabi regex 16 KB li so‘rov manzilida ~50 ms olardi — ochiq `/health` ga shunday so‘rovlar
+  // gateway’ni to‘xtatib qo‘yardi (chiziqli variantda ≤ 4 ms). Eng tezi olinadi: CI yuki natijani buzmasin.
+  it.each([
+    ...['secret', 'password', 'phone', 'token', 'signature', 'cipher'],
+    ...['code', 'otp', 'kod', 'cookie', 'authorization', 'apikey', '&phone='],
+    ...['a', 'A', '-', '0', '998 ', '998%20', 'x@', 'a:/', 'a.', '"\\', "'"],
+    ...['Failing row contains (', '"address":"', ' with value "', '/exports/'],
+  ])('uzun begona matnda ham tez: %s', (word) => {
+    const url = `GET /health?${word.repeat(16_384 / word.length)}`;
+    const times = [1, 2, 3].map(() => {
+      const started = process.hrtime.bigint();
+      redactText(url);
+      return Number(process.hrtime.bigint() - started) / 1e6;
+    });
+    expect(Math.min(...times)).toBeLessThan(30);
   });
 });
 
@@ -123,6 +155,9 @@ describe('redactValue', () => {
       orderId: '501',
       at: new Date('2026-12-22T00:00:00.000Z'),
       list: [PHONE, 1, null],
+      phones: ['901234567', 935554433],
+      otpCode: '305918',
+      [PHONE]: 1,
     };
     expect(redactValue(input)).toEqual({
       phoneE164: '****4567',
@@ -135,6 +170,9 @@ describe('redactValue', () => {
       orderId: '501',
       at: '2026-12-22T00:00:00.000Z',
       list: ['****4567', 1, null],
+      phones: ['****4567', '****4433'],
+      otpCode: '******',
+      '****4567': 1,
     });
     expect(input.phoneE164).toBe(PHONE);
   });
