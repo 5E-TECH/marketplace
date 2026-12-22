@@ -58,6 +58,7 @@ export * from './dto/order-tracking.dto';
 export * from './dto/return-request.dto';
 export * from './dto/admin-operations.dto';
 export * from './dto/lead.dto';
+export * from './dto/lead-captcha-fields'; // BE-86
 export * from './dto/lead-affiliate.dto';
 export * from './dto/lead-operator.dto';
 export * from './dto/lead-upsell.dto';
@@ -74,6 +75,7 @@ export * from './dto/lead-admin.dto';
 export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
 export * from './dto/call-recording-retention.dto'; // BE-52
+export * from './dto/call-review.dto'; // BE-89
 export * from './dto/affiliate-income.dto';
 export * from './dto/repeat-purchase.dto'; // BE-110
 export * from './dto/withdrawal.dto';
@@ -92,6 +94,7 @@ export * from './dto/finance-reconciliation.dto';
 export * from './dto/finance-accounts.dto';
 // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
 export * from './dto/tax-withholding.dto';
+export * from './dto/legal-documents.dto'; // BE-125: Elchi oylik akti, komissioner hisoboti, ESF ma’lumoti
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
 export * from './dto/elchi-check.dto';
@@ -201,8 +204,12 @@ export * from './rate-limit';
 // BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati (catalog) va qora ro‘yxatni boshqarish (lead)
 export * from './dto/moderation-rules.dto';
 export * from './dto/lead-blacklist.dto';
+export * from './dto/marketing-consent-fields'; // BE-108
+export * from './dto/marketing-consent.dto'; // BE-108
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari (lead)
 export * from './dto/lead-rule-settings.dto';
+// BE-82: lid taqsimlash rejimlari (16-qoida) — sahifa ↔ operator
+export * from './dto/lead-distribution.dto';
 export * from './dto/fraud-settings.dto'; // BE-65
 export * from './dto/operator-bonus.dto'; // BE-51
 // BE-67: mijoz shikoyatlari (lead)
@@ -216,5 +223,7 @@ export * from './dto/warehouse-sku.dto';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 export * from './dto/operator-remote-access.dto';
 export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
+// BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
+export * from './dto/operator-shift.dto';
 export * from './dto/pii-retention.dto'; // BE-127: shaxsiy ma’lumotni saqlash muddati
 export * from './security/pii-mask'; // BE-127

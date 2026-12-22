@@ -60,6 +60,7 @@ import { AdminReturnsController } from './admin/admin-returns.controller';
 import { AdminOrderReturnsController } from './admin/admin-order-returns.controller';
 import { PublicLeadsController } from './leads/public-leads.controller';
 import { AffiliateStreamsController } from './leads/affiliate-streams.controller';
+import { AffiliateDistributionController } from './leads/affiliate-distribution.controller'; // BE-82
 import { AffiliateMeasuresController } from './leads/affiliate-measures.controller';
 import { AffiliateWithdrawalsController } from './withdrawals/affiliate-withdrawals.controller';
 import { AdminWithdrawalsController } from './withdrawals/admin-withdrawals.controller';
@@ -75,6 +76,7 @@ import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholdi
 import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
+import { AdminLegalDocumentsController } from './legal-documents/admin-legal-documents.controller'; // BE-125
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
 import { AdminModerationController } from './admin/admin-moderation.controller';
 import { OpsHealthController } from './ops-health.controller';
@@ -100,6 +102,13 @@ import { AdminOperatorPhoneController } from './calls/admin-operator-phone.contr
 import { CallRecordingsController } from './calls/call-recordings.controller';
 import { CallRecordingCopyService } from './calls/call-recording-copy.service';
 import { CallsController } from './calls/calls.controller';
+// BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash varaqasi va haftalik kvota
+import {
+  AdminCallReviewTemplateController,
+  CallReviewCreateController,
+  CallReviewsController,
+  OperatorCallReviewsController,
+} from './calls/call-reviews.controller';
 import { ExportLinkService } from './exports/export-link.service';
 // BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
 import { AdminAuditExportController } from './exports/admin-audit-export.controller';
@@ -107,6 +116,10 @@ import { AdminMetricsExportController } from './exports/admin-metrics-export.con
 import { WholesalerSalesExportController } from './exports/wholesaler-sales-export.controller';
 import { RecordingLinkService } from './calls/recording-link';
 import { TelephonyWebhookController } from './webhooks/telephony-webhook.controller';
+// BE-108
+import { SmsInboundWebhookController } from './webhooks/sms-inbound-webhook.controller';
+import { MarketingConsentController } from './leads/public-marketing-consent.controller';
+import { AdminMarketingConsentsController } from './leads/admin-marketing-consents.controller';
 import { PayoutWebhookController } from './webhooks/payout-webhook.controller';
 import { OperatorOrdersController } from './leads/operator-orders.controller';
 import { WarehouseController } from './warehouse/warehouse.controller';
@@ -122,6 +135,7 @@ import { AffiliateAdRulesController } from './affiliate-account/affiliate-ad-rul
 import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari
 import { AdminLeadSettingsController } from './admin/admin-lead-settings.controller';
+import { AdminLeadDistributionController } from './admin/admin-lead-distribution.controller'; // BE-82
 // BE-67: mijoz shikoyatlari
 import { AdminComplaintsController } from './leads/admin-complaints.controller';
 // BE-99 (OPT-5): optovik sotuv tahlili
@@ -133,6 +147,11 @@ import { AdminBasePricesController } from './admin/admin-base-prices.controller'
 import { SupervisorProblemOrdersController } from './leads/supervisor-problem-orders.controller';
 import { OperatorOrderAddressController } from './leads/operator-order-address.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
+// BE-88 (OPR-9): smena jadvali va ish vaqti hisoboti
+import {
+  OperatorShiftsController,
+  SupervisorShiftsController,
+} from './leads/operator-shifts.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 // BE-65: firibgarlik qoidalari sozlamasi va sotuvchi sifati
 import { AdminFraudSettingsController } from './admin/admin-fraud-settings.controller';
@@ -268,6 +287,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminDeliveryTestsController, // BE-102
     PublicLeadsController,
     AffiliateStreamsController,
+    AffiliateDistributionController, // BE-82
     AffiliateMeasuresController, // BE-66: sotuvchining o‘z choralari
     AffiliateOfferCreativesController, // BE-25 (FE-05): kreativlar ZIP
     // BE-23: pul yechish
@@ -292,6 +312,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
     AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
@@ -320,6 +341,10 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     CallsController,
     CallRecordingsController,
     AdminOperatorPhoneController,
+    AdminCallReviewTemplateController, // BE-89
+    CallReviewsController, // BE-89
+    CallReviewCreateController, // BE-89
+    OperatorCallReviewsController, // BE-89
     TelephonyWebhookController,
     PayoutWebhookController,
     OperatorOrdersController,
@@ -333,6 +358,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminLeadsController,
     AdminOfferContentController,
     SupervisorLeadsController,
+    SupervisorShiftsController, // BE-88
+    OperatorShiftsController, // BE-88
     AdminFraudController,
     // BE-64
     AdminModerationRulesController,
@@ -340,6 +367,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminBlacklistController,
     // BE-48
     AdminLeadSettingsController,
+    AdminLeadDistributionController, // BE-82
     // BE-67
     AdminComplaintsController,
     // BE-99
@@ -362,6 +390,10 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminOperatorRemoteAccessController,
     // BE-101
     AdminElchiForecastController,
+    // BE-108
+    MarketingConsentController,
+    SmsInboundWebhookController,
+    AdminMarketingConsentsController,
     // BE-127
     AdminPiiRetentionController,
   ],
