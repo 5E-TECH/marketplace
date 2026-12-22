@@ -21,8 +21,24 @@ services:
       POSTGRES_USER: ${DB_USERNAME}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
+      WAL_SPOOL_MAX_MB: ${WAL_SPOOL_MAX_MB:-4096}
+      WAL_SPOOL_MIN_FREE_MB: ${WAL_SPOOL_MIN_FREE_MB:-2048}
+    # BE-112: WAL arxivi (yo'qotish oynasi ≤ 1 soat). Sukutda O'CHIQ: yoqish — `.env.production` ga
+    # `WAL_ARCHIVE_MODE=on` va `WAL_ARCHIVE_TIMEOUT=300`. Skript segmentni `wal_spool` ga qo'yadi, zaxira
+    # serveriga host'dagi scripts/wal-archive.sh yuboradi. Skript topilmasa segment arxivsiz qoladi
+    # (`test ! -f`), baza to'xtamaydi — ogohlantirish keladi. docs/BE-112-WAL-PITR.md
+    command:
+      - postgres
+      - -c
+      - archive_mode=${WAL_ARCHIVE_MODE:-off}
+      - -c
+      - archive_timeout=${WAL_ARCHIVE_TIMEOUT:-0}
+      - -c
+      - archive_command=test ! -f /opt/elchi-wal/spool.sh || sh /opt/elchi-wal/spool.sh "%p" "%f"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - wal_spool:/var/lib/postgresql/wal-spool
+      - ./deploy/wal:/opt/elchi-wal:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_NAME}"]
       interval: 10s
@@ -259,6 +275,7 @@ services:
 
 volumes:
   postgres_data:
+  wal_spool:
   rabbitmq_data:
   minio_data:
   caddy_data:
