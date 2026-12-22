@@ -1,0 +1,126 @@
+# BE-127: saqlash muddati o‘tgan shaxsiy ma’lumotni niqoblash (TZ T8)
+
+Bog‘liq: EQ-35 (saqlash muddatlari — yurist), BE-03 (yetakchi qulf), BE-52 (qo‘ng‘iroq yozuvi va nizo), BE-64/65 (qora
+ro‘yxat, firibgarlik), BE-110 (takroriy xarid), BE-123 (darvozalar).
+
+Ega qarori (2026-12-22, 4-savol): mexanizm quriladi, **sozlamada o‘chiq**. Yurist muddatni aytmaguncha (EQ-35) hech bir
+yozuv niqoblanmaydi va o‘chirilmaydi.
+
+## Holat: o‘chiq
+
+- Sozlama jadvali (`lead.pii_retention_setting`) bo‘sh yaratiladi: qator yo‘q — o‘chiq, muddatlar bo‘sh.
+- Yoqish uchun superadmin uchalasini birga beradi: `enabled: true`, kamida bitta muddat, asos (`comment`).
+- Shubhali har qanday holat — o‘chiq: checkout sozlamani ola olmasa, muddat bo‘sh yoki chegaradan tashqari bo‘lsa.
+- Isbot: `test/be127-pii-mask.integration.spec.ts`, «sukutda o‘chiq» — ikkala sxemaning **hamma jadvali**, qator versiyasi
+  (`xmin`) bilan, jarayondan oldin va keyin bir xil. «Nazorat» testi aynan shu yozuvlar yoqilganda niqoblanishini ko‘rsatadi.
+
+**Niqoblash qaytarilmaydi.** Yoqishdan oldin zaxira nusxa oling. Migratsiya ham niqoblangan yozuv bo‘lsa qaytmaydi.
+
+## Nima qilindi
+
+| Qism | Qayerda |
+|---|---|
+| Sozlama: `GET`/`PUT /api/v1/admin/settings/pii-retention` | gateway `admin-pii-retention.controller.ts`; `lead.pii_retention_setting` (faqat qo‘shiladi — tarix) |
+| Buyurtmalar, har kuni Toshkent 03:40 | `apps/checkout-service/src/pii` · `runAsLeader('checkout-pii-mask')` |
+| Lidlar, har kuni Toshkent 04:10 | `apps/lead-service/src/pii` · `runAsLeader('lead-pii-mask')` |
+| Partiya 200 ta, bir kechada ko‘pi bilan 20 000; takror ishga tushish xavfsiz | `pii_masked_at` |
+| Audit: nechta yozuv o‘zgardi | `lead.pii_mask_run`, `checkout.pii_mask_run` (niqoblash bilan bitta tranzaksiyada) va umumiy audit `pii.mask.run`; sozlama — `pii.retention.update` |
+
+Sozlama har partiyadan oldin qayta o‘qiladi: superadmin o‘chirsa, ishlab turgan jarayon keyingi partiyadan oldin to‘xtaydi.
+
+### Nima niqoblanadi
+
+| Maydon | Natija |
+|---|---|
+| Ism | `***` |
+| Telefon | `*` + 11 belgi + oxirgi 4 raqam (masalan `*x8Kd_a91Lqz4567`) |
+| Manzil (ko‘cha, uy) | o‘chadi (`NULL`) |
+| Viloyat va tuman, summa, sana, holat, tovar, sub/utm | **o‘zgarmaydi** (statistika) |
+
+Shu lid yoki buyurtmaning nusxalari ham tozalanadi: manzil tuzatish tarixi, `lead.confirmed` / `order.status.changed` / SMS
+hodisalari, buyurtma yaratish so‘rovi, Meta CAPI jurnalidagi telefon xeshi, firibgarlik dalilidagi manzil, qora ro‘yxat
+yozuvlaridagi raqam. Izoh va sabablarda telefon raqami `***` bo‘ladi, qolgan matn qoladi; «Manzil noto‘g‘ri» izohi to‘liq
+yopiladi.
+
+Bazadagi CHECK niqoblangan qatorga to‘liq raqam, ism yoki manzilni qaytib yozdirmaydi.
+
+### Qaysi yozuvning muddati o‘tgan
+
+Muddat oxirgi harakatdan sanaladi (yaratilgan kundan emas).
+
+| Yozuv | Shart | Muddat |
+|---|---|---|
+| Buyurtmasiz lid | «Rad etildi», «Yaroqsiz», «Dublikat», «Aloqa bo‘lmadi» | `leadRetentionDays` |
+| Buyurtma | «Yopildi», «Qaytib saralandi», «Bekor»; eski sayt buyurtmasi ham | `orderRetentionDays` |
+| Buyurtmali lid | buyurtmasi niqoblangach (checkout tasdiqlaydi) | buyurtma bilan |
+
+Ochiq lid va yakunlanmagan buyurtma hech qachon niqoblanmaydi.
+
+**Muddat uzayadi:**
+- nizoli buyurtma — nizo ochiq ekan; yopilgach — nizoning 1 yili (`keep_until`) tugaguncha va yopilganidan to‘liq muddat
+  o‘tguncha;
+- Elchi ziddiyati — 1 yil; hal bo‘lmagan qaytarish so‘rovi — hal bo‘lguncha;
+- lidda: ochiq shikoyat, nizoli qo‘ng‘iroq (BE-52), ochiq firibgarlik hodisasi (guruh dalilida ham), yuborilmagan hodisa.
+
+## Telefon bo‘yicha qidiruvlarga ta’siri
+
+| Qidiruv | Ta’sir |
+|---|---|
+| Dublikat (30 kun), ochiq buyurtmali qayta ariza, sayt SMS cheklovi | yo‘q: muddat kamida 90 kun, ochiq yozuv niqoblanmaydi |
+| Firibgarlik detektorlari (manzil, qurilma, o‘z buyurtmasi) | yo‘q: sozlamadagi eng uzun oyna 90 kun |
+| Darvoza B «takroriy xarid ulushi» (BE-123) | yo‘q: niqob bir raqam uchun doim bir xil, hisob niqob bilan ham solishtiradi |
+| Qora ro‘yxat (2 marta rad) | **bor**: niqoblangan rad etish endi sanalmaydi — 2-taklif |
+| BE-110 «olib kelgan sotuvchi» ulushi (PR #197, hali `dev` da emas) | **bor**: birinchi buyurtma niqoblansa, sotuvchi topilmaydi — 3-taklif |
+| Admin lid qidiruvi | niqoblangan lid ism bo‘yicha topilmaydi; lid raqami va sahifa kodi bilan topiladi |
+| Lidni qayta ochish | 409 `LEAD_PII_MASKED` |
+
+## [taklif]lar (ega yoki yurist tasdiqlashi kerak)
+
+1. **Telefon niqobi kalitli** (HMAC, `INTEGRATION_CREDENTIAL_SECRET`). Oddiy `****4567` statistikani buzardi: oxirgi 4 raqam
+   minglab mijozda bir xil. Kalit va bazaga birga ega odam raqamni tanlab topishi mumkin, ya’ni bu to‘liq anonim emas —
+   **yuristga aytilsin**. Kalit almashtirilsa, eski va yangi niqoblar mos kelmaydi (faqat takroriy xarid ulushiga ta’sir qiladi).
+2. **Qora ro‘yxat unutadi**: muddati o‘tgan rad etish sanalmaydi. Muqobil — niqob bo‘yicha sanashda davom etish (kichik
+   o‘zgarish, ma’lumot yo‘qolmaydi).
+3. **BE-110 merge bo‘lgach**: `findRepeatSeller` raqam bilan birga niqobni ham qidirsin
+   (`customer_phone = ANY([raqam, piiPhoneToken(raqam)])`), aks holda sotuvchi muddat o‘tgach ulushini yo‘qotadi. **Yoqishdan
+   oldin qilinishi shart.**
+4. **Ikki alohida muddat** (lid va buyurtma): asoslari har xil, yurist har xil muddat aytishi mumkin. Biri `null` bo‘lsa — shu
+   qism ishlamaydi.
+5. **Muddat chegarasi 90–3650 kun**: 90 — telefon va manzil bo‘yicha qidiradigan eng uzun qoida oynasi.
+6. **Yopilgan nizo**: 1 yil (TEL-6 dagidek) va yopilganidan to‘liq muddat — qaysi biri kechroq.
+7. **`fraud_action` jurnali** faqat qo‘shiladi qoidasi saqlanadi, bitta istisno bilan: telefonni niqobga va dalildagi manzilni
+   `NULL` ga almashtirish (trigger boshqa har qanday o‘zgarishni rad etadi).
+8. **Vaqt va hajm**: 03:40 / 04:10, partiya 200, kechasiga 20 000.
+
+## EQ-35 dan keyin qoladigan ish
+
+1. Yurist muddatlarni aytadi → superadmin sozlamaga kiritadi. Kod o‘zgarmaydi.
+2. Yuristga savollar:
+   - IP, brauzer satri, qurilma ID si va `fbclid` (`lead.lead`, `lead.click`, firibgarlik dalili) shaxsiy ma’lumotmi?
+     Hozir tegilmaydi.
+   - Operator izohlarini butunlay o‘chirish kerakmi? Hozir faqat telefon raqami yopiladi; izohga yozilgan ism yoki manzilni
+     dastur ajrata olmaydi.
+3. Boshqa sxemalardagi nusxalar (bu karta — faqat lead va checkout), alohida karta:
+   - `integration.parcel_request.payload` — Elchi’ga yuborilgan qabul qiluvchi;
+   - `notification.notification_delivery.recipient` va SMS matni;
+   - `finance.event_failure.payload` — xato bergan hodisa nusxasi;
+   - `identity.users` — ro‘yxatdan o‘tgan xaridor.
+4. BE-108 (PR #200) rozilik jadvalidagi telefon: rozilik dalili uchun alohida muddat kerak.
+5. Zaxira nusxalar va loglar muddati — Dilshod hududi (deploy). RabbitMQ DLQ — 14 kun. Elchi bazasidagi nusxa — Elchi qoidasi.
+
+## Frontend uchun
+
+- `GET /api/v1/admin/settings/pii-retention` — ADMIN, SUPERADMIN. Javob: `enabled`, `leadRetentionDays`,
+  `orderRetentionDays`, `comment`, `updatedBy`, `updatedAt` (hech qachon kiritilmagan bo‘lsa — `false` va `null`).
+- `PUT` shu yo‘l — SUPERADMIN. To‘rttala maydon majburiy: `enabled`, `leadRetentionDays` (90–3650 yoki `null`),
+  `orderRetentionDays` (90–3650 yoki `null`), `comment` (3–500). Yoqishda «qaytarilmaydi» ogohlantirishi kerak.
+- Niqoblangan yozuv: ism `***`, manzil `null`. Buyurtma kartasida `lead.customerPhone` `*` bilan boshlansa — niqob:
+  qo‘ng‘iroq havolasi o‘rniga `phoneMasked` ni ko‘rsating.
+- `POST /admin/leads/:id/reopen` niqoblangan lidda 409 `LEAD_PII_MASKED`.
+
+## Testlar
+
+- `test/be127-pii-mask.integration.spec.ts` — ikkala sxema birga, PostgreSQL: TC1–TC4, sukutda o‘chiq, nizo turlari, checkout
+  o‘chiq, jarayon o‘rtasida o‘chirish, yetakchi qulf, takror ishga tushish, qora ro‘yxat, migratsiya qaytarilishi.
+- `apps/api-gateway/src/admin/admin-pii-retention.http.spec.ts` — rollar, tekshiruv, audit.
+- `libs/common/src/security/pii-mask.spec.ts` — niqob shakli va «shubhali holat — o‘chiq».
