@@ -69,6 +69,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `call.status`, `call.completed`, `recording.ready` | `CALL_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri — istisno, BE-15) | lead-service |
 | `auth.verification-code.requested` | `VERIFICATION_CODE_EVENT` | identity-service (outbox + darhol yuborish, BE-06 → BE-68) | notification-service |
 | `telephony.number.alert` | `PHONE_NUMBER_ALERT_EVENT` | lead-service (kunlik, outbox, BE-93) | notification-service (admin va superadmin paneli) |
+| `sms.delivery-status` | `SMS_DELIVERY_STATUS_EVENT` | api-gateway (Eskiz callback’i, to‘g‘ridan-to‘g‘ri — istisno, BE-71) | notification-service (SMS jurnali) |
 
 Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER_EVENTS` —
 `libs/common/src/dto/order-events.dto.ts`, `LOT_BLOCKED_EVENT` va `LOT_EXPIRY_WARNING_EVENT` —
@@ -77,7 +78,8 @@ Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER
 `BASE_PRICE_REVIEWED_EVENT` — `libs/common/src/dto/base-price-change.dto.ts`,
 `PROBLEM_ORDERS_DAILY_EVENT` — `libs/common/src/dto/problem-orders.dto.ts`,
 `PRICE_ORANGE_EVENT` — `apps/catalog-service/src/pricing.service.ts`, `VERIFICATION_CODE_EVENT` —
-`apps/identity-service/src/verification-code-outbox.ts`, `WITHDRAWAL_*_EVENT` — `libs/common/src/dto/payout-card.dto.ts`.
+`apps/identity-service/src/verification-code-outbox.ts`, `WITHDRAWAL_*_EVENT` — `libs/common/src/dto/payout-card.dto.ts`,
+`SMS_DELIVERY_STATUS_EVENT` — `libs/common/src/dto/sms-delivery.dto.ts`.
 
 ## Yetkazish qoidalari
 
@@ -150,6 +152,8 @@ faqat belgi (`NotificationService.claimEvent`, consumer `notification.verificati
   provayder webhookini navbatga uzatadi; gatewayda baza yo‘q. Navbatga yozilmasa provayderga 503 — provayder qayta
   yuboradi (yo‘qolmaydi); `eventId` — provayder hodisasi, qabul qiluvchi idempotent (`finance.processed_event`,
   `lead.call_event`).
+- `sms.delivery-status` (BE-71) — o‘sha yo‘l, Eskiz callback’i. Eskiz 503 dan keyin qayta yuborishi hujjatlanmagan: yo‘qolsa faqat
+  SMS ning yetkazilgan-yetkazilmagani bilinmay qoladi.
 - `inventory.lot.blocked` — to‘g‘ridan-to‘g‘ri `emit`, lekin yo‘qolmaydi: yuborilmasa partiyaning «xabar berildi»
   belgisi olib tashlanadi va hodisa keyingi kunlik tekshiruvda qayta ketadi. BE-68 dan `eventId` bor (UUID), qabul
   qiluvchilar `processOnce` (`notification.lot-blocked`; BE-58 — `notification.lot-blocked.wholesaler`). Qayta
@@ -1089,6 +1093,22 @@ muddati, ISO 8601).
 
 **Qabul qiluvchi:** notification-service, `SiteOrderSmsController.send`
 (`apps/notification-service/src/site-order-sms.controller.ts`) — SMS adapteri orqali; bir hodisaga bitta.
+
+### `sms.delivery-status`
+
+**Qachon:** Eskiz yuborilgan SMS holatini `callback_url` ga yozdi (BE-71): qabul qilindi, yetkazildi, yetkazilmadi.
+
+**Yuboruvchi:** api-gateway, `EskizSmsWebhookController`
+(`apps/api-gateway/src/webhooks/eskiz-sms-webhook.controller.ts`), `POST /api/v1/webhooks/sms/eskiz/<sir>`. Sir
+(`ESKIZ_CALLBACK_SECRET`) tekshiriladi, `notification_queue_v2` ga to‘g‘ridan-to‘g‘ri `emit` (5 s); yozilmasa — 503.
+Outboxsiz — istisno: gatewayda baza yo‘q.
+
+**Maydonlar** — `SmsDeliveryStatusEvent` (`libs/common/src/dto/sms-delivery.dto.ts`): `provider` (`eskiz`), `messageId`
+(yuborishda Eskiz bergan `id`), `status` (Eskiz holati: `DELIVRD`, `UNDELIV`, …), `receivedAt` (ISO 8601). Telefon raqami
+navbatga tushmaydi.
+
+**Qabul qiluvchi:** notification-service, `SmsDeliveryController` → `notification.sms_message`. Takror va kechikkan hodisa
+xavfsiz: yakuniy holat oraliqqa qaytmaydi, shuning uchun `eventId` yo‘q.
 
 ### `lead.no-answer.sms`
 

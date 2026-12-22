@@ -105,7 +105,7 @@ Matnlar kodda: `apps/notification-service/src/customer-order-sms.ts`.
    (`SMS_QUIET_WINDOWS`, `broadcast` mexanizmi) va mijoz roziligi bayrog‘i kerak — javobdan keyin.
 3. **«Yetkazish pulini oldindan to‘lash» havolasi** — qora ro‘yxat qarori (savol 6, 45).
 4. **«Chek» SMS (№297)** — EQ-36 / EQ-09 (fiskal chek havolasi).
-5. **Provayder va yakuniy matnlar** — EQ-36, EQ-06. Hozir `SMS_WEBHOOK_URL` adapteri; matnlar [taklif].
+5. **Provayder va yakuniy matnlar** — EQ-36, EQ-06. Adapter — [BE-71](BE-71-SMS-ESKIZ.md); matnlar [taklif].
 
 ## Testlar
 

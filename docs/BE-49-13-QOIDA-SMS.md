@@ -63,7 +63,7 @@ PUT /admin/settings/leads/no_answer_sms
    lid (`review_reason` — spam shubhasi) va boshqa lidga qo‘shilgan lid.
 4. **«Aloqa bo‘lmadi».** `max_attempts` 2 ga tushirilgan bo‘lsa, ikkinchi urinish lidni «Aloqa bo‘lmadi» ga yopadi —
    SMS baribir ketadi (mijoz qo‘ng‘iroqni ko‘rgani yaxshi).
-5. **Provayder xatosi.** BE-24 qoidasi: 5 tagacha urinish (1, 2, 4, 8 daqiqa…), 24 soatdan keyin «eskirgan». SMS
+5. **Provayder xatosi.** BE-24 qoidasi: 5 tagacha urinish (15 s, 60 s, 4, 8 daqiqa — BE-71), 24 soatdan keyin «eskirgan». SMS
    jurnali buyurtma kartasida emas (buyurtma hali yo‘q) — `notification.notification` da, `type = lead_no_answer`,
    `data.leadId`.
 6. **Telefoniya ulanmagan** (EQ-02): natija qo‘lda kiritiladi — qoida bir xil ishlaydi.

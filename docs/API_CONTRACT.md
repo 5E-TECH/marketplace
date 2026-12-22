@@ -658,6 +658,10 @@ Shablon tahriri va yuborish auditga yoziladi.
   tur — `404`. Faqat Telegramga ta’sir qiladi.
 - **`POST /webhooks/telegram`** — faqat Telegram uchun (`X-Telegram-Bot-Api-Secret-Token`).
 
+**SMS yetkazish holati (BE-71) · `POST /webhooks/sms/eskiz/:secret`** — faqat Eskiz uchun (himoya — yo‘ldagi sir).
+Frontend uni chaqirmaydi; natija buyurtma kartasidagi `sms` jurnalida: `detail` — «mijozga yetkazildi» yoki «mijozga
+yetkazilmadi (UNDELIV)» (`state: FAILED`). Batafsil — `docs/BE-71-SMS-ESKIZ.md`.
+
 ### 8.12 Kontent / bannerlar ✅ C6.9
 **`POST /admin/content/banners/image` · ADMIN, SUPERADMIN** · `multipart/form-data`,
 maydon `file` (JPEG/PNG/WEBP, 5 MB gacha). Rasmni MinIO'ning ochiq `banners/`
