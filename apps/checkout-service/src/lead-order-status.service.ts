@@ -364,7 +364,7 @@ export class LeadOrderStatusService {
               i.platform_service::text AS "platformService", i.mxik_code AS "mxikCode",
               i.package_code AS "packageCode", i.wholesaler_tin AS "wholesalerTin"
          FROM checkout.sales_order_item i
-         JOIN checkout.parcel s ON s.id = i.sales_order_seller_id
+         JOIN checkout.parcel s ON s.id = i.parcel_id
         WHERE s.sales_order_id = $1
         ORDER BY i.id`,
       [orderId],

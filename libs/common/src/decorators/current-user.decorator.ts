@@ -1,5 +1,5 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
-import { LegacyRole, Role } from '../enums';
+import { Role } from '../enums';
 
 /** JWT payload (req.user) — token ichidagi ma'lumot. */
 export interface JwtUser {
@@ -11,17 +11,6 @@ export interface JwtUser {
   sid?: string; // BE-25 (FE-15 §7): sessiya (qurilma) ID si — admin shu sessiyani tugatsa token darhol 401
   iat?: number;
   exp?: number;
-}
-
-/**
- * BE-05: eski ochiq xaridor yo‘llari (savat, sevimlilar, eski checkout, buyurtma kuzatuvi) tokendagi foydalanuvchini
- * xaridor deb qabul qilardi. Mijoz endi foydalanuvchi emas: faqat `LegacyRole.BUYER` (bazada bunday rol yo‘q) xaridor
- * bo‘ladi, sotuvchi yoki xodim tokeni bilan so‘rov mehmon (`x-session-id`) sifatida ishlaydi. Yo‘llar BE-18/BE-29 da yopiladi.
- */
-export function legacyBuyer(user?: JwtUser): JwtUser | undefined {
-  return (user?.role as string | undefined) === LegacyRole.BUYER
-    ? user
-    : undefined;
 }
 
 /** Controller'da joriy foydalanuvchini olish: `@CurrentUser() user: JwtUser`. */

@@ -42,6 +42,7 @@ import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-s
 import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
+import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 
 describe('BE-31: CAPI hodisasi (sof funksiyalar)', () => {
   const base = {
@@ -225,6 +226,7 @@ describeWithPostgres(
           BlacklistRelease1800000006400, // BE-64
           PostbackTestDetail1800000010310, // BE-25 / FE-28
           LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
+          DeliveryTest1800000010760, // BE-102: Lead entity’dagi sinov va `platform_income` ustunlari
         ],
         synchronize: false,
         logging: false,

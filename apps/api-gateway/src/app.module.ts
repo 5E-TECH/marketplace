@@ -54,6 +54,7 @@ import { AdminInventoryController } from './admin/admin-inventory.controller';
 // BE-97 (OMB-7): inventarizatsiya
 import { AdminStockCountController } from './admin/admin-stock-count.controller';
 import { AdminVariantReportController } from './leads/admin-variant-report.controller';
+import { AdminDeliveryTestsController } from './leads/admin-delivery-tests.controller';
 import { AdminReturnsController } from './admin/admin-returns.controller';
 import { AdminOrderReturnsController } from './admin/admin-order-returns.controller';
 import { PublicLeadsController } from './leads/public-leads.controller';
@@ -67,6 +68,9 @@ import { AffiliateBalanceController } from './withdrawals/affiliate-balance.cont
 import { AffiliateProfileController } from './affiliate-account/affiliate-profile.controller';
 import { AffiliateSelfEmployedController } from './affiliate-account/affiliate-self-employed.controller';
 import { AdminSelfEmployedController } from './withdrawals/admin-self-employed.controller';
+// BE-63: 1% soliq reestri va sotuvchi daromad ma’lumotnomasi
+import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholding.controller';
+import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
 import { AdminModerationController } from './admin/admin-moderation.controller';
@@ -85,6 +89,7 @@ import { WholesalerProfileChangesController } from './wholesaler-cabinet/wholesa
 import { WholesalerShipmentsController } from './wholesaler-cabinet/wholesaler-shipments.controller';
 import { WholesalerStockController } from './wholesaler-cabinet/wholesaler-stock.controller';
 import { AdminMetricsController } from './metrics/admin-metrics.controller';
+import { AdminGatesController } from './metrics/admin-gates.controller'; // BE-123
 import { OperatorLeadsController } from './leads/operator-leads.controller';
 import { AdminOperatorBonusController } from './leads/admin-operator-bonus.controller';
 import { OperatorCallsController } from './leads/operator-calls.controller';
@@ -103,6 +108,7 @@ import { OperatorOrdersController } from './leads/operator-orders.controller';
 import { WarehouseController } from './warehouse/warehouse.controller';
 import { WarehouseReturnsController } from './warehouse/warehouse-returns.controller';
 import { WarehouseWholesalerReturnsController } from './warehouse/warehouse-wholesaler-returns.controller';
+import { WarehouseSkuController } from './warehouse/warehouse-sku.controller';
 import { AdminLotReturnRequestsController } from './admin/admin-lot-return-requests.controller';
 import { AdminLeadsController } from './leads/admin-leads.controller';
 import { AdminFraudController } from './leads/admin-fraud.controller';
@@ -129,6 +135,8 @@ import { AdminFraudSettingsController } from './admin/admin-fraud-settings.contr
 import { AffiliateQualityController } from './leads/affiliate-quality.controller';
 // BE-51: oylik operator bonuslari hisoboti (moliya)
 import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
+// BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
+import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -251,6 +259,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminReturnsController,
     AdminOrderReturnsController,
     AdminVariantReportController,
+    AdminDeliveryTestsController, // BE-102
     PublicLeadsController,
     AffiliateStreamsController,
     AffiliateMeasuresController, // BE-66: sotuvchining o‘z choralari
@@ -276,6 +285,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
+    AdminTaxWithholdingController,
+    AffiliateIncomeStatementController,
     WholesalerSettlementsController,
     // BE-30: optovik kabineti
     WholesalerCabinetController,
@@ -290,6 +302,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminWholesalerCabinetController,
     SignedFilesController,
     AdminMetricsController,
+    AdminGatesController, // BE-123
     AdminMetricsExportController, // BE-79
     WholesalerSalesExportController, // BE-79
     OperatorLeadsController,
@@ -306,6 +319,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     WarehouseReturnsController,
     // BE-57 (OMB-6): brak va qaytarib olinadigan partiyani optovikka OT-akt bilan topshirish
     WarehouseWholesalerReturnsController,
+    // BE-59 (OMB-2): SKU va yacheyka skani, ko‘chirish, SKU yorlig‘i
+    WarehouseSkuController,
     AdminLotReturnRequestsController,
     AdminLeadsController,
     AdminOfferContentController,
@@ -332,6 +347,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AffiliateQualityController,
     // BE-51
     AdminOperatorBonusReportController,
+    // BE-78
+    AdminOperatorRemoteAccessController,
   ],
   providers: [
     AppService,

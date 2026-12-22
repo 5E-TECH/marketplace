@@ -15,6 +15,7 @@ import {
 } from 'typeorm';
 import {
   calculatePrice,
+  CatalogDeliveryModeView,
   DeliveryDisplayMode,
   DeliveryKind,
   deliveryView,
@@ -90,6 +91,22 @@ export interface OfferPricing {
   maxSalePrice: number | null;
   centerDeliveryFee: number;
   addressDeliveryFee: number;
+  /** BE-102: yetkazish rejimi sinovi uchun har rejim qiymatlari (narx tasdiqlangan bo‘lsa). */
+  deliveryModes?: Partial<
+    Record<DeliveryDisplayMode, CatalogDeliveryModeView>
+  > | null;
+}
+
+const DELIVERY_MODES = Object.values(DeliveryDisplayMode);
+
+/** BE-102: sinov rejimi berilgan bo‘lsa — sozlama shu rejim bilan (noto‘g‘ri qiymat e’tiborsiz, sukut rejimi). */
+export function paramsInMode(
+  params: PricingParams,
+  mode: DeliveryDisplayMode | null | undefined,
+): PricingParams {
+  return mode && DELIVERY_MODES.includes(mode) && mode !== params.deliveryMode
+    ? { ...params, deliveryMode: mode }
+    : params;
 }
 
 /**
@@ -764,17 +781,67 @@ export class PricingService {
           : maxSalePriceFor(params, approved, delivery, product.marketTotal),
       centerDeliveryFee: delivery.visibleCenter,
       addressDeliveryFee: delivery.visibleAddress,
+      deliveryModes:
+        approved == null
+          ? null
+          : Object.fromEntries(
+              DELIVERY_MODES.map((mode) => {
+                const view = deliveryView(
+                  paramsInMode(params, mode),
+                  ctx.tariff,
+                  product.weightGrams!,
+                );
+                return [
+                  mode,
+                  {
+                    priceAdd: view.hiddenPriceAdd - delivery.hiddenPriceAdd,
+                    centerDeliveryFee: view.visibleCenter,
+                    addressDeliveryFee: view.visibleAddress,
+                  },
+                ];
+              }),
+            ),
     };
+  }
+
+  /**
+   * BE-102 (NRX-11): sinov rejimida tovar narxi farqi — rejimlar orasidagi yashirilgan yetkazish (narxga qo‘shilgan
+   * qismi, TZ 2.4) farqi. Tasdiqlangan narx ham, sahifa narxi ham shunga suriladi: sotuvchi ustamasi o‘zgarmaydi,
+   * platforma xizmati yetkazish farqini qoplaydi [taklif].
+   */
+  modePriceAdd(
+    product: Product,
+    ctx: PricingContext,
+    params: PricingParams,
+    mode: DeliveryDisplayMode | null | undefined,
+  ): number {
+    const inMode = paramsInMode(params, mode);
+    if (inMode === params || !product.weightGrams) return 0;
+    return (
+      deliveryView(inMode, ctx.tariff, product.weightGrams).hiddenPriceAdd -
+      deliveryView(params, ctx.tariff, product.weightGrams).hiddenPriceAdd
+    );
   }
 
   /**
    * Ko‘rinadigan yetkazish `quantity` dona uchun (BUY-4, FE-09): jami og‘irlik bo‘yicha Elchi tarifi, tovar narxida
    * yashirilgan qism (bir dona asosida) ayirilgan; bepul rejimda — 0; tarifdan oshmaydi.
    */
-  async quote(productId: string, quantity: number, whereDeliver: string) {
+  async quote(
+    productId: string,
+    quantity: number,
+    whereDeliver: string,
+    deliveryMode?: DeliveryDisplayMode | null,
+  ) {
     const product = await this.product(productId);
     const ctx = await this.context();
-    const quote = this.quoteFor(product, ctx, quantity, whereDeliver);
+    const quote = this.quoteFor(
+      product,
+      ctx,
+      quantity,
+      whereDeliver,
+      deliveryMode,
+    );
     // BE-25 (FE-09): operator formasi — ikkala yetkazish turi va «40 000 + 3 × 4 000» izohi
     return {
       ...quote,
@@ -784,12 +851,14 @@ export class PricingService {
           ctx,
           quantity,
           DeliveryKind.CENTER,
+          deliveryMode,
         ).deliveryFee,
         [DeliveryKind.ADDRESS]: this.quoteFor(
           product,
           ctx,
           quantity,
           DeliveryKind.ADDRESS,
+          deliveryMode,
         ).deliveryFee,
       },
     };
@@ -800,23 +869,38 @@ export class PricingService {
    * uchun yetkazish (BUY-4). Tasdiq joriy bo‘lmasa (`offerPricing` qoidasi) — `approvedPrice` null, taqsimot tavsiya
    * narxda (buyurtma yaratilmaydi).
    */
-  async orderPricing(product: Product, quantity: number, whereDeliver: string) {
+  async orderPricing(
+    product: Product,
+    quantity: number,
+    whereDeliver: string,
+    deliveryMode?: DeliveryDisplayMode | null,
+  ) {
     const ctx = await this.context();
-    const params = this.paramsFor(product, ctx);
+    const defaults = this.paramsFor(product, ctx);
+    // BE-102: sinovdagi lid — hisob shu rejimda, tasdiqlangan narx rejim farqiga surilgan; tasdiq joriymi —
+    // mahsulotning o‘z (sukut) rejimida tekshiriladi (narx qarori shu rejimda qilingan)
+    const params = paramsInMode(defaults, deliveryMode);
     const calculation = calculatePrice(
       params,
       ctx.tariff,
       this.inputs(product),
     );
-    const approvedPrice = this.isApprovalCurrent(product, params, ctx)
-      ? product.approvedPrice
+    const approvedPrice = this.isApprovalCurrent(product, defaults, ctx)
+      ? product.approvedPrice! +
+        this.modePriceAdd(product, ctx, defaults, deliveryMode)
       : null;
     const { split } = evaluatePrice(
       params,
       calculation,
       approvedPrice ?? calculation.recommended,
     );
-    const delivery = this.quoteFor(product, ctx, quantity, whereDeliver);
+    const delivery = this.quoteFor(
+      product,
+      ctx,
+      quantity,
+      whereDeliver,
+      deliveryMode,
+    );
     // FE-26: tanlanmagan tur — kartadagi izoh uchun (o‘sha qoida)
     const other = this.quoteFor(
       product,
@@ -825,6 +909,7 @@ export class PricingService {
       whereDeliver === DeliveryKind.ADDRESS
         ? DeliveryKind.CENTER
         : DeliveryKind.ADDRESS,
+      deliveryMode,
     );
     return {
       basePrice: calculation.basePrice,
@@ -849,7 +934,12 @@ export class PricingService {
    * hammasi «bepul» bo‘lsa — 0. Bitta tovarda natija `quoteFor` bilan bir xil.
    */
   async combinedDelivery(
-    entries: Array<{ product: Product; quantity: number }>,
+    entries: Array<{
+      product: Product;
+      quantity: number;
+      /** BE-102: sinovdagi lid tovari — shu rejimda. */
+      deliveryMode?: DeliveryDisplayMode | null;
+    }>,
     whereDeliver: string,
   ): Promise<{
     mode: DeliveryDisplayMode;
@@ -859,8 +949,8 @@ export class PricingService {
   }> {
     const ctx = await this.context();
     // har qator bitta tovar qoidalari bilan tekshiriladi (miqdor, og‘irlik, bazaviy narx)
-    for (const { product, quantity } of entries)
-      this.quoteFor(product, ctx, quantity, whereDeliver);
+    for (const { product, quantity, deliveryMode } of entries)
+      this.quoteFor(product, ctx, quantity, whereDeliver, deliveryMode);
     const kind =
       whereDeliver === DeliveryKind.ADDRESS
         ? DeliveryKind.ADDRESS
@@ -878,7 +968,11 @@ export class PricingService {
   }
 
   private combinedFor(
-    entries: Array<{ product: Product; quantity: number }>,
+    entries: Array<{
+      product: Product;
+      quantity: number;
+      deliveryMode?: DeliveryDisplayMode | null;
+    }>,
     ctx: PricingContext,
     kind: DeliveryKind,
   ): { mode: DeliveryDisplayMode; shown: number; elchiTariff: number } {
@@ -888,8 +982,8 @@ export class PricingService {
     );
     const tariff = elchiTariffFor(ctx.tariff, weight, kind);
     const paid = entries
-      .map(({ product }) => {
-        const params = this.paramsFor(product, ctx);
+      .map(({ product, deliveryMode }) => {
+        const params = paramsInMode(this.paramsFor(product, ctx), deliveryMode);
         const unit = deliveryView(params, ctx.tariff, product.weightGrams!);
         return {
           mode: params.deliveryMode,
@@ -920,6 +1014,7 @@ export class PricingService {
     ctx: PricingContext,
     quantity: number,
     whereDeliver: string,
+    deliveryMode?: DeliveryDisplayMode | null,
   ) {
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000)
       throw new BadRequestException('Miqdor 1 dan 1000 gacha butun son');
@@ -927,7 +1022,7 @@ export class PricingService {
       throw new BadRequestException(
         'Narx hisoblash uchun bazaviy narx va og‘irlik kerak (BE-07)',
       );
-    const params = this.paramsFor(product, ctx);
+    const params = paramsInMode(this.paramsFor(product, ctx), deliveryMode);
     const unit = deliveryView(params, ctx.tariff, product.weightGrams!);
     const kind =
       whereDeliver === DeliveryKind.ADDRESS

@@ -13,7 +13,7 @@ import {
 } from './entities/notification-delivery.entity';
 import { Notification } from './entities/notification.entity';
 import { NotificationRecipient } from './notification.events';
-import { SMS_QUIET_TYPES, smsQuietUntil } from './sms-quiet-hours';
+import { SMS_QUIET_WINDOWS, smsQuietUntil } from './sms-quiet-hours';
 
 const EVENT_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 
@@ -51,6 +51,8 @@ export const EVENT_CONSUMERS = {
   BASE_PRICE_SELLERS: 'notification.base-price-reviewed.sellers',
   // BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga (`problem-orders:<kun>`)
   PROBLEM_ORDERS_DAILY: 'notification.problem-orders-daily',
+  // BE-49: 13-qoida — javob bermagan mijozga SMS (`lead-no-answer:<lid>` bo‘yicha bir lidga bitta)
+  LEAD_NO_ANSWER_SMS: 'notification.lead-no-answer-sms',
 } as const;
 
 interface CreateNotificationInput {
@@ -406,12 +408,14 @@ export class NotificationService {
     notification: Notification,
   ): Promise<void> {
     // BE-87 (8-bo‘lim): ommaviy SMS 18:00–09:00 (Toshkent) da ketmaydi — 09:00 ga suriladi, urinish sanalmaydi.
+    // BE-49 (13-qoida): javob bermagan mijozga SMS 21:00–09:00 da ketmaydi [taklif, 3-qoida].
     // Birinchi urinishda ham, qayta urinishda ham (kunduzgi xato SMS kechasi qayta ketmasin).
-    if (
-      delivery.channel === NotificationChannel.SMS &&
-      SMS_QUIET_TYPES.has(notification.type)
-    ) {
-      const until = smsQuietUntil(this.clock());
+    const quiet =
+      delivery.channel === NotificationChannel.SMS
+        ? SMS_QUIET_WINDOWS.get(notification.type)
+        : undefined;
+    if (quiet) {
+      const until = smsQuietUntil(this.clock(), quiet);
       if (until) {
         await this.deliveries.update(delivery.id, {
           status: DeliveryStatus.PENDING,

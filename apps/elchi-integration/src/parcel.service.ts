@@ -150,7 +150,7 @@ type BuildResult =
  *
  * Elchi ga buyurtma `mp-order:<orderId>` bilan boradi: eski har-do'kon yo'li
  * (`integration.shipment.create`, BE-18 gacha o'zgarmaydi) raqamli
- * `sales_order_seller.id` yuboradi va kalitlar to'qnashmaydi.
+ * `parcel.id` yuboradi va kalitlar to'qnashmaydi.
  */
 @Injectable()
 export class ParcelService {

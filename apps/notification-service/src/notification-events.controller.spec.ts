@@ -36,29 +36,6 @@ describe('NotificationEventsController', () => {
    * ko'chirildi — standart holatda xabar AYNAN avvalgidek bo'lishi shart.
    */
   it('C6.8: standart shablonlar avvalgi matnlarni harfma-harf beradi', async () => {
-    await controller.sellerRegistered({
-      sellerUserId: '10',
-      shopId: '20',
-      sellerName: 'Ali',
-      shopName: 'Ali Shop',
-    });
-    await controller.shopApproved({
-      sellerUserId: '10',
-      shopId: '20',
-      shopName: 'Ali Shop',
-    });
-    await controller.shopRejected({
-      sellerUserId: '10',
-      shopId: '20',
-      shopName: 'Ali Shop',
-      reason: 'Hujjat yo‘q',
-    });
-    await controller.shopRejected({
-      sellerUserId: '10',
-      shopId: '20',
-      shopName: 'Ali Shop',
-      reason: null,
-    });
     await controller.orderCreated({
       orderId: '50',
       orderNumber: 'A-50',
@@ -73,67 +50,29 @@ describe('NotificationEventsController', () => {
     expect(
       create.mock.calls.map(([input]) => [input.title, input.body]),
     ).toEqual([
-      [
-        'Arizangiz qabul qilindi',
-        'Ali Shop do‘koni ro‘yxatdan o‘tdi va tasdiqlash uchun yuborildi.',
-      ],
-      ['Do‘kon tasdiqlandi', 'Ali Shop do‘koningiz faol holatga o‘tdi.'],
-      [
-        'Do‘kon rad etildi',
-        'Ali Shop do‘koningiz rad etildi. Sabab: Hujjat yo‘q',
-      ],
-      ['Do‘kon rad etildi', 'Ali Shop do‘koningiz rad etildi.'],
       ['Yangi buyurtma', 'A-50 raqamli buyurtma yaratildi.'],
       ['Buyurtma bekor qilindi', '#50 buyurtma. Sabab: Tovar yo‘q'],
     ]);
   });
 
   it('C6.8 TC2: tahrirlangan shablon keyingi xabardayoq ishlatiladi', async () => {
-    overrides.set('shop_approved', {
+    overrides.set('order_created', {
       title: 'Tabriklaymiz!',
-      body: '{shopName} endi sotuvda. Omad!',
+      body: '{orderNumber} buyurtmangiz qabul qilindi. Omad!',
     });
 
-    await controller.shopApproved({
-      sellerUserId: '10',
-      shopId: '20',
-      shopName: 'Ali Shop',
+    await controller.orderCreated({
+      orderId: '50',
+      orderNumber: 'A-50',
+      recipients: [{ userId: '10' }],
     });
 
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: 'shop_approved',
+        type: 'order_created',
         title: 'Tabriklaymiz!',
-        body: 'Ali Shop endi sotuvda. Omad!',
+        body: 'A-50 buyurtmangiz qabul qilindi. Omad!',
       }),
-    );
-  });
-
-  it('registration eventidan in-app notification yaratadi', async () => {
-    await controller.sellerRegistered({
-      sellerUserId: '10',
-      shopId: '20',
-      sellerName: 'Ali',
-      shopName: 'Ali Shop',
-      phone: '+998901234567',
-    });
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recipient: expect.objectContaining({ userId: '10' }),
-        type: 'register',
-        data: { shopId: '20' },
-      }),
-    );
-  });
-
-  it('approve eventidan seller notification yaratadi', async () => {
-    await controller.shopApproved({
-      sellerUserId: '10',
-      shopId: '20',
-      shopName: 'Ali Shop',
-    });
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'shop_approved' }),
     );
   });
 

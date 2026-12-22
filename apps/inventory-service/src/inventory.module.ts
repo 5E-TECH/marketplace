@@ -43,6 +43,8 @@ import { InventoryOutboxRelayService } from './inventory-outbox-relay.service';
 import { InventoryOperationsController } from './inventory-operations.controller';
 import { AdminInventoryController } from './admin-inventory.controller';
 import { AdminInventoryQueryService } from './admin-inventory-query.service';
+import { WarehouseSkuController } from './warehouse-sku.controller';
+import { WarehouseSkuService } from './warehouse-sku.service';
 
 const entities = INVENTORY_DB.entities;
 
@@ -103,6 +105,8 @@ const entities = INVENTORY_DB.entities;
     StaleLotsController,
     // BE-97 (OMB-7): inventarizatsiya — vazifa, sanash, farqni tasdiqlash
     StockCountController,
+    // BE-59 (OMB-2): SKU va yacheyka skani, ko‘chirish, SKU yorlig‘i, yacheyka ma’lumotnomasi
+    WarehouseSkuController,
   ],
   providers: [
     InboundService,
@@ -126,6 +130,7 @@ const entities = INVENTORY_DB.entities;
     OutboxService,
     InventoryOutboxRelayService,
     AdminInventoryQueryService,
+    WarehouseSkuService,
     UserNamesClient,
   ],
   exports: [InventoryService],

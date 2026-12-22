@@ -36,7 +36,6 @@ import { landingState } from './landing.service';
 import { FraudService } from './fraud.service';
 import { FraudRules } from './fraud-settings';
 import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
-import { effectiveSalePrice } from './offer-math';
 import { PostbackService } from './postback.service';
 import { CapiService } from './capi.service';
 import { LeadRules } from './lead-rule-settings';
@@ -64,6 +63,8 @@ import {
   repeatLeadNote,
 } from './lead-rules';
 import { recordOrderReasked } from './order-reasked';
+import { DeliveryTestService, PageDeliveryMode } from './delivery-test.service';
+import { salePriceInMode } from './page-delivery-mode';
 
 /** Lid yozish uchun umumiy kirish: sotuvchi sahifasi formasi (BE-12) yoki sotuvchi API si (BE-43). */
 interface LeadForm {
@@ -119,7 +120,18 @@ export class LeadIntakeService {
     @Optional() private readonly rules?: LeadRuleSettingsService,
     // BE-65: bir IP chegarasi va qora ro‘yxat rad soni — firibgarlik sozlamasidan
     @Optional() private readonly fraudSettings?: FraudSettingsService,
+    // BE-102: yetkazish rejimi sinovi — sahifa rejimi lidga muhrlanadi, narx shu rejimda
+    @Optional() private readonly deliveryTests?: DeliveryTestService,
   ) {}
+
+  /** BE-102: sahifaning hozirgi sinov rejimi (sinovsiz — null). */
+  private async pageMode(
+    stream: Stream,
+    now: Date,
+  ): Promise<PageDeliveryMode | null> {
+    if (!this.deliveryTests) return null;
+    return this.deliveryTests.modeForStream(stream, now);
+  }
 
   /** BE-65: shu paytda kuchga kirgan firibgarlik qoidalari (bir IP, bir qurilma, qora ro‘yxat). Sayt buyurtmasi ham ishlatadi. */
   fraudRules(now: Date): Promise<FraudRules> {
@@ -163,6 +175,7 @@ export class LeadIntakeService {
     const address = await this.address.resolve(dto);
     const now = new Date();
     const rules = await this.leadRules(now);
+    const pageMode = await this.pageMode(stream, now);
     return this.db.transaction((manager) =>
       this.write(manager, {
         dto: { ...dto, consentVersion: dto.consentVersion },
@@ -175,8 +188,13 @@ export class LeadIntakeService {
         now,
         contactDays: rules.contactWindowDays,
         finishedOrderNewLead: rules.finishedOrderNewLead,
-        // Mijoz sahifada ko‘rgan narx: katalogning joriy chegarasida (BE-11 effectiveSalePrice)
-        salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
+        // Mijoz sahifada ko‘rgan narx: katalogning joriy chegarasida (BE-11), sinovda — sahifa rejimida (BE-102)
+        salePrice: salePriceInMode(
+          Number(stream.salePrice),
+          offer,
+          pageMode?.mode,
+        ),
+        pageMode,
         ...input,
       }),
     );
@@ -243,6 +261,7 @@ export class LeadIntakeService {
 
     const now = new Date();
     const rules = await this.leadRules(now);
+    const pageMode = await this.pageMode(stream, now);
     try {
       return await this.db.transaction((manager) =>
         this.write(manager, {
@@ -268,7 +287,12 @@ export class LeadIntakeService {
           now,
           contactDays: rules.contactWindowDays,
           finishedOrderNewLead: rules.finishedOrderNewLead,
-          salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
+          salePrice: salePriceInMode(
+            Number(stream.salePrice),
+            offer,
+            pageMode?.mode,
+          ),
+          pageMode,
           ip: input.ip,
           userAgent: input.userAgent,
         }),
@@ -307,6 +331,8 @@ export class LeadIntakeService {
       stream: Stream;
       address: ResolvedLeadAddress | null;
       salePrice: number;
+      /** BE-102: sahifa sinov rejimi (sinovsiz — null). */
+      pageMode?: PageDeliveryMode | null;
       now: Date;
       /** 2-qoida aloqa oynasi, kun — ariza paytidagi sozlama (BE-48). */
       contactDays: number;
@@ -432,6 +458,8 @@ export class LeadIntakeService {
       consentVersion: dto.consentVersion,
       consentAt: dto.consentVersion ? now : null,
       reviewReason: review.reason,
+      deliveryTestId: ctx.pageMode?.testId ?? null,
+      deliveryTestMode: ctx.pageMode?.mode ?? null,
     });
 
     let resultLead: Lead;
