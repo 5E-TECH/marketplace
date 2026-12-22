@@ -21324,7 +21324,8 @@
                 "LIVE",
                 "PENDING",
                 "READY",
-                "MISSING"
+                "MISSING",
+                "EXPIRED"
               ]
             }
           },
@@ -21506,7 +21507,8 @@
                 "LIVE",
                 "PENDING",
                 "READY",
-                "MISSING"
+                "MISSING",
+                "EXPIRED"
               ]
             }
           },
@@ -21602,6 +21604,155 @@
           }
         ],
         "summary": "Yozuvni tinglash yoki yuklab olish havolasi (vaqtli)",
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/api/v1/calls/recording-retention": {
+      "get": {
+        "description": "Oddiy yozuv — `retentionDays` (sukut 90); nizoli — 1 yil.",
+        "operationId": "CallsController_retention",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingRetentionSettingDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yozuv saqlash muddati (TEL-6)",
+        "tags": [
+          "calls"
+        ]
+      },
+      "put": {
+        "description": "Yangi yozuvlarga qo‘llanadi; mavjud yozuvlarning muddati o‘zgarmaydi. Auditda avvalgi va yangi qiymat.",
+        "operationId": "CallsController_setRetention",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRecordingRetentionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingRetentionSettingDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yozuv saqlash muddatini o‘zgartirish (superadmin)",
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/api/v1/calls/{id}/dispute": {
+      "put": {
+        "description": "Buyurtma nizosi, qaytarish so‘rovi, Elchi ziddiyati va firibgarlik avtomatik belgilanadi; bu — qo‘lda.",
+        "operationId": "CallsController_setDispute",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCallDisputeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallRecordingRetentionDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Qo‘ng‘iroq yo‘q"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qo‘ng‘iroqni nizoli deb belgilash (yozuv 1 yil, o‘z nusxasi)",
+        "tags": [
+          "calls"
+        ]
+      },
+      "delete": {
+        "description": "Muddat yana oddiy; o‘z nusxasi muddat tugaganda kunlik jarayonda o‘chiriladi.",
+        "operationId": "CallsController_clearDispute",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallRecordingRetentionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Nizo belgisini olish",
         "tags": [
           "calls"
         ]
@@ -48651,7 +48802,8 @@
               "LIVE",
               "PENDING",
               "READY",
-              "MISSING"
+              "MISSING",
+              "EXPIRED"
             ]
           }
         },
@@ -50101,6 +50253,77 @@
           "comment"
         ]
       },
+      "CallRecordingDisputeDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "RETURN_REQUESTED",
+              "ORDER_DISPUTE",
+              "ELCHI_CONFLICT",
+              "FRAUD",
+              "ADMIN"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "example": "Mijoz shikoyati"
+          },
+          "at": {
+            "type": "string",
+            "example": "2026-12-22T09:00:00.000Z"
+          },
+          "until": {
+            "type": "string",
+            "example": "2027-12-22T09:00:00.000Z",
+            "description": "Nizo sababli shu vaqtgacha saqlanadi"
+          }
+        },
+        "required": [
+          "reason",
+          "note",
+          "at",
+          "until"
+        ]
+      },
+      "CallRecordingRetentionDto": {
+        "type": "object",
+        "properties": {
+          "keepUntil": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-03-22T09:00:00.000Z",
+            "description": "Amaldagi saqlash muddati (oddiy yoki nizo — qaysi kechroq); yozuv yo‘q — null"
+          },
+          "dispute": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CallRecordingDisputeDto"
+              }
+            ]
+          },
+          "copy": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PENDING",
+              "STORED",
+              "FAILED",
+              "DELETED"
+            ],
+            "description": "O‘z shifrlangan nusxasi (faqat nizoli yozuvda); STORED — provayderdan mustaqil tinglanadi"
+          }
+        },
+        "required": [
+          "keepUntil",
+          "dispute",
+          "copy"
+        ]
+      },
       "LeadCallDto": {
         "type": "object",
         "properties": {
@@ -50204,16 +50427,25 @@
               "LIVE",
               "PENDING",
               "READY",
-              "MISSING"
+              "MISSING",
+              "EXPIRED"
             ],
             "example": "READY",
-            "description": "NONE — suhbat bo‘lmagan; LIVE — suhbat ketmoqda; PENDING — yozuv kutilmoqda; MISSING — yozuvsiz, hisobotda xato (TEL-3)"
+            "description": "NONE — suhbat bo‘lmagan; LIVE — suhbat ketmoqda; PENDING — yozuv kutilmoqda; MISSING — yozuvsiz, hisobotda xato (TEL-3); EXPIRED — saqlash muddati tugagan (TEL-6)"
           },
           "attemptId": {
             "type": "string",
             "nullable": true,
             "example": "9001",
             "description": "Natija kiritilgan urinish; hali natijasiz — null"
+          },
+          "retention": {
+            "description": "BE-52 (TEL-6): yozuv muddati, nizo belgisi va o‘z nusxasi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CallRecordingRetentionDto"
+              }
+            ]
           }
         },
         "required": [
@@ -50231,7 +50463,8 @@
           "endReason",
           "suggestedOutcome",
           "recording",
-          "attemptId"
+          "attemptId",
+          "retention"
         ]
       },
       "CallPageDto": {
@@ -50282,6 +50515,63 @@
             "description": "DOWNLOAD — faqat admin va superadmin (TEL-7)"
           }
         }
+      },
+      "RecordingRetentionSettingDto": {
+        "type": "object",
+        "properties": {
+          "retentionDays": {
+            "type": "number",
+            "example": 90
+          },
+          "disputeKeepDays": {
+            "type": "number",
+            "example": 365,
+            "description": "Nizoli yozuv: 1 yil (TZ, o‘zgarmaydi)"
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "1"
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T09:00:00.000Z"
+          }
+        },
+        "required": [
+          "retentionDays",
+          "disputeKeepDays",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "UpdateRecordingRetentionDto": {
+        "type": "object",
+        "properties": {
+          "retentionDays": {
+            "type": "number",
+            "example": 90,
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Yangi yozuvlarga qo‘llanadi; mavjudlarining muddati o‘zgarmaydi"
+          }
+        },
+        "required": [
+          "retentionDays"
+        ]
+      },
+      "SetCallDisputeDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Mijoz operator gapini rad etmoqda",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "note"
+        ]
       },
       "OperatorPhoneDto": {
         "type": "object",

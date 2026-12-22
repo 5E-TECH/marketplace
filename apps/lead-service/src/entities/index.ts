@@ -2,6 +2,7 @@ import { OutboxEvent } from '@app/common';
 import { AffiliateApiKey } from './affiliate-api-key.entity';
 import { BlacklistRelease } from './blacklist-release.entity';
 import { Call, OperatorPhone } from './call.entity';
+import { CallRecording } from './call-recording.entity';
 import { Click } from './click.entity';
 import { CapiDelivery, PostbackDelivery } from './delivery.entity';
 import {
@@ -22,6 +23,7 @@ export {
   AffiliateApiKey,
   BlacklistRelease,
   Call,
+  CallRecording,
   CapiDelivery,
   Click,
   DeliveryTest,
@@ -56,6 +58,7 @@ export const LEAD_ENTITIES = [
   FraudIncident,
   FraudAction,
   Call,
+  CallRecording, // BE-52
   OperatorPhone,
   OutboxEvent,
   BlacklistRelease, // BE-64

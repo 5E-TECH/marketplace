@@ -158,6 +158,17 @@ export const envValidationSchema = Joi.object({
     .min(1)
     .max(1440)
     .default(30),
+  // BE-52 (T6): nizoli yozuv nusxasini shifrlash kaliti — 32 bayt (base64 yoki 64 hex). Yo'q bo'lsa nusxa olinmaydi
+  // (nizo belgisi va muddat baribir ishlaydi). Qiymat faqat .env/secret da; lead-service va api-gateway ga kerak
+  CALL_RECORDING_ENCRYPTION_KEY: Joi.string()
+    .pattern(/^(?:[0-9a-fA-F]{64}|[A-Za-z0-9+/]{43}=)$/)
+    .allow('')
+    .optional(),
+  // yopiq bucket (ochiq media bucketidan alohida) [taklif]
+  CALL_RECORDING_BUCKET: Joi.string()
+    .pattern(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+    .allow('')
+    .optional(),
   // BE-32: sotuvchi kartasiga to'lov provayderi (EQ-08). URL berilmasa kartaga avtomatik to'lov o'chiq —
   // moliya qo'lda «To'landi» bosadi (BE-23). O'zgaruvchilar finance-service va api-gateway ga kerak.
   // prod’da faqat https (karta tokeni va Bearer kalit ochiq kanalda ketmasin); http — lokal ko'prik uchun
