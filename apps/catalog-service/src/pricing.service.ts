@@ -40,6 +40,9 @@ import {
   PricingParams,
   recommendedAffiliateFee,
   recordOutboxEvent,
+  repeatPurchasePrice,
+  RepeatPriceQuote,
+  CatalogRepeatQuote,
 } from '@app/common';
 import { Product } from './entities/product.entity';
 import {
@@ -874,6 +877,8 @@ export class PricingService {
     quantity: number,
     whereDeliver: string,
     deliveryMode?: DeliveryDisplayMode | null,
+    /** BE-110: takroriy xarid ulushi, % — berilsa (> 0) javobda `repeat` (taklif yoki null). */
+    repeatSharePercent = 0,
   ) {
     const ctx = await this.context();
     const defaults = this.paramsFor(product, ctx);
@@ -911,7 +916,26 @@ export class PricingService {
         : DeliveryKind.ADDRESS,
       deliveryMode,
     );
+    // BE-110 (SAYT-5): «takroriy» rejim — haq va reklamasiz + ulush; qizil yoki arzon emas — taklif yo‘q (null)
+    const repeat =
+      repeatSharePercent > 0
+        ? {
+            repeat: repeatQuote(
+              repeatPurchasePrice(
+                params,
+                ctx.tariff,
+                {
+                  ...this.inputs(product),
+                  affiliateFee: split.affiliate,
+                  approvedPrice,
+                },
+                repeatSharePercent,
+              ),
+            ),
+          }
+        : {};
     return {
+      ...repeat,
       basePrice: calculation.basePrice,
       recommendedPrice: calculation.recommended,
       approvedPrice,
@@ -1565,5 +1589,19 @@ function tariffSnapshot(row: ElchiTariffEntity) {
     perExtraKg: row.perExtraKg,
     addressExtra: row.addressExtra,
     effectiveFrom: new Date(row.effectiveFrom).toISOString(),
+  };
+}
+
+/** BE-110: kalkulyator taklifi → `catalog.order.snapshot` javobidagi shakl (holat ichki, javobga chiqmaydi). */
+function repeatQuote(
+  quote: RepeatPriceQuote | null,
+): CatalogRepeatQuote | null {
+  if (!quote) return null;
+  return {
+    price: quote.price,
+    normalPrice: quote.normalPrice,
+    share: quote.share,
+    sharePercent: quote.sharePercent,
+    platformService: quote.platformService,
   };
 }

@@ -75,6 +75,7 @@ export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
 export * from './dto/call-recording-retention.dto'; // BE-52
 export * from './dto/affiliate-income.dto';
+export * from './dto/repeat-purchase.dto'; // BE-110
 export * from './dto/withdrawal.dto';
 export * from './dto/payout-card.dto';
 // BE-25 / FE-07: sotuvchi balans harakatlari va kvitansiya (finance)
@@ -204,6 +205,8 @@ export * from './dto/marketing-consent-fields'; // BE-108
 export * from './dto/marketing-consent.dto'; // BE-108
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari (lead)
 export * from './dto/lead-rule-settings.dto';
+// BE-82: lid taqsimlash rejimlari (16-qoida) — sahifa ↔ operator
+export * from './dto/lead-distribution.dto';
 export * from './dto/fraud-settings.dto'; // BE-65
 export * from './dto/operator-bonus.dto'; // BE-51
 // BE-67: mijoz shikoyatlari (lead)
@@ -216,3 +219,6 @@ export * from './dto/elchi-forecast.dto';
 export * from './dto/warehouse-sku.dto';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 export * from './dto/operator-remote-access.dto';
+export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
+// BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
+export * from './dto/operator-shift.dto';

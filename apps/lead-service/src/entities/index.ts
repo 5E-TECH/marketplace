@@ -12,6 +12,7 @@ import {
 } from './delivery-test.entity';
 import { FraudAction, FraudIncident } from './fraud.entity';
 import { LeadAttempt } from './lead-attempt.entity';
+import { LeadDistributionSetting } from './lead-distribution-setting.entity'; // BE-82
 import { LeadHistory } from './lead-history.entity';
 import { LeadItem } from './lead-item.entity';
 import { Lead } from './lead.entity';
@@ -21,7 +22,11 @@ import {
 } from './marketing-consent.entity';
 import { OfferContent } from './offer-content.entity';
 import { OperatorState } from './operator-state.entity';
+import { OperatorShift } from './operator-shift.entity'; // BE-88
+import { OperatorStateLog } from './operator-state-log.entity'; // BE-88
+import { SellerOperator } from './seller-operator.entity'; // BE-82
 import { Stream } from './stream.entity';
+import { StreamOperator } from './stream-operator.entity'; // BE-82
 
 export {
   AffiliateApiKey,
@@ -37,6 +42,7 @@ export {
   FraudIncident,
   Lead,
   LeadAttempt,
+  LeadDistributionSetting, // BE-82
   LeadHistory,
   LeadItem,
   MarketingConsent,
@@ -44,13 +50,20 @@ export {
   OfferContent,
   OperatorPhone,
   OperatorState,
+  OperatorShift, // BE-88
+  OperatorStateLog, // BE-88
   PostbackDelivery,
+  SellerOperator, // BE-82
   Stream,
+  StreamOperator, // BE-82
 };
 
 /** lead sxemasidagi hamma jadval (outbox — BE-13 lead.confirmed uchun). */
 export const LEAD_ENTITIES = [
   Stream,
+  StreamOperator, // BE-82
+  SellerOperator, // BE-82
+  LeadDistributionSetting, // BE-82
   Click,
   Lead,
   LeadAttempt,
@@ -72,4 +85,6 @@ export const LEAD_ENTITIES = [
   DeliveryTestPage, // BE-102
   MarketingConsent, // BE-108
   MarketingConsentEvent, // BE-108
+  OperatorShift, // BE-88
+  OperatorStateLog, // BE-88
 ];

@@ -26,6 +26,8 @@ import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-
 import { AffiliateQualityDaily1800000010833 } from './migrations/1800000010833-affiliate-quality-daily';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 import { Be108MarketingConsent1800000010808 } from './migrations/1800000010808-be108-marketing-consent';
+import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-shift';
+import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -63,5 +65,7 @@ export const LEAD_DB: DatabaseDefinition = {
     CallRecordingRetention1800000005210, // BE-52
     Be108MarketingConsent1800000010808, // BE-108
     AffiliateQualityDaily1800000010833, // BE-83
+    OperatorShift1800000010880, // BE-88
+    StreamDistribution1800000010915, // BE-82
   ],
 };

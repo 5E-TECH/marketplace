@@ -12830,6 +12830,187 @@
         ]
       }
     },
+    "/api/v1/affiliate/streams/{id}/distribution": {
+      "get": {
+        "operationId": "AffiliateDistributionController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamDistributionDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sahifa lidlarini kim qo‘ng‘iroq qiladi: rejim va operatorlar",
+        "tags": [
+          "affiliate"
+        ]
+      },
+      "put": {
+        "description": "ALL — hamma operator; SELECTED — `operatorIds` (1–20 ta faol operator; tanlanganlar `fallbackMinutes` ichida olmasa lid umumiy navbatga o‘tadi); OWN — sotuvchining o‘z operatorlari (superadmin yoqqanda, EQ-23). Yangi rejim navbatdagi lidlarga darhol qo‘llanadi, bron qilingan lid o‘z operatorida qoladi. Qizil ro‘yxat va nazoratchi o‘tkazishi rejimdan qat’i nazar ishlaydi.",
+        "operationId": "AffiliateDistributionController_set",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStreamDistributionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamDistributionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Faol bo‘lmagan yoki boshqa sotuvchining operatori, operator soni noto‘g‘ri, OWN yoqilmagan yoki o‘z operatori yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqsimlash rejimini o‘zgartirish",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/distribution-operators": {
+      "get": {
+        "description": "Faol platforma operatorlari va sotuvchining o‘z operatorlari (`own: true`). Boshqa sotuvchining o‘z operatori ko‘rinmaydi. Telefon qaytmaydi.",
+        "operationId": "AffiliateDistributionController_operators",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DistributionOperatorDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SELECTED uchun tanlanadigan faol operatorlar (ID va ism)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
     "/api/v1/affiliate/measures": {
       "get": {
         "description": "Ogohlantirish, sahifa to‘xtatildi yoki qayta ochildi, haq ushlandi yoki qo‘yib yuborildi, hisob bloklandi — sabab va sahifa kodi bilan. Dalil, admin va hodisa ID si yo‘q. Faqat o‘z choralari.",
@@ -13612,6 +13793,58 @@
           }
         ],
         "summary": "To‘langan so‘rov kvitansiyasi (PDF)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/stats/repeat-share": {
+      "get": {
+        "description": "Sotuvchi olib kelgan mijoz (birinchi yetkazilgan buyurtmasi shu sotuvchidan) asosiy saytdan qayta xarid qilganda yetkazilgan buyurtmadan ulush (EQ-29 foizi). HOLD — Elchi pulni o‘tkazmagan, AVAILABLE — yechishga tayyor, REVERSED — qaytarilgan (teskari yozuv). Ulush sozlamasi 0 (sukut) bo‘lsa yangi yozuv bo‘lmaydi.",
+        "operationId": "AffiliateRepeatShareController_stats",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi), yetkazilgan kun bo‘yicha",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi), yetkazilgan kun bo‘yicha",
+            "schema": {
+              "example": "2027-01-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatShareStatsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: sana noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Takroriy xarid ulushi (sotuvchi statistikasi)",
         "tags": [
           "affiliate"
         ]
@@ -22590,7 +22823,9 @@
                           "shipmentId": null,
                           "labelReady": false,
                           "error": "DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266 (viloyat 1726)",
-                          "qrCodeToken": null
+                          "qrCodeToken": null,
+                          "seq": 1,
+                          "count": 1
                         }
                       },
                       {
@@ -22628,7 +22863,9 @@
                           "shipmentId": "987",
                           "labelReady": true,
                           "error": null,
-                          "qrCodeToken": "qr-8f2c1d"
+                          "qrCodeToken": "qr-8f2c1d",
+                          "seq": 1,
+                          "count": 2
                         }
                       }
                     ],
@@ -25061,6 +25298,484 @@
         ]
       }
     },
+    "/api/v1/supervisor/shifts": {
+      "get": {
+        "description": "Sana, keyin boshlanish bo‘yicha. Nazoratchida — faqat o‘z jamoasi.",
+        "operationId": "SupervisorShiftsController_list",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorShiftDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri yoki 62 kundan uzun"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "503": {
+            "description": "Jamoa ma’lumoti olinmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenalar jadvali (davr, ixtiyoriy operator)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      },
+      "post": {
+        "description": "Operator, kun, boshlanish/tugash (HH:mm, Toshkent). Tugash ≤ boshlanish — ertasi kuni (tungi smena); 1–16 soat. Bir operatorga bir kunda bitta smena; smenalar vaqti kesishmaydi (409). Auditda: `operator.shift.create`.",
+        "operationId": "SupervisorShiftsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOperatorShiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sana/vaqt noto‘g‘ri yoki davomiylik 1–16 soatdan tashqari"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "409": {
+            "description": "Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smena qo‘shish",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/{id}": {
+      "patch": {
+        "description": "Yuborilmagan maydon o‘zgarmaydi. Boshqa smenasi bilan vaqt kesishsa — 409. Auditda: `operator.shift.update` (oldin/keyin).",
+        "operationId": "SupervisorShiftsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOperatorShiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sana/vaqt noto‘g‘ri"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "404": {
+            "description": "Smena topilmadi"
+          },
+          "409": {
+            "description": "Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenani o‘zgartirish (kun, vaqt, izoh)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      },
+      "delete": {
+        "description": "Auditda: `operator.shift.delete` (o‘chirilgan smena — operator, kun, vaqt).",
+        "operationId": "SupervisorShiftsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ id, deleted: true }`"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "404": {
+            "description": "Smena topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenani o‘chirish",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/report": {
+      "get": {
+        "description": "Kelish — smena kunidagi birinchi «Ishda» holati; kechikish = kelish − smena boshi, faqat chegaradan oshsa (chegara — smena boshida amaldagi `late_threshold_minutes`, sukut 10). Tanaffus — smena ichidagi «Tanaffus» holatlari jami. Operator holati jurnalidan (`operator_state` o‘zgarishlari) hisoblanadi.",
+        "operationId": "SupervisorShiftsController_report",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri yoki 62 kundan uzun"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "503": {
+            "description": "Jamoa ma’lumoti olinmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ish vaqti hisoboti: kechikishlar va tanaffuslar (operator, davr)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/report/csv": {
+      "get": {
+        "description": "Har smena bir qator, har operator oxirida «Jami». Yuklab olish auditga yoziladi (`operator.shift.export`); audit yozilmasa fayl berilmaydi.",
+        "operationId": "SupervisorShiftsController_csv",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV fayl: `operator-shifts_<from>_<to>.csv`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Rol yoki jamoa mos emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Jamoa olinmadi yoki audit yozilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Xuddi shu hisobot CSV da (UTF-8 BOM, «;»)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/operator/shifts": {
+      "get": {
+        "operationId": "OperatorShiftsController_list",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorShiftDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Boshqa operator so‘raldi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening smenalarim (davr)",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/shifts/report": {
+      "get": {
+        "description": "Faqat o‘zi (ID tokendan); `operatorId` boshqa operator — 403.",
+        "operationId": "OperatorShiftsController_report",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Boshqa operator hisoboti so‘raldi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening ish vaqti hisobotim: kechikishlar va tanaffuslar",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
     "/api/v1/admin/fraud/incidents": {
       "get": {
         "operationId": "AdminFraudController_list",
@@ -26108,7 +26823,8 @@
                 "max_new_bookings",
                 "reminder_minutes",
                 "finished_order_new_lead",
-                "no_answer_sms"
+                "no_answer_sms",
+                "late_threshold_minutes"
               ],
               "type": "string"
             }
@@ -26196,7 +26912,8 @@
                 "max_new_bookings",
                 "reminder_minutes",
                 "finished_order_new_lead",
-                "no_answer_sms"
+                "no_answer_sms",
+                "late_threshold_minutes"
               ],
               "type": "string"
             }
@@ -26256,6 +26973,294 @@
           }
         ],
         "summary": "Hali kuchga kirmagan rejalashtirilgan qiymatni bekor qilish; izoh majburiy — auditga",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/lead-distribution": {
+      "get": {
+        "operationId": "AdminLeadDistributionController_getSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadDistributionSettingsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lid taqsimlash sozlamalari (16-qoida)",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "put": {
+        "description": "Berilgan maydon o‘zgaradi. Muddat navbatdagi lidlarga darhol qo‘llanadi. OWN o‘chirilsa OWN sahifa lidlari hamma operatorga beriladi.",
+        "operationId": "AdminLeadDistributionController_setSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLeadDistributionSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadDistributionSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Muddat chegaradan tashqari"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SELECTED muddati va OWN rejimini o‘zgartirish",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/lead-distribution/own-operators": {
+      "get": {
+        "operationId": "AdminLeadDistributionController_listOwn",
+        "parameters": [
+          {
+            "name": "affiliateId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SellerOwnOperatorDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvchilarning o‘z operatorlari (OWN, EQ-23)",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/lead-distribution/own-operators/{operatorId}": {
+      "put": {
+        "description": "Biriktirilgan operator faqat o‘z sotuvchisi sahifalaridan lid oladi; boshqa sotuvchilar tanlovidan chiqariladi.",
+        "operationId": "AdminLeadDistributionController_setOwn",
+        "parameters": [
+          {
+            "name": "operatorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSellerOwnOperatorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerOwnOperatorDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Faol operator yoki sotuvchi emas"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Boshqa sotuvchiga biriktirilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operatorni sotuvchiga biriktirish (BE-80 gacha)",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminLeadDistributionController_removeOwn",
+        "parameters": [
+          {
+            "name": "operatorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ operatorId }"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Operator biriktirilmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Biriktirishni olib tashlash",
         "tags": [
           "admin-settings"
         ]
@@ -27735,6 +28740,786 @@
           }
         ],
         "summary": "Sifatim: yaroqli %, tasdiq %, ogohlantirishlar va oxirgi choralar",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/admin/academy/courses": {
+      "get": {
+        "operationId": "AdminAcademyController_courses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AcademyCourseAdminSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kurslar (qoralama va e’lon qilingan)",
+        "tags": [
+          "admin-academy"
+        ]
+      },
+      "post": {
+        "operationId": "AdminAcademyController_createCourse",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAcademyCourseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyCourseAdminDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kurs yaratish (qoralama)",
+        "tags": [
+          "admin-academy"
+        ]
+      }
+    },
+    "/api/v1/admin/academy/courses/{id}": {
+      "get": {
+        "operationId": "AdminAcademyController_course",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyCourseAdminDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kurs topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kurs: darslar va savollar (to‘g‘ri javob bilan)",
+        "tags": [
+          "admin-academy"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminAcademyController_updateCourse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAcademyCourseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyCourseAdminDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kurs topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kurs nomi, tavsifi, tartibi",
+        "tags": [
+          "admin-academy"
+        ]
+      },
+      "delete": {
+        "description": "Kurs, darslar va savollar yashiriladi, videolar o‘chiriladi. Sotuvchi urinishlari va belgilari saqlanadi.",
+        "operationId": "AdminAcademyController_deleteCourse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyDeletedDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kurs topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kursni o‘chirish",
+        "tags": [
+          "admin-academy"
+        ]
+      }
+    },
+    "/api/v1/admin/academy/courses/{id}/status": {
+      "put": {
+        "description": "`PUBLISHED` — sotuvchilar ko‘radi; kamida bitta dars va bitta savol kerak (aks holda 409 `ACADEMY_COURSE_INCOMPLETE`). `DRAFT` — sotuvchilardan yashiriladi, berilgan belgilar saqlanadi.",
+        "operationId": "AdminAcademyController_setStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAcademyCourseStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyCourseAdminDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kurs topilmadi"
+          },
+          "409": {
+            "description": "Dars yoki savol yo‘q"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "E’lon qilish yoki qoralamaga qaytarish",
+        "tags": [
+          "admin-academy"
+        ]
+      }
+    },
+    "/api/v1/admin/academy/courses/{id}/lessons/upload": {
+      "post": {
+        "description": "Fayl `multipart/form-data` bilan `url` ga yuboriladi: avval `fields` (o‘zgartirmasdan), oxirida `file`. Faqat video/mp4 yoki video/webm; hajm — `ACADEMY_VIDEO_MAX_MB` (sukut 500 MB).",
+        "operationId": "AdminAcademyController_uploadPolicy",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcademyVideoUploadRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreativeUploadPolicyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fayl turi yoki hajmi ruxsat etilmagan"
+          },
+          "404": {
+            "description": "Kurs topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dars videosini yuklash uchun imzolangan POST (15 daqiqa)",
+        "tags": [
+          "admin-academy"
+        ]
+      }
+    },
+    "/api/v1/admin/academy/courses/{id}/lessons": {
+      "post": {
+        "description": "Yuklash javobidagi `objectKey` yuboriladi. Video tekshiriladi (bor, hajmi, turi, birinchi baytlari); mos kelmasa o‘chiriladi va 400. Takroriy tasdiq o‘sha darsni qaytaradi. Bir kursga 50 tagacha dars.",
+        "operationId": "AdminAcademyController_createLesson",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAcademyLessonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyLessonAdminDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Video yo‘q yoki mos emas"
+          },
+          "404": {
+            "description": "Kurs topilmadi"
+          },
+          "409": {
+            "description": "Darslar chegarasi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yuklangan video bilan dars qo‘shish",
+        "tags": [
+          "admin-academy"
+        ]
+      }
+    },
+    "/api/v1/admin/academy/lessons/{lessonId}": {
+      "patch": {
+        "description": "Videoni almashtirish uchun darsni o‘chirib, yangisini qo‘shing.",
+        "operationId": "AdminAcademyController_updateLesson",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAcademyLessonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyLessonAdminDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Dars topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Dars nomi, tavsifi, davomiyligi, tartibi",
+        "tags": [
+          "admin-academy"
+        ]
+      },
+      "delete": {
+        "description": "E’lon qilingan kursning oxirgi darsi o‘chirilmaydi — 409. Belgi bor sotuvchilarda saqlanadi.",
+        "operationId": "AdminAcademyController_deleteLesson",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyDeletedDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Dars topilmadi"
+          },
+          "409": {
+            "description": "E’lon qilingan kursning oxirgi darsi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Darsni o‘chirish (video ham)",
+        "tags": [
+          "admin-academy"
+        ]
+      }
+    },
+    "/api/v1/admin/academy/courses/{id}/questions": {
+      "post": {
+        "description": "Bitta to‘g‘ri javobli savol: 2–6 variant, `correctIndex` — 0 dan. To‘g‘ri javob sotuvchiga yuborilmaydi.",
+        "operationId": "AdminAcademyController_createQuestion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAcademyQuestionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyQuestionAdminDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kurs topilmadi"
+          },
+          "409": {
+            "description": "Savollar chegarasi (50)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Test savoli qo‘shish",
+        "tags": [
+          "admin-academy"
+        ]
+      }
+    },
+    "/api/v1/admin/academy/questions/{questionId}": {
+      "patch": {
+        "operationId": "AdminAcademyController_updateQuestion",
+        "parameters": [
+          {
+            "name": "questionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAcademyQuestionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyQuestionAdminDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Savol topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Test savolini tahrirlash",
+        "tags": [
+          "admin-academy"
+        ]
+      },
+      "delete": {
+        "description": "E’lon qilingan kursning oxirgi savoli o‘chirilmaydi — 409.",
+        "operationId": "AdminAcademyController_deleteQuestion",
+        "parameters": [
+          {
+            "name": "questionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyDeletedDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Savol topilmadi"
+          },
+          "409": {
+            "description": "E’lon qilingan kursning oxirgi savoli"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Test savolini o‘chirish",
+        "tags": [
+          "admin-academy"
+        ]
+      }
+    },
+    "/api/v1/affiliate/academy/courses": {
+      "get": {
+        "operationId": "AffiliateAcademyController_courses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AcademyCourseSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Akademiya kurslari va progress",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/academy/courses/{id}": {
+      "get": {
+        "operationId": "AffiliateAcademyController_course",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyCourseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kurs topilmadi yoki e’lon qilinmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kurs: darslar (video) va test savollari (to‘g‘ri javobsiz)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/academy/lessons/{lessonId}/viewed": {
+      "post": {
+        "description": "Takrorlansa ham xavfsiz. Oxirgi dars belgilansa va test avval o‘tilgan bo‘lsa — shu yerda belgi beriladi (`badgeAwarded: true`). Ilova videoni oxirigacha ko‘rganda yuboradi [taklif].",
+        "operationId": "AffiliateAcademyController_lessonViewed",
+        "parameters": [
+          {
+            "name": "lessonId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyLessonViewedDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Dars topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "«Dars ko‘rildi» belgisi",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/academy/courses/{id}/attempts": {
+      "post": {
+        "description": "Javoblar serverda tekshiriladi; natijada faqat ball (qaysi savol xato — aytilmaydi). Chegara — `academyPassPercent` (sukut 80%). O‘tdi va hamma dars ko‘rilgan — belgi. O‘tmadi — qayta urinish; kuniga `academyDailyAttempts` ta (sukut 5, 0 — cheksiz), tugasa 429 `ACADEMY_ATTEMPTS_EXHAUSTED`.",
+        "operationId": "AffiliateAcademyController_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitAcademyTestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademyAttemptResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Savol bu kursniki emas, takroriy javob yoki variant noto‘g‘ri"
+          },
+          "404": {
+            "description": "Kurs topilmadi"
+          },
+          "429": {
+            "description": "Bugungi urinishlar tugadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Test topshirish",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/academy/badges": {
+      "get": {
+        "operationId": "AffiliateAcademyController_badges",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AcademyBadgeDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening belgilarim",
         "tags": [
           "affiliate"
         ]
@@ -32909,7 +34694,7 @@
           "externalOrderId": {
             "type": "string",
             "example": "mp-order:55",
-            "description": "Lid buyurtmasi — `mp-order:<buyurtma>` (BE-20); eski do‘kon buyurtmasi — posilka raqami"
+            "description": "Lid buyurtmasi — `mp-order:<buyurtma>` (BE-20), bo‘lingan buyurtmaning 2-posilkasi — `mp-order:<buyurtma>-p2` (BE-95); eski do‘kon buyurtmasi — posilka raqami"
           },
           "status": {
             "type": "string",
@@ -36589,6 +38374,20 @@
             "example": "+998712000000",
             "description": "Bo'sh yoki +998XXXXXXXXX"
           },
+          "academyPassPercent": {
+            "type": "number",
+            "example": 80,
+            "minimum": 1,
+            "maximum": 100,
+            "description": "BE-85: akademiya test chegarasi, %"
+          },
+          "academyDailyAttempts": {
+            "type": "number",
+            "example": 5,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "BE-85: kuniga urinishlar (0 — cheksiz)"
+          },
           "updatedBy": {
             "type": "string",
             "nullable": true,
@@ -36626,6 +38425,20 @@
             "type": "string",
             "example": "+998712000000",
             "description": "Bo'sh yoki +998XXXXXXXXX"
+          },
+          "academyPassPercent": {
+            "type": "number",
+            "example": 80,
+            "minimum": 1,
+            "maximum": 100,
+            "description": "BE-85: akademiya testidan o‘tish chegarasi, % (belgi uchun). Berilmasa — o‘zgarmaydi"
+          },
+          "academyDailyAttempts": {
+            "type": "number",
+            "example": 5,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "BE-85: bir kurs testiga sutkada urinishlar (Toshkent vaqti); 0 — cheksiz. Berilmasa — o‘zgarmaydi"
           }
         },
         "required": [
@@ -41712,6 +43525,99 @@
           "key"
         ]
       },
+      "DistributionOperatorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "41"
+          },
+          "name": {
+            "type": "string",
+            "example": "Operator Malika",
+            "nullable": true
+          },
+          "own": {
+            "type": "boolean",
+            "example": false,
+            "description": "Sotuvchining o‘z operatori (OWN rejimi uchun, EQ-23)"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "own"
+        ]
+      },
+      "StreamDistributionDto": {
+        "type": "object",
+        "properties": {
+          "streamId": {
+            "type": "string",
+            "example": "12"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "SELECTED",
+              "OWN"
+            ],
+            "example": "SELECTED"
+          },
+          "operators": {
+            "description": "SELECTED: tanlangan operatorlar; boshqa rejimda — bo‘sh",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DistributionOperatorDto"
+            }
+          },
+          "fallbackMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "SELECTED: tanlanganlar shuncha daqiqada olmasa lid umumiy navbatga o‘tadi (superadmin sozlamasi)"
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "OWN rejimi yoqilganmi (EQ-23 gacha o‘chiq). O‘chiq bo‘lsa OWN sahifa lidlari hamma operatorga beriladi"
+          }
+        },
+        "required": [
+          "streamId",
+          "mode",
+          "operators",
+          "fallbackMinutes",
+          "ownModeEnabled"
+        ]
+      },
+      "UpdateStreamDistributionDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "SELECTED",
+              "OWN"
+            ]
+          },
+          "operatorIds": {
+            "example": [
+              "41",
+              "42"
+            ],
+            "description": "SELECTED uchun majburiy: 1–20 ta faol operator. Boshqa sotuvchining o‘z operatori yoki faol bo‘lmagan operator — 400. ALL va OWN da berilmaydi",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
       "AffiliateMeasureDto": {
         "type": "object",
         "properties": {
@@ -42396,6 +44302,50 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "RepeatShareStatsDto": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "number",
+            "example": 4,
+            "description": "Takroriy buyurtmalar soni (yetkazilgan; qaytarilganlari ham)"
+          },
+          "total": {
+            "type": "number",
+            "example": 18000,
+            "description": "Ulush yig‘indisi, so‘m (asl yozuvlar; qaytarilganlari ham)"
+          },
+          "hold": {
+            "type": "number",
+            "example": 6000,
+            "description": "HOLD — Elchi pulni o‘tkazmagan (mavjud qoidalar bo‘yicha)"
+          },
+          "available": {
+            "type": "number",
+            "example": 6000,
+            "description": "AVAILABLE — yechishga tayyor"
+          },
+          "reversed": {
+            "type": "number",
+            "example": 6000,
+            "description": "Qaytarilgan buyurtmalar ulushi (teskari yozuv bilan bekor)"
+          },
+          "lastSharePercent": {
+            "type": "number",
+            "example": 3,
+            "nullable": true,
+            "description": "Joriy ulush foizi emas — oxirgi takroriy buyurtmadagi foiz; buyurtma yo‘q bo‘lsa null"
+          }
+        },
+        "required": [
+          "orders",
+          "total",
+          "hold",
+          "available",
+          "reversed",
+          "lastSharePercent"
         ]
       },
       "AffiliateAgreementDto": {
@@ -53567,6 +55517,358 @@
           "reason"
         ]
       },
+      "OperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00"
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2026-12-23T04:00:00.000Z"
+          },
+          "endsAt": {
+            "type": "string",
+            "example": "2026-12-23T13:00:00.000Z"
+          },
+          "comment": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "operatorName",
+          "date",
+          "start",
+          "end",
+          "startsAt",
+          "endsAt",
+          "comment",
+          "createdBy",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "CreateOperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "61",
+            "description": "Operator (foydalanuvchi) ID"
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23",
+            "description": "Smena kuni (Toshkent)"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00",
+            "description": "Boshlanish, HH:mm (Toshkent)"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00",
+            "description": "Tugash, HH:mm (Toshkent). Boshlanishdan kichik yoki teng bo‘lsa — ertasi kuni (tungi smena). Davomiyligi 1–16 soat"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Bayram oldi qisqa kun"
+          }
+        },
+        "required": [
+          "operatorId",
+          "date",
+          "start",
+          "end"
+        ]
+      },
+      "UpdateOperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "10:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "19:00"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Operator so‘rovi",
+            "nullable": true
+          }
+        }
+      },
+      "OperatorShiftDayDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00"
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2026-12-23T04:00:00.000Z"
+          },
+          "endsAt": {
+            "type": "string",
+            "example": "2026-12-23T13:00:00.000Z"
+          },
+          "comment": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PLANNED",
+              "ACTIVE",
+              "FINISHED"
+            ]
+          },
+          "arrivedAt": {
+            "type": "string",
+            "example": "2026-12-23T04:12:00.000Z",
+            "nullable": true,
+            "description": "Kelish — smena kunidagi birinchi «Ishda» (ONLINE) holati; yo‘q — null"
+          },
+          "lateThresholdMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "Shu smena boshlanishida amalda bo‘lgan kechikish chegarasi, daqiqa"
+          },
+          "lateMinutes": {
+            "type": "number",
+            "example": 12,
+            "description": "Kechikish = kelish − smena boshi (daqiqa, butun), faqat chegaradan oshsa; aks holda 0 (TC1: 09:00/09:12 → 12)"
+          },
+          "late": {
+            "type": "boolean",
+            "example": true
+          },
+          "absent": {
+            "type": "boolean",
+            "example": false,
+            "description": "Smena tugadi, operator «Ishda» bo‘lmadi"
+          },
+          "breakCount": {
+            "type": "number",
+            "example": 2,
+            "description": "Smena ichidagi tanaffuslar soni"
+          },
+          "breakMinutes": {
+            "type": "number",
+            "example": 35,
+            "description": "Smena ichidagi tanaffuslar jami, daqiqa (TC2: 15 + 20 → 35)"
+          },
+          "onlineMinutes": {
+            "type": "number",
+            "example": 420,
+            "description": "Smena ichida «Ishda» bo‘lgan vaqt, daqiqa"
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "operatorName",
+          "date",
+          "start",
+          "end",
+          "startsAt",
+          "endsAt",
+          "comment",
+          "createdBy",
+          "updatedBy",
+          "updatedAt",
+          "status",
+          "arrivedAt",
+          "lateThresholdMinutes",
+          "lateMinutes",
+          "late",
+          "absent",
+          "breakCount",
+          "breakMinutes",
+          "onlineMinutes"
+        ]
+      },
+      "OperatorShiftSummaryDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "shifts": {
+            "type": "number",
+            "example": 20,
+            "description": "Davrdagi smenalar"
+          },
+          "lateCount": {
+            "type": "number",
+            "example": 2,
+            "description": "Kechikkan smenalar"
+          },
+          "lateMinutes": {
+            "type": "number",
+            "example": 27,
+            "description": "Kechikishlar jami, daqiqa"
+          },
+          "absentCount": {
+            "type": "number",
+            "example": 1,
+            "description": "Kelmagan (tugagan) smenalar"
+          },
+          "breakCount": {
+            "type": "number",
+            "example": 14
+          },
+          "breakMinutes": {
+            "type": "number",
+            "example": 610,
+            "description": "Tanaffus jami, daqiqa"
+          },
+          "onlineMinutes": {
+            "type": "number",
+            "example": 8400
+          },
+          "items": {
+            "description": "Smenalar, sana bo‘yicha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorShiftDayDto"
+            }
+          }
+        },
+        "required": [
+          "operatorId",
+          "operatorName",
+          "shifts",
+          "lateCount",
+          "lateMinutes",
+          "absentCount",
+          "breakCount",
+          "breakMinutes",
+          "onlineMinutes",
+          "items"
+        ]
+      },
+      "OperatorShiftReportDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-31"
+          },
+          "lateThresholdMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "Hozir amaldagi kechikish chegarasi (sozlama `late_threshold_minutes`)"
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorShiftSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "lateThresholdMinutes",
+          "operators"
+        ]
+      },
       "FraudIncidentDto": {
         "type": "object",
         "properties": {
@@ -54480,14 +56782,15 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },
           "rule": {
             "type": "number",
             "example": 5,
-            "description": "TZ 5-bo‘lim qoidasi raqami"
+            "description": "TZ 5-bo‘lim qoidasi raqami; 0 — navbat qoidasi emas (BE-88 smena kechikish chegarasi)"
           },
           "unit": {
             "type": "string",
@@ -54601,7 +56904,8 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },
@@ -54698,7 +57002,8 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },
@@ -54717,6 +57022,91 @@
           "createdAt",
           "key",
           "restoredValue"
+        ]
+      },
+      "LeadDistributionSettingsDto": {
+        "type": "object",
+        "properties": {
+          "selectedFallbackMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "SELECTED → umumiy navbat muddati, daqiqa (1–1440) [taklif]"
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "OWN rejimi (sotuvchining o‘z operatori) — EQ-23 gacha o‘chiq"
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "1",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z",
+            "nullable": true
+          }
+        },
+        "required": [
+          "selectedFallbackMinutes",
+          "ownModeEnabled",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "UpdateLeadDistributionSettingsDto": {
+        "type": "object",
+        "properties": {
+          "selectedFallbackMinutes": {
+            "type": "number",
+            "example": 15
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      },
+      "SellerOwnOperatorDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "41"
+          },
+          "name": {
+            "type": "string",
+            "example": "Operator Malika",
+            "nullable": true
+          },
+          "affiliateId": {
+            "type": "string",
+            "example": "42"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "operatorId",
+          "name",
+          "affiliateId",
+          "createdAt"
+        ]
+      },
+      "SetSellerOwnOperatorDto": {
+        "type": "object",
+        "properties": {
+          "affiliateId": {
+            "type": "string",
+            "example": "42",
+            "description": "Sotuvchi (AFFILIATE) ID si"
+          }
+        },
+        "required": [
+          "affiliateId"
         ]
       },
       "CreateComplaintDto": {
@@ -56707,6 +59097,742 @@
           "measuresTotal",
           "rating",
           "ratingHistory"
+        ]
+      },
+      "AcademyCourseAdminSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED"
+            ]
+          },
+          "position": {
+            "type": "number",
+            "example": 0
+          },
+          "lessonCount": {
+            "type": "number",
+            "example": 4
+          },
+          "questionCount": {
+            "type": "number",
+            "example": 10
+          },
+          "badgeCount": {
+            "type": "number",
+            "example": 37,
+            "description": "Belgi olgan sotuvchilar"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "status",
+          "position",
+          "lessonCount",
+          "questionCount",
+          "badgeCount",
+          "publishedAt",
+          "updatedAt"
+        ]
+      },
+      "CreateAcademyCourseDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Elchi’da birinchi savdo",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "example": "Oqim ochish, landing va postback",
+            "maxLength": 5000
+          },
+          "position": {
+            "type": "number",
+            "example": 0,
+            "description": "Ro‘yxatdagi tartib (kichigi oldin)"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "AcademyLessonAdminDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7"
+          },
+          "title": {
+            "type": "string",
+            "example": "1-dars. Oqim nima"
+          },
+          "description": {
+            "type": "string",
+            "example": ""
+          },
+          "videoUrl": {
+            "type": "string",
+            "example": "https://api.elchimarket.uz/media/marketplace-media/academy/3/….mp4"
+          },
+          "mimeType": {
+            "type": "string",
+            "example": "video/mp4"
+          },
+          "size": {
+            "type": "number",
+            "example": 209715200
+          },
+          "durationSec": {
+            "type": "number",
+            "nullable": true,
+            "example": 420
+          },
+          "position": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "videoUrl",
+          "mimeType",
+          "size",
+          "durationSec",
+          "position"
+        ]
+      },
+      "AcademyQuestionAdminDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "text": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "correctIndex": {
+            "type": "number",
+            "example": 0
+          },
+          "position": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "options",
+          "correctIndex",
+          "position"
+        ]
+      },
+      "AcademyCourseAdminDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED"
+            ]
+          },
+          "position": {
+            "type": "number",
+            "example": 0
+          },
+          "lessonCount": {
+            "type": "number",
+            "example": 4
+          },
+          "questionCount": {
+            "type": "number",
+            "example": 10
+          },
+          "badgeCount": {
+            "type": "number",
+            "example": 37,
+            "description": "Belgi olgan sotuvchilar"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademyLessonAdminDto"
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademyQuestionAdminDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "status",
+          "position",
+          "lessonCount",
+          "questionCount",
+          "badgeCount",
+          "publishedAt",
+          "updatedAt",
+          "lessons",
+          "questions"
+        ]
+      },
+      "UpdateAcademyCourseDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "position": {
+            "type": "number",
+            "example": 0
+          }
+        }
+      },
+      "SetAcademyCourseStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "AcademyDeletedDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "AcademyVideoUploadRequestDto": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "example": "video/mp4",
+            "description": "video/mp4 yoki video/webm"
+          },
+          "size": {
+            "type": "number",
+            "example": 209715200,
+            "description": "Fayl hajmi, bayt"
+          }
+        },
+        "required": [
+          "contentType",
+          "size"
+        ]
+      },
+      "CreateAcademyLessonDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "1-dars. Oqim nima",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "objectKey": {
+            "type": "string",
+            "example": "academy-uploads/3/7b0c3e1a-….mp4",
+            "description": "Yuklash javobidagi `objectKey`"
+          },
+          "durationSec": {
+            "type": "number",
+            "example": 420,
+            "description": "Video davomiyligi, soniya (ma’lumot uchun)"
+          },
+          "position": {
+            "type": "number",
+            "example": 0,
+            "description": "Berilmasa — oxiriga"
+          }
+        },
+        "required": [
+          "title",
+          "objectKey"
+        ]
+      },
+      "UpdateAcademyLessonDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "durationSec": {
+            "type": "number",
+            "example": 420
+          },
+          "position": {
+            "type": "number",
+            "example": 1
+          }
+        }
+      },
+      "CreateAcademyQuestionDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "example": "Postback nima uchun kerak?",
+            "maxLength": 1000
+          },
+          "options": {
+            "example": [
+              "Lid holatini trekerga yuborish",
+              "Mahsulot rasmini yuklash"
+            ],
+            "minItems": 2,
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "correctIndex": {
+            "type": "number",
+            "example": 0,
+            "description": "To‘g‘ri variant indeksi (0 dan). Sotuvchiga hech qachon yuborilmaydi"
+          },
+          "position": {
+            "type": "number",
+            "example": 0,
+            "description": "Berilmasa — oxiriga"
+          }
+        },
+        "required": [
+          "text",
+          "options",
+          "correctIndex"
+        ]
+      },
+      "UpdateAcademyQuestionDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "correctIndex": {
+            "type": "number",
+            "example": 1
+          },
+          "position": {
+            "type": "number",
+            "example": 1
+          }
+        }
+      },
+      "AcademyBadgeDto": {
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "example": "3"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "scorePercent": {
+            "type": "number",
+            "example": 90,
+            "description": "Belgi bergan urinish bali, %"
+          },
+          "awardedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "courseId",
+          "courseTitle",
+          "scorePercent",
+          "awardedAt"
+        ]
+      },
+      "AcademyProgressDto": {
+        "type": "object",
+        "properties": {
+          "lessonsTotal": {
+            "type": "number",
+            "example": 4
+          },
+          "lessonsViewed": {
+            "type": "number",
+            "example": 2
+          },
+          "bestScorePercent": {
+            "type": "number",
+            "nullable": true,
+            "example": 70,
+            "description": "Eng yaxshi test bali, %"
+          },
+          "testPassed": {
+            "type": "boolean",
+            "example": false,
+            "description": "Test chegaradan o‘tgan (biror urinishda)"
+          },
+          "passPercent": {
+            "type": "number",
+            "example": 80,
+            "description": "Joriy chegara, %"
+          },
+          "attemptsLeftToday": {
+            "type": "number",
+            "nullable": true,
+            "example": 3,
+            "description": "Bugun qolgan urinishlar; null — cheksiz"
+          },
+          "badge": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AcademyBadgeDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lessonsTotal",
+          "lessonsViewed",
+          "bestScorePercent",
+          "testPassed",
+          "passPercent",
+          "attemptsLeftToday",
+          "badge"
+        ]
+      },
+      "AcademyCourseSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "questionCount": {
+            "type": "number",
+            "example": 10
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AcademyProgressDto"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "questionCount",
+          "progress"
+        ]
+      },
+      "AcademyLessonDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "videoUrl": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string",
+            "example": "video/mp4"
+          },
+          "durationSec": {
+            "type": "number",
+            "nullable": true
+          },
+          "position": {
+            "type": "number",
+            "example": 0
+          },
+          "viewed": {
+            "type": "boolean",
+            "example": false
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "videoUrl",
+          "mimeType",
+          "durationSec",
+          "position",
+          "viewed"
+        ]
+      },
+      "AcademyQuestionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "text": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "options"
+        ]
+      },
+      "AcademyCourseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "questionCount": {
+            "type": "number",
+            "example": 10
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AcademyProgressDto"
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademyLessonDto"
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademyQuestionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "questionCount",
+          "progress",
+          "lessons",
+          "questions"
+        ]
+      },
+      "AcademyLessonViewedDto": {
+        "type": "object",
+        "properties": {
+          "lessonId": {
+            "type": "string",
+            "example": "7"
+          },
+          "badgeAwarded": {
+            "type": "boolean",
+            "example": true,
+            "description": "Shu belgi bilan belgi (badge) berildi"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AcademyProgressDto"
+          }
+        },
+        "required": [
+          "lessonId",
+          "badgeAwarded",
+          "progress"
+        ]
+      },
+      "AcademyAnswerDto": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "example": "12"
+          },
+          "optionIndex": {
+            "type": "number",
+            "example": 0,
+            "description": "Tanlangan variant indeksi (0 dan)"
+          }
+        },
+        "required": [
+          "questionId",
+          "optionIndex"
+        ]
+      },
+      "SubmitAcademyTestDto": {
+        "type": "object",
+        "properties": {
+          "answers": {
+            "description": "Har savolga bitta javob. Javobsiz savol — noto‘g‘ri hisoblanadi",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcademyAnswerDto"
+            }
+          }
+        },
+        "required": [
+          "answers"
+        ]
+      },
+      "AcademyAttemptResultDto": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "example": "55"
+          },
+          "correct": {
+            "type": "number",
+            "example": 8
+          },
+          "total": {
+            "type": "number",
+            "example": 10
+          },
+          "scorePercent": {
+            "type": "number",
+            "example": 80
+          },
+          "passPercent": {
+            "type": "number",
+            "example": 80
+          },
+          "passed": {
+            "type": "boolean",
+            "example": true
+          },
+          "badgeAwarded": {
+            "type": "boolean",
+            "example": true,
+            "description": "Shu urinish bilan belgi berildi"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AcademyProgressDto"
+          }
+        },
+        "required": [
+          "attemptId",
+          "correct",
+          "total",
+          "scorePercent",
+          "passPercent",
+          "passed",
+          "badgeAwarded",
+          "progress"
         ]
       },
       "OperatorBonusReportRowDto": {

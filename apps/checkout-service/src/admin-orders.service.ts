@@ -287,7 +287,7 @@ export class AdminOrdersService {
                   t.picked_by::text AS "pickedBy", t.picked_at AS "pickedAt", t.packed_at AS "packedAt",
                   (SELECT i.barcode FROM checkout.sales_order_item i WHERE i.parcel_id = t.parcel_id
                     ORDER BY i.id LIMIT 1) AS barcode
-             FROM checkout.fulfillment_task t WHERE t.order_id = $1`,
+             FROM checkout.fulfillment_task t WHERE t.order_id = $1 ORDER BY t.id LIMIT 1`,
           [id],
         ),
         this.dataSource.query(
@@ -657,25 +657,28 @@ export class AdminOrdersService {
   async resendToElchi(orderId: string): Promise<ElchiResendDto> {
     const id = this.id(orderId);
     return this.dataSource.transaction(async (manager) => {
-      const [order] = (await manager.query(
+      // BE-95: bo‘lingan buyurtmada har posilka — rad etilgani (masalan, faqat 2-posilka) qayta yuboriladi
+      const parcels = (await manager.query(
         `SELECT o.status, p.id::text AS "parcelId", p.elchi_state AS state
            FROM checkout.sales_order o JOIN checkout.parcel p ON p.sales_order_id = o.id
-          WHERE o.id = $1 AND o.source IS NOT NULL ORDER BY p.id LIMIT 1 FOR UPDATE OF o, p`,
+          WHERE o.id = $1 AND o.source IS NOT NULL ORDER BY p.id FOR UPDATE OF o, p`,
         [id],
       )) as Array<{ status: string; parcelId: string; state: string | null }>;
+      const [order] = parcels;
       if (!order) throw new NotFoundException(`Buyurtma #${id} topilmadi`);
-      if (
-        order.state !== ParcelElchiState.FAILED ||
-        !BEFORE_HANDOVER.includes(order.status)
-      )
+      const failed = parcels.filter(
+        (parcel) => parcel.state === ParcelElchiState.FAILED,
+      );
+      if (!failed.length || !BEFORE_HANDOVER.includes(order.status))
         throw new ConflictException({
           message:
             'Qayta yuborib bo‘lmaydi: posilka so‘rovi rad etilmagan yoki buyurtma topshirilgan',
           errorCode: ErrorCode.INVALID_STATE,
         });
       await manager.query(
-        `UPDATE checkout.parcel SET elchi_state = 'PENDING', elchi_error = NULL, updated_at = now() WHERE id = $1`,
-        [order.parcelId],
+        `UPDATE checkout.parcel SET elchi_state = 'PENDING', elchi_error = NULL, updated_at = now()
+          WHERE id = ANY($1::bigint[])`,
+        [failed.map((parcel) => parcel.parcelId)],
       );
       const event = await this.statuses.buildEvent(
         manager,
@@ -711,10 +714,20 @@ export class AdminOrdersService {
     now = new Date(),
   ): Promise<ElchiRefreshDto> {
     const id = this.id(orderId);
-    const row = await this.one<{ status: string; shipmentId: string | null }>(
-      `SELECT o.status, p.elchi_shipment_id::text AS "shipmentId"
+    // BE-95: bo‘lingan buyurtmada — eng orqada qolgan posilka (buyurtma holati shu posilkani kutadi)
+    const row = await this.one<{
+      status: string;
+      shipmentId: string | null;
+      seq: number;
+    }>(
+      `SELECT o.status, p.elchi_shipment_id::text AS "shipmentId", p.parcel_seq AS seq
          FROM checkout.sales_order o JOIN checkout.parcel p ON p.sales_order_id = o.id
-        WHERE o.id = $1 AND o.source IS NOT NULL ORDER BY (p.elchi_shipment_id IS NULL), p.id LIMIT 1`,
+        WHERE o.id = $1 AND o.source IS NOT NULL
+        ORDER BY (p.elchi_shipment_id IS NULL),
+                 CASE p.elchi_progress WHEN 'IN_TRANSIT' THEN 1 WHEN 'DELIVERED' THEN 2
+                                       WHEN 'REMITTED' THEN 3 ELSE 0 END,
+                 p.id
+        LIMIT 1`,
       [id],
     );
     if (!row) throw new NotFoundException(`Buyurtma #${id} topilmadi`);
@@ -756,7 +769,7 @@ export class AdminOrdersService {
       eventId: `refresh:${row.shipmentId}:${status}`,
       type: 'shipment.status_changed',
       shipmentId: row.shipmentId,
-      externalOrderId: elchiOrderRef(id),
+      externalOrderId: elchiOrderRef(id, Number(row.seq ?? 1)),
       status: status as ElchiWebhookDto['status'],
       occurredAt: now.toISOString(),
     } as ElchiWebhookDto);
