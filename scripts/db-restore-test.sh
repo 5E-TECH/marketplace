@@ -8,7 +8,7 @@ esac
 
 backup=${1:-}
 if [ -z "$backup" ]; then
-  backup=$(find "${BACKUP_DIR:-backups}" -type f -name 'elchi-marketplace-*.dump' | sort | tail -n 1)
+  backup=$(find "${BACKUP_DIR:-backups}" -type f \( -name 'elchi-marketplace-*.dump' -o -name 'elchi-marketplace-*.dump.age' \) | sort | tail -n 1)
 fi
 test -n "$backup"
 test -s "$backup"
@@ -17,10 +17,26 @@ test -f "$backup.sha256"
 (cd "$(dirname "$backup")" && sha256sum -c "$(basename "$backup").sha256")
 
 container="marketplace-restore-test-$$"
-cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; }
+decrypted=
+cleanup() {
+  docker rm -f "$container" >/dev/null 2>&1 || true
+  if [ -n "$decrypted" ]; then rm -f "$decrypted"; fi
+}
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# BE-75: zaxira serveridagi nusxa shifrlangan — yopiq kalit bilan vaqtincha ochiladi (oxirida o'chiriladi)
+case "$backup" in
+  *.age)
+    identity=${BACKUP_AGE_IDENTITY_FILE:?shifrlangan nusxa: yopiq kalit fayli kerak (BACKUP_AGE_IDENTITY_FILE)}
+    decrypted=$(umask 077 && mktemp)
+    docker run --rm -i --network none --user "$(id -u):$(id -g)" -v "$(cd "$(dirname "$0")" && pwd):/app/scripts:ro" \
+      -v "$(cd "$(dirname "$identity")" && pwd)/$(basename "$identity"):/run/identity:ro" elchi-marketplace:latest \
+      node scripts/backup/age.mjs decrypt /run/identity < "$backup" > "$decrypted"
+    backup=$decrypted
+    ;;
+esac
 
 docker run -d --name "$container" -e POSTGRES_PASSWORD=restore_test -e POSTGRES_DB=restore_test postgres:16-alpine >/dev/null
 attempt=0

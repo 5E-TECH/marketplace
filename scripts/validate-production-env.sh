@@ -129,6 +129,15 @@ if [ -n "$redis_url" ]; then
   fi
 fi
 
+# BE-75: zaxira nusxasi ochiq kalit bilan shifrlanadi. Yopiq kalit prodda bo'lsa shifrlash ma'nosiz — qiymati ko'rsatilmaydi.
+if grep -q 'AGE-SECRET-KEY-' "$env_file"; then
+  printf 'Env faylida age YOPIQ kaliti bor — olib tashlang: bu yerda faqat ochiq kalit, BACKUP_AGE_RECIPIENT=age1… (docs/BE-75-ZAXIRA.md)\n' >&2
+  exit 1
+fi
+if grep -Eq '^BACKUP_REMOTE=.+' "$env_file" && ! grep -Eq "^BACKUP_AGE_RECIPIENT=[\"']?age1" "$env_file"; then
+  printf 'OGOHLANTIRISH: BACKUP_AGE_RECIPIENT yo‘q — zaxira serveriga baza shifrsiz ketadi, MinIO fayllari zaxiralanmaydi.\n' >&2
+fi
+
 domain=$(sed -n 's/^DOMAIN=//p' "$env_file" | tail -n 1)
 if [ -z "${domain:-}" ] || [ "${domain#:}" != "$domain" ]; then
   printf 'OGOHLANTIRISH: DOMAIN yo‘q yoki HTTP rejimi — API sertifikatsiz, IP orqali ochiladi.\n' >&2

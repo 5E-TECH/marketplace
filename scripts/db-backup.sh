@@ -17,10 +17,12 @@ set -a
 set +a
 mkdir -p "$BACKUP_DIR"
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)-$$
-target="$BACKUP_DIR/elchi-marketplace-$timestamp.dump"
+# BACKUP_NAME — uzoq saqlanadigan arxiv (launch-fresh-db.sh): kunlik nusxalar muddati bilan o'chmasin
+target="$BACKUP_DIR/${BACKUP_NAME:-elchi-marketplace}-$timestamp.dump"
 
 partial="$target.partial"
-cleanup() { rm -f "$partial"; }
+encrypted="$target.age"
+cleanup() { rm -f "$partial" "$encrypted" "$encrypted.sha256"; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -50,19 +52,38 @@ remote_dir=${BACKUP_REMOTE#*:}
 case "$remote_dir" in
   ''|"$BACKUP_REMOTE") printf 'BACKUP_REMOTE user@host:/katalog formatida bo‘lishi kerak\n' >&2; exit 2 ;;
 esac
+keep_days=${BACKUP_REMOTE_KEEP_DAYS:-30}
+case "$keep_days" in
+  ''|*[!0-9]*|0) printf 'BACKUP_REMOTE_KEEP_DAYS musbat butun son bo‘lishi kerak\n' >&2; exit 2 ;;
+esac
+# BE-75: zaxira serveriga faqat shifrlangan nusxa ketadi (age, ochiq kalit bilan; ilova image'ida — hostga hech narsa
+# o'rnatilmaydi). Shu serverdagi nusxa ochiq qoladi: jonli baza ham shu yerda, deploy tiklash sinovi uni ochadi.
+send=$target
+if [ -n "${BACKUP_AGE_RECIPIENT:-}" ]; then
+  docker run --rm -i --network none -v "$(cd "$(dirname "$0")" && pwd):/app/scripts:ro" elchi-marketplace:latest \
+    node scripts/backup/age.mjs encrypt "$BACKUP_AGE_RECIPIENT" < "$target" > "$encrypted"
+  (cd "$BACKUP_DIR" && sha256sum "$(basename "$encrypted")") > "$encrypted.sha256"
+  send=$encrypted
+else
+  printf 'OGOHLANTIRISH: BACKUP_AGE_RECIPIENT berilmagan — zaxira serveridagi nusxa SHIFRLANMAGAN (BE-75)\n' >&2
+fi
 ssh_opts="-o BatchMode=yes -o StrictHostKeyChecking=yes"
 if [ -n "${BACKUP_SSH_KEY:-}" ]; then ssh_opts="$ssh_opts -i $BACKUP_SSH_KEY"; fi
-name=$(basename "$target")
-expected=$(cut -d' ' -f1 "$target.sha256")
+name=$(basename "$send")
+expected=$(cut -d' ' -f1 "$send.sha256")
 # `.partial` nomi bilan yuklanadi; u yerda checksum mos kelgandagina asl nomga o'tadi — uzilgan yuklash
 # «eng yangi nusxa» bo'lib qolmaydi
 # shellcheck disable=SC2086
-scp $ssh_opts -q "$target" "$remote_host:$remote_dir/$name.partial"
+scp $ssh_opts -q "$send" "$remote_host:$remote_dir/$name.partial"
 # shellcheck disable=SC2086
-scp $ssh_opts -q "$target.sha256" "$remote_host:$remote_dir/$name.sha256"
+scp $ssh_opts -q "$send.sha256" "$remote_host:$remote_dir/$name.sha256"
 # shellcheck disable=SC2086
 if ! ssh $ssh_opts "$remote_host" "cd '$remote_dir' && [ \"\$(sha256sum '$name.partial' | cut -d' ' -f1)\" = '$expected' ] && mv '$name.partial' '$name'"; then
   printf 'XATO: zaxira serverdagi nusxa checksum ga mos emas: %s\n' "$remote_host:$remote_dir/$name" >&2
   exit 4
 fi
+# BE-75: muddati o'tgan kunlik nusxalar (BACKUP_REMOTE_KEEP_DAYS, EQ-35) — faqat yangisi yetib borgandan keyin. BE-75 dan
+# oldingi shifrsiz `.dump` lar va BACKUP_NAME li arxivlarga tegilmaydi: ular haqida qaror qo'lda.
+# shellcheck disable=SC2086
+ssh $ssh_opts "$remote_host" "find '$remote_dir' -maxdepth 1 -type f -name 'elchi-marketplace-*.dump.age*' -mtime +$keep_days -delete"
 printf 'Tashqi zaxira tayyor: %s\n' "$remote_host:$remote_dir/$name"

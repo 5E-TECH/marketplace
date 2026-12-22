@@ -1,0 +1,211 @@
+#!/bin/sh
+# BE-75 (T8 «Zaxira nusxa»: tiklash sinovi oyiga bir marta): ZAXIRA SERVERIDA oxirgi baza va MinIO nusxasidan butun tizim
+# tiklanadi, ko'tariladi, readiness, test buyurtma va KYC fayli tekshiriladi, hisobot yoziladi va kanalga yuboriladi:
+# `restore_drill_passed` yoki `restore_drill_firing`. Prodga ulanmaydi; tarmoq internetsiz (docker-compose.restore.yml);
+# oxirida hammasi (ochiq ma'lumotli volume'lar ham) o'chiriladi. docs/BE-75-ZAXIRA.md
+#
+#   RESTORE_ENV_FILE=/etc/elchi-restore.env sh scripts/restore-drill.sh
+#
+# Sozlama (namuna: deploy/backup/restore.env.example): BACKUP_DIR, BACKUP_AGE_IDENTITY_FILE, ALERT_WEBHOOK_URL;
+# ixtiyoriy MINIO_BUCKET, RESTORE_ORDER_ID, RESTORE_MAX_AGE_HOURS.
+set -eu
+umask 077
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/backup/alert.sh
+. "$repo/scripts/backup/alert.sh"
+app_image=elchi-marketplace:latest
+project=elchi-mashq
+
+started=$(date +%s)
+work=
+report=
+step='sozlama'
+compose() {
+  docker compose -p "$project" --env-file "$work/drill.env" \
+    -f "$repo/docker-compose.prod.yml" -f "$repo/docker-compose.restore.yml" "$@"
+}
+# muvaffaqiyatli bo'lsa ham, yiqilsa ham: ochiq nusxa zaxira serverida qolmasin
+remove_stack() { compose down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1; }
+minutes() { echo $((($(date +%s) - started + 59) / 60)); }
+on_exit() {
+  code=$?
+  trap - EXIT
+  if [ -n "$work" ]; then
+    if [ "$code" != 0 ] && [ -f "$work/drill.env" ]; then
+      compose logs --no-color --tail 30 > "$work/stack.log" 2>&1 || true
+    fi
+    if [ -f "$work/drill.env" ] && ! remove_stack; then
+      printf 'XATO: mashq konteynerlari o‘chirilmadi: docker compose -p %s down --volumes\n' "$project" >> "$work/errors"
+      [ "$code" != 0 ] || code=8
+    fi
+    cat "$work/errors" >&2
+  fi
+  if [ "$code" != 0 ]; then
+    reason=
+    if [ -n "$work" ]; then reason=$(grep '^XATO' "$work/errors" | head -n 1 | cut -c1-400 || true); fi
+    summary="Oylik tiklash mashqi YIQILDI (bosqich: $step, kod $code). ${reason:-Sababi zaxira serveridagi logda.}"
+    if [ -n "$report" ]; then
+      {
+        printf '# Tiklash mashqi — YIQILDI\n\n- Vaqt: %s\n- %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$summary"
+        cat "$work/checks"
+        printf '\n```\n'
+        tail -n 40 "$work/errors"
+        cat "$work/stack.log" 2>/dev/null || true
+        printf '```\n'
+      } > "$report"
+    fi
+    ops_alert restore_drill_firing "$summary" || true
+  fi
+  if [ -n "$work" ]; then rm -rf "$work"; fi
+  exit "$code"
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [ -n "${RESTORE_ENV_FILE:-}" ]; then
+  set -a
+  . "$RESTORE_ENV_FILE"
+  set +a
+fi
+work=$(mktemp -d)
+: > "$work/errors"
+: > "$work/checks"
+fail() {
+  printf 'XATO: %s\n' "$1" >> "$work/errors"
+  exit 1
+}
+check() { printf -- '- %s\n' "$1" >> "$work/checks"; }
+
+[ -d "${BACKUP_DIR:-}" ] || fail 'BACKUP_DIR — zaxira nusxalari katalogi (prod BACKUP_REMOTE dagi) topilmadi'
+backups=$(cd "$BACKUP_DIR" && pwd)
+max_age=${RESTORE_MAX_AGE_HOURS:-48}
+case "$max_age" in ''|*[!0-9]*|0) fail 'RESTORE_MAX_AGE_HOURS musbat butun son bo‘lishi kerak' ;; esac
+mkdir -p "$backups/mashq"
+report="$backups/mashq/$(date -u +%Y-%m-%dT%H%M%SZ).md"
+
+exec 9> "$backups/mashq/lock"
+flock -n 9 || fail 'boshqa mashq hali tugamagan'
+[ -n "${BACKUP_AGE_IDENTITY_FILE:-}" ] && [ -r "$BACKUP_AGE_IDENTITY_FILE" ] ||
+  fail 'yopiq kalit qo‘yilmagan (BACKUP_AGE_IDENTITY_FILE) — kalitni qo‘yib, mashqni qo‘lda yurgizing: docs/BE-75-ZAXIRA.md'
+identity=$(cd "$(dirname "$BACKUP_AGE_IDENTITY_FILE")" && pwd)/$(basename "$BACKUP_AGE_IDENTITY_FILE")
+for image in "$app_image" minio/minio:latest; do
+  docker image inspect "$image" >/dev/null 2>&1 || fail "$image image'i yo‘q — prod serverdan oling: docs/BE-75-ZAXIRA.md"
+done
+
+step='nusxa checksum i'
+dump=$(find "$backups" -maxdepth 1 -type f -name 'elchi-marketplace-*.dump.age' | sort | tail -n 1)
+list=$(find "$backups/minio/snapshots" -type f -name '*.sha256' 2>/dev/null | sort | tail -n 1)
+[ -n "$dump" ] || fail 'shifrlangan baza nusxasi (elchi-marketplace-*.dump.age) yo‘q'
+[ -n "$list" ] || fail 'MinIO nusxasi yo‘q'
+snapshot=$(basename "$list" .sha256)
+for file in "$dump" "$list"; do
+  [ -n "$(find "$file" -mmin "-$((max_age * 60))")" ] ||
+    fail "oxirgi nusxa $max_age soatdan eski: $(basename "$file") — kunlik zaxira to‘xtab qolgan"
+done
+(cd "$backups" && sha256sum -c "$(basename "$dump").sha256") >/dev/null 2>> "$work/errors" ||
+  fail "baza nusxasi buzilgan: $(basename "$dump")"
+(cd "$backups/minio" && sha256sum --quiet -c "snapshots/$snapshot.sha256") > "$work/broken" 2>&1 ||
+  fail "MinIO nusxasi buzilgan: $(head -n 1 "$work/broken")"
+check "Baza nusxasi: $(basename "$dump") ($(wc -c < "$dump") bayt), checksum mos"
+
+step='toza muhit'
+secret() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+rabbit_password=$(secret)
+# hamma sir — faqat shu mashq uchun, tasodifiy; prod sirlari zaxira serveriga keltirilmaydi
+cat > "$work/drill.env" <<ENV
+APP_ENV_FILE=$work/drill.env
+NODE_ENV=production
+DB_HOST=postgres
+DB_USERNAME=mashq
+DB_PASSWORD=$(secret)
+DB_NAME=mashq
+RABBITMQ_USER=mashq
+RABBITMQ_PASSWORD=$rabbit_password
+RABBITMQ_URL=amqp://mashq:$rabbit_password@rabbitmq:5672
+MINIO_ENDPOINT=minio
+MINIO_ACCESS_KEY=$(secret)
+MINIO_SECRET_KEY=$(secret)
+MINIO_BUCKET=${MINIO_BUCKET:-marketplace-media}
+MINIO_PUBLIC_URL=http://minio:9000
+JWT_SECRET=$(secret)
+JWT_REFRESH_SECRET=$(secret)
+INTEGRATION_CREDENTIAL_SECRET=$(secret)
+ELCHI_PARTNER_API_URL=https://mashq.invalid
+ELCHI_PARTNER_API_KEY=mashq
+AUTH_TOKENS_IN_BODY=true
+ADMIN_2FA=off
+SEED_ADMIN_PHONE=+99800$(od -An -N4 -tu4 /dev/urandom | tr -d ' ' | sed 's/^/0000000/; s/.*\(.\{7\}\)$/\1/')
+SEED_ADMIN_PASSWORD=$(secret)
+RESTORE_ORDER_ID=${RESTORE_ORDER_ID:-}
+ENV
+# compose o'zgaruvchilarni avval muhitdan oladi — chaqiruvchining DB_* yoki MINIO_* i aralashmasin
+set -a
+. "$work/drill.env"
+set +a
+remove_stack || true
+compose up -d --wait --no-build postgres rabbitmq minio >/dev/null 2>> "$work/errors"
+
+app() {
+  compose run --rm --no-deps -T --user "$(id -u):$(id -g)" \
+    -v "$repo/scripts:/app/scripts:ro" -v "$backups:$backups:ro" -v "$identity:/run/identity:ro" \
+    file-service node "$@" 2>> "$work/errors"
+}
+
+step='baza tiklash'
+{
+  app scripts/backup/age.mjs decrypt /run/identity < "$dump" || echo failed > "$work/decrypt-failed"
+} | compose exec -T postgres pg_restore --exit-on-error --no-owner --no-acl -U mashq -d mashq 2>> "$work/errors" ||
+  fail 'pg_restore bajarilmadi'
+[ ! -f "$work/decrypt-failed" ] || fail 'baza nusxasi ochilmadi'
+check 'Baza: ochildi va tiklandi (pg_restore, xatosiz)'
+
+step='fayllarni tiklash'
+files=$(app scripts/backup/minio-import.mjs "$backups/minio" "$snapshot" /run/identity < /dev/null)
+check "Fayllar (MinIO nusxasi $snapshot): $files, SHA-256 mos"
+
+step='servislarni ko‘tarish'
+# prod compose'dagi ilova servislari (monitorsiz). Prodga yangi tarmoq qo'shilib, bu yerda yopilmagan bo'lsa — to'xtaydi:
+# tiklangan bazadagi SMS, posilka va to'lov navbati haqiqiy
+services=$(compose config --format json | docker run --rm -i --network none "$app_image" node -e '
+  const { services, networks } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  const open = Object.keys(networks).filter((n) => !networks[n].internal);
+  if (open.length) {
+    console.error(`XATO: ${open} tarmog‘i internetga ochiq — docker-compose.restore.yml da internal: true qiling`);
+    process.exit(1);
+  }
+  console.log(Object.keys(services).filter((n) => services[n].image === process.argv[1] && n !== "monitor").join(" "));
+' "$app_image" 2>> "$work/errors")
+# shellcheck disable=SC2086
+compose up -d --no-build $services >/dev/null 2>> "$work/errors"
+
+step='readiness'
+attempt=0
+until compose exec -T api-gateway node -e '
+  fetch("http://127.0.0.1:3000/api/v1/health/readiness").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))
+' 2>/dev/null; do
+  attempt=$((attempt + 1))
+  [ "$attempt" -lt "${RESTORE_READY_ATTEMPTS:-60}" ] || fail 'readiness 200 bo‘lmadi'
+  sleep 5
+done
+check "Readiness: 200 ($(echo "$services" | wc -w) servis ko‘tarildi)"
+
+step='test buyurtma va KYC fayli'
+app scripts/backup/drill-check.mjs "$backups/minio" "$snapshot" /run/identity < /dev/null >> "$work/checks"
+
+step='tozalash'
+remove_stack || fail "mashq konteynerlari o‘chirilmadi: docker compose -p $project down --volumes"
+rm -f "$work/drill.env"
+check "Davomiyligi: $(minutes) daqiqa"
+{
+  printf '# Tiklash mashqi — O‘TDI\n\n- Vaqt: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  cat "$work/checks"
+} > "$report"
+cat "$report"
+if ! ops_alert restore_drill_passed "Oylik tiklash mashqi o‘tdi. $(sed 's/^- //' "$work/checks" | tr '\n' ';')"; then
+  # hisobot «O‘TDI» bo'lib qoladi — faqat xabar yetmadi
+  trap - EXIT
+  rm -rf "$work"
+  exit 9
+fi
