@@ -49,6 +49,7 @@ const TEXTS: ReadonlyArray<readonly [table: string, column: string]> = [
   ['complaint', 'text'],
   ['complaint', 'close_comment'],
   ['call', 'dispute_note'],
+  ['call_review', 'comment'], // BE-89
   ['blacklist_release', 'reason'],
 ];
 

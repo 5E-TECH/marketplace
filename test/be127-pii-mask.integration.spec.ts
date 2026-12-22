@@ -929,6 +929,9 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
        VALUES ('SUPERVISOR', ${leadId}, 42, 501, $1, 7, 'CLOSED', '${old}', 7, $1)`,
       `UPDATE lead.call SET dispute_note = $1`,
       `INSERT INTO lead.call_recording_log (call_id, action, meta) VALUES (${callId}, 'dispute.set', jsonb_build_object('note', $1::text))`,
+      `WITH t AS (INSERT INTO lead.call_review_template (version, criteria, total_weight) VALUES (900, '[{}]', 1) RETURNING id)
+       INSERT INTO lead.call_review (call_id, lead_id, operator_id, reviewer_id, template_id, scores, total, comment, week_start)
+       SELECT ${callId}, ${leadId}, 41, 7, t.id, '[]', 90, $1, '2026-12-21' FROM t`,
       `UPDATE lead.fraud_incident SET summary = $1, evidence = jsonb_build_object('text', $1::text, 'comment', $1::text, 'orderId', '${orderId}')`,
       `INSERT INTO lead.fraud_action (incident_id, action, target_type, target_id, reason, evidence, created_at)
        VALUES (${incidentId}, 'WARN', 'AFFILIATE', '42', $1, jsonb_build_object('note', $1::text, 'n', 5), '${old}')`,
@@ -946,9 +949,9 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     const all = JSON.stringify(await dump());
     expect(all).not.toMatch(/901234567|123-45-67/);
     // matnning qolgani va boshqa kalitlar joyida
-    // checkout 11 (holat jurnalida 2 qator) + lead 11
+    // checkout 11 (holat jurnalida 2 qator) + lead 12
     expect(all.split('Aloqa: *** yoki ***, buyurtma #1183').length - 1).toBe(
-      22,
+      23,
     );
     const [action] = (await lead.query(
       `SELECT evidence->'n' AS n FROM lead.fraud_action`,
@@ -1338,6 +1341,30 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
       `DELETE FROM lead.fraud_action`,
     ])
       await expect(lead.query(sql)).rejects.toThrow(/faqat qo‘shiladi/);
+  });
+
+  it('reklama roziligi (BE-108) tegilmaydi: rad etgan mijozning raqami saqlanadi', async () => {
+    const id = await addLead(LeadStatus.REJECTED, 900);
+    const at = ago(900);
+    await lead.query(
+      `INSERT INTO lead.marketing_consent (phone_e164, status, source, text_version, granted_at, revoked_at, revoke_source)
+       VALUES ($1, 'REVOKED', 'LANDING', 'v1', $2, $2, 'SMS_STOP')`,
+      [PHONE, at],
+    );
+    await lead.query(
+      `INSERT INTO lead.marketing_consent_event (phone_e164, status, source, lead_id) VALUES ($1, 'GRANTED', 'LANDING', $2)`,
+      [PHONE, id],
+    );
+    const consents = () =>
+      Promise.all(
+        ['marketing_consent', 'marketing_consent_event'].map((t) =>
+          lead.query(`SELECT xmin::text AS version, * FROM lead.${t}`),
+        ),
+      );
+    const before = await consents();
+    await enable();
+    await expect(night()).resolves.toMatchObject({ leads: { leads: 1 } });
+    await expect(consents()).resolves.toEqual(before);
   });
 
   it('niqoblangan lid qayta ochilmaydi — 409 LEAD_PII_MASKED', async () => {

@@ -118,7 +118,10 @@ Ochiq lid va yakunlanmagan buyurtma hech qachon niqoblanmaydi (eski saytdagi to�
    - `notification.notification_delivery.recipient` va SMS matni;
    - `finance.event_failure.payload` — xato bergan hodisa nusxasi;
    - `identity.users` — ro‘yxatdan o‘tgan xaridor.
-4. BE-108 (PR #200) rozilik jadvalidagi telefon: rozilik dalili uchun alohida muddat kerak.
+4. **BE-108 reklama roziligi** (`lead.marketing_consent`, `marketing_consent_event`) — ataylab tegilmaydi: raqam «STOP» degan
+   mijozga qayta SMS yubormaslik uchun kerak. Lekin tarix qatorida lid ID si va to‘liq telefon birga turadi, ya’ni rozilik
+   bergan mijozning niqoblangan lidi shu orqali raqamga bog‘lanadi. **Yuristga savol:** rozilik dalili qancha saqlanadi va
+   muddatdan keyin bu bog‘lanish uzilsinmi?
 5. Zaxira nusxalar va loglar muddati — Dilshod hududi (deploy). RabbitMQ DLQ — 14 kun. Elchi bazasidagi nusxa — Elchi qoidasi.
 
 ## Frontend uchun
