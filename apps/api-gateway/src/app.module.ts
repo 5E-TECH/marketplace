@@ -87,6 +87,7 @@ import { WholesalerProfileChangesController } from './wholesaler-cabinet/wholesa
 import { WholesalerShipmentsController } from './wholesaler-cabinet/wholesaler-shipments.controller';
 import { WholesalerStockController } from './wholesaler-cabinet/wholesaler-stock.controller';
 import { AdminMetricsController } from './metrics/admin-metrics.controller';
+import { AdminGatesController } from './metrics/admin-gates.controller'; // BE-123
 import { OperatorLeadsController } from './leads/operator-leads.controller';
 import { AdminOperatorBonusController } from './leads/admin-operator-bonus.controller';
 import { OperatorCallsController } from './leads/operator-calls.controller';
@@ -296,6 +297,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminWholesalerCabinetController,
     SignedFilesController,
     AdminMetricsController,
+    AdminGatesController, // BE-123
     AdminMetricsExportController, // BE-79
     WholesalerSalesExportController, // BE-79
     OperatorLeadsController,

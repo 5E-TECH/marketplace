@@ -1,3 +1,5 @@
+import { GateStatsController } from './gate-stats.controller';
+import { GateStatsService } from './gate-stats.service';
 import { AdminSellerController } from './admin-seller.controller';
 import { AdminSellerService } from './admin-seller.service';
 import { AdminStreamListService } from './admin-stream-list.service';
@@ -18,6 +20,17 @@ describe('BE-55 LeadModule ro‘yxati', () => {
         AdminStreamListService,
         AdminSellerService,
       ]),
+    );
+  });
+});
+
+describe('BE-123 LeadModule ro‘yxati', () => {
+  it('darvozalar RPC controlleri va servisi ulangan', () => {
+    expect(Reflect.getMetadata('controllers', LeadModule)).toContain(
+      GateStatsController,
+    );
+    expect(Reflect.getMetadata('providers', LeadModule)).toContain(
+      GateStatsService,
     );
   });
 });
