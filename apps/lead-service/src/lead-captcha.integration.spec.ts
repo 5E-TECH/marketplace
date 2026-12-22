@@ -192,6 +192,26 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
     );
   });
 
+  it('oraliq o‘tgach captcha so‘ralmaydi: IP o‘z oralig‘i bilan (qurilmanikidan alohida sozlama)', async () => {
+    await settings.set({
+      key: FraudSettingKey.SPAM_IP_WINDOW_MINUTES,
+      value: 30,
+      actorId: '1',
+      comment: 'Sinov: IP oralig‘i',
+    });
+    await fillLimit();
+    const age = (minutes: number) =>
+      db.query(
+        `UPDATE lead.lead SET created_at = now() - make_interval(mins => $1)`,
+        [minutes],
+      );
+    await age(20); // qurilma oralig‘idan (10) katta, IP nikidan kichik
+    await expect(submit()).rejects.toMatchObject(required);
+    await age(31);
+    const { leadId } = await submit();
+    expect((await lead(leadId)).reviewReason).toBeNull();
+  });
+
   it('TC3: to‘g‘ri token → lid navbatda, «lid» hodisasi yoziladi, firibgarlik hodisasi yo‘q', async () => {
     await fillLimit({ deviceId: DEVICE });
     const { leadId } = await submit({

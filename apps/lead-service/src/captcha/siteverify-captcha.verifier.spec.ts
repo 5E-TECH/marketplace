@@ -80,6 +80,8 @@ describe('SiteverifyCaptchaVerifier (BE-86)', () => {
     for (const codes of [
       ['invalid-input-response'],
       ['timeout-or-duplicate'],
+      ['expired-input-response'],
+      ['already-seen-response'],
       ['invalid-or-already-seen-response'],
       [],
       undefined,
