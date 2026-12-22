@@ -61,7 +61,14 @@ import {
   LeadRuleSettingsService,
 } from './lead-rule-settings.service';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
+import { logOperatorState } from './operator-state-log'; // BE-88
 import { dropUpsellLines, LeadUpsellService } from './lead-upsell.service';
+// BE-82 (16-qoida): sahifa taqsimlash rejimi — «Keyingi lid» faqat ruxsatli operatorga
+import {
+  distributionCondition,
+  loadOperatorDistribution,
+  OperatorDistribution,
+} from './lead-distribution';
 // 1-qoida zinapoyasi faqat aloqa bo‘lmagan natijalar soniga qarab yuradi (TZ 5-bo‘lim jadvali); 13-qoida SMS i (BE-49)
 import { enqueueNoAnswerSms, MISSED_OUTCOMES } from './no-answer-sms.event';
 
@@ -112,14 +119,25 @@ export class LeadQueueService {
     operatorId: string,
     state: OperatorWorkState,
   ): Promise<OperatorStateDto> {
-    const repo = this.db.getRepository(OperatorState);
-    const row =
-      (await repo.findOne({ where: { operatorId } })) ??
-      repo.create({ operatorId });
-    // holat o‘zgarmasa «qachondan beri» saqlanadi (takror bosish vaqtni nolga tushirmasin)
-    if (row.state !== state || !row.stateSince) row.stateSince = new Date();
-    row.state = state;
-    await repo.save(row);
+    const row = await this.db.transaction(async (manager) => {
+      // BE-88: «Keyingi lid» va masofaviy ruxsat (BE-78) bilan bir qulf — holat va jurnal bir xil tartibda yoziladi
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `operator:${operatorId}`,
+      ]);
+      const repo = manager.getRepository(OperatorState);
+      const current =
+        (await repo.findOne({ where: { operatorId } })) ??
+        repo.create({ operatorId });
+      // holat o‘zgarmasa «qachondan beri» saqlanadi (takror bosish vaqtni nolga tushirmasin)
+      const changed = current.state !== state || !current.stateSince;
+      if (changed) current.stateSince = new Date();
+      current.state = state;
+      await repo.save(current);
+      // BE-88: kelish va tanaffus hisobi uchun holat jurnali
+      if (changed)
+        await logOperatorState(manager, operatorId, state, current.stateSince!);
+      return current;
+    });
     return this.stateView(row);
   }
 
@@ -179,6 +197,7 @@ export class LeadQueueService {
       const atLimit =
         (await this.activeNewBookings(manager, operatorId)) >=
         rules.maxNewBookings;
+      const distribution = await loadOperatorDistribution(manager, operatorId);
 
       let lead = await this.pick(
         manager,
@@ -187,6 +206,7 @@ export class LeadQueueService {
         now,
         atLimit,
         rules,
+        distribution,
       );
       if (!lead && atLimit)
         throw new ConflictException({
@@ -201,6 +221,7 @@ export class LeadQueueService {
           now,
           atLimit,
           rules,
+          distribution,
         );
       if (!lead)
         throw new NotFoundException({
@@ -649,13 +670,16 @@ export class LeadQueueService {
     now: Date,
     atLimit: boolean,
     rules: LeadRules,
+    distribution: OperatorDistribution,
   ): Promise<Lead | null> {
+    const allowed = distributionCondition('l', distribution, now); // BE-82
     const qb = manager
       .getRepository(Lead)
       .createQueryBuilder('l')
       .where('l.is_deleted = false')
       .andWhere('l.review_reason IS NULL')
-      .andWhere('l.merged_into_id IS NULL');
+      .andWhere('l.merged_into_id IS NULL')
+      .andWhere(allowed.sql, allowed.params);
     if (kind === 'due') {
       qb.andWhere(
         `l.status = 'CALLBACK' AND l.next_attempt_at <= :now

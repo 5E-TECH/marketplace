@@ -27,6 +27,8 @@ Captcha yoqilgan bo‘lsa:
 | Shubhali, tokensiz, `captchaUnavailable: true` | `201` | Tekshiruvda |
 | Shubhali, token bor, lekin provayder javob bermadi (3 s) yoki kalitimiz noto‘g‘ri | `201` | Tekshiruvda, logda xato |
 
+Reklama roziligi (`marketingConsent`, BE-108) captcha’dan o‘tgan arizadan yoziladi, tekshiruvga tushganidan — yo‘q.
+
 ### Frontend (landing) tartibi
 
 1. Ariza avvalgidek, captcha maydonlarisiz yuboriladi.

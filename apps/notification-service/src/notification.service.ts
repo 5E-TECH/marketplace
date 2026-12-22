@@ -1,7 +1,17 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThan, LessThanOrEqual, Repository } from 'typeorm';
-import { NotificationsQueryDto, processOnce } from '@app/common';
+import {
+  CUSTOMER_MARKETING_NOTIFICATION_TYPE,
+  NotificationsQueryDto,
+  processOnce,
+} from '@app/common';
 import {
   NOTIFICATION_ADAPTERS,
   NotificationAdapter,
@@ -13,6 +23,10 @@ import {
 } from './entities/notification-delivery.entity';
 import { Notification } from './entities/notification.entity';
 import { NotificationRecipient } from './notification.events';
+import {
+  MARKETING_CONSENT_GATE,
+  MarketingConsentGate,
+} from './marketing-consent.gate';
 import { SMS_QUIET_WINDOWS, smsQuietUntil } from './sms-quiet-hours';
 
 const EVENT_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
@@ -83,6 +97,10 @@ export class NotificationService {
     private readonly deliveries: Repository<NotificationDelivery>,
     @Inject(NOTIFICATION_ADAPTERS)
     private readonly adapters: NotificationAdapter[],
+    // BE-108: reklama SMS i (customer_marketing) faqat roziligi bor raqamga — yuborish paytida tekshiriladi
+    @Optional()
+    @Inject(MARKETING_CONSENT_GATE)
+    private readonly consentGate?: MarketingConsentGate,
   ) {}
 
   async create(input: CreateNotificationInput): Promise<Notification> {
@@ -426,6 +444,11 @@ export class NotificationService {
         return;
       }
     }
+    if (
+      notification.type === CUSTOMER_MARKETING_NOTIFICATION_TYPE &&
+      !(await this.marketingAllowed(delivery))
+    )
+      return;
     const adapter = this.adapters.find(
       (item) => item.channel === delivery.channel,
     );
@@ -466,6 +489,49 @@ export class NotificationService {
         `${delivery.channel} delivery ${delivery.id} urinishi ${attempts} xato: ${message}`,
       );
     }
+  }
+
+  /**
+   * BE-108 (qabul mezoni): reklama faqat SMS bilan va faqat hozir roziligi bor raqamga. Rozilik yo‘q yoki tekshiruvchi
+   * sozlanmagan — SKIPPED (yuborilmaydi). lead-service javob bermasa — yuborilmaydi, keyinroq qayta urinadi.
+   */
+  private async marketingAllowed(
+    delivery: NotificationDelivery,
+  ): Promise<boolean> {
+    const skip = (lastError: string) =>
+      this.deliveries.update(delivery.id, {
+        status: DeliveryStatus.SKIPPED,
+        nextRetryAt: null,
+        lastError,
+      });
+    if (delivery.channel !== NotificationChannel.SMS || !delivery.recipient) {
+      await skip('Reklama faqat SMS bilan (rozilik raqam bo‘yicha)');
+      return false;
+    }
+    if (!this.consentGate) {
+      await skip('Reklama roziligi tekshiruvi sozlanmagan');
+      return false;
+    }
+    let allowed: boolean;
+    try {
+      allowed = await this.consentGate.allows(delivery.recipient);
+    } catch (error) {
+      const attempts = delivery.attempts + 1;
+      const failed = attempts >= this.maxAttempts;
+      await this.deliveries.update(delivery.id, {
+        status: failed ? DeliveryStatus.FAILED : DeliveryStatus.RETRY,
+        attempts,
+        nextRetryAt: failed ? null : this.nextRetry(attempts),
+        lastError:
+          `Reklama roziligi tekshirilmadi: ${(error as Error).message}`.slice(
+            0,
+            2000,
+          ),
+      });
+      return false;
+    }
+    if (!allowed) await skip('Reklama roziligi yo‘q yoki bekor qilingan');
+    return allowed;
   }
 
   private recipientFor(

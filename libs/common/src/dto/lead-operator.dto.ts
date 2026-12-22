@@ -839,6 +839,22 @@ export class OperatorStatsDto {
       'olindi» oynasi: buyurtma, tasdiq vaqti, sabab, kim qaror qildi, summa',
   })
   bonusCancellations: OperatorBonusCancellationDto[];
+
+  @ApiPropertyOptional({
+    example: 86.5,
+    nullable: true,
+    type: Number,
+    description:
+      'BE-89 (TEL-12): qo‘ng‘iroq sifati — shu davrda yozilgan baholarning o‘rtacha umumiy balli (0–100); baho yo‘q — ' +
+      'bo‘sh. Reytingga shu qo‘shiladi [taklif]',
+  })
+  qualityScore?: number | null;
+
+  @ApiPropertyOptional({
+    example: 5,
+    description: 'BE-89: shu davrda yozilgan qo‘ng‘iroq baholari soni',
+  })
+  qualityReviews?: number;
 }
 
 /**

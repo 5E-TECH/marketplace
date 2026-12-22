@@ -16,7 +16,13 @@ import {
 } from '../test/lead-test-db';
 import { CaptchaGateService } from './captcha/captcha-gate.service';
 import { CaptchaResult, CaptchaVerifier } from './captcha/captcha-verifier';
-import { FraudIncident, Lead, LeadHistory, Stream } from './entities';
+import {
+  FraudIncident,
+  Lead,
+  LeadHistory,
+  MarketingConsentEvent,
+  Stream,
+} from './entities';
 import { FraudService } from './fraud.service';
 import { FraudSettingsService } from './fraud-settings.service';
 import { LeadAddressService } from './lead-address.service';
@@ -304,6 +310,23 @@ describeWithPostgres('BE-86 shubhali arizaga captcha (PostgreSQL)', () => {
       duplicate: false,
     });
     expect(verifier.calls).toEqual([]);
+  });
+
+  it('BE-108 bilan birga: reklama roziligi captcha’dan o‘tgan arizadan yoziladi, tekshiruvdagidan — yo‘q; noma’lum versiya tokenni sarflamaydi', async () => {
+    await fillLimit();
+    const consent = { marketingConsent: true };
+    await expect(
+      submit({
+        ...consent,
+        marketingConsentVersion: 'yoq',
+        captchaToken: 'ok-1',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(verifier.calls).toEqual([]);
+    await submit({ ...consent, captchaUnavailable: true });
+    const { leadId } = await submit({ ...consent, captchaToken: 'ok-1' });
+    const events = await db.getRepository(MarketingConsentEvent).find();
+    expect(events.map((event) => event.leadId)).toEqual([leadId]);
   });
 
   it('dublikat: captcha’dan o‘tgan ariza avvalgi lidga qo‘shiladi, izohda sabab; tekshiruvdagi lidni bo‘shatmaydi', async () => {

@@ -1,4 +1,5 @@
 import { CheckoutDeliveryDestination } from './cart.dto';
+import { OrderRepeatPurchase } from './repeat-purchase.dto';
 
 /**
  * Buyurtma hodisalari (BE-20) [taklif]. `order.status.changed` ni checkout
@@ -156,6 +157,11 @@ export interface OrderStatusChangedEvent {
    * alohida posilka yaratadi). Bo‘linmagan buyurtmada yo‘q; `items` va `codAmount` — har doim butun buyurtma.
    */
   parcels?: OrderParcelPart[];
+  /**
+   * BE-110 (SAYT-5): takroriy xarid — SITE buyurtmasi, narx takroriy rejimda; qatorlardagi `split.affiliateFee` —
+   * asl sotuvchi ulushi (moliya AFFILIATE ga yozadi). Oddiy buyurtmada va eski hodisalarda yo‘q.
+   */
+  repeat?: OrderRepeatPurchase | null;
   /** ISO 8601 */
   occurredAt: string;
 }
