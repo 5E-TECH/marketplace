@@ -87,6 +87,7 @@ import { WholesalerProfileChangesController } from './wholesaler-cabinet/wholesa
 import { WholesalerShipmentsController } from './wholesaler-cabinet/wholesaler-shipments.controller';
 import { WholesalerStockController } from './wholesaler-cabinet/wholesaler-stock.controller';
 import { AdminMetricsController } from './metrics/admin-metrics.controller';
+import { AdminGatesController } from './metrics/admin-gates.controller'; // BE-123
 import { OperatorLeadsController } from './leads/operator-leads.controller';
 import { AdminOperatorBonusController } from './leads/admin-operator-bonus.controller';
 import { OperatorCallsController } from './leads/operator-calls.controller';
@@ -133,6 +134,8 @@ import { AdminFraudSettingsController } from './admin/admin-fraud-settings.contr
 import { AffiliateQualityController } from './leads/affiliate-quality.controller';
 // BE-51: oylik operator bonuslari hisoboti (moliya)
 import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
+// BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
+import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -297,6 +300,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminWholesalerCabinetController,
     SignedFilesController,
     AdminMetricsController,
+    AdminGatesController, // BE-123
     AdminMetricsExportController, // BE-79
     WholesalerSalesExportController, // BE-79
     OperatorLeadsController,
@@ -341,6 +345,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AffiliateQualityController,
     // BE-51
     AdminOperatorBonusReportController,
+    // BE-78
+    AdminOperatorRemoteAccessController,
   ],
   providers: [
     AppService,

@@ -29,6 +29,8 @@ export const ADMIN_USER_SECURITY_RPC = {
 export interface AuthClientInfo {
   ip?: string | null;
   userAgent?: string | null;
+  /** BE-78 (DZ-11): so‘rov telefon yoki planshetdan (`isRemoteClient`) — ruxsatsiz operatorga sessiya berilmaydi. */
+  remote?: boolean;
 }
 
 /** Kirish urinishining natijasi (FE `LoginOutcome`). */

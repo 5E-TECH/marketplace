@@ -35,6 +35,8 @@ import { LeadUpsellService } from './lead-upsell.service';
 import { OperatorBonusService } from './operator-bonus.service';
 import { LeadQueueScheduler } from './lead-queue.scheduler';
 import { LeadQueueService } from './lead-queue.service';
+import { OperatorReleaseController } from './operator-release.controller';
+import { OperatorReleaseService } from './operator-release.service';
 import { LeadIntakeController } from './lead-intake.controller';
 import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
@@ -45,6 +47,8 @@ import { LeadStatsController } from './lead-stats.controller';
 import { LeadStatsService } from './lead-stats.service';
 import { PlatformStatsController } from './platform-stats.controller';
 import { PlatformStatsService } from './platform-stats.service';
+import { GateStatsController } from './gate-stats.controller'; // BE-123
+import { GateStatsService } from './gate-stats.service'; // BE-123
 import { AdminSellerController } from './admin-seller.controller';
 import { AdminSellerService } from './admin-seller.service';
 import { SellerSegmentController } from './seller-segment.controller';
@@ -162,6 +166,7 @@ import { DeliveryTestService } from './delivery-test.service';
   ],
   controllers: [
     PlatformStatsController,
+    GateStatsController, // BE-123
     AdminSellerController,
     // BE-87: ommaviy xabar segmenti (faollik, kategoriya sahifalari, sifat)
     SellerSegmentController,
@@ -184,6 +189,7 @@ import { DeliveryTestService } from './delivery-test.service';
     WholesalerAnalyticsController, // BE-99
     FraudSettingsController, // BE-65
     DeliveryTestController, // BE-102
+    OperatorReleaseController, // BE-78
     CallRecordingController, // BE-52
   ],
   providers: [
@@ -200,6 +206,7 @@ import { DeliveryTestService } from './delivery-test.service';
     LeadIntakeService,
     SiteOrderService,
     LeadQueueService,
+    OperatorReleaseService, // BE-78
     LeadCardService,
     LeadUpsellService,
     OperatorBonusService,
@@ -222,6 +229,7 @@ import { DeliveryTestService } from './delivery-test.service';
     },
     LeadStatsService,
     PlatformStatsService,
+    GateStatsService, // BE-123
     AdminSellerService,
     SellerSegmentService,
     AffiliateMeasuresService, // BE-66
