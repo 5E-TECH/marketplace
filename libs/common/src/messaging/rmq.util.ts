@@ -17,7 +17,6 @@ export const RmqQueue = {
   FINANCE: 'finance_queue_v2',
   INTEGRATION: 'integration_queue_v2',
   NOTIFICATION: 'notification_queue_v2',
-  SEARCH: 'search_queue_v2',
   FILE: 'file_queue_v2',
   LEAD: 'lead_queue_v2',
 } as const;
@@ -32,7 +31,6 @@ export const RmqClient = {
   FINANCE: 'FINANCE_SERVICE',
   INTEGRATION: 'INTEGRATION_SERVICE',
   NOTIFICATION: 'NOTIFICATION_SERVICE',
-  SEARCH: 'SEARCH_SERVICE',
   FILE: 'FILE_SERVICE',
   LEAD: 'LEAD_SERVICE',
 } as const;

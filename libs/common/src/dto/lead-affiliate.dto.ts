@@ -348,6 +348,24 @@ export class UpdateAffiliateStreamBodyDto {
   @IsString()
   @MaxLength(512)
   capiToken: string;
+
+  @ApiPropertyOptional({
+    description:
+      'TikTok Events API access tokeni (BE-111): faqat yoziladi, javobda qaytmaydi; bo‘sh satr — o‘chirish. ' +
+      'Chetdagi bo‘shliqlar olinadi',
+  })
+  // Faqat bo‘shliqdan iborat qiymat bo‘sh satrga aylanmaydi (400): adashib saqlangan token o‘chib ketmasin
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || value : value,
+  )
+  @IsString()
+  @MaxLength(512)
+  // Token HTTP sarlavhasida ketadi; `"` va `\` JSON da boshqacha yoziladi — jurnalda yashirilmay qolardi
+  @Matches(/^[\x21\x23-\x5b\x5d-\x7e]*$/, {
+    message:
+      'tiktokToken lotin harflari, raqam va belgilardan iborat bo‘ladi (bo‘shliq, " va \\ siz)',
+  })
+  tiktokToken: string;
 }
 
 export class UpdateAffiliateStreamDto extends PartialType(
@@ -424,6 +442,20 @@ export class AffiliateStreamDto {
       'FE-28 §7: CAPI tokeni saqlangan vaqt. Bo‘sh — token yo‘q yoki BE-25 FE-28 dan oldin saqlangan',
   })
   capiTokenSetAt: string | null;
+
+  @ApiProperty({
+    example: false,
+    description: 'TikTok Events API tokeni saqlanganmi (BE-111)',
+  })
+  hasTiktokToken: boolean;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'TikTok tokeni saqlangan vaqt (BE-111). Bo‘sh — token yo‘q',
+  })
+  tiktokTokenSetAt: string | null;
 
   @ApiProperty({ example: 1240 }) clicks: number;
   @ApiProperty({ example: 37 }) leads: number;

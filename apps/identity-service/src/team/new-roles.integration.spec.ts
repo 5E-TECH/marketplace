@@ -100,7 +100,7 @@ describeWithPostgres('BE-05 yangi rollar (PostgreSQL)', () => {
       { emit: () => of(undefined) } as never,
     );
     team = new AdminTeamService(ds);
-    access = new AdminUserAccessService(ds, jwt);
+    access = new AdminUserAccessService(ds);
     const owner = await ds.getRepository(User).save(
       ds.getRepository(User).create({
         name: 'Rahbar',
