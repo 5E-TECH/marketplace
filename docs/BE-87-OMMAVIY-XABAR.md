@@ -62,7 +62,7 @@ lead dan `{ include, exclude }`; oxirida identity yakuniy id ro‘yxatini beradi
   urinish ishi 09:00 da yuboradi). Qoida faqat ommaviy xabar turiga (`SMS_QUIET_TYPES`) — tranzaksion SMS (kod,
   buyurtma, to‘lov) kechasi ham ketadi. Kunduzgi xato SMS qayta urinishi ham kechasi ketmaydi.
 - **E-pochta** — avvalgidek ixtiyoriy (C6.8).
-- **Telegram** — BE-84 dan keyin (bu kartada yo‘q).
+- **Telegram** — yo‘q: BE-84 da ommaviy xabar qo‘shilmadi [taklif], kerak bo‘lsa alohida karta.
 
 ## Hodisalar va outbox (BE-68)
 

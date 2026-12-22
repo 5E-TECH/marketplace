@@ -13,7 +13,7 @@ fi
 # qiymatdan kelishi mumkin. Ikkalasi ham bo'sh qolsa Caddyfile parse bo'lmaydi.
 # APP_DOMAIN (sotuvchi kabineti) ixtiyoriy: berilmasa compose xavfsiz
 # `.localhost` zaxirasini qo'yadi va faqat ogohlantirish chiqadi.
-required='DB_PASSWORD RABBITMQ_PASSWORD JWT_SECRET JWT_REFRESH_SECRET INTEGRATION_CREDENTIAL_SECRET MINIO_SECRET_KEY CORS_ORIGINS ELCHI_PARTNER_API_URL ELCHI_PARTNER_API_KEY'
+required='DB_PASSWORD RABBITMQ_PASSWORD RABBITMQ_URL JWT_SECRET JWT_REFRESH_SECRET INTEGRATION_CREDENTIAL_SECRET MINIO_ACCESS_KEY MINIO_SECRET_KEY CORS_ORIGINS ELCHI_PARTNER_API_URL ELCHI_PARTNER_API_KEY'
 for key in $required; do
   value=$(sed -n "s/^${key}=//p" "$env_file" | tail -n 1)
   if [ -z "$value" ]; then
@@ -41,6 +41,134 @@ esac
   printf 'Rate-limit qiymatlari noto‘g‘ri\n' >&2
   exit 1
 }
+
+# BE-130: qolgan sirlar (ro'yxat, egasi, almashtirish tartibi — docs/BE-130-SIRLAR.md; test ikkalasini solishtiradi).
+# Shakl: nom:kamida-belgi:bo'sh qator (`NOM=`) mumkinmi. Qatorning o'zi bo'lmasligi mumkin — hammasi ixtiyoriy.
+# `rad` — bo'sh qator bilan servis ko'tarilmaydi (Joi) yoki kod boshqa, zaif kalitga o'tadi (JWT_REGISTRATION_SECRET,
+# OTP_HASH_SECRET, TWO_FACTOR_TOKEN_SECRET: `??` zaxirasi faqat qator umuman bo'lmaganda ishlaydi). Qisqa qiymat —
+# servis ko'tarilmaydi yoki imkoniyat jim o'chiq qoladi.
+optional_secrets='
+JWT_REGISTRATION_SECRET:1:rad OTP_HASH_SECRET:1:rad TWO_FACTOR_TOKEN_SECRET:1:rad FILE_LINK_SECRET:1:ha
+TWO_FACTOR_SECRET_KEY:32:rad PAYOUT_SECRET_KEY:32:ha CALL_RECORDING_ENCRYPTION_KEY:44:ha MARKETING_UNSUBSCRIBE_SECRET:32:ha
+CREATIVE_UPLOAD_ACCESS_KEY:1:ha CREATIVE_UPLOAD_SECRET_KEY:1:ha SEED_ADMIN_PASSWORD:4:rad TUNNEL_TOKEN:1:ha BACKUP_SSH_KEY:1:ha
+TELEPHONY_API_TOKEN:1:ha PAYOUT_API_TOKEN:1:ha SMS_WEBHOOK_URL:1:rad EMAIL_WEBHOOK_URL:1:rad TELEGRAM_BOT_TOKEN:1:ha
+CAPTCHA_SECRET_KEY:1:ha LANDING_REVALIDATE_SECRET:32:ha
+ELCHI_WEBHOOK_SECRET:16:rad TELEPHONY_WEBHOOK_SECRET:16:ha PAYOUT_WEBHOOK_SECRET:16:ha SMS_INBOUND_WEBHOOK_SECRET:16:ha
+TELEGRAM_WEBHOOK_SECRET:32:ha
+MONITOR_TOKEN:16:rad MONITOR_OPS_TOKEN:16:ha ALERT_WEBHOOK_URL:1:ha GRAFANA_ADMIN_PASSWORD:1:ha
+'
+# Compose kabi o'qiydi: atrofidagi bo'shliq, qiymatdan keyingi ` # izoh` va qo'shtirnoq hisobga olinmaydi.
+env_value() {
+  # `t` — qo'shtirnoq ochilgan bo'lsa, qolgan qoidalar qo'llanmasin
+  sed -n "s/^$1=[[:space:]]*//p" "$env_file" | tail -n 1 | sed -e 's/^"\([^"]*\)".*$/\1/;t' \
+    -e "s/^'\([^']*\)'.*\$/\1/;t" -e 's/^#.*$//' -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//'
+}
+# Joi bularni kamida 16 belgi talab qiladi — qisqa bo'lsa hamma servis ko'tarilmaydi
+for key in JWT_SECRET JWT_REFRESH_SECRET INTEGRATION_CREDENTIAL_SECRET; do
+  value=$(env_value "$key")
+  if [ -n "$value" ] && [ "${#value}" -lt 16 ]; then
+    printf '%s kamida 16 belgi bo‘lishi kerak\n' "$key" >&2
+    exit 1
+  fi
+done
+if [ -n "$(env_value JWT_SECRET)" ] && [ "$(env_value JWT_SECRET)" = "$(env_value JWT_REFRESH_SECRET)" ]; then
+  printf 'OGOHLANTIRISH: JWT_SECRET va JWT_REFRESH_SECRET bir xil — 7 kunlik refresh token access o‘rnida ham o‘tadi\n' >&2
+fi
+not_set=''
+for rule in $optional_secrets; do
+  key=${rule%%:*}
+  rest=${rule#*:}
+  value=$(env_value "$key")
+  if [ -n "$value" ]; then
+    if [ "${#value}" -lt "${rest%:*}" ]; then
+      printf '%s kamida %s belgi bo‘lishi kerak\n' "$key" "${rest%:*}" >&2
+      exit 1
+    fi
+  elif [ "${rest#*:}" = rad ] && grep -q "^$key=" "$env_file"; then
+    printf '%s bo‘sh: qiymat bering yoki qatorni olib tashlang (docs/BE-130-SIRLAR.md)\n' "$key" >&2
+    exit 1
+  else
+    not_set="$not_set $key"
+  fi
+done
+# namuna qiymat sirning o'rtasida ham bo'lishi mumkin (RABBITMQ_URL dagi parol), `.env.example` niki esa `change_me…`
+for key in $required $(printf '%s' "$optional_secrets" | sed 's/:[^ ]*//g') SELF_EMPLOYED_SECRET_KEY; do
+  case "$(env_value "$key")" in
+    *REPLACE_WITH* | *change_me*)
+      printf 'Production env ichida namuna qiymat bor: %s\n' "$key" >&2
+      exit 1
+      ;;
+  esac
+done
+# Imkoniyat yoqilgan, siri yo'q — servis ko'tarilmaydi (Joi yoki servisning o'zi). Deploydan oldin aytamiz.
+needs() { # <nima yoqilgan> <qiymati> <kerakli kalit>
+  if [ -n "$2" ] && [ -z "$(env_value "$3")" ]; then
+    printf '%s yoqilgan, lekin %s yo‘q — servislar ishga tushmaydi (docs/BE-130-SIRLAR.md)\n' "$1" "$3" >&2
+    exit 1
+  fi
+}
+needs ADMIN_2FA "$(env_value ADMIN_2FA | grep -x on || true)" TWO_FACTOR_SECRET_KEY
+needs TELEPHONY_API_URL "$(env_value TELEPHONY_API_URL)" TELEPHONY_WEBHOOK_SECRET
+needs PAYOUT_API_URL "$(env_value PAYOUT_API_URL)" PAYOUT_WEBHOOK_SECRET
+needs PAYOUT_API_URL "$(env_value PAYOUT_API_URL)" PAYOUT_SECRET_KEY
+needs LANDING_REVALIDATE_URL "$(env_value LANDING_REVALIDATE_URL)" LANDING_REVALIDATE_SECRET
+needs CREATIVE_UPLOAD_ACCESS_KEY "$(env_value CREATIVE_UPLOAD_ACCESS_KEY)" CREATIVE_UPLOAD_SECRET_KEY
+needs CREATIVE_UPLOAD_SECRET_KEY "$(env_value CREATIVE_UPLOAD_SECRET_KEY)" CREATIVE_UPLOAD_ACCESS_KEY
+captcha=$(env_value CAPTCHA_PROVIDER | grep -x siteverify || true)
+needs CAPTCHA_PROVIDER "$captcha" CAPTCHA_VERIFY_URL
+needs CAPTCHA_PROVIDER "$captcha" CAPTCHA_SECRET_KEY
+
+# BE-129: prodda stub bo'lsa servis ko'tarilmaydi (libs/common/src/config/staging-guard.ts — ro'yxat va qoida shundan;
+# scripts/tests/production-env-secrets.test.mjs solishtiradi). Aks holda xato konteynerlar almashgandan keyin bilinardi.
+case "$(env_value APP_ENV)" in
+  '' | production) ;;
+  *)
+    printf 'APP_ENV prodda bo‘sh yoki production bo‘ladi (staging — faqat .env.staging da, docs/BE-129-STAGING.md)\n' >&2
+    exit 1
+    ;;
+esac
+provider_urls='ELCHI_PARTNER_API_URL SMS_WEBHOOK_URL EMAIL_WEBHOOK_URL TELEPHONY_API_URL PAYOUT_API_URL CAPTCHA_VERIFY_URL LANDING_REVALIDATE_URL TELEGRAM_API_URL'
+for key in $provider_urls; do
+  # faqat host: sxema, login, port va yo'lsiz. Stub — nomda alohida `stub` so'zi (provider-stub, stub.example.uz)
+  if env_value "$key" | sed -n 's|^[A-Za-z][A-Za-z0-9+.-]*://||p' | sed -e 's|[/?#].*$||' -e 's|^.*@||' -e 's|:[0-9]*$||' |
+    grep -Eiq '(^|[.-])stub([.-]|$)'; then
+    printf '%s prodda stubga qaragan — servislar ishga tushmaydi (docs/BE-129-STAGING.md)\n' "$key" >&2
+    exit 1
+  fi
+done
+if env_value ELCHI_FORECAST_CHANNEL | grep -Eixq 'stub'; then
+  printf 'ELCHI_FORECAST_CHANNEL=stub prodda ishlatilmaydi — servislar ishga tushmaydi (docs/BE-129-STAGING.md)\n' >&2
+  exit 1
+fi
+
+# BE-73: noma'lum qiymatda hamma servis Joi xatosi bilan ko'tarilmaydi
+if [ -n "$(env_value LOG_LEVEL)" ] && ! env_value LOG_LEVEL | grep -Eixq 'fatal|error|warn|info|log|debug|trace|verbose'; then
+  printf 'LOG_LEVEL noma’lum: fatal, error, warn, info, log, debug, trace yoki verbose (docs/BE-73-LOGLAR.md)\n' >&2
+  exit 1
+fi
+if [ -n "$(env_value LOG_FORMAT)" ] && ! env_value LOG_FORMAT | grep -Eixq 'json|text'; then
+  printf 'LOG_FORMAT json yoki text bo‘ladi (docs/BE-73-LOGLAR.md)\n' >&2
+  exit 1
+fi
+
+# BE-112: WAL arxivi (ixtiyoriy) — xato qiymatda («5m») Postgres ko'tarilmaydi. To'liq tekshiruv: wal-archive.sh config
+case "$(env_value WAL_ARCHIVE_MODE)" in
+  '' | on | off) ;;
+  *)
+    printf 'WAL_ARCHIVE_MODE faqat on yoki off — aks holda Postgres ko‘tarilmaydi\n' >&2
+    exit 1
+    ;;
+esac
+case "$(env_value WAL_ARCHIVE_TIMEOUT)" in
+  *[!0-9]*)
+    printf 'WAL_ARCHIVE_TIMEOUT — soniyada, birliksiz butun son (masalan 300), aks holda Postgres ko‘tarilmaydi\n' >&2
+    exit 1
+    ;;
+esac
+
+if [ -n "$not_set" ]; then
+  printf 'Ma’lumot: sozlanmagan ixtiyoriy sirlar (nima uchun — docs/BE-130-SIRLAR.md):%s\n' "$not_set" >&2
+fi
 
 # BE-25: sotuvchi JShShIR kaliti ixtiyoriy (bo'sh — ariza qabul qilinmaydi), lekin qisqa bo'lsa servislar ishga tushmaydi.
 # qo'shtirnoqlar hisobga olinmaydi (compose ularni olib tashlaydi)
@@ -132,6 +260,15 @@ if [ -n "$redis_url" ]; then
       esac
     fi
   fi
+fi
+
+# BE-75: zaxira nusxasi ochiq kalit bilan shifrlanadi. Yopiq kalit prodda bo'lsa shifrlash ma'nosiz — qiymati ko'rsatilmaydi.
+if grep -Eq 'AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]' "$env_file"; then
+  printf 'Env faylida age YOPIQ kaliti bor — olib tashlang: bu yerda faqat ochiq kalit, BACKUP_AGE_RECIPIENT=age1… (docs/BE-75-ZAXIRA.md)\n' >&2
+  exit 1
+fi
+if grep -Eq '^BACKUP_REMOTE=.+' "$env_file" && ! grep -Eq "^BACKUP_AGE_RECIPIENT=[\"']?age1" "$env_file"; then
+  printf 'OGOHLANTIRISH: BACKUP_AGE_RECIPIENT yo‘q — zaxira serveriga baza shifrsiz ketadi, MinIO fayllari zaxiralanmaydi.\n' >&2
 fi
 
 domain=$(sed -n 's/^DOMAIN=//p' "$env_file" | tail -n 1)

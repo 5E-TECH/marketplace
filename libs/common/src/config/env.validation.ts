@@ -1,4 +1,5 @@
 import * as Joi from 'joi';
+import { stagingGuardProblems } from './staging-guard';
 
 /**
  * Muhit o'zgaruvchilari sxemasi. Dastur ishga tushishida tekshiriladi —
@@ -10,6 +11,21 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
+  // BE-129: test muhiti belgisi. Stub va haqiqiy provayderlar aralashmasligi — pastda, stagingGuardProblems.
+  APP_ENV: Joi.string().valid('production', 'staging', '').optional(),
+  // Stagingda ruxsat etilgan provayder sandboxlari (host nomlari, vergul bilan); stub uchun kerak emas
+  STAGING_SANDBOX_HOSTS: Joi.string().allow('').optional(),
+  // BE-73: log shakli va eng past darajasi (AppLogger). Berilmasa: production — json va info, aks holda text va trace.
+  LOG_FORMAT: Joi.string()
+    .valid('json', 'text')
+    .insensitive()
+    .empty('')
+    .optional(),
+  LOG_LEVEL: Joi.string()
+    .valid('fatal', 'error', 'warn', 'info', 'log', 'debug', 'trace', 'verbose')
+    .insensitive()
+    .empty('')
+    .optional(),
   API_GATEWAY_PORT: Joi.number().port().default(3000),
   CORS_ORIGINS: Joi.string().allow('').optional(),
   // `TRUST_PROXY_HOPS` endi o'qilmaydi: ishonchli proksilar tarmoq bo'yicha
@@ -174,12 +190,20 @@ export const envValidationSchema = Joi.object({
   // BE-32: sotuvchi kartasiga to'lov provayderi (EQ-08). URL berilmasa kartaga avtomatik to'lov o'chiq —
   // moliya qo'lda «To'landi» bosadi (BE-23). O'zgaruvchilar finance-service va api-gateway ga kerak.
   // prod’da faqat https (karta tokeni va Bearer kalit ochiq kanalda ketmasin); http — lokal ko'prik uchun
+  // BE-129: stagingda ham http — ichki tarmoqdagi stub (haqiqiy provayder u yerda stagingGuardProblems bilan yopiq)
   PAYOUT_API_URL: Joi.when('NODE_ENV', {
     is: 'production',
-    then: Joi.string()
-      .uri({ scheme: ['https'] })
-      .allow('')
-      .optional(),
+    then: Joi.when('APP_ENV', {
+      is: 'staging',
+      then: Joi.string()
+        .uri({ scheme: ['https', 'http'] })
+        .allow('')
+        .optional(),
+      otherwise: Joi.string()
+        .uri({ scheme: ['https'] })
+        .allow('')
+        .optional(),
+    }),
     otherwise: Joi.string()
       .uri({ scheme: ['https', 'http'] })
       .allow('')
@@ -250,7 +274,12 @@ export const envValidationSchema = Joi.object({
     then: Joi.required(),
     otherwise: Joi.optional().allow(''),
   }),
-  TELEGRAM_BOT_TOKEN: Joi.string().optional(),
+  // BE-84 (SOT-10): Telegram bot. Shakli shu yerda tekshirilmaydi: qiymat yo‘q yoki noto‘g‘ri bo‘lsa faqat bot o‘chiq
+  // qoladi va notification-service logda aytadi (`telegram-api.ts`), hamma servis yiqilmaydi.
+  TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
+  TELEGRAM_WEBHOOK_URL: Joi.string().allow('').optional(),
+  TELEGRAM_WEBHOOK_SECRET: Joi.string().allow('').optional(),
+  TELEGRAM_API_URL: Joi.string().allow('').optional(),
 
   // C4.2 — xaridor posilka yetkazilgandan keyin necha kun ichida qaytarish
   // so'rovi yubora oladi (O'zbekiston qonuni / Uzum: sifatli tovar — 10 kun).
@@ -262,4 +291,9 @@ export const envValidationSchema = Joi.object({
     .max(1_000_000)
     .empty('')
     .optional(),
+}).custom((env: Record<string, unknown>, helpers) => {
+  const problems = stagingGuardProblems(env);
+  return problems.length
+    ? helpers.message({ custom: problems.join('; ') })
+    : env;
 });

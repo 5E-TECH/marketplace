@@ -1,0 +1,6 @@
+# BE-75: nusxa oqimi konteyner stdout'idan o'tadi. Sukutdagi json-file drayveri uni server diskiga ham yozadi (hajmi ×4,
+# konteyner o'chguncha) — bir martalik eksport konteynerida log o'chiriladi. docker-compose.prod.yml USTIGA qo'yiladi.
+services:
+  file-service:
+    logging:
+      driver: none

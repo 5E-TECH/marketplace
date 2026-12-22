@@ -44,6 +44,7 @@ export class AdminSeeder implements OnApplicationBootstrap {
         isActive: true,
       }),
     );
-    this.logger.log(`SUPERADMIN seed qilindi: ${phone}`);
+    // BE-73: raqam logga yozilmaydi (u `SEED_ADMIN_PHONE` da)
+    this.logger.log('SUPERADMIN seed qilindi');
   }
 }

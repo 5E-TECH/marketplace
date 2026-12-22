@@ -18,6 +18,9 @@ repoga va Trello kartasiga yozilmaydi — faqat «olindi».
 
 ## 1. Kalitlar va sozlamalar (`.env.production`, serverda)
 
+Hamma sir ro‘yxati, egasi, almashtirish tartibi va shifrlash kalitlarining ikki odamdagi nusxasi —
+`docs/BE-130-SIRLAR.md`. Kalitlar qo‘yilgach **darhol** nusxa olinadi (4-bo‘lim).
+
 - **Yangi JWT sirlari** — `JWT_SECRET`, `JWT_REFRESH_SECRET` almashtiriladi: toza bazada ID lar qaytadan boshlanadi,
   eski tokenlar yangi foydalanuvchiga to‘g‘ri kelib qolmasin (BE-05 eslatmasi). `JWT_REGISTRATION_SECRET`,
   `OTP_HASH_SECRET`, `TWO_FACTOR_SECRET_KEY` (≥ 32) — alohida.
@@ -40,11 +43,15 @@ Skript: eski bazaning `pg_dump` nusxasi `BACKUP_REMOTE` ga (checksum bilan, `.pa
 `elchi_marketplace_v2` yaratiladi (bor bo‘lsa — bo‘sh ekani tekshiriladi). **Eski baza o‘chirilmaydi** — orqaga
 qaytish yo‘li (6-bo‘lim); EQ-13 muddati tugagach alohida o‘chiriladi.
 
+Arxiv nomi — `elchi-arxiv-<vaqt>.dump.age` (BE-75: shifrlangan; kunlik nusxalar muddati unga tegmaydi). Shifrlash kaliti
+(`BACKUP_AGE_RECIPIENT`) oldin qo‘yilsin — [BE-75-ZAXIRA](BE-75-ZAXIRA.md).
+
 **TC4** — arxiv zaxira serverida ochiladi:
 
 ```sh
 # zaxira serverida
-BACKUP_DIR=/srv/elchi-backups sh scripts/db-restore-test.sh /srv/elchi-backups/<arxiv>.dump
+cd /srv/marketplace-restore
+sudo BACKUP_AGE_IDENTITY_FILE=/run/elchi-restore/key.txt sh scripts/db-restore-test.sh /srv/elchi-backups/elchi-arxiv-<vaqt>.dump.age
 ```
 
 ## 3. Yangi bazaga o‘tish

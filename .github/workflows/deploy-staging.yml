@@ -1,0 +1,97 @@
+# BE-129: `dev` → test (staging) muhiti. Prod deploy (ci.yml, `main`) ga aloqasi yo'q.
+#
+# Yoqish (Dilshod, docs/BE-129-STAGING.md): Settings → Actions → Variables → `STAGING_DEPLOY_ENABLED=on` va `staging`
+# environment'ida pastdagi STAGING_* secret'lar. Ungacha job o'tkazib yuboriladi (yashil/kulrang, qizil emas).
+#
+# Prodga tegmasligi uchun:
+#   - secret nomlari alohida (STAGING_…): environment'da yo'q secret o'rniga GitHub repo darajasidagi shu nomli secret'ni
+#     beradi — `DEPLOY_HOST` deb atalsa, prod manzili kelib qolishi mumkin edi;
+#   - server katalogi qat'iy: /srv/marketplace-staging; skript .env.production bor katalogda to'xtaydi;
+#   - faqat `dev` dan (qo'lda ishga tushirish ham).
+name: Deploy staging
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Yarim yo'lda uzilgan deploy konteynerlarni chala qoldiradi — bekor qilinmaydi, navbat bilan
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    name: Deploy staging
+    # O'zgaruvchi yoqilmaguncha job umuman boshlanmaydi: yo'q environment'ga murojaat uni avtomatik yaratib qo'yardi
+    if: github.ref == 'refs/heads/dev' && vars.STAGING_DEPLOY_ENABLED == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    env:
+      STAGING_DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+      STAGING_DEPLOY_USER: ${{ secrets.STAGING_DEPLOY_USER }}
+      STAGING_DEPLOY_SSH_KEY: ${{ secrets.STAGING_DEPLOY_SSH_KEY }}
+      STAGING_DEPLOY_KNOWN_HOSTS: ${{ secrets.STAGING_DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Secret'lar bormi
+        id: secrets
+        run: |
+          missing=''
+          for key in STAGING_DEPLOY_HOST STAGING_DEPLOY_USER STAGING_DEPLOY_SSH_KEY STAGING_DEPLOY_KNOWN_HOSTS; do
+            [ -n "${!key}" ] || missing="$missing $key"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Staging deploy o'tkazib yuborildi — staging environment'ida secret yo'q:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+
+      - name: SSH konfiguratsiyasini tayyorlash
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s' "$STAGING_DEPLOY_SSH_KEY" | base64 --decode > ~/.ssh/staging_key
+          chmod 600 ~/.ssh/staging_key
+          printf '%s\n' "$STAGING_DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      # Fayl yuborishdan OLDIN: katalog tayyor va u prodniki emas (rsync --delete begona faylni o'chirib yubormasin)
+      - name: Server katalogini tekshirish
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes \
+            "$STAGING_DEPLOY_USER@$STAGING_DEPLOY_HOST" \
+            'test -f /srv/marketplace-staging/.env.staging && test ! -e /srv/marketplace-staging/.env.production' \
+            || { echo "::error::/srv/marketplace-staging/.env.staging yo'q yoki bu prod katalogi (docs/BE-129-STAGING.md)"; exit 1; }
+
+      - name: Fayllarni staging katalogiga yuborish
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          rsync -az --delete \
+            --exclude '.git/' \
+            --exclude '.env' \
+            --exclude '.env.*' \
+            --exclude 'node_modules/' \
+            --exclude 'dist/' \
+            --exclude 'coverage/' \
+            --exclude 'backups/' \
+            -e "ssh -i ~/.ssh/staging_key -o StrictHostKeyChecking=yes \
+                 -o ServerAliveInterval=30 -o ServerAliveCountMax=20" \
+            ./ "$STAGING_DEPLOY_USER@$STAGING_DEPLOY_HOST:/srv/marketplace-staging/"
+
+      - name: Staging stackni yangilash
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          ssh -i ~/.ssh/staging_key \
+            -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
+            "$STAGING_DEPLOY_USER@$STAGING_DEPLOY_HOST" \
+            'sh /srv/marketplace-staging/scripts/staging/deploy.sh'

@@ -22,6 +22,9 @@ import { AuthController } from './auth/auth.controller';
 import { CategoriesController } from './categories/categories.controller';
 import { StorefrontController } from './storefront/storefront.controller';
 import { NotificationsController } from './notifications/notifications.controller';
+// BE-84 (SOT-10): Telegram bot — ulash va webhook
+import { TelegramNotificationsController } from './notifications/telegram-notifications.controller';
+import { TelegramWebhookController } from './webhooks/telegram-webhook.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
 // BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
 import { AdminUserSecurityController } from './admin/admin-user-security.controller';
@@ -173,6 +176,7 @@ import { CustomerAuthController } from './customer/customer-auth.controller';
 import { CustomerOrdersController } from './customer/customer-orders.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
+import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
 
 @Module({
   imports: [
@@ -181,6 +185,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // Rate limiting — umumiy chegara va saqlagich (BE-36: REDIS_URL bilan nusxalar orasida umumiy).
     RateLimitModule,
     gatewayThrottlerModule(),
+    HttpMetricsModule, // BE-74 (T8): so‘rov davomiyligi, GET /metrics
     // Servislarga RMQ client'lari
     ClientsModule.registerAsync([
       {
@@ -257,6 +262,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     CategoriesController,
     StorefrontController,
     NotificationsController,
+    TelegramNotificationsController, // BE-84
+    TelegramWebhookController, // BE-84
     AdminUsersController,
     AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari

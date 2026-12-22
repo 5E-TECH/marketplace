@@ -1,6 +1,19 @@
+# BE-73: hamma konteyner logi aylantiriladi — disk to'lmaydi. Chegara har
+# konteynerga: 5 fayl × 20 MB = 100 MB [taklif]; 19 servis — eng ko'pi ~1,9 GB.
+# Undan eskisi markaziy yig'uvchida (docs/BE-73-LOGLAR.md). `labels` — har log
+# qatoriga servis nomi (yig'uvchi Docker soketisiz ajratadi). O'zgarish faqat
+# konteyner qayta yaratilganda kuchga kiradi (`up -d` o'zi qiladi).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+    labels: "com.docker.compose.service"
+
 x-app: &app
   image: elchi-marketplace:latest
   restart: unless-stopped
+  logging: *logging
   env_file:
     - ${APP_ENV_FILE:-.env.production}
   depends_on:
@@ -17,6 +30,7 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: ${DB_USERNAME}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -52,6 +66,7 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
@@ -68,6 +83,7 @@ services:
   minio:
     image: minio/minio:latest
     restart: unless-stopped
+    logging: *logging
     command: server /data
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
@@ -98,6 +114,7 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
+    logging: *logging
     profiles:
       - redis
     environment:
@@ -197,9 +214,39 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # ── Prometheus (BE-74): p95 tezlik qoidalari (T8) ───────────────────────────
+  # Sukutda O'CHIQ. Yoqish: `.env.production` ga `COMPOSE_PROFILES=monitoring`
+  # (boshqalar bilan: `tunnel,redis,monitoring`), `MONITOR_TOKEN` va
+  # `MONITOR_PROMETHEUS_URL=http://prometheus:9090` — yongan qoidalarni `monitor`
+  # o'qib, ALERT_WEBHOOK_URL ga yuboradi. Port tashqariga ochilmaydi.
+  # docs/BE-74-METRIKALAR.md
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    restart: unless-stopped
+    logging: *logging
+    profiles:
+      - monitoring
+    environment:
+      # `:?` emas — cloudflared'dagi sabab bilan.
+      MONITOR_TOKEN: ${MONITOR_TOKEN:-}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        test -n "$$MONITOR_TOKEN" || { echo 'MONITOR_TOKEN kerak' >&2; exit 1; };
+        umask 077; printf %s "$$MONITOR_TOKEN" > /tmp/monitor-token;
+        exec prometheus --config.file=/etc/prometheus/elchi/prometheus.yml
+        --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=35d
+    volumes:
+      - ./deploy/monitoring:/etc/prometheus/elchi:ro
+      - prometheus_data:/prometheus
+    networks:
+      - backend
+
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped
+    logging: *logging
     depends_on:
       api-gateway:
         condition: service_healthy
@@ -259,6 +306,7 @@ services:
   cloudflared:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
+    logging: *logging
     command: tunnel --no-autoupdate run
     profiles:
       - tunnel
@@ -280,6 +328,7 @@ volumes:
   wal_spool:
   rabbitmq_data:
   minio_data:
+  prometheus_data:
   caddy_data:
   caddy_config:
 
