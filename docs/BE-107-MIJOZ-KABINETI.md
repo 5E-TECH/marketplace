@@ -1,7 +1,7 @@
 # BE-107 — Mijoz kabineti: telefon va SMS kod bilan kirish, buyurtmalar tarixi (SAYT-3)
 
 Trello: https://trello.com/c/iB3KcqO8 · M3 · TZ 6.11 SAYT-3 (01:403), T01:140. Bog‘liq: BE-06 (SMS kod qoidasi),
-BE-34 (sayt buyurtmasi), BE-71 (SMS provayderi, EQ-03), BE-95 (ikki posilka), BE-127 (niqoblash, PR #204).
+BE-34 (sayt buyurtmasi), BE-71 (SMS provayderi, EQ-03), BE-95 (ikki posilka), BE-127 (niqoblash).
 
 **Ega qarori 2026-12-22 (12-savol):** EQ-03 kutilmaydi — kod hozirgi SMS yo‘li (`SMS_WEBHOOK_URL` adapteri) orqali ketadi;
 provayder ulanganda kod o‘zgarmaydi.
@@ -79,8 +79,9 @@ Hammasi `/api/v1` ostida, javob odatdagi `{ statusCode, message, data }`.
   alohida tekshiradi.
 - **Kod maqsadi alohida** (`CUSTOMER_LOGIN`): mijoz kodi sotuvchi kirishida ishlamaydi, mijoz blokidan sotuvchi kirishi to‘xtamaydi.
 - **TC4.** lead va checkout faqat kerakli ustunlarni o‘qiydi, gateway maydonlarni birma-bir ko‘chiradi.
-- **BE-127.** Niqoblangan telefon (`*…`) tokendagi `+998…` ga teng kelmaydi — bunday yozuv ko‘rinmaydi. Buyurtmasi niqoblanib,
-  arizasi hali niqoblanmagan qisqa oraliqda ariza holati ko‘rinadi, buyurtma raqami, trek va jami summa — yo‘q. PR #204 kodiga bog‘liqlik yo‘q.
+- **BE-127.** Niqoblangan telefon (`*…`) tokendagi `+998…` ga teng kelmaydi: muddati o‘tgan yozuv ro‘yxatdan yo‘qoladi, ID si
+  404. Buyurtma 03:40 da, arizasi 04:10 da niqoblanadi — oradagi vaqtda ariza holati ko‘rinadi, buyurtma raqami, trek va jami
+  summa yo‘q. Niqoblash sukutda o‘chiq.
 
 ## [taklif]lar (ega tasdiqlashi kerak)
 
@@ -102,6 +103,9 @@ Hammasi `/api/v1` ostida, javob odatdagi `{ statusCode, message, data }`.
    tegilmadi.
 10. **Mijoz so‘rovlari** (bekor qilish, manzil o‘zgartirish) — 2-bosqich, bu kartada yo‘q.
 11. **Reklama roziligini kabinetdan boshqarish** — BE-108 RPC si (`set`) tayyor, yo‘l bu kartada ochilmadi.
+12. **Identity’dagi mijoz telefonlari** — endi mijoz raqamlari ham `identity.verification_code` va `identity.outbox_event` da qoladi, bu jadvallar
+    tozalanmaydi (`otp_state` tozalanadi). BE-127 faqat lead va checkout’ni niqoblaydi; uning boshqa sxemalar uchun qoldirilgan
+    ishiga shular ham qo‘shilsin.
 
 ## Qayta buyurtma va dublikat qoidalari
 

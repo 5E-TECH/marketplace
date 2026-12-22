@@ -70,12 +70,6 @@ const entities = CATALOG_DB.entities;
           rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.CHECKOUT),
       },
       {
-        name: RmqClient.SEARCH,
-        inject: [ConfigService],
-        useFactory: (config: ConfigService) =>
-          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.SEARCH),
-      },
-      {
         name: RmqClient.NOTIFICATION,
         inject: [ConfigService],
         useFactory: (config: ConfigService) =>

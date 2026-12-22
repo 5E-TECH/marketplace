@@ -137,7 +137,7 @@ describeWithPostgres('BE-78 masofadan ishlash ruxsati (PostgreSQL)', () => {
       undefined,
       new TwoFactorGate(jwt, config),
     );
-    access = new AdminUserAccessService(ds, jwt);
+    access = new AdminUserAccessService(ds);
     remote = new RemoteAccessService(ds);
 
     await user('Rahbar', Role.SUPERADMIN);

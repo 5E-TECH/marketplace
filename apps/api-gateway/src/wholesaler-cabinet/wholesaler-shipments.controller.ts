@@ -2,7 +2,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -81,10 +80,6 @@ const SHIPPABLE: ReadonlySet<ProductStatus> = new Set([
   ProductStatus.ACTIVE,
   ProductStatus.OUT_OF_STOCK,
 ]);
-
-/** E’tiroz — optovikning o‘z da’vosi: superadmin «nomidan kirish» rejimida yuborilmaydi (o‘qish va havola — mumkin). */
-export const DISPUTE_IMPERSONATION_MESSAGE =
-  'Impersonation rejimida e’tiroz yuborilmaydi';
 
 /**
  * BE-30 (OMB-1, OPT-4): optovik postavka arizasini o‘zi yuboradi (omborda DECLARED — TC5), holatini va qabul aktini
@@ -257,7 +252,7 @@ export class WholesalerShipmentsController {
       `(409) → muddat (409) → matn (1…${INBOUND_DISPUTE_TEXT_MAX}, bo‘shliqlar qirqiladi — 400 \`details[text]\`) → ` +
       'fayllar: yuklangan tartibda, tur fayl tarkibidan (nom va MIME emas) — bo‘sh `FILE_REQUIRED`, 10 MB dan katta ' +
       '`FILE_TOO_LARGE`, boshqa tur `FILE_TYPE_INVALID` (hammasi 400, nom `message` da). Fayllar yopiq saqlanadi. ' +
-      'Superadmin «nomidan kirish» — 403. Javobni admin beradi — kartada `dispute.answer`. Audit ' +
+      'Javobni admin beradi — kartada `dispute.answer`. Audit ' +
       '`inventory.inbound.dispute`. Bir daqiqada 10 tadan ortiq — 429.',
   })
   @ApiConsumes('multipart/form-data')
@@ -294,7 +289,7 @@ export class WholesalerShipmentsController {
       'ortiqcha maydon (`property X should not exist`); noto‘g‘ri ID',
   })
   @ApiForbiddenResponse({
-    description: 'Optovik yozuvi yo‘q; superadmin «nomidan kirish» rejimi',
+    description: 'Optovik yozuvi yo‘q',
   })
   @ApiNotFoundResponse({
     description: 'Postavka yo‘q yoki boshqa optovikniki',
@@ -311,8 +306,6 @@ export class WholesalerShipmentsController {
     @CurrentUser() user: JwtUser,
     @Ip() ip: string,
   ): Promise<ShipmentDisputeDto> {
-    if (user.impersonatedBy)
-      throw new ForbiddenException(DISPUTE_IMPERSONATION_MESSAGE);
     // [taklif] holat tekshirilmaydi: akt omborda turgan tovarga, to‘xtatilgan optovik ham e’tiroz bildiradi
     const wholesaler = await ownWholesaler(this.catalog, user);
     const text = dto?.text;
@@ -372,7 +365,7 @@ export class WholesalerShipmentsController {
     description:
       'O‘z postavkasidagi e’tirozning fayli — o‘zi yuborgani ham, admin javobiniki ham (`dispute.attachments[].id`, ' +
       '`dispute.answer.attachments[].id`). Boshqa optovikning postavkasi, boshqa postavkaning fayli yoki yo‘q fayl — ' +
-      '404 «Fayl topilmadi». Optovik holati tekshirilmaydi; superadmin «nomidan kirish» rejimida ham ochiladi (o‘qish). ' +
+      '404 «Fayl topilmadi». Optovik holati tekshirilmaydi. ' +
       'Havola `GET /signed-files/{token}` — kirishsiz, keshlanmaydi.',
   })
   @ApiOkResponse({ type: SignedLinkDto })

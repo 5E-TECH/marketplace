@@ -42,8 +42,12 @@ import { MarketingConsentController } from './marketing-consent.controller'; // 
 import { MarketingConsentService } from './marketing-consent.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
+import { CaptchaGateService } from './captcha/captcha-gate.service'; // BE-86
+import { captchaVerifierProvider } from './captcha/captcha.provider';
 import { LeadOfferController } from './lead-offer.controller';
 import { CapiService } from './capi.service';
+import { TiktokEventsController } from './tiktok-events.controller'; // BE-111
+import { TiktokEventsService } from './tiktok-events.service';
 import { LeadOrderService } from './lead-order.service';
 import { LeadStatsController } from './lead-stats.controller';
 import { LeadStatsService } from './lead-stats.service';
@@ -77,6 +81,16 @@ import { TelephonyProvider } from './telephony/telephony.provider';
 import { CallRecordingController } from './telephony/call-recording.controller';
 import { CallRecordingRetentionService } from './telephony/call-recording-retention.service';
 import { CallRecordingScheduler } from './telephony/call-recording.scheduler';
+// BE-93: chiquvchi raqamlar to‘plami, kunlik tekshiruv va telefoniya hisoboti
+import { CallReportService } from './telephony/call-report.service';
+import { PhoneNumberCheckService } from './telephony/phone-number-check.service';
+import {
+  PHONE_NUMBER_PROVISIONER,
+  StubPhoneNumberProvisioner,
+} from './telephony/phone-number-provisioner';
+import { PhoneNumberController } from './telephony/phone-number.controller';
+import { PhoneNumberScheduler } from './telephony/phone-number.scheduler';
+import { PhoneNumberService } from './telephony/phone-number.service';
 import { FraudScheduler } from './fraud.scheduler';
 import { AffiliateQualityRatingScheduler } from './affiliate-quality-rating.scheduler';
 import { AffiliateQualityRatingService } from './affiliate-quality-rating.service';
@@ -95,8 +109,13 @@ import { WholesalerAnalyticsController } from './wholesaler-analytics.controller
 import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
 import { DeliveryTestController } from './delivery-test.controller';
 import { DeliveryTestService } from './delivery-test.service';
+import { CallReviewModule } from './call-review/call-review.module'; // BE-89
 import { OperatorShiftController } from './operator-shift.controller'; // BE-88
 import { OperatorShiftService } from './operator-shift.service'; // BE-88
+import { LeadPiiMaskScheduler } from './pii/lead-pii-mask.scheduler'; // BE-127
+import { LeadPiiMaskService } from './pii/lead-pii-mask.service';
+import { PiiRetentionController } from './pii/pii-retention.controller';
+import { PiiRetentionSettingService } from './pii/pii-retention-setting.service';
 import { CustomerOrderController } from './customer-order.controller'; // BE-107
 import { CustomerOrderService } from './customer-order.service'; // BE-107
 
@@ -175,6 +194,7 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
       },
     }),
     TypeOrmModule.forFeature(LEAD_ENTITIES),
+    CallReviewModule, // BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash va haftalik kvota
   ],
   controllers: [
     PlatformStatsController,
@@ -186,6 +206,7 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
     LeadOpsController,
     LeadAddressController,
     LeadOfferController,
+    TiktokEventsController, // BE-111
     AdminStreamController,
     LeadIntakeController,
     MarketingConsentController, // BE-108
@@ -197,6 +218,7 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
     LeadStatsController,
     LeadSupervisorController,
     CallController,
+    PhoneNumberController, // BE-93
     BlacklistController, // BE-64
     LeadRuleSettingsController, // BE-48
     ComplaintController, // BE-67
@@ -206,6 +228,7 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
     OperatorReleaseController, // BE-78
     CallRecordingController, // BE-52
     OperatorShiftController, // BE-88
+    PiiRetentionController, // BE-127
     CustomerOrderController, // BE-107
   ],
   providers: [
@@ -219,6 +242,8 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
     AdminStreamService,
     AdminStreamListService,
     LandingService,
+    captchaVerifierProvider, // BE-86
+    CaptchaGateService,
     LeadIntakeService,
     SiteOrderService,
     MarketingConsentService, // BE-108
@@ -254,6 +279,7 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
     AffiliateMeasuresService, // BE-66
     LeadOrderService,
     CapiService,
+    TiktokEventsService, // BE-111
     AffiliateIdentityClient,
     UserNamesClient,
     FraudService,
@@ -268,6 +294,10 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
     FraudSettingsService, // BE-65
     DeliveryTestService, // BE-102
     OperatorShiftService, // BE-88
+    // BE-127: muddati o‘tgan shaxsiy ma’lumotni niqoblash (sukut: o‘chiq)
+    PiiRetentionSettingService,
+    LeadPiiMaskService,
+    LeadPiiMaskScheduler,
     CustomerOrderService, // BE-107
     // BE-52: yozuv muddati, nizoli yozuv nusxasi (yopiq MinIO)
     CallRecordingRetentionService,
@@ -276,6 +306,15 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
       provide: RECORDING_STORE,
       inject: [ConfigService],
       useFactory: (config: ConfigService) => new MinioRecordingStore(config),
+    },
+    // BE-93 (TEL-15): raqamlar to‘plami; almashtirish — EQ-02 gacha stub
+    PhoneNumberService,
+    PhoneNumberCheckService,
+    PhoneNumberScheduler,
+    CallReportService,
+    {
+      provide: PHONE_NUMBER_PROVISIONER,
+      useClass: StubPhoneNumberProvisioner,
     },
   ],
 })

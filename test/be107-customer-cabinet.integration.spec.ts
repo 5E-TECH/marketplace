@@ -19,6 +19,7 @@ import {
   CatalogOrderSnapshot,
   CheckoutDeliveryDestination,
   CustomerOrderDto,
+  isPiiPhoneToken,
   JwtAuthGuard,
   LEAD_EVENTS,
   LeadConfirmedEvent,
@@ -30,6 +31,7 @@ import {
   RmqClient,
   Role,
   RpcHttpExceptionFilter,
+  signCustomerToken,
   SiteConfirmMode,
   SiteConfirmSmsEvent,
   TransformInterceptor,
@@ -41,6 +43,8 @@ import { CustomerOrdersService } from '../apps/checkout-service/src/customer-ord
 import { CHECKOUT_DB } from '../apps/checkout-service/src/database';
 import { LeadOrderStatusService } from '../apps/checkout-service/src/lead-order-status.service';
 import { LeadOrderService } from '../apps/checkout-service/src/lead-order.service';
+import { OrderPiiMaskController } from '../apps/checkout-service/src/pii/order-pii-mask.controller';
+import { OrderPiiMaskService } from '../apps/checkout-service/src/pii/order-pii-mask.service';
 import { ORDER_SPLIT_WEIGHT_ENV } from '../apps/checkout-service/src/parcel-split';
 import { OtpGuardService } from '../apps/identity-service/src/affiliate-auth/otp-guard.service';
 import { CustomerAuthController } from '../apps/identity-service/src/customer-auth/customer-auth.controller';
@@ -53,6 +57,9 @@ import { LEAD_DB } from '../apps/lead-service/src/database';
 import { Lead, LeadItem, Stream } from '../apps/lead-service/src/entities';
 import { LeadAddressService } from '../apps/lead-service/src/lead-address.service';
 import { LeadIntakeService } from '../apps/lead-service/src/lead-intake.service';
+import { LeadPiiMaskService } from '../apps/lead-service/src/pii/lead-pii-mask.service';
+import { PiiRetentionController } from '../apps/lead-service/src/pii/pii-retention.controller';
+import { PiiRetentionSettingService } from '../apps/lead-service/src/pii/pii-retention-setting.service';
 import { SiteOrderService } from '../apps/lead-service/src/site-order.service';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -456,7 +463,7 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
       'TRUNCATE identity.verification_code, identity.otp_state, identity.outbox_event',
     );
     await leadDs.query(
-      'TRUNCATE lead.lead_item, lead.lead_history, lead.outbox_event, lead.lead RESTART IDENTITY CASCADE',
+      'TRUNCATE lead.lead_item, lead.lead_history, lead.outbox_event, lead.lead, lead.pii_retention_setting RESTART IDENTITY CASCADE',
     );
     await checkoutDs.query(
       'TRUNCATE checkout.sales_order, checkout.lead_order_request, checkout.outbox_event CASCADE',
@@ -925,38 +932,107 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
         ).toBe(404);
     });
 
-    it('BE-127 (PR #204): niqoblangan ariza ko‘rinmaydi; buyurtmasi niqoblangan, arizasi hali yo‘q bo‘lsa — ichki xatosiz, treksiz', async () => {
-      const masked = await landingLead();
-      // BE-127 niqobi: `*` + 11 belgi + oxirgi 4 raqam; o‘sha raqamning oxirgi 4 raqami bir xil
-      await leadDs.query(
-        `UPDATE lead.lead SET phone_e164 = '*x8Kd_a91Lqz4567', name = '***' WHERE id = $1`,
-        [masked.id],
+    it('BE-127 niqoblash jarayoni: muddati o‘tgan buyurtma va ariza kabinetdan yo‘qoladi, yangisi qoladi; oraliq holatda ichki xato yo‘q', async () => {
+      const settings = new PiiRetentionSettingService(leadDs);
+      const secrets = new ConfigService({
+        INTEGRATION_CREDENTIAL_SECRET: 'be107-pii-secret-16',
+      });
+      const leadRpc: Rpc = { send: (...args) => leadPii.send(...args) };
+      const orderMask = new OrderPiiMaskService(
+        checkoutDs,
+        secrets,
+        leadRpc as never,
       );
-      const waiting = await landingLead();
-      const orderId = await confirm(waiting);
-      await checkoutDs.query(
-        `ALTER TABLE checkout.sales_order DROP CONSTRAINT chk_checkout_sales_order_lead`,
+      const leadMask = new LeadPiiMaskService(
+        leadDs,
+        secrets,
+        settings,
+        router(new OrderPiiMaskController(orderMask)) as never,
       );
+      const leadPii = router(new PiiRetentionController(settings, leadMask));
+
+      const ordered = await landingLead();
+      const orderId = await confirm(ordered);
+      const rejected = await landingLead({
+        status: LeadStatus.REJECTED,
+        rejectReason: LeadRejectReason.NOT_NEEDED,
+      });
+      const old = `now() - interval '200 days'`;
       await checkoutDs.query(
-        `UPDATE checkout.sales_order SET customer_phone = '*x8Kd_a91Lqz4567', buyer_name = '***', delivery_address = NULL
-          WHERE id = $1`,
+        `UPDATE checkout.sales_order SET status = 'SETTLED', created_at = ${old}, updated_at = ${old} WHERE id = $1`,
         [orderId],
       );
+      await checkoutDs.query(
+        `UPDATE checkout.outbox_event SET status = 'PROCESSED'`,
+      );
+      await leadDs.query(
+        `UPDATE lead.lead SET created_at = ${old}, updated_at = ${old},
+                order_status = CASE WHEN order_id IS NOT NULL THEN 'SETTLED' END`,
+      );
+      const fresh = await landingLead({ productId: '502' });
       const token = await login(PHONE);
-      const { body } = await call('GET', '/customer/orders', { token });
-      expect(body.data.total).toBe(1);
-      expect(body.data.items).toMatchObject([
-        {
-          id: waiting.id,
-          status: 'CONFIRMED',
-          orderNumber: null,
-          totalAmount: null,
-          parcels: [],
+      const list = async () =>
+        (await call('GET', '/customer/orders', { token })).body.data;
+      expect((await list()).total).toBe(3);
+
+      await settings.set({
+        enabled: true,
+        leadRetentionDays: 90,
+        orderRetentionDays: 90,
+        comment: 'BE-107 test',
+        actorId: '1',
+      });
+      // 03:40 — buyurtma niqoblandi, arizasi (04:10) hali yo‘q: holat arizadan, buyurtma ma’lumoti yo‘q
+      await expect(orderMask.runDaily()).resolves.toMatchObject({ orders: 1 });
+      const between = await call('GET', `/customer/orders/${ordered.id}`, {
+        token,
+      });
+      expect(between).toMatchObject({
+        status: 200,
+        body: {
+          data: {
+            status: 'DELIVERED',
+            orderNumber: null,
+            deliveryFee: null,
+            totalAmount: null,
+            itemsAmount: PAGE_PRICE,
+            parcels: [],
+          },
         },
-      ]);
+      });
+      expect(JSON.stringify(between.body)).not.toMatch(/\*/);
+
+      await expect(leadMask.runDaily()).resolves.toMatchObject({ leads: 2 });
+      const [{ phone }] = (await leadDs.query(
+        `SELECT phone_e164 AS phone FROM lead.lead WHERE id = $1`,
+        [ordered.id],
+      )) as Array<{ phone: string }>;
+      expect(isPiiPhoneToken(phone)).toBe(true);
+      expect(phone.endsWith(PHONE.slice(-4))).toBe(true);
+      expect(await list()).toMatchObject({
+        total: 1,
+        items: [{ id: fresh.id }],
+      });
+      for (const id of [ordered.id, rejected.id]) {
+        expect(
+          (await call('GET', `/customer/orders/${id}`, { token })).status,
+        ).toBe(404);
+        expect(
+          (
+            await call('POST', `/customer/orders/${id}/repeat`, {
+              token,
+              body: { confirmMode: 'CALL', consentVersion: '1.0' },
+            })
+          ).status,
+        ).toBe(404);
+      }
+      // niqobning o‘zi bilan ham kirib ham, so‘rab ham bo‘lmaydi
+      expect((await sendCode(phone)).status).toBe(400);
+      const tokenConfig: ConfigService = new ConfigService({ JWT_SECRET });
+      const stolen = signCustomerToken(jwt, tokenConfig, phone);
       expect(
-        (await call('GET', `/customer/orders/${masked.id}`, { token })).status,
-      ).toBe(404);
+        (await call('GET', '/customer/orders', { token: stolen })).status,
+      ).toBe(401);
     });
 
     it('katalog javob bermasa ham ro‘yxat ochiladi — tasdiqlanmagan arizada tovar nomi null', async () => {

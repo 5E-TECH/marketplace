@@ -130,6 +130,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /operator/calls/:id',
     'POST /operator/calls/:id/hangup',
     'POST /operator/leads/:id/call',
+    // BE-89 (TEL-12): faqat o‘z qo‘ng‘iroq baholari (boshqa operatorniki — 403, lead-service tekshiradi)
+    'GET /call-reviews/:id',
+    'GET /operator/call-reviews',
     'GET /operator/attempts',
     'GET /operator/leads',
     'GET /operator/leads/:id',
@@ -167,10 +170,18 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
   [Role.SUPERVISOR]: [
     // BE-15 (TZ 3: «Qo‘ng‘iroq yozuvini tinglash» — nazoratchi hammasini; yuklab olish yo‘q)
     'GET /calls',
+    'GET /calls/report', // BE-93 (TEL-15)
     'GET /operator/calls',
     'GET /operator/calls/:id',
     'POST /operator/calls/:id/hangup',
     'POST /operator/leads/:id/call',
+    // BE-89 (TEL-12): yozuvni varaqa bo‘yicha baholash, baholar, varaqa va haftalik kvota; o‘z baholari
+    'POST /calls/:id/review',
+    'GET /call-reviews',
+    'GET /call-reviews/:id',
+    'GET /call-reviews/quota',
+    'GET /call-reviews/template',
+    'GET /operator/call-reviews',
     'GET /admin/finance/cod-reconciliation',
     'GET /admin/leads',
     'GET /admin/leads/filter-options',
@@ -330,6 +341,12 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/finance/elchi-account',
     'GET /admin/finance/elchi-account/parcels',
     'GET /admin/finance/elchi-account/tariff-gaps',
+    // BE-125: yuridik va soliq hujjatlari — faqat FINANCE va SUPERADMIN
+    'GET /admin/finance/legal/commission-report',
+    'GET /admin/finance/legal/commission-report/pdf',
+    'GET /admin/finance/legal/elchi-act',
+    'GET /admin/finance/legal/elchi-act/pdf',
+    'GET /admin/finance/legal/esf-export',
     // BE-51: oylik operator bonuslari hisoboti (ish haqi uchun) — faqat FINANCE va SUPERADMIN (TC6: operator — 403)
     'GET /admin/finance/operator-bonuses',
     'GET /admin/finance/operator-bonuses/csv',
@@ -431,6 +448,27 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       expect.arrayContaining([
         'GET /admin/finance/cod-reconciliation',
         'POST /admin/finance/cod-reconciliation/run',
+      ]),
+    );
+  });
+
+  it('BE-138 TC2: admin/dashboard, do‘kon Elchi marketi va impersonatsiya yo‘llari o‘chirilgan (404), admin panel yo‘llari qoldi', () => {
+    const keys = [...new Set(routes.map((route) => route.key))];
+    for (const key of [
+      'GET /admin/dashboard',
+      'POST /admin/integration/shops/:id/reprovision',
+      'POST /admin/integration/markets/sync-tariffs',
+      'POST /admin/users/:id/impersonate',
+    ])
+      expect([key, keys.includes(key)]).toEqual([key, false]);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'GET /admin/metrics',
+        'POST /admin/integration/geo/sync',
+        'GET /admin/integration/shipments',
+        'GET /admin/integration/webhooks',
+        'GET /admin/users',
+        'PATCH /admin/users/:id/role',
       ]),
     );
   });
@@ -599,6 +637,14 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
         (await reachable(role)).filter((k) => finance.includes(k)),
       ).toEqual(
         role === Role.FINANCE || role === Role.SUPERADMIN ? finance : [],
+      );
+  });
+
+  it('BE-125: yuridik va soliq hujjatlari — faqat FINANCE va SUPERADMIN (ADMIN, WHOLESALER — yo‘q)', async () => {
+    const isLegal = (k: string) => k.startsWith('GET /admin/finance/legal/');
+    for (const role of Object.values(Role))
+      expect((await reachable(role)).filter(isLegal)).toHaveLength(
+        role === Role.FINANCE || role === Role.SUPERADMIN ? 5 : 0,
       );
   });
 
