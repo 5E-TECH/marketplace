@@ -30,6 +30,7 @@ import { OtpSmsController } from './otp-sms.controller';
 import { OrderSmsController } from './order-sms.controller';
 import { OrderSmsJournalService } from './order-sms-journal.service';
 import { SiteOrderSmsController } from './site-order-sms.controller';
+import { NoAnswerSmsController } from './no-answer-sms.controller';
 import { TelegramAdapter } from './adapters/telegram.adapter';
 import { DeliveryRetryService } from './delivery-retry.service';
 import { NotificationAdminController } from './notification-admin.controller';
@@ -116,6 +117,8 @@ const entities = NOTIFICATION_DB.entities;
     OtpSmsController,
     OrderSmsController,
     SiteOrderSmsController,
+    // BE-49: 13-qoida — javob bermagan mijozga bir martalik SMS
+    NoAnswerSmsController,
   ],
   providers: [
     NotificationService,
