@@ -12,6 +12,7 @@ Hamma ogohlantirish bitta kanalga boradi — `ALERT_WEBHOOK_URL` (BE-26), payloa
 | T8 maqsadi | Metrika | Qayerda | Ogohlantirish |
 |---|---|---|---|
 | `POST /leads` p95 ≤ 300 ms | `http_request_duration_seconds` | gateway `GET /api/v1/metrics` | `lead_p95` |
+| Lid qabul xatosiz (5xx) [taklif] | o‘sha, `status="5xx"` | gateway | `lead_errors` |
 | Operator ekrani p95 ≤ 1 s | o‘sha, 7 ta `/operator/*` marshruti (BE-37 dagi ekran) | gateway | `operator_p95` |
 | Ishonchlilik 99.9% | har daqiqada tashqi tekshiruv jurnali | **zaxira serveri** | `uptime_lead`, `uptime_landing`, oylik hisobot |
 | Pul: har kecha tekshiruv, farq 0 | `finance.balance_check` | `GET /api/v1/health/ops` → `balanceCheck` | `balance_check`, `balance_check_stale`; moliyaga panel xabari |
@@ -30,23 +31,24 @@ RPC bilan birga — so‘rov gatewayga kelgandan javob yozilguncha; Cloudflare v
 ## 2. Ogohlantirishlar: ma’nosi va birinchi qadam
 
 `<nom>_firing` — buzildi (bir marta keladi), `<nom>_resolved` — me’yorga qaytdi. `backup_failed`, `restore_test_failed` va
-`uptime_report*` — bir martalik, «hal bo‘ldi» si yo‘q.
+`uptime_report*` — bir martalik, «hal bo‘ldi» si yo‘q. `balance_check` farq saqlansa har kechadan keyin yana keladi.
 
 | Nom | Ma’nosi | Birinchi qadam |
 |---|---|---|
-| `lead_p95` | 5 daqiqadan beri lid qabulining 5% dan ko‘pi 300 ms dan sekin; yonishi sekinlik boshlangandan 5–10 daqiqa keyin | `docker stats` (CPU, xotira) va `compose logs --since 10m api-gateway lead-service`; oxirgi 1 soatda deploy bo‘lganmi |
+| `lead_p95` | Lid qabulining 5% dan ko‘pi 300 ms dan sekin va bu kamida 5 daqiqa davom etyapti (bir daqiqalik sekinlik yonmaydi; 2 daqiqada bittadan ham kam lid bo‘lsa o‘lchanmaydi) | `docker stats` (CPU, xotira) va `compose logs --since 10m api-gateway lead-service`; oxirgi 1 soatda deploy bo‘lganmi |
+| `lead_errors` | 5 daqiqada 3 va undan ko‘p lid 5xx bilan qaytdi — **lidlar yo‘qolyapti**. `uptime_lead` jim turishi mumkin: u faqat o‘qiydi | Shoshilinch. `compose logs --since 10m lead-service postgres`; diskda joy bormi (`df -h`) |
 | `operator_p95` | Operator ekranining matndagi so‘rovi 1 s dan sekin | O‘sha; bitta marshrut bo‘lsa — lead-service dagi shu so‘rov, hammasi bo‘lsa — baza yoki RabbitMQ |
 | `gateway_metrics` | Prometheus gatewaydan metrika ololmayapti — p95 ogohlantirishlari ishlamaydi | Gateway tirikmi (`/api/v1/health`); tirik bo‘lsa — `MONITOR_TOKEN` o‘zgarganmi (ikkala konteynerni qayta yarating) |
 | `prometheus_unavailable` | Monitor Prometheus’ga ulanolmayapti — p95 kuzatilmayapti, savdoga ta’siri yo‘q | `compose ps prometheus`, `compose logs prometheus` |
 | `uptime_lead` | Lid qabul **tashqaridan** ishlamayapti: mijozlar buyurtma qoldira olmayapti | Shoshilinch. Serverga SSH kiradimi: yo‘q — hosting; kirsa — `compose ps`, keyin Cloudflare Tunnel (`compose logs cloudflared`) |
 | `uptime_landing` | Sotuvchi sahifasi tashqaridan ochilmayapti (reklama puli yonmoqda) | Storefront konteyneri va loglari; `uptime_lead` ham kelgan bo‘lsa — avval server |
 | `balance_check` | Kechki tekshiruv farq topdi: hisob balansi yozuvlar yig‘indisiga teng emas | To‘lovlarni (yechish, optovik) **to‘xtatib turing**, moliyaga ayting; qaysi hisob — panel: Moliya → Hisoblar. Balansni qo‘lda SQL bilan tuzatmang |
-| `balance_check_stale` | Tekshiruv 26 soatdan beri o‘tmagan — farq bo‘lsa ham bilinmaydi | `compose logs --since 26h finance-service`; servis 03:00 da ishlab turganmi |
+| `balance_check_stale` | Tekshiruv 26 soatdan beri o‘tmagan yoki natijasi o‘qilmayapti — farq bo‘lsa ham bilinmaydi | `compose logs --since 26h finance-service`; servis 03:00 da ishlab turganmi |
 | `backup_failed` | Zaxira olinmadi yoki zaxira serveriga yetmadi. Kod: 3 — `BACKUP_REMOTE` berilmagan, 4 — checksum mos emas, boshqasi — `pg_dump`, `scp` yoki disk | `sh scripts/db-backup.sh` ni qo‘lda ishga tushirib xatoni o‘qing; diskni tekshiring |
 | `backup_stale` | 26 soatdan beri yangi `.dump` yo‘q — zaxira umuman ishga tushmagan (`backup_failed` ham kelmaydi) | GitHub → Actions → «Production database backup»; qo‘lda `sh scripts/db-backup.sh` |
 | `restore_test_failed` | Zaxira bor, lekin tiklanmaydi — aslida zaxira yo‘q deb hisoblang | Yangi zaxira oling va sinovni takrorlang; yana yiqilsa — `pg_restore` xatosi bilan Dilshodga |
 | `disk` | Disk 85% dan to‘lgan (qaysi server — matn boshida) | `df -h`, `docker system df`; `docker image prune -f`. `docker volume` ni o‘chirmang — baza shu yerda |
-| `uptime_report_below_target` | Oylik uptime 99.9% dan past yoki ma’lumot yo‘q | Hisobotdagi uzilishlar ro‘yxati; «qamrov» past bo‘lsa — tekshiruvchi server o‘chib turgan |
+| `uptime_report_below_target` | Oylik uptime 99.9% dan past, ma’lumot yo‘q yoki qamrov 95% dan kam [taklif] | Hisobotdagi uzilishlar ro‘yxati; «ANIQLANMADI» — tekshiruvchi server o‘chib turgan (birinchi, to‘liq bo‘lmagan oyda ham shunday) |
 
 Kechki farq haqida moliya (FINANCE) va superadminlarga panel xabari ham ketadi (e-pochta/SMS — umumiy sozlama bo‘yicha),
 kuniga bir marta; matni Admin → Xabar shablonlari, `balance_check_mismatch`.
@@ -59,20 +61,24 @@ kuniga bir marta; matni Admin → Xabar shablonlari, `balance_check_mismatch`.
 2. p95 ogohlantirishlari (Prometheus, ~200 MB xotira [taklif]) — `.env.production`:
 
    ```dotenv
-   COMPOSE_PROFILES=tunnel,monitoring        # bor profillarga qo‘shiladi
+   COMPOSE_PROFILES=tunnel,monitoring
    MONITOR_PROMETHEUS_URL=http://prometheus:9090
    ```
 
+   (`monitoring` bor profillar yoniga qo‘shiladi.)
+
    `compose up -d prometheus monitor`. Alertmanager kerak emas: yongan qoidalarni `monitor` o‘qib, webhookka yuboradi.
    Tekshirish: `compose exec prometheus wget -qO- http://localhost:9090/api/v1/targets` da `"health":"up"`.
-   Qoida o‘zgargan deploydan keyin: `compose restart prometheus`.
+   Qoida o‘zgargan deploydan keyin: `compose kill -s HUP prometheus` (`restart` emas — u ochiq ogohlantirishni yopib,
+   5 daqiqadan keyin qayta yuboradi).
 3. Disk va zaxira yangiligi — cron, har soatda:
 
    ```cron
    7 * * * * cd /srv/marketplace && sh scripts/ops-host-check.sh
    ```
 
-   Zaxira 02:15 da; olinmasa xabar 04:07 da — ertalabgacha.
+   Zaxira 02:15 da; umuman ishga tushmasa xabar 05:07 da (oxirgi nusxa 26 soatdan eskirgach) — ertalabgacha. Xato bilan
+   tugasa — `backup_failed` darhol.
 
 ## 4. O‘rnatish: zaxira serveri (Dilshod)
 
@@ -81,7 +87,8 @@ turmasin** — aks holda xabar u bilan birga yo‘qoladi.
 
 1. `/srv/elchi-monitor/scripts/` ga: `uptime-check.mjs`, `uptime-report.mjs`, `ops-notify.mjs`, `ops-alert.sh`,
    `ops-host-check.sh`, `db-restore-test.sh`. Paket o‘rnatilmaydi.
-2. `/srv/elchi-monitor/.env` (`chmod 600`):
+2. `/srv/elchi-monitor/.env` (`chmod 600`; qiymatlar **qo‘shtirnoqsiz va izohsiz** — `docker --env-file` ularni olib
+   tashlamaydi):
 
    ```dotenv
    ALERT_WEBHOOK_URL=…
@@ -103,9 +110,13 @@ turmasin** — aks holda xabar u bilan birga yo‘qoladi.
      --env-file /srv/elchi-monitor/.env \
      -v /srv/elchi-monitor/scripts:/scripts:ro -v /srv/elchi-monitor/data:/data \
      node:22-alpine node /scripts/uptime-check.mjs
+   docker logs elchi-uptime      # bo‘sh bo‘lishi kerak; manzil noto‘g‘ri bo‘lsa — shu yerda yoziladi
+   # kanal ishlayaptimi — sinov xabari:
+   APP_ENV_FILE=/srv/elchi-monitor/.env sh /srv/elchi-monitor/scripts/ops-alert.sh sinov 'zaxira serveridan sinov xabari'
    ```
 
-4. Cron: oylik hisobot (o‘tgan oy, webhookka), soatlik disk/zaxira, oylik tiklash sinovi (BE-26):
+4. Cron: oylik hisobot (o‘tgan oy, webhookka), soatlik disk/zaxira, oylik tiklash sinovi (`C4.6-RUNBOOK.md` dagi BE-26
+   qatori **o‘rniga** — ikkalasi birga bo‘lmasin):
 
    ```cron
    10 9 1 * * docker exec elchi-uptime node /scripts/uptime-report.mjs --send
@@ -133,7 +144,7 @@ avval shuni tekshiring.
 
 | TC | Qanday |
 |---|---|
-| TC1 | Prodda sun’iy kechikish qo‘shilmaydi. Prometheus’da (`/api/v1/rules`) 3 qoida `ok` va `lead_p95` so‘rovi son qaytarayotganini ko‘ring; kechikish bilan sinov — sinov stendida |
+| TC1 | Prodda sun’iy kechikish qo‘shilmaydi. Prometheus’da (`/api/v1/rules`) hamma qoida `"health":"ok"` va `route:http_request_duration_seconds:p95_5m` son qaytarayotganini ko‘ring; kechikish bilan sinov — sinov stendida |
 | TC2 | Kelishilgan vaqtda `compose stop caddy` (tunnel bo‘lsa — `cloudflared`), 2–3 daqiqada `uptime_lead_firing`; `start` → `_resolved` |
 | TC3 | Prodda balans buzilmaydi. `finance.balance_check` da oxirgi qator 03:00 dan va `ok = true` |
 | TC4 | `.env.production` nusxasida `DB_NAME` ni noto‘g‘ri yozib: `APP_ENV_FILE=/srv/marketplace/.env.sinov sh scripts/db-backup.sh` → `backup_failed`; nusxani o‘chiring (ichida parollar bor) |
