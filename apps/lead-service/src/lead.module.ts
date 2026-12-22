@@ -72,6 +72,8 @@ import { CallRecordingController } from './telephony/call-recording.controller';
 import { CallRecordingRetentionService } from './telephony/call-recording-retention.service';
 import { CallRecordingScheduler } from './telephony/call-recording.scheduler';
 import { FraudScheduler } from './fraud.scheduler';
+import { AffiliateQualityRatingScheduler } from './affiliate-quality-rating.scheduler';
+import { AffiliateQualityRatingService } from './affiliate-quality-rating.service';
 import { FraudSettingsController } from './fraud-settings.controller';
 import { FraudSettingsService } from './fraud-settings.service';
 import { FraudService } from './fraud.service';
@@ -239,6 +241,8 @@ import { DeliveryTestService } from './delivery-test.service';
     UserNamesClient,
     FraudService,
     FraudScheduler,
+    AffiliateQualityRatingService, // BE-83
+    AffiliateQualityRatingScheduler, // BE-83
     LeadSupervisorService,
     BlacklistService, // BE-64
     LeadRuleSettingsService, // BE-48

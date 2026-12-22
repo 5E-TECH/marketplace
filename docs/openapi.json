@@ -16451,6 +16451,102 @@
         ]
       }
     },
+    "/api/v1/admin/finance/operator-bonuses/pdf": {
+      "get": {
+        "description": "Qatorlar va «Jami» — `GET /admin/finance/operator-bonuses` javobining `items` va `totals` i (qayta hisoblanmaydi). A4 albom, DejaVu shrift, har qatorda «Imzo» katagi. Yuklash auditda: `finance.operator-bonus.export` (`format: pdf`); audit yozilmasa fayl berilmaydi.",
+        "operationId": "AdminFinanceDocumentsController_bonusPdf",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy, `YYYY-MM` (Toshkent vaqti bo‘yicha 1-kun 00:00 dan keyingi oyning 1-kuni 00:00 gacha)",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF: `Content-Disposition: attachment; filename=\"operator-bonus_<YYYY-MM>.pdf\"`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`month` — YYYY-MM emas"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi (fayl berilmaydi)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operator bonus vedomosti (PDF) — BE-51 oylik hisobotidan",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/withdrawals/{id}/receipt": {
+      "get": {
+        "description": "Sotuvchi kabinetidagi kvitansiyaning o‘zi (`GET /affiliate/withdrawals/{id}/receipt`): to‘langan summa, ushlangan 1% soliq, kartaga o‘tgani, to‘lov sanasi, karta — faqat oxirgi 4 raqam. Summalar pul yechish yozuvidan. Faqat `PAID` so‘rov; boshqasi yoki yo‘q — 404. Yuklash auditda: `finance.withdrawal-receipt.download`.",
+        "operationId": "AdminFinanceDocumentsController_receipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF: `Content-Disposition: attachment; filename=\"kvitansiya_<id>.pdf\"`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "404": {
+            "description": "Kvitansiya topilmadi"
+          },
+          "503": {
+            "description": "Audit yozilmadi (fayl berilmaydi)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "To‘langan pul yechish kvitansiyasi (PDF) — moliya uchun",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
     "/api/v1/affiliate/income-statement": {
       "get": {
         "description": "Faqat o‘z «To‘landi» pul yechishlari (rad etilgan va qaytganlar kirmaydi). `year` berilmasa — joriy yil (Toshkent). To‘lov bo‘lmasa ham PDF (nollar bilan).",
@@ -27418,6 +27514,7 @@
                 "quality_min_confirm_percent",
                 "quality_min_leads",
                 "quality_window_days",
+                "quality_min_sale_percent",
                 "check_interval_hours",
                 "self_order_lookback_hours",
                 "same_address_min_leads",
@@ -27513,6 +27610,7 @@
                 "quality_min_confirm_percent",
                 "quality_min_leads",
                 "quality_window_days",
+                "quality_min_sale_percent",
                 "check_interval_hours",
                 "self_order_lookback_hours",
                 "same_address_min_leads",
@@ -27596,7 +27694,7 @@
     },
     "/api/v1/affiliate/quality": {
       "get": {
-        "description": "Hamma sahifalar birga, firibgarlik qoidasi davri va ta’rifi bilan (amaldagi sozlama: `rules`). `quality`: NOT_RATED — lid chegaradan kam, LOW — yaroqli yoki tasdiq chegaradan past, OK. Ogohlantirishlar soni, joriy jazo, ushlangan haq (soni va summasi) va oxirgi 10 chora (sabab va sahifa kodi bilan).",
+        "description": "Hamma sahifalar birga, firibgarlik qoidasi davri va ta’rifi bilan (amaldagi sozlama: `rules`). `quality`: NOT_RATED — lid chegaradan kam, LOW — yaroqli yoki tasdiq chegaradan past, OK. Ogohlantirishlar soni, joriy jazo, ushlangan haq (soni va summasi) va oxirgi 10 chora (sabab va sahifa kodi bilan). BE-83 (SOT-8): `rating` — oxirgi kunlik reyting (yaroqli %, tasdiq %, sotilish %, lid soni; har kuni yangilanadi, NOT_RATED — «hisoblanmagan»), `ratingHistory` — oxirgi 30 kun. Faqat o‘z ma’lumoti (ID tokendan).",
         "operationId": "AffiliateQualityController_quality",
         "parameters": [],
         "responses": {
@@ -28605,6 +28703,127 @@
           }
         ],
         "summary": "Masofadan ishlashga ruxsat berish yoki olish",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/elchi-forecast": {
+      "get": {
+        "description": "Hozirgi holat bo‘yicha hisoblanadi (saqlanmaydi, yuborilmaydi). Ertangi kun — tasdiqlangan, hali Elchi’ga topshirilmagan buyurtmalar (CONFIRMED, PICKING, PACKED) + oxirgi 4 hafta haftaning shu kunidagi yangi buyurtmalar o‘rtachasi; keyingi kunlar — faqat o‘rtacha (yuqoriga yaxlitlangan). Elchi’ga har kuni 18:00 (Toshkent, sozlama) yuboriladi — tarix: `GET admin/elchi-forecast/dispatches`.",
+        "operationId": "AdminElchiForecastController_preview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElchiForecastDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Elchi quvvat prognozi: viloyatlar bo‘yicha ertangi va keyingi kunlar posilka soni",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/elchi-forecast/dispatches": {
+      "get": {
+        "description": "Holat: SENT — yuborildi; PENDING — qayta urinish kutilmoqda; FAILED — urinishlar tugadi, adminga xabar berildi; SKIPPED — kanal o‘chiq (EQ-06 gacha), prognoz saqlandi. `forecast` — yuborilgan nusxa.",
+        "operationId": "AdminElchiForecastController_dispatches",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElchiForecastDispatchPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "page yoki limit noto‘g‘ri"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Elchi prognozi yuborish tarixi (kunga bitta qator, yangisi tepada)",
         "tags": [
           "admin"
         ]
@@ -42343,13 +42562,20 @@
           "confirmPercent": {
             "type": "number",
             "example": 25
+          },
+          "salePercent": {
+            "type": "number",
+            "example": null,
+            "nullable": true,
+            "description": "BE-83: sotilish % chegarasi; null — chegara yo‘q (sukut, superadmin kiritsagina ishlaydi)"
           }
         },
         "required": [
           "windowDays",
           "minLeads",
           "validPercent",
-          "confirmPercent"
+          "confirmPercent",
+          "salePercent"
         ]
       },
       "AffiliateMeasuresOverviewDto": {
@@ -56491,6 +56717,7 @@
               "quality_min_confirm_percent",
               "quality_min_leads",
               "quality_window_days",
+              "quality_min_sale_percent",
               "check_interval_hours",
               "self_order_lookback_hours",
               "same_address_min_leads",
@@ -56626,6 +56853,7 @@
               "quality_min_confirm_percent",
               "quality_min_leads",
               "quality_window_days",
+              "quality_min_sale_percent",
               "check_interval_hours",
               "self_order_lookback_hours",
               "same_address_min_leads",
@@ -56730,6 +56958,7 @@
               "quality_min_confirm_percent",
               "quality_min_leads",
               "quality_window_days",
+              "quality_min_sale_percent",
               "check_interval_hours",
               "self_order_lookback_hours",
               "same_address_min_leads",
@@ -56810,6 +57039,116 @@
         "required": [
           "count",
           "amount"
+        ]
+      },
+      "AffiliateQualityDayDto": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "example": "2027-01-14",
+            "description": "Kun (Toshkent)"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-07T19:00:00.000Z"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-14T19:00:00.000Z"
+          },
+          "leads": {
+            "type": "number",
+            "example": 120,
+            "description": "Natijasi bor lidlar"
+          },
+          "validLeads": {
+            "type": "number",
+            "example": 80
+          },
+          "confirmed": {
+            "type": "number",
+            "example": 26
+          },
+          "delivered": {
+            "type": "number",
+            "example": 18,
+            "description": "Davrda yetkazilgan buyurtmalar"
+          },
+          "refused": {
+            "type": "number",
+            "example": 6,
+            "description": "Davrda rad etilgan buyurtmalar"
+          },
+          "validRate": {
+            "type": "number",
+            "example": 67,
+            "nullable": true
+          },
+          "confirmRate": {
+            "type": "number",
+            "example": 33,
+            "nullable": true
+          },
+          "saleRate": {
+            "type": "number",
+            "example": 75,
+            "nullable": true,
+            "description": "Sotilish %: yetkazilgan / (yetkazilgan + rad); yo‘q — null"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "NOT_RATED",
+              "OK",
+              "LOW"
+            ],
+            "description": "NOT_RATED — «hisoblanmagan» (lid chegaradan kam); LOW — past; OK — yaxshi"
+          },
+          "lowReasons": {
+            "type": "array",
+            "description": "Past bo‘lsa — qaysi ko‘rsatkich chegaradan past",
+            "items": {
+              "type": "string",
+              "enum": [
+                "VALID",
+                "CONFIRM",
+                "SALE"
+              ]
+            }
+          },
+          "rules": {
+            "description": "Hisob paytidagi chegaralar",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateQualityRulesDto"
+              }
+            ]
+          },
+          "computedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-15T00:20:00.000Z"
+          }
+        },
+        "required": [
+          "day",
+          "from",
+          "to",
+          "leads",
+          "validLeads",
+          "confirmed",
+          "delivered",
+          "refused",
+          "validRate",
+          "confirmRate",
+          "saleRate",
+          "quality",
+          "lowReasons",
+          "rules",
+          "computedAt"
         ]
       },
       "AffiliateQualityDto": {
@@ -56896,6 +57235,23 @@
             "type": "number",
             "example": 4,
             "description": "Hamma choralar soni"
+          },
+          "rating": {
+            "nullable": true,
+            "description": "BE-83: oxirgi kunlik reyting (har kuni yangilanadi); hali hisoblanmagan bo‘lsa — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateQualityDayDto"
+              }
+            ]
+          },
+          "ratingHistory": {
+            "description": "BE-83: kunlik reyting tarixi (oxirgi 30 kun, yangisi oldin)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AffiliateQualityDayDto"
+            }
           }
         },
         "required": [
@@ -56912,7 +57268,9 @@
           "sanction",
           "heldFees",
           "measures",
-          "measuresTotal"
+          "measuresTotal",
+          "rating",
+          "ratingHistory"
         ]
       },
       "AcademyCourseAdminSummaryDto": {
@@ -57842,6 +58200,228 @@
         },
         "required": [
           "allowed"
+        ]
+      },
+      "ElchiForecastRegionDto": {
+        "type": "object",
+        "properties": {
+          "regionSoato": {
+            "type": "string",
+            "example": "1726",
+            "description": "Viloyat SOATO kodi"
+          },
+          "regionName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Toshkent shahri",
+            "description": "Elchi geo keshidan; olinmasa — null"
+          },
+          "pending": {
+            "type": "number",
+            "example": 120,
+            "description": "Tasdiqlangan, hali Elchi’ga topshirilmagan buyurtmalar (faqat ertangi kunda, boshqa kunlarda 0)"
+          },
+          "average": {
+            "type": "number",
+            "example": 35.5,
+            "description": "Oxirgi 4 hafta haftaning shu kunidagi yangi buyurtmalar o‘rtachasi"
+          },
+          "forecast": {
+            "type": "number",
+            "example": 156,
+            "description": "Prognoz: pending + o‘rtacha (yuqoriga yaxlitlangan)"
+          }
+        },
+        "required": [
+          "regionSoato",
+          "regionName",
+          "pending",
+          "average",
+          "forecast"
+        ]
+      },
+      "ElchiForecastDayDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-23",
+            "description": "Kun (Toshkent)"
+          },
+          "total": {
+            "type": "number",
+            "example": 196,
+            "description": "Barcha viloyatlar yig‘indisi"
+          },
+          "regions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiForecastRegionDto"
+            }
+          }
+        },
+        "required": [
+          "date",
+          "total",
+          "regions"
+        ]
+      },
+      "ElchiForecastDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "elchi-forecast:2026-12-22",
+            "description": "Idempotent kalit (kunga bitta): qabul qiluvchi takrorni shu bilan tashlaydi"
+          },
+          "asOfDate": {
+            "type": "string",
+            "example": "2026-12-22",
+            "description": "Prognoz tuzilgan kun (Toshkent)"
+          },
+          "generatedAt": {
+            "type": "string",
+            "example": "2026-12-22T13:00:00.000Z"
+          },
+          "method": {
+            "type": "string",
+            "example": "PENDING_PLUS_WEEKDAY_AVG_4W"
+          },
+          "weeks": {
+            "type": "number",
+            "example": 4,
+            "description": "O‘rtacha uchun haftalar soni"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiForecastDayDto"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "asOfDate",
+          "generatedAt",
+          "method",
+          "weeks",
+          "days"
+        ]
+      },
+      "ElchiForecastDispatchDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-22",
+            "description": "Yuborish kuni (Toshkent) — kunga bitta"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED",
+              "SKIPPED"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "example": "off",
+            "description": "Kanal adapteri (off, stub; EQ-06 dan keyin — haqiqiy)"
+          },
+          "attempts": {
+            "type": "number",
+            "example": 1
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastAttemptAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "nextAttemptAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Keyingi urinish (PENDING da)"
+          },
+          "sentAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Kanal javobidagi havola/ID"
+          },
+          "alertedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Adminga xabar yozilgan vaqt (FAILED)"
+          },
+          "nextDayTotal": {
+            "type": "number",
+            "example": 196,
+            "description": "Ertangi kun jami"
+          },
+          "forecast": {
+            "description": "Yuborilgan (yoki yuboriladigan) nusxa",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ElchiForecastDto"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "status",
+          "channel",
+          "attempts",
+          "lastError",
+          "lastAttemptAt",
+          "nextAttemptAt",
+          "sentAt",
+          "reference",
+          "alertedAt",
+          "nextDayTotal",
+          "forecast",
+          "createdAt"
+        ]
+      },
+      "ElchiForecastDispatchPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ElchiForecastDispatchDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
         ]
       }
     }
