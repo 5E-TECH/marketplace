@@ -139,7 +139,7 @@ describeWithPostgres('BE-94: operator — bitta qurilma (PostgreSQL)', () => {
       new TwoFactorGate(jwt, config),
     );
     security = new UserSecurityService(ds);
-    access = new AdminUserAccessService(ds, jwt);
+    access = new AdminUserAccessService(ds);
     await user('admin', Role.ADMIN);
     await user('operator', Role.OPERATOR_LEAD);
     await user('other', Role.OPERATOR_LEAD);
