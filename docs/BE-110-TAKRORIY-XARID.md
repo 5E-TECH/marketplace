@@ -79,6 +79,21 @@ ulush         = ⌊takroriy narx × ulush%⌋ (butun so‘m, pastga — split.ts
    daromad statistikasi (BE-28, `finance.affiliate.income`) hisob bo‘yicha bo‘lgani uchun ulushni allaqachon o‘z ichiga
    oladi (lid ustuni — SITE lidi).
 
+7. **Aralash savat** (review, tuzatildi): takroriy xarid buyurtmasida taklifsiz qator (qizil yoki arzon emas) odatiy
+   narxda qoladi, uning sotuvchi haqi asl sotuvchiga emas, platformaga (`applyRepeatQuotes`: `affiliate_fee = 0`,
+   platforma xizmatiga qo‘shiladi). Takroriy buyurtmada ustama bo‘lsa (saytda odatda 0) — u ham platformaga
+   (`split.ts`): asl sotuvchiga faqat ulush.
+
+## Ma’lum xavflar (adversarial review, yoqishdan oldin hal qilish)
+
+1. **Firibgarlik tekshiruvi (BE-35)** lid bo‘yicha ishlaydi: takroriy jurnal lidi — SITE lidi, shuning uchun sotuvchi
+   lidlari HELD/CANCELLED (bloklangan) bo‘lsa ham ulush odatiy HOLD → AVAILABLE yo‘lidan o‘tadi. Taklif: ulush
+   yozishda sotuvchida `fee_hold` CANCELLED/HELD bo‘lsa ulushni platformaga yoki HOLD da ushlash; birinchi buyurtma
+   qaytarilgan yoki firibgarlik lidi bo‘lsa asl sotuvchi deb hisoblamaslik.
+2. **Mijoz tasdiqlagan narx ≠ buyurtma narxi** — quyidagi 2-band (yoqishdan oldin saytda takroriy narx).
+3. Sozlama 0 bo‘lsa ham checkout SITE buyurtmasida telefon tarixini so‘raydi va katalogga `repeat: true` yuboradi
+   (foiz faqat katalogda) — natija, hodisa va ledger o‘zgarmaydi, faqat bitta SQL va RPC maydoni.
+
 ## EQ-29 dan keyin qoladigan ish
 
 1. Ega foizni tanlagach (2 yoki 3): prod `.env` da `REPEAT_PURCHASE_SHARE_PERCENT=<foiz>` va catalog-service ni qayta

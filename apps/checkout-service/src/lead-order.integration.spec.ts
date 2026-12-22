@@ -1125,6 +1125,75 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
       ).toBe(251_000);
     });
 
+    it('aralash savat: taklifli qator takroriy narxda (soni 2), taklifsiz qator odatiy, uning haqi platformaga', async () => {
+      const phone = '+998935550105';
+      await deliveredLanding('8041', phone);
+      await inventory.inbound({
+        variantId: VARIANT2,
+        warehouseId: await inventory.hqWarehouseId(),
+        // aynan 1 dona — shu buyurtmaga band bo‘ladi (BE-34 TC10 qoldiq 0 ni kutadi)
+        quantity: 1,
+        reason: 'Qabul (test)',
+        actorId: '1',
+        idempotencyKey: 'in-be110-mixed',
+      });
+      repeatQuote = QUOTE;
+      await orders.onLeadConfirmed(
+        confirmed({
+          leadId: '8042',
+          source: LeadSource.SITE,
+          streamId: null,
+          affiliateId: null,
+          customerPhone: phone,
+          productId: PRODUCT,
+          quantity: 2,
+          salePrice: 251_000,
+          items: [
+            { productId: PRODUCT, quantity: 2, salePrice: 251_000 },
+            { productId: PRODUCT2, quantity: 1, salePrice: 120_000 },
+          ],
+        }),
+      );
+      expect(lastCatalogData()).toMatchObject({ repeat: true });
+      const order = await orderOfLead('8042');
+      const items = (await checkoutDs.query(
+        `SELECT i.product_id::text AS "productId", i.unit_price::int AS "unitPrice",
+                i.affiliate_fee::int AS "affiliateFee", i.platform_service::int AS "platformService"
+           FROM checkout.sales_order_item i JOIN checkout.parcel p ON p.id = i.parcel_id
+          WHERE p.sales_order_id = $1 ORDER BY i.id`,
+        [order.id],
+      )) as Array<Record<string, unknown>>;
+      expect(items).toEqual([
+        {
+          productId: PRODUCT,
+          unitPrice: 200_000,
+          affiliateFee: 6_000,
+          platformService: 33_000,
+        },
+        {
+          productId: PRODUCT2,
+          unitPrice: 120_000,
+          affiliateFee: 0,
+          platformService: 14_000 + 25_000,
+        },
+      ]);
+      const [changed] = await outboxOf(
+        'order.status.changed',
+        String(order.id),
+      );
+      const lines = splitDelivered({
+        ...(changed.payload as unknown as OrderStatusChangedEvent),
+        status: LeadOrderStatus.DELIVERED,
+      });
+      // asl sotuvchiga faqat takroriy qator ulushi: 6 000 × 2
+      expect(
+        lines
+          .filter((l) => l.account === 'AFFILIATE')
+          .map((l) => [l.ownerId, l.lineKind, l.amount]),
+      ).toEqual([['77', 'AFFILIATE_FEE', 12_000]]);
+      expect(lines.reduce((sum, l) => sum + l.amount, 0)).toBe(0);
+    });
+
     it('sotuvchi sahifasi lidi takroriy rejimga o‘tmaydi', async () => {
       const phone = '+998935550104';
       await deliveredLanding('8031', phone);

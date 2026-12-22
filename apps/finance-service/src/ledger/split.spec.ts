@@ -290,4 +290,26 @@ describe('BE-110 takroriy xarid ulushi (SAYT-5)', () => {
     expect(lines['AFFILIATE:A/AFFILIATE_FEE']).toBe(65000);
     expect(lines['AFFILIATE:77/AFFILIATE_FEE']).toBeUndefined();
   });
+
+  it('takroriy xaridda ustama bo‘lsa — sotuvchiga faqat ulush, ustama platformaga; soni 2 — ulush × 2', () => {
+    const event = orderEvent(
+      {
+        source: 'SITE',
+        affiliateId: null,
+        streamId: null,
+        repeat: { affiliateId: '77', firstOrderId: '400', sharePercent: 3 },
+      },
+      {
+        quantity: 2,
+        approvedPrice: 200000,
+        salePrice: 201000,
+        split: { affiliateFee: 12000, callCenterFee: 24000, hiddenDelivery: 0 },
+      },
+    );
+    const lines = view(splitDelivered(event));
+    expect(lines['AFFILIATE:77/AFFILIATE_FEE']).toBe(12000);
+    expect(lines['AFFILIATE:77/AFFILIATE_MARKUP']).toBeUndefined();
+    expect(lines['PLATFORM_SERVICE/AFFILIATE_MARKUP']).toBe(1700);
+    expect(lines['COD_CLEARING/COD_RECEIVABLE']).toBe(-402000);
+  });
 });

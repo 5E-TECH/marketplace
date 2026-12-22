@@ -88,6 +88,8 @@ export function splitDelivered(event: OrderStatusChangedEvent): SplitLine[] {
       : event.source === 'SITE' && event.repeat?.affiliateId
         ? String(event.repeat.affiliateId)
         : null;
+  // BE-110: takroriy xaridda sotuvchiga faqat ulush (qatordagi haq); ustama ulushi bo‘lsa — platformaga
+  const repeatShareOnly = event.source === 'SITE' && !!affiliateId;
   const orderWholesaler = event.wholesalerId
     ? String(event.wholesalerId)
     : null;
@@ -169,8 +171,8 @@ export function splitDelivered(event: OrderStatusChangedEvent): SplitLine[] {
         affiliateFee,
       );
       push(
-        'AFFILIATE',
-        affiliateId,
+        repeatShareOnly ? 'PLATFORM_SERVICE' : 'AFFILIATE',
+        repeatShareOnly ? '' : affiliateId,
         'AFFILIATE_MARKUP',
         seq,
         productId,

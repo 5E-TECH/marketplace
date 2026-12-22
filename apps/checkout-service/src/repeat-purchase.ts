@@ -43,12 +43,13 @@ export async function findRepeatSeller(
 /**
  * Katalog takroriy narx taklifini buyurtma qatoriga qo‘llaydi: sotuv va tasdiqlangan narx — takroriy narx (ustama
  * yo‘q), sotuvchi haqi — asl sotuvchi ulushi, platforma xizmati — takroriy narxdagi qoldiq. Qo‘shimcha tovar (BE-45)
- * va taklifsiz qator o‘zgarmaydi. Natija — qo‘llangan foiz (hech biri qo‘llanmasa null).
+ * qatori o‘zgarmaydi; taklifsiz qator odatiy narxda, haqi platformaga (aralash buyurtma). Natija — qo‘llangan foiz (hech biri qo‘llanmasa null).
  */
 export function applyRepeatQuotes<
   L extends { salePrice: number; upsell: boolean },
 >(lines: L[], snapshots: Array<CatalogOrderSnapshot | null>): number | null {
   let percent: number | null = null;
+  const applied = new Set<number>();
   snapshots.forEach((snapshot, index) => {
     const quote = snapshot?.repeat;
     const line = lines[index];
@@ -64,7 +65,19 @@ export function applyRepeatQuotes<
       platformService: quote.platformService,
     };
     percent = quote.sharePercent;
+    applied.add(index);
   });
+  // Aralash buyurtma: takroriy taklifsiz qator (qizil, arzon emas) — odatiy narxda, lekin haq asl sotuvchiga emas:
+  // asosiy saytdagidek platformada (moliya `repeat` li buyurtmada AFFILIATE ga qatordagi haqni yozadi)
+  if (percent !== null)
+    snapshots.forEach((snapshot, index) => {
+      if (!snapshot || applied.has(index) || lines[index]?.upsell) return;
+      snapshots[index] = {
+        ...snapshot,
+        affiliateFee: 0,
+        platformService: snapshot.platformService + snapshot.affiliateFee,
+      };
+    });
   return percent;
 }
 

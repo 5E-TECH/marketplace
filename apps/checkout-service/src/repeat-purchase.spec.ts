@@ -68,4 +68,23 @@ describe('BE-110 takroriy narxni buyurtma qatoriga qo‘llash', () => {
     expect(applyRepeatQuotes(lines, snapshots)).toBeNull();
     expect(lines[0].salePrice).toBe(262000);
   });
+
+  it('aralash buyurtma: taklifsiz qator odatiy narxda, haqi platformaga (asl sotuvchiga emas)', () => {
+    const lines = [
+      { productId: '88', quantity: 1, salePrice: 262000, upsell: false },
+      { productId: '89', quantity: 2, salePrice: 262000, upsell: false },
+    ];
+    const snapshots: Array<CatalogOrderSnapshot | null> = [
+      snapshot(quote),
+      snapshot(null),
+    ];
+    expect(applyRepeatQuotes(lines, snapshots)).toBe(3);
+    expect(lines[1].salePrice).toBe(262000);
+    expect(snapshots[1]).toMatchObject({
+      approvedPrice: 262000,
+      affiliateFee: 0,
+      platformService: 34000 + 65000,
+    });
+    expect(priceProblem(snapshots[1]!, lines[1].salePrice)).toBeNull();
+  });
 });
