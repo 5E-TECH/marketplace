@@ -104,6 +104,8 @@ export * from './dto/admin-user-security.dto';
 export * from './context/request-context';
 export * from './middleware/request-id.middleware';
 export * from './interceptors/http-logger.interceptor';
+export * from './logging/app-logger'; // BE-73
+export * from './logging/redact'; // BE-73
 
 // Javob qobig'i / xato
 export * from './interceptors/transform.interceptor';
@@ -135,6 +137,7 @@ export * from './files/recording-store'; // BE-52
 // Messaging
 export * from './messaging/reliable-rmq.server';
 export * from './messaging/rmq.util';
+export * from './messaging/request-id.serializer'; // BE-73
 export * from './messaging/rpc.util';
 export * from './identity/user-names.client';
 export * from './identity/person-name';
@@ -145,6 +148,7 @@ export * from './health/service-health.module';
 export * from './idempotency/idempotency-record.entity';
 export * from './idempotency/idempotency.service';
 export * from './outbox/outbox-event.entity';
+export * from './outbox/outbox-request-id'; // BE-73
 export * from './outbox/outbox.service';
 export * from './outbox/outbox-sql';
 export * from './outbox/processed-event';

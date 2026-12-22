@@ -1,4 +1,5 @@
 import { RmqOptions, Transport } from '@nestjs/microservices';
+import { RequestIdSerializer } from './request-id.serializer';
 
 /**
  * RMQ navbat nomlari (client va server bir xil nomni ishlatishi shart).
@@ -93,6 +94,8 @@ export function rmqOptions(urls: string[], queue: string): RmqOptions {
       queue,
       queueOptions: rmqQueueOptions(queue),
       persistent: true,
+      // BE-73: so‘rov ID si xabar sarlavhasida — keyingi servis logi ham shu ID bilan
+      serializer: new RequestIdSerializer(),
     },
   };
 }
