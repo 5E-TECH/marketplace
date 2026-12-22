@@ -10,6 +10,7 @@ import {
   UpdateProductVariantDto,
   CatalogInventoryProduct,
   ProductStatus,
+  CatalogVariantByCode,
 } from '@app/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Product } from './entities/product.entity';
@@ -291,6 +292,36 @@ export class ProductVariantService {
       variantName: variant.name,
       sku: variant.sku,
       barcode: variant.barcode ?? null,
+    }));
+  }
+
+  /**
+   * BE-59 (OMB-2): ombor skani — kod SKU ga yoki bo‘sh bo‘lmagan shtrix-kodga aniq teng (o‘chirilmagan variant va
+   * mahsulot). SKU noyob; shtrix-kod bir nechta variantda bo‘lishi mumkin — hammasi qaytadi (ko‘pi bilan 10).
+   */
+  async findByCode(value: unknown): Promise<CatalogVariantByCode[]> {
+    const code = String(value ?? '').trim();
+    if (!code || code.length > 100) return [];
+    const variants = await this.productVariants
+      .createQueryBuilder('variant')
+      .innerJoinAndSelect('variant.product', 'product')
+      .where('variant.is_deleted = FALSE')
+      .andWhere('product.is_deleted = FALSE')
+      .andWhere(
+        "(variant.sku = :code OR NULLIF(btrim(variant.barcode), '') = :code)",
+        { code },
+      )
+      .orderBy('variant.id', 'ASC')
+      .limit(10)
+      .getMany();
+    return variants.map((variant) => ({
+      variantId: String(variant.id),
+      productId: String(variant.productId),
+      productName: variant.product.name,
+      variantName: variant.name ?? null,
+      sku: variant.sku,
+      barcode: variant.barcode ?? null,
+      wholesalerId: String(variant.product.shopId),
     }));
   }
 

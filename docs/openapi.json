@@ -23369,6 +23369,605 @@
         ]
       }
     },
+    "/api/v1/warehouse/sku/{code}": {
+      "get": {
+        "description": "`type` berilmasa — avval yacheyka, keyin SKU / shtrix-kod (aniq moslik). SKU: qoldiq, band, sotuvga tayyor, yacheykalar bo‘yicha dona, partiyalar (muddat, yacheyka), oxirgi 10 harakat. Yacheyka: undagi tovarlar va partiyalar.",
+        "operationId": "WarehouseSkuController_lookup",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Kod turi aniq bo‘lsa; berilmasa — avval yacheyka, keyin SKU/shtrix-kod",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sku",
+                "cell"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`type: SKU` yoki `type: CELL`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "example": {
+                        "type": "SKU",
+                        "code": "VITC-1000",
+                        "sku": {
+                          "variantId": "815",
+                          "productId": "15",
+                          "productName": "Vitamin C 1000 mg",
+                          "variantName": null,
+                          "sku": "VITC-1000",
+                          "barcode": null,
+                          "scanCode": "VITC-1000",
+                          "onHand": 40,
+                          "reserved": 3,
+                          "blocked": 0,
+                          "available": 37,
+                          "cell": "A-01",
+                          "cells": [
+                            {
+                              "code": "A-01",
+                              "zone": "A",
+                              "quantity": 30,
+                              "primary": true
+                            },
+                            {
+                              "code": "B-02",
+                              "zone": "B",
+                              "quantity": 10,
+                              "primary": false
+                            }
+                          ],
+                          "lots": [
+                            {
+                              "id": "42",
+                              "batch": "L-2401",
+                              "expiryDate": "2027-09-30",
+                              "sellableUntil": "2027-08-01",
+                              "quantity": 30,
+                              "cell": "A-01",
+                              "blocked": false
+                            }
+                          ],
+                          "movements": [
+                            {
+                              "id": "9001",
+                              "type": "TRANSFER",
+                              "quantity": 10,
+                              "onHandAfter": 40,
+                              "reason": "Yacheyka A-01 → B-02",
+                              "referenceType": "CELL_MOVE",
+                              "referenceId": "7",
+                              "actorId": "61",
+                              "createdAt": "2026-12-22T09:15:00.000Z"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "example": {
+                        "type": "CELL",
+                        "code": "B-02",
+                        "cell": {
+                          "id": "7",
+                          "code": "B-02",
+                          "zone": "B",
+                          "isActive": true,
+                          "quantity": 10,
+                          "skuCount": 1,
+                          "createdAt": "2026-12-20T05:00:00.000Z",
+                          "updatedAt": "2026-12-20T05:00:00.000Z"
+                        },
+                        "items": [
+                          {
+                            "variantId": "815",
+                            "productName": "Vitamin C 1000 mg",
+                            "sku": "VITC-1000",
+                            "quantity": 10,
+                            "primary": false,
+                            "lots": []
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol ruxsat etilmagan"
+          },
+          "404": {
+            "description": "CODE_NOT_FOUND — bunday SKU, shtrix-kod yoki yacheyka yo‘q"
+          },
+          "409": {
+            "description": "AMBIGUOUS_CODE — shtrix-kod bir nechta tovarda"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kod skani: SKU, shtrix-kod yoki yacheyka",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/sku/{variantId}/move": {
+      "post": {
+        "description": "Qoldiq o‘zgarmaydi, faqat joyi; harakat jurnalida `TRANSFER` (`referenceType: CELL_MOVE`). `lotId` berilsa — partiya ham ko‘chadi, berilmasa partiyalar o‘z yacheykasida qoladi.",
+        "operationId": "WarehouseSkuController_move",
+        "parameters": [
+          {
+            "name": "variantId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarehouseSkuMoveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SKU ning yangi holati",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "variantId": "815",
+                    "productId": "15",
+                    "productName": "Vitamin C 1000 mg",
+                    "variantName": null,
+                    "sku": "VITC-1000",
+                    "barcode": null,
+                    "scanCode": "VITC-1000",
+                    "onHand": 40,
+                    "reserved": 3,
+                    "blocked": 0,
+                    "available": 37,
+                    "cell": "A-01",
+                    "cells": [
+                      {
+                        "code": "A-01",
+                        "zone": "A",
+                        "quantity": 30,
+                        "primary": true
+                      },
+                      {
+                        "code": "B-02",
+                        "zone": "B",
+                        "quantity": 10,
+                        "primary": false
+                      }
+                    ],
+                    "lots": [
+                      {
+                        "id": "42",
+                        "batch": "L-2401",
+                        "expiryDate": "2027-09-30",
+                        "sellableUntil": "2027-08-01",
+                        "quantity": 30,
+                        "cell": "A-01",
+                        "blocked": false
+                      }
+                    ],
+                    "movements": [
+                      {
+                        "id": "9001",
+                        "type": "TRANSFER",
+                        "quantity": 10,
+                        "onHandAfter": 40,
+                        "reason": "Yacheyka A-01 → B-02",
+                        "referenceType": "CELL_MOVE",
+                        "referenceId": "7",
+                        "actorId": "61",
+                        "createdAt": "2026-12-22T09:15:00.000Z"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol ruxsat etilmagan"
+          },
+          "404": {
+            "description": "SKU_NOT_IN_STOCK, CELL_NOT_FOUND, LOT_NOT_FOUND"
+          },
+          "409": {
+            "description": "INSUFFICIENT_IN_CELL — yacheykada yetarli emas; CELL_INACTIVE; LOT_NOT_IN_CELL; INSUFFICIENT_IN_LOT"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yacheykadan yacheykaga ko‘chirish",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/sku/{variantId}/label": {
+      "get": {
+        "description": "Termo yorliq (sukut 100×60 mm, sozlamadan): nom, Code128 — yig‘ish skaneri taniydigan kod (shtrix-kod bo‘lsa — u, bo‘lmasa SKU), SKU va yacheyka. `copies` — nusxa (har biri alohida bet).",
+        "operationId": "WarehouseSkuController_label",
+        "parameters": [
+          {
+            "name": "variantId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "copies",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cell",
+            "required": false,
+            "in": "query",
+            "description": "Yorliqdagi yacheyka; berilmasa — SKU ning asosiy yacheykasi",
+            "schema": {
+              "example": "A-01",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Chop etishga tayyor PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CODE_NOT_ENCODABLE — kod Code128 ga sig‘maydi"
+          },
+          "403": {
+            "description": "Rol ruxsat etilmagan"
+          },
+          "404": {
+            "description": "SKU_NOT_FOUND, CELL_NOT_FOUND"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SKU yorlig‘i PDF (Code128)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/cells": {
+      "get": {
+        "description": "Kod tartibida; har yacheykada jami dona va SKU soni.",
+        "operationId": "WarehouseSkuController_cells",
+        "parameters": [
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Kod bo‘yicha qidiruv",
+            "schema": {
+              "example": "A-0",
+              "type": "string"
+            }
+          },
+          {
+            "name": "zone",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "A",
+              "type": "string"
+            }
+          },
+          {
+            "name": "active",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 200,
+              "default": 50,
+              "example": 50,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "items": [
+                      {
+                        "id": "7",
+                        "code": "B-02",
+                        "zone": "B",
+                        "isActive": true,
+                        "quantity": 10,
+                        "skuCount": 1,
+                        "createdAt": "2026-12-20T05:00:00.000Z",
+                        "updatedAt": "2026-12-20T05:00:00.000Z"
+                      }
+                    ],
+                    "total": 1,
+                    "page": 1,
+                    "limit": 50
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol ruxsat etilmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yacheykalar ma’lumotnomasi",
+        "tags": [
+          "warehouse"
+        ]
+      },
+      "post": {
+        "operationId": "WarehouseSkuController_createCell",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarehouseCellCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "7",
+                    "code": "B-02",
+                    "zone": "B",
+                    "isActive": true,
+                    "quantity": 10,
+                    "skuCount": 1,
+                    "createdAt": "2026-12-20T05:00:00.000Z",
+                    "updatedAt": "2026-12-20T05:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol ruxsat etilmagan"
+          },
+          "409": {
+            "description": "CELL_EXISTS — kod takrori"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yangi yacheyka",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/cells/{id}": {
+      "patch": {
+        "description": "Kod o‘zgarsa — SKU larning asosiy yacheykasi ham. Nofaol yacheykaga ko‘chirish va qabul bo‘lmaydi; undagi tovar joyida qoladi.",
+        "operationId": "WarehouseSkuController_updateCell",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarehouseCellUpdateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "7",
+                    "code": "B-02",
+                    "zone": "B",
+                    "isActive": true,
+                    "quantity": 10,
+                    "skuCount": 1,
+                    "createdAt": "2026-12-20T05:00:00.000Z",
+                    "updatedAt": "2026-12-20T05:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol ruxsat etilmagan"
+          },
+          "404": {
+            "description": "CELL_NOT_FOUND"
+          },
+          "409": {
+            "description": "CELL_EXISTS — kod takrori"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yacheyka tahriri: kod, zona, faollik",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/settings/sku-label": {
+      "get": {
+        "operationId": "WarehouseSkuController_labelSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuLabelSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol ruxsat etilmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SKU yorlig‘i o‘lchami (mm)",
+        "tags": [
+          "warehouse"
+        ]
+      },
+      "put": {
+        "operationId": "WarehouseSkuController_setLabelSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkuLabelSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuLabelSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol ruxsat etilmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SKU yorlig‘i o‘lchamini o‘zgartirish (printer tanlanganda)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
     "/api/v1/admin/inventory/lot-return-requests/{id}/schedule": {
       "post": {
         "description": "`pickupDate` — haqiqiy kun, bugundan (Toshkent) 60 kungacha — aks holda 400 `details[pickupDate]`. So‘rov `REQUESTED` yoki `SCHEDULED` bo‘lsin (boshqasi — 409 «So‘rov holati: …»); kunni o‘zgartirish mumkin (aktga kirgan bo‘lsa ham) [taklif]; o‘sha kun qayta — o‘zgarishsiz, xabarsiz. Optovik kabinetiga xabar boradi. `:id` — ro‘yxatdagi raqamli `id`. Audit `inventory.lot.return-request.schedule`.",
@@ -50150,6 +50749,94 @@
         "required": [
           "id",
           "signedScan"
+        ]
+      },
+      "WarehouseSkuMoveDto": {
+        "type": "object",
+        "properties": {
+          "fromCell": {
+            "type": "string",
+            "example": "A-01",
+            "description": "Qaysi yacheykadan"
+          },
+          "toCell": {
+            "type": "string",
+            "example": "B-02",
+            "description": "Qaysi yacheykaga (faol)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 10,
+            "minimum": 1
+          },
+          "lotId": {
+            "type": "string",
+            "example": "42",
+            "description": "Partiya (muddatli tovar): shu partiya ham yangi yacheykaga o‘tadi (qisman bo‘lsa — partiya ikkiga bo‘linadi)"
+          }
+        },
+        "required": [
+          "fromCell",
+          "toCell",
+          "quantity"
+        ]
+      },
+      "WarehouseCellCreateDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "A-01",
+            "description": "Yacheyka kodi (katta harfga o‘tkaziladi), takrori — 409"
+          },
+          "zone": {
+            "type": "string",
+            "example": "A",
+            "description": "Zona; berilmasa — koddagi birinchi «-» gacha qism"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "WarehouseCellUpdateDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "A-02",
+            "description": "Yangi kod — SKU larning asosiy yacheykasi ham yangilanadi; takrori — 409"
+          },
+          "zone": {
+            "type": "string",
+            "example": "A"
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": false,
+            "description": "false — yangi joylash va qabul bu yacheykaga bo‘lmaydi"
+          }
+        }
+      },
+      "SkuLabelSettingsDto": {
+        "type": "object",
+        "properties": {
+          "widthMm": {
+            "type": "number",
+            "example": 100,
+            "minimum": 30,
+            "maximum": 150
+          },
+          "heightMm": {
+            "type": "number",
+            "example": 60,
+            "minimum": 30,
+            "maximum": 150
+          }
+        },
+        "required": [
+          "widthMm",
+          "heightMm"
         ]
       },
       "AdminLotReturnRequestScheduleDto": {
