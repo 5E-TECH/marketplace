@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -124,7 +124,10 @@ test('BE-36/BE-138: servis DB rollari — 9 sxema; eski SEARCH kaliti faqat esla
     DB_USERNAME_CATLOG: 'mkt_catalog',
   });
   assert.notEqual(typo.status, 0);
-  assert.match(typo.stderr, /Noma’lum servis DB roli kaliti: DB_USERNAME_CATLOG/);
+  assert.match(
+    typo.stderr,
+    /Noma’lum servis DB roli kaliti: DB_USERNAME_CATLOG/,
+  );
 
   const missing = await run(t, {
     ...validEnv,
@@ -207,4 +210,39 @@ test('BE-25: JShShIR kaliti — yo‘q bo‘lsa ogohlantirish, qisqa bo‘lsa xa
   });
   assert.equal(ok.status, 0, ok.stderr);
   assert.doesNotMatch(ok.stderr, /SELF_EMPLOYED_SECRET_KEY/);
+});
+
+test('BE-75: age yopiq kaliti prod env faylida — deploy to‘xtaydi, qiymati ko‘rsatilmaydi; ochiq kalit yo‘q — ogohlantirish', async (t) => {
+  const secret = 'AGE-SECRET-KEY-1TESTTESTTEST';
+  const leaked = await run(t, { ...validEnv, BACKUP_AGE_RECIPIENT: secret });
+  assert.equal(leaked.status, 1);
+  assert.match(leaked.stderr, /YOPIQ kaliti/);
+  assert.ok(!leaked.stderr.includes(secret));
+
+  const remote = { ...validEnv, BACKUP_REMOTE: 'backup@zaxira:/srv/z' };
+  const warned = await run(t, remote);
+  assert.equal(warned.status, 0, warned.stderr);
+  assert.match(warned.stderr, /BACKUP_AGE_RECIPIENT yo‘q/);
+  const ready = await run(t, { ...remote, BACKUP_AGE_RECIPIENT: 'age1abc' });
+  assert.doesNotMatch(ready.stderr, /BACKUP_AGE_RECIPIENT/);
+});
+
+test('BE-75: namunadan (.env.production.example) to‘ldirilgan fayl auditdan o‘tadi — izohlar yopiq kalit deb olinmaydi', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'production-env-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, '.env.production');
+  const example = await readFile('.env.production.example', 'utf8');
+  await writeFile(
+    file,
+    example
+      .replace('REPLACE_WITH_AGE_PUBLIC_KEY', 'age1abc')
+      .replace(/REPLACE_\w+/g, 'a'.repeat(40))
+      .replace(/example\.com/g, 'elchi.uz'),
+  );
+  const result = spawnSync('sh', [validator, file], {
+    encoding: 'utf8',
+    env: baseEnv,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /YOPIQ|BACKUP_AGE_RECIPIENT/);
 });

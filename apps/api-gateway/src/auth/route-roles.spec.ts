@@ -109,19 +109,29 @@ const ANY_SIGNED_IN = [
   'POST /support/tickets/:id/messages',
 ];
 
+/** BE-84 (SOT-10): Telegram botni ulash — sotuvchi va optovik. */
+const TELEGRAM_ROUTES = [
+  'DELETE /notifications/telegram',
+  'GET /notifications/telegram',
+  'PATCH /notifications/telegram/topics/:topic',
+  'POST /notifications/telegram/link',
+];
+
 /** TZ 3-bo‘lim jadvali bo‘yicha har rolga ochiq yo‘llar (ANY_SIGNED_IN dan tashqari). */
 const EXPECTED: Partial<Record<Role, string[]>> = {
   // Offerlar, oqim va postback, o‘z lidlari statistikasi, pul yechish — faqat sotuvchi.
-  [Role.AFFILIATE]: routeKeys.filter((key) =>
-    /^[A-Z]+ \/affiliate\//.test(key),
-  ),
+  [Role.AFFILIATE]: [
+    ...routeKeys.filter((key) => /^[A-Z]+ \/affiliate\//.test(key)),
+    ...TELEGRAM_ROUTES,
+  ],
   // BE-46: o‘z akt-sverkalari — qabul va e’tiroz (FE-24). BE-30: kabinet — profil, panel, mahsulot taklifi va narx
   // hisobi, postavka arizasi, yopiq hujjatlar (OPT-1–4). BE-61: buyurtmalar (tovar taqdiri) va qaytganlar (OPT-3).
   // BE-99: sotuv tahlili (OPT-5). BE-100: bazaviy narxni o‘zgartirish so‘rovi (OPT-6; tasdiq va rad — faqat ADMIN,
   // SUPERADMIN, snapshotda). Hammasi `/wholesaler/` ostida, boshqa hech narsa.
-  [Role.WHOLESALER]: routeKeys.filter((key) =>
-    /^[A-Z]+ \/wholesaler\//.test(key),
-  ),
+  [Role.WHOLESALER]: [
+    ...routeKeys.filter((key) => /^[A-Z]+ \/wholesaler\//.test(key)),
+    ...TELEGRAM_ROUTES,
+  ],
   // Lidni bron qilish va natija kiritish; buyurtmani topshirilgunga qadar bekor qilish (BE-18, BUY-3).
   // BE-25 (FE-08): joriy holat, mahsulot paneli, bugungi urinishlar, navbat hajmi (boshqa operatorlarsiz).
   [Role.OPERATOR_LEAD]: [

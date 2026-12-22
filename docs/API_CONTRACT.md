@@ -173,7 +173,7 @@ bitta IP'si bo'lib ko'rinadi: login limiti hammaga birdan ishlaydi. Batafsil:
 
 ### 2.3 OTP qarori (MVP)
 - **MVP'da telefon OTP YO'Q.** Sabab: sotuvchi baribir **admin approve**'dan o'tadi (soxta ro'yxat bloklanadi), SMS xarajati/murakkabligi keyinga. `phone` **unique** bilan himoyalanadi.
-- Buyer OTP (Faza 2) — keyin qo'shiladi. *(Bu qarorni o'zgartirmoqchi bo'lsangiz — ayting.)*
+- Mijoz (xaridor) SMS kod bilan kabinetiga kiradi — `/customer/auth/*`, `/customer/orders*` (BE-107): [`BE-107-MIJOZ-KABINETI.md`](./BE-107-MIJOZ-KABINETI.md).
 
 ### 2.4 Endpoints
 
@@ -634,7 +634,7 @@ segmentiga; `audience` so‘rovda yo‘q (javobda yangi xabar uchun doim `seller
   `{ broadcastId, offerId, offerName, action: "CREATE_STREAM" }` — FE «Sahifa yaratish» →
   `POST /affiliate/streams { offerId }`. Offersiz — `{ broadcastId }`. Mijoz ma’lumoti yo‘q.
 - **Kanallar** — kabinet xabari doim; `channels: ["sms","email"]` ixtiyoriy (SMS pulli). SMS 18:00–09:00 (Toshkent)
-  da yuborilmaydi — ertasi 09:00 ga suriladi (kabinet xabari darhol). Telegram — BE-84 dan keyin.
+  da yuborilmaydi — ertasi 09:00 ga suriladi (kabinet xabari darhol). Telegramga ketmaydi (BE-84 [taklif]).
 - **`POST /admin/broadcast/preview`** — `{ segment?, offerId?, channels?, title, body }` →
   `{ segment, offer, channels, title, body, recipientsCount, previewToken, smsDeferredUntil, smsAvailable }`. Hech
   narsa yuborilmaydi.
@@ -646,6 +646,17 @@ segmentiga; `audience` so‘rovda yo‘q (javobda yangi xabar uchun doim `seller
 - **`GET /admin/broadcasts` · ADMIN / SUPERADMIN** — tarix: `status`
   (`QUEUED|SENDING|DONE|FAILED`), `segment`, `offer`, `recipientsCount`, `sentCount`, `lastError`.
 Shablon tahriri va yuborish auditga yoziladi.
+
+**Telegram bot (BE-84, SOT-10) · AFFILIATE, WHOLESALER** (boshqa rol → `403`). Batafsil — `docs/BE-84-TELEGRAM-BOT.md`.
+- **`GET /notifications/telegram`** — `{ available, status: "NOT_LINKED|ACTIVE|DISCONNECTED", username, linkedAt,
+  disconnectedAt, disconnectReason: "CABINET|BOT|BLOCKED"|null, topics: [{ key, title, enabled }] }`. `available: false` —
+  bot serverda yoqilmagan, «Telegramni ulash» ko‘rsatilmaydi.
+- **`POST /notifications/telegram/link`** — `{ url, expiresAt }`: bir martalik havola (10 daqiqa), daqiqada 5 tagacha.
+  `503` — `TELEGRAM_NOT_CONFIGURED` yoki `TELEGRAM_UNAVAILABLE`.
+- **`DELETE /notifications/telegram`** — uzish; javob `GET` bilan bir xil.
+- **`PATCH /notifications/telegram/topics/:topic`** — `{ enabled }`; javob `GET` bilan bir xil. Rolga tegishli bo‘lmagan
+  tur — `404`. Faqat Telegramga ta’sir qiladi.
+- **`POST /webhooks/telegram`** — faqat Telegram uchun (`X-Telegram-Bot-Api-Secret-Token`).
 
 ### 8.12 Kontent / bannerlar ✅ C6.9
 **`POST /admin/content/banners/image` · ADMIN, SUPERADMIN** · `multipart/form-data`,

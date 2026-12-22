@@ -27,6 +27,19 @@ describe('envValidationSchema — BE-08 kreativ fayl turlari', () => {
   });
 });
 
+describe('envValidationSchema — BE-73 log sozlamasi', () => {
+  const check = (key: string, value: string) =>
+    envValidationSchema.extract(key).validate(value).error;
+
+  it('daraja va shakl: katta-kichik harf farqsiz, bo‘sh — sukut; noma’lum qiymat — xato', () => {
+    for (const level of ['info', 'INFO', 'log', 'verbose', ''])
+      expect(check('LOG_LEVEL', level)).toBeUndefined();
+    expect(check('LOG_FORMAT', 'JSON')).toBeUndefined();
+    expect(check('LOG_LEVEL', 'baland')).toBeDefined();
+    expect(check('LOG_FORMAT', 'xml')).toBeDefined();
+  });
+});
+
 describe('envValidationSchema — BE-15 telefoniya', () => {
   const required = {
     NODE_ENV: 'test',

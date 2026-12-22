@@ -1,6 +1,7 @@
 import { Controller, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventPattern, Payload } from '@nestjs/microservices';
+import { DevPlainText, maskPhone } from '@app/common';
 import { SmsAdapter } from './adapters/sms.adapter';
 import { EVENT_CONSUMERS, NotificationService } from './notification.service';
 
@@ -16,7 +17,8 @@ export interface VerificationCodeRequestedEvent {
 /**
  * BE-06 (T9-9): identity `auth.verification-code.requested` — SMS kod. Ilgari qabul qiluvchi yo‘q edi (kod hech
  * kimga bormasdi). Kod bazaga (bildirishnoma jurnaliga) yozilmaydi — to‘g‘ridan-to‘g‘ri SMS adapteriga.
- * SMS sozlanmagan bo‘lsa: prod’dan boshqa muhitda kod logga chiqadi (test stub, BE-06 TC4); prod’da — xato logi.
+ * SMS sozlanmagan bo‘lsa: prod’dan boshqa muhitda kod logga chiqadi (test stub, BE-06 TC4; raqam — oxirgi 4 xona,
+ * BE-73); prod’da — xato logi.
  * Haqiqiy provayder va matn — BE-24 (EQ-03).
  *
  * BE-68: hodisa identity outboxidan keladi («kamida bir marta») — `eventId` bo‘yicha bir marta (`processed_event`
@@ -56,7 +58,12 @@ export class OtpSmsController {
           `SMS adapteri sozlanmagan — ${maskPhone(phone)} ga kod yuborilmadi`,
         );
       else
-        this.logger.warn(`[SMS stub] ${phone} (${event.purpose}): kod ${code}`);
+        // Niqobsiz kod faqat shu yerda va faqat dev/testda: usiz lokal muhitda kirib bo‘lmaydi (BE-73)
+        this.logger.warn(
+          new DevPlainText(
+            `[SMS stub] ${maskPhone(phone)} (${event.purpose}): kod ${code}`,
+          ),
+        );
       return;
     }
     // yangi kod — shu raqam va maqsad uchun eski kodning qayta urinishi bekor (eski kod endi yaroqsiz)
@@ -120,7 +127,3 @@ export function otpText(code: string, purpose: string): string {
 
 /** OTP SMS qayta urinishlari (kod 5 daqiqa amal qiladi) [taklif]. */
 export const OTP_RETRY_DELAYS_MS = [15_000, 60_000];
-
-function maskPhone(phone: string): string {
-  return `${phone.slice(0, 6)}***${phone.slice(-2)}`;
-}
