@@ -43,6 +43,8 @@ import { LeadStatsController } from './lead-stats.controller';
 import { LeadStatsService } from './lead-stats.service';
 import { PlatformStatsController } from './platform-stats.controller';
 import { PlatformStatsService } from './platform-stats.service';
+import { GateStatsController } from './gate-stats.controller'; // BE-123
+import { GateStatsService } from './gate-stats.service'; // BE-123
 import { AdminSellerController } from './admin-seller.controller';
 import { AdminSellerService } from './admin-seller.service';
 import { SellerSegmentController } from './seller-segment.controller';
@@ -157,6 +159,7 @@ import { DeliveryTestService } from './delivery-test.service';
   ],
   controllers: [
     PlatformStatsController,
+    GateStatsController, // BE-123
     AdminSellerController,
     // BE-87: ommaviy xabar segmenti (faollik, kategoriya sahifalari, sifat)
     SellerSegmentController,
@@ -216,6 +219,7 @@ import { DeliveryTestService } from './delivery-test.service';
     },
     LeadStatsService,
     PlatformStatsService,
+    GateStatsService, // BE-123
     AdminSellerService,
     SellerSegmentService,
     AffiliateMeasuresService, // BE-66
