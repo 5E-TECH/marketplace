@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 // BE-26 TC3: Elchi xatolari 5 daqiqada 10 dan oshdi → ogohlantirish; me'yorga qaytdi → «hal bo'ldi». Lid navbati ham.
 test('BE-26: ko‘rsatkich ogohlantirishlari bir marta yuboriladi va hal bo‘lganda yopiladi', async (t) => {
@@ -303,6 +304,21 @@ test('BE-74 TC1: Prometheus ogohlantirishlari webhookka uzatiladi; Prometheus o�
   await checkPrometheus();
   assert.deepEqual(sent.slice(3), [
     'prometheus_unavailable_resolved: Prometheus tiklandi',
-    'lead_p95_resolved: lead_p95: me’yorda',
+    'lead_p95_resolved: Lid qabul tezligi me’yorda',
   ]);
+
+  // har qoidaning nomi monitorda bor — aks holda u yonsa ham xabar ketmaydi
+  const rules = readFileSync('deploy/monitoring/alert-rules.yml', 'utf8');
+  const names = [...rules.matchAll(/^ +monitor: (\w+)$/gm)].map((m) => m[1]);
+  assert.equal(names.length, [...rules.matchAll(/- alert:/g)].length);
+  sent.length = 0;
+  alerts = [];
+  await checkPrometheus();
+  sent.length = 0;
+  alerts = names.map((name) => rule('firing', name, name));
+  await checkPrometheus();
+  assert.deepEqual(
+    sent.sort(),
+    names.map((name) => `${name}_firing: ${name}`).sort(),
+  );
 });

@@ -2,8 +2,8 @@
 # soni — [taklif].
 #
 # `monitor` yorlig'i — navbatchiga boradigan nom: scripts/health-monitor.mjs yongan qoidalarni o'qib,
-# ALERT_WEBHOOK_URL ga `<nom>_firing` / `<nom>_resolved` yuboradi. Ma'nosi va birinchi qadam:
-# docs/BE-74-METRIKALAR.md. Test: alert-rules.test.yml (CI, promtool).
+# ALERT_WEBHOOK_URL ga `<nom>_firing` / `<nom>_resolved` yuboradi (yangi nom u yerga ham qo'shiladi). Ma'nosi va
+# birinchi qadam: docs/BE-74-METRIKALAR.md. Test: alert-rules.test.yml (CI, promtool).
 groups:
   # Har marshrut uchun p95. `status!="4xx"`: tez rad etilgan so'rovlar (400, 429) p95 ni sun'iy pasaytirmasin. Mijoz
   # kutmay uzgan so'rovlar (`aborted`) esa kiradi — sekinlik ko'pincha shunday ko'rinadi.

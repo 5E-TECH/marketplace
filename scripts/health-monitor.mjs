@@ -40,8 +40,6 @@ const leadQueueMaxAge = positiveInt(
 // BE-74 (T8 «Tezlik»): p95 qoidalari Prometheus'da (deploy/monitoring/alert-rules.yml), xabar esa shu monitor orqali —
 // alohida Alertmanager kerak emas. Bo'sh — tekshirilmaydi (Prometheus `monitoring` profili bilan yoqiladi).
 const prometheusUrl = process.env.MONITOR_PROMETHEUS_URL;
-/** Prometheus'dan kelgan ogohlantirish nomlari: ro'yxatdan chiqsa — «hal bo'ldi». */
-const prometheusConditions = new Set();
 let prometheusFailures = 0;
 /** BE-74 (T8 «Pul»): 03:00 cron + 2 soat zaxira — finance `BALANCE_CHECK_STALE_MS` bilan bir xil [taklif]. */
 const BALANCE_CHECK_MAX_AGE_HOURS = 26;
@@ -307,24 +305,41 @@ export async function checkPrometheus() {
   }
   prometheusFailures = 0;
   await condition('prometheus_unavailable', false, '', 'Prometheus tiklandi');
-  const firing = new Map();
-  for (const { state, labels, annotations } of alerts) {
-    if (state !== 'firing') continue;
-    const name = labels.monitor ?? labels.alertname;
-    // bitta qoida bir nechta marshrutda yonishi mumkin — bitta xabar
-    firing.set(name, [
-      ...(firing.get(name) ?? []),
-      annotations?.summary ?? name,
-    ]);
-    prometheusConditions.add(name);
-  }
-  for (const name of prometheusConditions)
-    await condition(
-      name,
-      firing.has(name),
-      firing.get(name)?.join('; '),
-      `${name}: me’yorda`,
-    );
+  // bitta qoida bir nechta marshrutda yonishi mumkin — bitta xabar
+  const detail = (name) =>
+    alerts
+      .filter((a) => a.state === 'firing' && a.labels.monitor === name)
+      .map((a) => a.annotations.summary)
+      .join('; ');
+  // Nomlar ochiq yozilgan: har biri navbatchi qo'llanmasida bo'lishi kerak. Yangi qoida (`monitor` yorlig'i) — shu yerga ham.
+  const leadP95 = detail('lead_p95');
+  await condition(
+    'lead_p95',
+    leadP95 !== '',
+    leadP95,
+    'Lid qabul tezligi me’yorda',
+  );
+  const operatorP95 = detail('operator_p95');
+  await condition(
+    'operator_p95',
+    operatorP95 !== '',
+    operatorP95,
+    'Operator ekrani tezligi me’yorda',
+  );
+  const leadErrors = detail('lead_errors');
+  await condition(
+    'lead_errors',
+    leadErrors !== '',
+    leadErrors,
+    'Lid qabulida 5xx xatolar to‘xtadi',
+  );
+  const gatewayMetrics = detail('gateway_metrics');
+  await condition(
+    'gateway_metrics',
+    gatewayMetrics !== '',
+    gatewayMetrics,
+    'Gateway metrikasi yana o‘qilmoqda',
+  );
 }
 
 export async function tick() {
