@@ -18,6 +18,9 @@ repoga va Trello kartasiga yozilmaydi — faqat «olindi».
 
 ## 1. Kalitlar va sozlamalar (`.env.production`, serverda)
 
+Hamma sir ro‘yxati, egasi, almashtirish tartibi va shifrlash kalitlarining ikki odamdagi nusxasi —
+`docs/BE-130-SIRLAR.md`. Kalitlar qo‘yilgach **darhol** nusxa olinadi (4-bo‘lim).
+
 - **Yangi JWT sirlari** — `JWT_SECRET`, `JWT_REFRESH_SECRET` almashtiriladi: toza bazada ID lar qaytadan boshlanadi,
   eski tokenlar yangi foydalanuvchiga to‘g‘ri kelib qolmasin (BE-05 eslatmasi). `JWT_REGISTRATION_SECRET`,
   `OTP_HASH_SECRET`, `TWO_FACTOR_SECRET_KEY` (≥ 32) — alohida.
