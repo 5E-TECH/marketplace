@@ -38,7 +38,6 @@ function labelService(
     undefined,
     undefined,
     undefined,
-    undefined,
     catalog as never,
   );
   return { service, query, integration, catalog };

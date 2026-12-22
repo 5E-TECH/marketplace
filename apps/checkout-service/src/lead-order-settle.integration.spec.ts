@@ -419,7 +419,7 @@ describeWithPostgres('BE-69 «Yopildi» (SETTLED) — PostgreSQL', () => {
     const request = async (orderId: string) => {
       const [item] = (await db.query(
         `SELECT i.id::text FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id WHERE p.sales_order_id = $1`,
+           JOIN checkout.parcel p ON p.id = i.parcel_id WHERE p.sales_order_id = $1`,
         [orderId],
       )) as Array<{ id: string }>;
       return returns.create({

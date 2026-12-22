@@ -23,7 +23,7 @@ import { leadOrderNumber } from './lead-order-status.service';
 const COHORT_OUTCOME = `WITH cohort AS (
    SELECT DISTINCT o.id, o.status, o.region_soato, o.created_at
      FROM checkout.sales_order_item i
-     JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+     JOIN checkout.parcel p ON p.id = i.parcel_id
      JOIN checkout.sales_order o ON o.id = p.sales_order_id
     WHERE i.product_id = ANY($2::bigint[])
       AND COALESCE(i.wholesaler_id, p.shop_id) = $1::bigint
@@ -180,7 +180,7 @@ export class WholesalerSalesService {
       `WITH lines AS (
          SELECT o.id AS order_id, o.status, o.updated_at, i.variant_id, i.quantity
            FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+           JOIN checkout.parcel p ON p.id = i.parcel_id
            JOIN checkout.sales_order o ON o.id = p.sales_order_id
           WHERE i.product_id = $2::bigint
             AND COALESCE(i.wholesaler_id, p.shop_id) = $1::bigint

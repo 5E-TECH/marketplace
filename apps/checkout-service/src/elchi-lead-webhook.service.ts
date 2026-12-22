@@ -227,7 +227,7 @@ export class ElchiLeadWebhookService {
         await this.recordMoney(manager, orderId, event, status);
       await manager.query(
         `INSERT INTO checkout.elchi_webhook_event
-           (event_id, shipment_id, sales_order_seller_id, status, occurred_at, payload, result, detail, order_id)
+           (event_id, shipment_id, parcel_id, status, occurred_at, payload, result, detail, order_id)
          VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)`,
         [
           event.eventId,
