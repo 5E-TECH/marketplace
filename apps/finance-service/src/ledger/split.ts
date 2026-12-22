@@ -80,11 +80,14 @@ export function splitDelivered(event: OrderStatusChangedEvent): SplitLine[] {
     throw new SplitError('tovarlar ro‘yxati bo‘sh');
   }
   // Asosiy sayt sotuvida sotuvchi haqi platformada qoladi (2.5-6, 01:119),
-  // hodisada affiliateId bo'lsa ham.
+  // hodisada affiliateId bo'lsa ham. BE-110 (SAYT-5): takroriy xarid — qatordagi
+  // haq (= ulush) mijozni olib kelgan sotuvchiga (AFFILIATE, HOLD — odatiy qoida).
   const affiliateId =
     event.source !== 'SITE' && event.affiliateId
       ? String(event.affiliateId)
-      : null;
+      : event.source === 'SITE' && event.repeat?.affiliateId
+        ? String(event.repeat.affiliateId)
+        : null;
   const orderWholesaler = event.wholesalerId
     ? String(event.wholesalerId)
     : null;
