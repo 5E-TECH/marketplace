@@ -63,7 +63,8 @@ dlq_replay() { compose run --rm --no-deps -T -v "$PWD/scripts/rmq-dlq-replay.mjs
 - Sozlamani o‘chirish — qatorni bo‘shatish (`NOM=`). Uchta istisno: `SMS_WEBHOOK_URL`, `MONITOR_TOKEN` va
   `ELCHI_PARTNER_API_KEY` bo‘sh qolsa **qayta ko‘tarilgan hamma servis yiqiladi**; ularni faqat `#` bilan izohga oling.
   `ADMIN_2FA` ham bo‘sh bo‘lmaydi — `off`. `CAPTCHA_PROVIDER` da noma’lum qiymat ham, `siteverify` ni manzil va kalitsiz yoqish
-  ham hamma servisni yiqitadi. `LOG_LEVEL` va `LOG_FORMAT` da noma’lum qiymat ham.
+  ham hamma servisni yiqitadi. `LOG_LEVEL` va `LOG_FORMAT` da noma’lum qiymat ham. `compose up -d` dan oldin
+  `sh scripts/validate-production-env.sh` — shu xatolarni oldindan aytadi ([BE-130](../BE-130-SIRLAR.md)).
 - Butun stackni ko‘tarishdan (`compose up -d`, servis nomisiz) oldin `grep '^DOMAIN=' .env.production` qiymat ko‘rsatsin. Domen
   faqat GitHub secret’ida bo‘lsa, Caddy domensiz ko‘tariladi va sayt ochilmay qoladi.
 - Serverda `npm run ops:rmq-dlq-replay` ishlamaydi: u yerda `node_modules` yo‘q, image ichida esa bu skript yo‘q.
@@ -853,6 +854,9 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `MONITOR_PROMETHEUS_URL` va `COMPOSE_PROFILES` da `monitoring` | monitor, prometheus | Tezlik va lid xatolari kuzatilmaydi (sukut), xabar ham kelmaydi ([BE-74](../BE-74-METRIKALAR.md)) |
 | `REDIS_URL` | api-gateway, lead-service | Chegara har nusxada alohida (`rate_limit_redis_firing` ham kelmaydi) |
 
+Sir (kalit, parol, token) almashtirish tartibi va oqibati — [BE-130](../BE-130-SIRLAR.md), 3-bo‘lim. **RabbitMQ parolida navbatdagi
+xabarlar yo‘qolishi mumkin** — avval 3.5 ni o‘qing.
+
 ### Hali `dev` da yo‘q (ochiq PR lar, 2026-12-22)
 
 Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
@@ -860,7 +864,6 @@ Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
 | PR | Nima qo‘shiladi | Bu qo‘llanmada nima o‘zgaradi |
 |---|---|---|
 | [#216](https://github.com/5E-TECH/marketplace/pull/216) BE-112 | Vaqt nuqtasiga tiklash (sukutda o‘chiq) | 4.6: yo‘qotish 24 soatdan ~10 daqiqagacha kamayadi |
-| [#214](https://github.com/5E-TECH/marketplace/pull/214) BE-130 | Sirlar ro‘yxati va almashtirish tartibi | 6-bo‘limdan havola |
 | [#181](https://github.com/5E-TECH/marketplace/pull/181) BE-97 | Ogohlantirish `stock_count_discrepancy` | 5-bo‘limga bitta qator, omborga |
 
 ## 7. Mashqlar

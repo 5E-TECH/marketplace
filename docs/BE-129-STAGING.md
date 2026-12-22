@@ -167,9 +167,8 @@ qolsa haqiqiy to‘lov sahifasi ochiladi, buni kod to‘smaydi.
   adashib `APP_ENV=staging` yozish himoyani o‘chirmaydi.
 
 Stub kodi prod image’ga kirmaydi, o‘zi ham `APP_ENV=staging` siz ishga tushmaydi. Prod `.env.production` ga hech narsa
-qo‘shish kerak emas. Stub hosti nomidan taniladi (`stub` so‘zi) — IP bilan yozilgan stub ushlanmaydi. Prod deploy oldidagi
-`validate-production-env.sh` bu qoidalarni hali bilmaydi: xato env bilan konteynerlar almashtirilgandan keyin servislar
-ko‘tarilmaydi. [taklif, BE-130] Shu tekshiruvni o‘sha skriptga ham qo‘shish.
+qo‘shish kerak emas. Stub hosti nomidan taniladi (`stub` so‘zi) — IP bilan yozilgan stub ushlanmaydi. Shu qoidalarni
+`validate-production-env.sh` ham biladi (BE-130): xato env konteynerlar almashtirilishidan oldin deployni to‘xtatadi.
 
 ## 5. Kirish (TC3)
 
