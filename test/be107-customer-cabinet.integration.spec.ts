@@ -11,7 +11,7 @@ import { PATTERN_METADATA } from '@nestjs/microservices/constants';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'crypto';
 import { Client } from 'pg';
-import { defer, from, lastValueFrom, Observable, of } from 'rxjs';
+import { defer, from, lastValueFrom, Observable, of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   AllExceptionsFilter,
@@ -22,6 +22,7 @@ import {
   JwtAuthGuard,
   LEAD_EVENTS,
   LeadConfirmedEvent,
+  LeadRejectReason,
   LeadSource,
   LeadStatus,
   OutboxEvent,
@@ -142,6 +143,8 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
   const jwt = new JwtService({ secret: JWT_SECRET });
   const sent: Array<{ phone: string; code: string; purpose: string }> = [];
   let onSite: Set<string>;
+  let catalogDown: boolean;
+  let geoError: string | null;
   let previousSplit: string | undefined;
 
   const names: Record<string, string> = {
@@ -346,21 +349,27 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
     );
 
     const catalog = new CatalogOfferClient({
-      send: (pattern: { cmd: string }, data: { productIds?: string[] }) =>
-        of(
+      send: (pattern: { cmd: string }, data: { productIds?: string[] }) => {
+        if (catalogDown) return throwError(() => new Error('katalog yo‘q'));
+        return of(
           pattern.cmd === 'catalog.order.snapshot-many'
             ? { items: [], delivery: snapshot('501').delivery }
             : (data.productIds ?? []).map(offer),
-        ),
+        );
+      },
     } as never);
     const address = new LeadAddressService(leadDs, {
       send: () =>
-        of({
-          ok: true,
-          regionSoato: '1726',
-          districtSoato: '1726266',
-          districtName: 'Yunusobod tumani',
-        }),
+        of(
+          geoError
+            ? { ok: false, error: geoError }
+            : {
+                ok: true,
+                regionSoato: '1726',
+                districtSoato: '1726266',
+                districtName: 'Yunusobod tumani',
+              },
+        ),
     } as never);
     siteOrders = new SiteOrderService(
       leadDs,
@@ -439,6 +448,8 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
 
   beforeEach(async () => {
     onSite = new Set(['501', '502']);
+    catalogDown = false;
+    geoError = null;
     delete process.env[ORDER_SPLIT_WEIGHT_ENV];
     sent.length = 0;
     await identityDs.query(
@@ -641,9 +652,15 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
         const otp = await sendCode(phone);
         const bad = await verify(phone, wrongCode(phone));
         const good = await verify(phone, lastCode(phone));
-        const strip = ({ status, body }: typeof otp) => ({
+        // token o‘zi har safar boshqa — qolgan hamma maydon va sarlavha bir xil bo‘lishi kerak
+        const strip = ({ status, body, headers }: typeof otp) => ({
           status,
-          body: { ...body, data: body.data && Object.keys(body.data) },
+          body: JSON.stringify(body).replace(/ey[\w-]+\.[\w.-]+/, 'TOKEN'),
+          headers: [...headers]
+            .map(([name, value]) =>
+              ['date', 'etag'].includes(name) ? name : `${name}: ${value}`,
+            )
+            .sort(),
         });
         answers.push([strip(otp), strip(bad), strip(good)]);
       }
@@ -942,6 +959,54 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
       ).toBe(404);
     });
 
+    it('katalog javob bermasa ham ro‘yxat ochiladi — tasdiqlanmagan arizada tovar nomi null', async () => {
+      await landingLead();
+      const token = await login(PHONE);
+      catalogDown = true;
+      const { status, body } = await call('GET', '/customer/orders', { token });
+      expect(status).toBe(200);
+      expect(body.data.items[0].items).toEqual([
+        {
+          productId: '501',
+          name: null,
+          quantity: 1,
+          unitPrice: PAGE_PRICE,
+          lineTotal: PAGE_PRICE,
+        },
+      ]);
+    });
+
+    it('operator tasdiqdan oldin sonini o‘zgartirsa — ro‘yxat ham, qayta buyurtma ham yangi sondan', async () => {
+      const { leadId } = await siteLead(PHONE);
+      await leadDs.query(
+        `UPDATE lead.lead SET quantity = 3, status = 'NO_CONTACT' WHERE id = $1`,
+        [leadId],
+      );
+      const token = await login(PHONE);
+      const { body } = await call('GET', `/customer/orders/${leadId}`, {
+        token,
+      });
+      expect(body.data).toMatchObject({
+        status: 'NO_CONTACT',
+        items: [{ quantity: 3 }],
+        itemsAmount: 3 * SECRET.approvedPrice,
+      });
+      // «Aloqa bo‘lmadi» arizasi qayta ochiladi va navbatga qaytadi
+      const repeated = await call('POST', `/customer/orders/${leadId}/repeat`, {
+        token,
+        body: { confirmMode: 'CALL', consentVersion: '1.0' },
+      });
+      expect(repeated.body.data).toMatchObject({ id: leadId, merged: true });
+      const [copy] = await leadDs
+        .getRepository(Lead)
+        .find({ where: { mergedIntoId: leadId } });
+      expect(copy.quantity).toBe(3);
+      expect(
+        (await call('GET', `/customer/orders/${leadId}`, { token })).body.data
+          .status,
+      ).toBe('PENDING');
+    });
+
     it('sahifalash: yangisi tepada, limit 50 dan oshmaydi', async () => {
       const ids: string[] = [];
       for (let i = 0; i < 3; i++)
@@ -1079,6 +1144,87 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
       expect(
         (await call('GET', '/customer/orders', { token })).body.data.total,
       ).toBe(1);
+    });
+
+    it('ko‘p tovarli buyurtmani bir vaqtda 3 marta bosish → bitta lid; tarkibi boshqa savat yangi lid ochadi', async () => {
+      const lines = [
+        { productId: '501', quantity: 1 },
+        { productId: '502', quantity: 3 },
+      ];
+      const { leadId } = await siteLead(PHONE, lines);
+      await leadDs.query(
+        `UPDATE lead.lead SET status = 'CONFIRMED', order_status = 'DELIVERED' WHERE id = $1`,
+        [leadId],
+      );
+      const token = await login(PHONE);
+      const repeat = () =>
+        call('POST', `/customer/orders/${leadId}/repeat`, {
+          token,
+          body: { confirmMode: 'CALL', consentVersion: '1.0' },
+        });
+      const results = [
+        ...(await Promise.all([repeat(), repeat(), repeat()])),
+        await repeat(),
+      ].map((result) => result.body.data);
+      expect(new Set(results.map((result) => result.id)).size).toBe(1);
+      expect(results.filter((result) => !result.merged)).toHaveLength(1);
+      await expect(leadDs.getRepository(Lead).count()).resolves.toBe(2);
+      // saytdan oddiy buyurtma (BE-34) o‘zgarmagan; boshqa sonli savat — boshqa lid
+      const other = await siteLead(PHONE, [
+        lines[0],
+        { productId: '502', quantity: 1 },
+      ]);
+      const same = await siteLead(PHONE, lines);
+      expect(new Set([results[0].id, other.leadId, same.leadId]).size).toBe(3);
+    });
+
+    it('yaqinda rad etilgan ariza (10-qoida) → 409 ORDER_RECENTLY_REJECTED, «qabul qilindi» emas; 3 kundan keyin — yangi lid', async () => {
+      const lead = await landingLead({
+        status: LeadStatus.REJECTED,
+        rejectReason: LeadRejectReason.TOO_EXPENSIVE,
+      });
+      const token = await login(PHONE);
+      const repeat = () =>
+        call('POST', `/customer/orders/${lead.id}/repeat`, {
+          token,
+          body: { confirmMode: 'CALL', consentVersion: '1.0' },
+        });
+      await expect(repeat()).resolves.toMatchObject({
+        status: 409,
+        body: { errorCode: 'ORDER_RECENTLY_REJECTED' },
+      });
+      expect(
+        (await call('GET', '/customer/orders', { token })).body.data,
+      ).toMatchObject({ total: 1, items: [{ status: 'CANCELLED' }] });
+      await leadDs.query(
+        `UPDATE lead.lead SET created_at = created_at - interval '4 days', updated_at = now() - interval '4 days'`,
+      );
+      const later = await repeat();
+      expect(later).toMatchObject({
+        status: 201,
+        body: { data: { merged: false } },
+      });
+      expect(later.body.data.id).not.toBe(lead.id);
+    });
+
+    it('eski manzil kodi geo ro‘yxatidan chiqqan: manzilsiz — 400 `contact`, yuborilgan manzilda — o‘z maydoni', async () => {
+      const lead = await finished();
+      const token = await login(PHONE);
+      geoError = 'districtSoato tanlangan viloyatga tegishli emas';
+      const body = { confirmMode: 'CALL', consentVersion: '1.0' };
+      for (const [payload, field] of [
+        [body, 'contact'],
+        [{ ...body, contact }, 'districtSoato'],
+      ])
+        await expect(
+          call('POST', `/customer/orders/${lead.id}/repeat`, {
+            token,
+            body: payload,
+          }),
+        ).resolves.toMatchObject({
+          status: 400,
+          body: { details: [{ field }] },
+        });
     });
 
     it('sotuvda yo‘q tovar → 409; manzili yo‘q API lidi → 400 `contact`; begona telefon yoki ortiqcha maydon → 400', async () => {

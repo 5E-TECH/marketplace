@@ -110,13 +110,15 @@ export class CustomerOrdersController {
   @ApiCreatedResponse({ type: CustomerOrderRepeatedDto })
   @ApiBadRequestResponse({
     description:
-      'Maydon noto‘g‘ri yoki avvalgi buyurtmada to‘liq manzil yo‘q (`contact` majburiy)',
+      'Maydon noto‘g‘ri yoki avvalgi buyurtma manzilini ishlatib bo‘lmaydi (`details[].field` = `contact`)',
   })
   @ApiNotFoundResponse({
     description: 'Buyurtma yo‘q yoki boshqa telefonniki',
   })
   @ApiConflictResponse({
-    description: 'Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE)',
+    description:
+      'Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE) yoki shu tovar bo‘yicha ariza 3 kun ichida rad etilgan ' +
+      '(ORDER_RECENTLY_REJECTED)',
   })
   repeat(
     @CustomerPhone() phone: string,

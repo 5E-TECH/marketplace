@@ -30060,7 +30060,7 @@
             }
           },
           "400": {
-            "description": "Maydon noto‘g‘ri yoki avvalgi buyurtmada to‘liq manzil yo‘q (`contact` majburiy)"
+            "description": "Maydon noto‘g‘ri yoki avvalgi buyurtma manzilini ishlatib bo‘lmaydi (`details[].field` = `contact`)"
           },
           "401": {
             "description": "Mijoz tokeni yo‘q, noto‘g‘ri yoki muddati tugagan (yoki boshqa rol tokeni)"
@@ -30069,7 +30069,7 @@
             "description": "Buyurtma yo‘q yoki boshqa telefonniki"
           },
           "409": {
-            "description": "Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE)"
+            "description": "Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE) yoki shu tovar bo‘yicha ariza 3 kun ichida rad etilgan (ORDER_RECENTLY_REJECTED)"
           }
         },
         "security": [
@@ -60557,7 +60557,7 @@
             "type": "string",
             "nullable": true,
             "example": "Simsiz quloqchin X1",
-            "description": "null — katalog javob bermadi (tasdiqlanmagan arizada)"
+            "description": "null — nom hozir olinmadi (faqat `orderNumber` null bo‘lganda)"
           },
           "quantity": {
             "type": "number",
@@ -60809,7 +60809,7 @@
           "merged": {
             "type": "boolean",
             "example": false,
-            "description": "true — shu tovar bo‘yicha avvalgi ariza bor (9-qoida): yangisi ochilmadi, `id` — o‘sha ariza"
+            "description": "true — ochiq ariza yoki buyurtma bor: yangisi ochilmadi, `id` — o‘shaniki; yuborilgan `contact` unga qo‘llanmaydi"
           }
         },
         "required": [

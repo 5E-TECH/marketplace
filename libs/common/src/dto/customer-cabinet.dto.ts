@@ -52,6 +52,9 @@ export const CUSTOMER_OTP_SEND_LIMITS: ReadonlyArray<{
   { windowSeconds: 86_400, max: 10 },
 ];
 
+/** 409: qayta buyurtma 3 kun ichida rad etilgan arizaga tushdi (10-qoida) — uni faqat admin qayta ochadi. */
+export const CUSTOMER_REPEAT_REJECTED = 'ORDER_RECENTLY_REJECTED';
+
 const PHONE_MESSAGE = {
   message: 'phone +998XXXXXXXXX formatida bo‘lishi kerak',
 };
@@ -124,7 +127,8 @@ export class CustomerOrderItemDto {
     type: String,
     nullable: true,
     example: 'Simsiz quloqchin X1',
-    description: 'null — katalog javob bermadi (tasdiqlanmagan arizada)',
+    description:
+      'null — nom hozir olinmadi (faqat `orderNumber` null bo‘lganda)',
   })
   name: string | null;
   @ApiProperty({ example: 1 }) quantity: number;
@@ -258,7 +262,7 @@ export class CustomerOrderRepeatedDto {
   @ApiProperty({
     example: false,
     description:
-      'true — shu tovar bo‘yicha avvalgi ariza bor (9-qoida): yangisi ochilmadi, `id` — o‘sha ariza',
+      'true — ochiq ariza yoki buyurtma bor: yangisi ochilmadi, `id` — o‘shaniki; yuborilgan `contact` unga qo‘llanmaydi',
   })
   merged: boolean;
 }

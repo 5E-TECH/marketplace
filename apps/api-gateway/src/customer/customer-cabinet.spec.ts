@@ -1,4 +1,7 @@
-import { GUARDS_METADATA } from '@nestjs/common/constants';
+import {
+  EXCEPTION_FILTERS_METADATA,
+  GUARDS_METADATA,
+} from '@nestjs/common/constants';
 import { CustomerOrderController } from '../../../lead-service/src/customer-order.controller';
 import { CustomerOrderService } from '../../../lead-service/src/customer-order.service';
 import { LeadModule } from '../../../lead-service/src/lead.module';
@@ -13,6 +16,7 @@ import {
   CustomerOrderRow,
   LeadOrderStatus,
   LeadStatus,
+  RpcHttpExceptionFilter,
 } from '@app/common';
 import { AppModule } from '../app.module';
 import { CustomerAuthController } from './customer-auth.controller';
@@ -48,6 +52,10 @@ describe('BE-107 mijoz kabineti', () => {
     ] as const) {
       expect(metadata('controllers', module)).toContain(controller);
       expect(metadata('providers', module)).toContain(service);
+      // filtrsiz servisning 404/409/423 i gateway da 500 bo‘lib qoladi
+      expect(metadata(EXCEPTION_FILTERS_METADATA, controller)).toEqual([
+        RpcHttpExceptionFilter,
+      ]);
     }
     expect(metadata('controllers', AppModule)).toEqual(
       expect.arrayContaining([
@@ -78,6 +86,34 @@ describe('BE-107 mijoz kabineti', () => {
         shown,
       );
     });
+
+    const byOrder: Record<LeadOrderStatus, string> = {
+      CONFIRMED: 'CONFIRMED',
+      PICKING: 'PREPARING',
+      PACKED: 'PREPARING',
+      HANDED_TO_ELCHI: 'IN_TRANSIT',
+      IN_TRANSIT: 'IN_TRANSIT',
+      DELIVERED: 'DELIVERED',
+      REMITTED: 'DELIVERED',
+      SETTLED: 'DELIVERED',
+      RETURN_REQUESTED: 'RETURN_REQUESTED',
+      REFUSED: 'RETURNED',
+      RETURNING: 'RETURNED',
+      RETURNED_GRADED: 'RETURNED',
+      CANCELLED: 'CANCELLED',
+    };
+    it.each(Object.entries(byOrder))(
+      'buyurtma holati: %s → %s',
+      (status, shown) => {
+        const orderStatus = status as LeadOrderStatus;
+        expect(
+          customerOrderView(
+            { ...lead, status: LeadStatus.CONFIRMED, orderStatus },
+            undefined,
+          ).status,
+        ).toBe(shown);
+      },
+    );
 
     it('TC4: servis javobiga keyin qo‘shilgan ichki maydon ham mijozga o‘tmaydi', () => {
       const secret = { affiliateId: '77', affiliateFee: 65_000, basePrice: 1 };

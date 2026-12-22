@@ -37,7 +37,9 @@ Hammasi `/api/v1` ostida, javob odatdagi `{ statusCode, message, data }`.
   deliveryFee, totalAmount, parcels[{ trackingNumber, trackingUrl }]`. Tasdiqlanmagan arizada `orderNumber`, `deliveryFee` va
   `totalAmount` — `null`, `parcels` — bo‘sh.
 - `contact` = `{ name, regionSoato, districtSoato, addressLine, whereDeliver }`. Berilmasa — o‘sha buyurtmadagi manzil, tasdiqlash
-  doim `CALL`. `merged: true` — shu tovar bo‘yicha avvalgi ariza bor, yangisi ochilmadi; `id` o‘sha arizaniki.
+  doim `CALL`. `merged: true` — ochiq ariza yoki buyurtma bor, yangisi ochilmadi: `id` o‘shaniki, yuborilgan `contact` unga
+  qo‘llanmaydi (manzilni operator bilan o‘zgartiradi).
+- Tovar `name` faqat `orderNumber` `null` bo‘lganda `null` bo‘lishi mumkin (katalog javob bermadi).
 
 | Kod | Qachon |
 | --- | --- |
@@ -46,7 +48,9 @@ Hammasi `/api/v1` ostida, javob odatdagi `{ statusCode, message, data }`.
 | 410 `OTP_EXPIRED` | 5 daqiqa o‘tgan, ishlatilgan yoki so‘ralmagan kod |
 | 423 `OTP_BLOCKED` | 3 xato, 15 daqiqa; `retryAfterSeconds` |
 | 429 `RATE_LIMITED` | IP yoki raqam chegarasi; raqam chegarasida `retryAfterSeconds` |
+| 400, `details[].field = "contact"` | manzilsiz qayta buyurtma, lekin avvalgi manzilni ishlatib bo‘lmaydi — manzil so‘rang |
 | 409 `SITE_PRODUCT_UNAVAILABLE` | qayta buyurtmadagi tovar saytda sotuvda emas |
+| 409 `ORDER_RECENTLY_REJECTED` | shu tovar bo‘yicha ariza 3 kun ichida rad etilgan — buyurtma qabul qilinmadi |
 
 ### Holatlar
 
@@ -76,7 +80,7 @@ Hammasi `/api/v1` ostida, javob odatdagi `{ statusCode, message, data }`.
 - **Kod maqsadi alohida** (`CUSTOMER_LOGIN`): mijoz kodi sotuvchi kirishida ishlamaydi, mijoz blokidan sotuvchi kirishi to‘xtamaydi.
 - **TC4.** lead va checkout faqat kerakli ustunlarni o‘qiydi, gateway maydonlarni birma-bir ko‘chiradi.
 - **BE-127.** Niqoblangan telefon (`*…`) tokendagi `+998…` ga teng kelmaydi — bunday yozuv ko‘rinmaydi. Buyurtmasi niqoblanib,
-  arizasi hali niqoblanmagan qisqa oraliqda ariza holati ko‘rinadi, trek va jami summa — `null`. PR #204 kodiga bog‘liqlik yo‘q.
+  arizasi hali niqoblanmagan qisqa oraliqda ariza holati ko‘rinadi, buyurtma raqami, trek va jami summa — yo‘q. PR #204 kodiga bog‘liqlik yo‘q.
 
 ## [taklif]lar (ega tasdiqlashi kerak)
 
@@ -97,13 +101,24 @@ Hammasi `/api/v1` ostida, javob odatdagi `{ statusCode, message, data }`.
    `CUSTOMER_LOGIN: 'buyurtmalaringizga kirish kodi'` qatori qo‘shilsa aniqroq bo‘ladi — BE-84 shu servisda ishlayotgani uchun bu PR da
    tegilmadi.
 10. **Mijoz so‘rovlari** (bekor qilish, manzil o‘zgartirish) — 2-bosqich, bu kartada yo‘q.
+11. **Reklama roziligini kabinetdan boshqarish** — BE-108 RPC si (`set`) tayyor, yo‘l bu kartada ochilmadi.
 
-Qoida sifatida bilib qo‘ying: qayta buyurtma BE-34 dublikat qoidalariga bo‘ysunadi. 3 kun ichida rad etilgan arizani qayta buyurtma
-qilsa — u o‘sha rad etilgan arizaga qo‘shiladi (10-qoida), `merged: true` va holat `CANCELLED` qoladi.
+## Qayta buyurtma va dublikat qoidalari
+
+Yangi lid BE-34 yo‘li bilan ochiladi, uning qoidalari o‘zgarmagan:
+
+- Bitta tovar, ochiq arizasi yoki buyurtmasi bor — yangi lid yo‘q, `merged: true` (9-qoida). «Aloqa bo‘lmadi» arizasi qayta ochilib,
+  operator navbatiga qaytadi.
+- Bitta tovar, 3 kun ichida rad etilgan — uni faqat admin qayta ochadi (10-qoida), hech kim qo‘ng‘iroq qilmaydi. Shuning uchun
+  javob 201 emas, 409 `ORDER_RECENTLY_REJECTED` [taklif]; mijoz yana so‘ragani ariza tarixida qoladi va admin ko‘radi.
+- Ko‘p tovarli savatni BE-34 birlashtirmaydi. Saytda takrorni savat bo‘shatilgani to‘xtatadi, bu yerda savat yo‘q — shuning uchun
+  tovarlari va soni aynan bir xil faol sayt lidi bo‘lsa o‘sha qaytadi (`merged: true`): ikki marta bosish yoki javobsiz qolgan so‘rov
+  ikkinchi lid ochmaydi. `SiteOrderService.create` ga shu uchun `reuseActive` qo‘shildi; sayt buyurtmasi uni ishlatmaydi.
 
 ## Testlar
 
 - `test/be107-customer-cabinet.integration.spec.ts` — gateway HTTP → identity, lead, checkout, haqiqiy PostgreSQL: TC1–TC4, parallel
-  taxmin, SMS chegarasi, enumeratsiya, soxta tokenlar, BE-95, BE-127, dublikatlar, qayta buyurtma.
-- `apps/api-gateway/src/customer/customer-cabinet.spec.ts` — IP chegaralari, guard, modullar ro‘yxati, holatlar, TC4.
+  taxmin, SMS chegarasi, enumeratsiya, soxta tokenlar, BE-95, BE-127, dublikatlar, katalog ishlamasa, qayta buyurtma (parallel
+  bosish, rad etilgan ariza, eskirgan manzil).
+- `apps/api-gateway/src/customer/customer-cabinet.spec.ts` — IP chegaralari, guard, modullar va RPC filtri, hamma holatlar, TC4.
 - `libs/common/src/security/customer-token.util.spec.ts` — muddat, kalit, `alg: none`.
