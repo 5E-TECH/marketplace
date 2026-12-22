@@ -1,19 +1,29 @@
-# BE-74 (TZ T8 «Tezlik»). Chegaralar TZ dan: 300 ms va 1 s; davomiylik (5 daqiqa) — [taklif].
+# BE-74 (TZ T8 «Tezlik», «Ishonchlilik»). Chegaralar TZ dan: 300 ms va 1 s; davomiylik (5 daqiqa) va lid xatolari
+# soni — [taklif].
 #
 # `monitor` yorlig'i — navbatchiga boradigan nom: scripts/health-monitor.mjs yongan qoidalarni o'qib,
 # ALERT_WEBHOOK_URL ga `<nom>_firing` / `<nom>_resolved` yuboradi. Ma'nosi va birinchi qadam:
 # docs/BE-74-METRIKALAR.md. Test: alert-rules.test.yml (CI, promtool).
-#
-# `status!="4xx"`: tez rad etilgan so'rovlar (400, 429) p95 ni sun'iy pasaytirmasin. Mijoz kutmay uzgan so'rovlar
-# (`aborted`) esa kiradi — sekinlik ko'pincha shunday ko'rinadi.
 groups:
+  # Har marshrut uchun p95. `status!="4xx"`: tez rad etilgan so'rovlar (400, 429) p95 ni sun'iy pasaytirmasin. Mijoz
+  # kutmay uzgan so'rovlar (`aborted`) esa kiradi — sekinlik ko'pincha shunday ko'rinadi.
   - name: elchi-tezlik
     rules:
+      - record: route:http_request_duration_seconds:p95_5m
+        expr: |
+          histogram_quantile(0.95, sum by (le, method, route) (
+            rate(http_request_duration_seconds_bucket{status!="4xx"}[5m])))
+      - record: route:http_request_duration_seconds:p95_2m
+        expr: |
+          histogram_quantile(0.95, sum by (le, method, route) (
+            rate(http_request_duration_seconds_bucket{status!="4xx"}[2m])))
+
+      # Ikki oyna birga: 5 daqiqalik p95 sekin va oxirgi 2 daqiqada ham sekin. Faqat 5 daqiqalik oyna bo'lsa, bir
+      # daqiqalik sekinlik (yoki tundagi ikkita sekin lid) unda turib qolib, tugaganidan keyin yonardi.
       - alert: LeadCreateSlow
         expr: |
-          histogram_quantile(0.95, sum by (le) (
-            rate(http_request_duration_seconds_bucket{method="POST", route="/api/v1/leads", status!="4xx"}[5m])
-          )) > 0.3
+          route:http_request_duration_seconds:p95_5m{method="POST", route="/api/v1/leads"} > 0.3
+            and route:http_request_duration_seconds:p95_2m > 0.3
         for: 5m
         labels:
           monitor: lead_p95
@@ -24,16 +34,25 @@ groups:
       # alohida: sekini tezlari orasida yashirinmasin.
       - alert: OperatorScreenSlow
         expr: |
-          histogram_quantile(0.95, sum by (le, method, route) (
-            rate(http_request_duration_seconds_bucket{route=~"/api/v1/operator/(leads|leads/next|leads/:id|leads/:id/product|leads/:id/result|state|queue-summary)", status!="4xx"}[5m])
-          )) > 1
+          route:http_request_duration_seconds:p95_5m{route=~"/api/v1/operator/(leads|leads/next|leads/:id|leads/:id/product|leads/:id/result|state|queue-summary)"} > 1
+            and route:http_request_duration_seconds:p95_2m > 1
         for: 5m
         labels:
           monitor: operator_p95
         annotations:
           summary: '{{ $labels.method }} {{ $labels.route }} p95 {{ $value | humanizeDuration }} (maqsad 1 s)'
 
-      # Metrika kelmasa yuqoridagi ikki qoida jim qoladi — shuning uchun alohida ogohlantirish.
+      # Lid yozilmayapti: 500 lar tez qaytadi (p95 yaxshi ko'rinadi), tashqi uptime esa faqat o'qiydi (GET) — ikkalasi
+      # ham baza yozuvni qabul qilmay qolganini ko'rmaydi.
+      - alert: LeadCreateErrors
+        expr: |
+          sum(increase(http_request_duration_seconds_count{method="POST", route="/api/v1/leads", status="5xx"}[5m])) > 2
+        labels:
+          monitor: lead_errors
+        annotations:
+          summary: 'POST /leads: 5 daqiqada {{ $value | printf "%.0f" }} ta 5xx — lidlar yo‘qolyapti'
+
+      # Metrika kelmasa yuqoridagi qoidalar jim qoladi — shuning uchun alohida ogohlantirish.
       - alert: GatewayMetricsDown
         expr: up{job="api-gateway"} == 0 or absent(up{job="api-gateway"})
         for: 5m

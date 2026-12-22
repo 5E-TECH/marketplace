@@ -179,10 +179,10 @@ describe('BE-74: so‘rov davomiyligi metrikasi', () => {
   it('ogohlantirish qoidalari metrikaga mos: nom, chegaralar va marshrutlar kodda bor', () => {
     expect(RULES).toContain(`${HTTP_DURATION_METRIC}_bucket{`);
     // chegara bucket qirrasida turmasa p95 taxminiy bo‘lardi
-    const thresholds = [...RULES.matchAll(/^\s+\)\) > ([\d.]+)$/gm)].map(
-      ([, value]) => Number(value),
-    );
-    expect(thresholds).toEqual([0.3, 1]);
+    const thresholds = [
+      ...RULES.matchAll(/p95_(?:5m\{[^}]*\}|2m) > ([\d.]+)$/gm),
+    ].map(([, value]) => Number(value));
+    expect(thresholds).toEqual([0.3, 0.3, 1, 1]);
     expect(HTTP_DURATION_BUCKETS).toEqual(expect.arrayContaining(thresholds));
 
     const routes = new Set(
