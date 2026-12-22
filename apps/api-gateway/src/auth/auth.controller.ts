@@ -40,6 +40,7 @@ import {
   ACCESS_TOKEN_COOKIE,
   AFFILIATE_AUTH_RPC,
   AuthClientInfo,
+  isRemoteClient,
   TwoFactorChallengeDto,
   TwoFactorChallengeResultDto,
   TwoFactorEnableDto,
@@ -162,6 +163,8 @@ export class AuthController {
     return {
       ip: request.ip ?? null,
       userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 512) : null,
+      // BE-78 (DZ-11): telefon yoki planshet — ruxsatsiz operatorga sessiya berilmaydi (403)
+      remote: isRemoteClient(request.headers),
     };
   }
 
