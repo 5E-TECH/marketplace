@@ -38,7 +38,11 @@ describe('BE-06 TC4: SMS kod hodisasi notification-service ga yetadi', () => {
       config({ NODE_ENV: 'test' }),
     ).onCode(event);
     expect(sms.send).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('305918'));
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain('305918');
+    // BE-73: raqam stub logida ham to‘liq emas
+    expect(line).toContain('****4567');
+    expect(line).not.toContain('+998901234567');
   });
 
   it('prod’da adapter sozlanmagan — kod logga chiqmaydi, xato logi; noto‘g‘ri hodisa tashlanadi', async () => {
