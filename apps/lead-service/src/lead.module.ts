@@ -71,6 +71,16 @@ import { TelephonyProvider } from './telephony/telephony.provider';
 import { CallRecordingController } from './telephony/call-recording.controller';
 import { CallRecordingRetentionService } from './telephony/call-recording-retention.service';
 import { CallRecordingScheduler } from './telephony/call-recording.scheduler';
+// BE-93: chiquvchi raqamlar to‘plami, kunlik tekshiruv va telefoniya hisoboti
+import { CallReportService } from './telephony/call-report.service';
+import { PhoneNumberCheckService } from './telephony/phone-number-check.service';
+import {
+  PHONE_NUMBER_PROVISIONER,
+  StubPhoneNumberProvisioner,
+} from './telephony/phone-number-provisioner';
+import { PhoneNumberController } from './telephony/phone-number.controller';
+import { PhoneNumberScheduler } from './telephony/phone-number.scheduler';
+import { PhoneNumberService } from './telephony/phone-number.service';
 import { FraudScheduler } from './fraud.scheduler';
 import { AffiliateQualityRatingScheduler } from './affiliate-quality-rating.scheduler';
 import { AffiliateQualityRatingService } from './affiliate-quality-rating.service';
@@ -193,6 +203,7 @@ import { DeliveryTestService } from './delivery-test.service';
     DeliveryTestController, // BE-102
     OperatorReleaseController, // BE-78
     CallRecordingController, // BE-52
+    PhoneNumberController, // BE-93
   ],
   providers: [
     TelephonyProvider,
@@ -257,6 +268,15 @@ import { DeliveryTestService } from './delivery-test.service';
       provide: RECORDING_STORE,
       inject: [ConfigService],
       useFactory: (config: ConfigService) => new MinioRecordingStore(config),
+    },
+    // BE-93 (TEL-15): raqamlar to‘plami; almashtirish — EQ-02 gacha stub
+    PhoneNumberService,
+    PhoneNumberCheckService,
+    PhoneNumberScheduler,
+    CallReportService,
+    {
+      provide: PHONE_NUMBER_PROVISIONER,
+      useClass: StubPhoneNumberProvisioner,
     },
   ],
 })

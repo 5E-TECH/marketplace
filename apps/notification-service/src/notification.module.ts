@@ -29,6 +29,7 @@ import { ProblemOrdersMessagesController } from './problem-orders-messages.contr
 // BE-101: Elchi prognozi yuborilmadi — admin va superadminga
 import { ElchiForecastMessagesController } from './elchi-forecast-messages.controller';
 import { OtpSmsController } from './otp-sms.controller';
+import { PhoneNumberMessagesController } from './phone-number-messages.controller'; // BE-93
 import { OrderSmsController } from './order-sms.controller';
 import { OrderSmsJournalService } from './order-sms-journal.service';
 import { SiteOrderSmsController } from './site-order-sms.controller';
@@ -123,6 +124,7 @@ const entities = NOTIFICATION_DB.entities;
     SiteOrderSmsController,
     // BE-49: 13-qoida — javob bermagan mijozga bir martalik SMS
     NoAnswerSmsController,
+    PhoneNumberMessagesController, // BE-93 (TEL-15): raqam spam yoki almashtirildi — admin paneli
   ],
   providers: [
     NotificationService,

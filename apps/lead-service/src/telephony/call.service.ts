@@ -55,6 +55,7 @@ import {
   RETENTION_COLUMNS,
   retentionView,
 } from './call-recording-retention.sql';
+import { PhoneNumberService } from './phone-number.service';
 import {
   TelephonyProvider,
   TelephonyRejectedError,
@@ -155,6 +156,8 @@ export class CallService {
     @Optional() private readonly names?: UserNamesClient,
     // BE-48: bron muddati sozlamadan — bron boshlanishi o‘sha paytdagi qiymat bilan tiklanadi
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-93: chiquvchi raqamlar to‘plami — `callerId` navbat bilan
+    @Optional() private readonly numbers?: PhoneNumberService,
   ) {}
 
   /**
@@ -204,7 +207,6 @@ export class CallService {
         errorCode: CallErrorCode.TELEPHONY_NOT_CONFIGURED,
       });
     const ref = randomUUID();
-    const callerId = this.provider.callerId();
     const started = await this.db
       .transaction(async (manager) => {
         const lead = await manager.getRepository(Lead).findOne({
@@ -238,6 +240,10 @@ export class CallService {
               'Sizga telefon biriktirilmagan — admin ichki raqam yoki mobil raqam kiritadi',
             errorCode: CallErrorCode.OPERATOR_PHONE_MISSING,
           });
+        const fallback = this.provider.callerId();
+        const callerId = this.numbers
+          ? await this.numbers.pick(manager, fallback)
+          : fallback;
         const call = await manager.getRepository(Call).save(
           manager.getRepository(Call).create({
             ref,
@@ -258,6 +264,7 @@ export class CallService {
           id: call.id,
           operator: { kind: phone.kind, value: phone.value },
           customer: lead.phoneE164,
+          callerId,
         };
       })
       .catch((error: unknown) => {
@@ -274,7 +281,7 @@ export class CallService {
         callRef: ref,
         operator: started.operator,
         customer: started.customer,
-        callerId,
+        callerId: started.callerId,
       });
       if (providerCallId)
         await this.db

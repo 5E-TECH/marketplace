@@ -6,6 +6,11 @@ import { AdminStreamListService } from './admin-stream-list.service';
 import { AdminStreamController } from './admin-stream.controller';
 import { AdminStreamService } from './admin-stream.service';
 import { LeadModule } from './lead.module';
+import { CallReportService } from './telephony/call-report.service';
+import { PhoneNumberCheckService } from './telephony/phone-number-check.service';
+import { PhoneNumberController } from './telephony/phone-number.controller';
+import { PhoneNumberScheduler } from './telephony/phone-number.scheduler';
+import { PhoneNumberService } from './telephony/phone-number.service';
 
 describe('BE-55 LeadModule ro‘yxati', () => {
   it('admin sahifalar va sotuvchilar RPC controllerlari va servislari ulangan', () => {
@@ -31,6 +36,22 @@ describe('BE-123 LeadModule ro‘yxati', () => {
     );
     expect(Reflect.getMetadata('providers', LeadModule)).toContain(
       GateStatsService,
+    );
+  });
+});
+
+describe('BE-93 LeadModule ro‘yxati', () => {
+  it('raqamlar to‘plami ulangan: `CallService` uni ixtiyoriy oladi — ro‘yxatdan tushib qolsa navbat jim o‘chadi', () => {
+    expect(Reflect.getMetadata('controllers', LeadModule)).toContain(
+      PhoneNumberController,
+    );
+    expect(Reflect.getMetadata('providers', LeadModule)).toEqual(
+      expect.arrayContaining([
+        PhoneNumberService,
+        PhoneNumberCheckService,
+        PhoneNumberScheduler,
+        CallReportService,
+      ]),
     );
   });
 });

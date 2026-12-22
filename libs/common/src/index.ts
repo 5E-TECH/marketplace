@@ -73,6 +73,7 @@ export * from './dto/operator-team.dto';
 export * from './dto/lead-admin.dto';
 export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
+export * from './dto/phone-number.dto'; // BE-93
 export * from './dto/call-recording-retention.dto'; // BE-52
 export * from './dto/affiliate-income.dto';
 export * from './dto/withdrawal.dto';
