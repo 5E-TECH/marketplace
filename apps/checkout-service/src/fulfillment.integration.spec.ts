@@ -450,6 +450,9 @@ describeWithPostgres(
         labelReady: true,
         error: null,
         qrCodeToken: 'tok-7001', // BE-25: yorliqdagi QR — topshirish skani uchun
+        // BE-95: bo‘linmagan buyurtma — 1/1
+        seq: 1,
+        count: 1,
       });
     });
 
