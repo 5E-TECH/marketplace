@@ -214,16 +214,20 @@ export function rateReview(input: {
   };
 }
 
-/** Lid tarixidagi izoh qismi: qaysi qoida(lar) oshgani. */
-export function rateReviewNote(review: {
-  ip: boolean;
-  device: boolean;
-}): string | null {
+/**
+ * Lid tarixidagi izoh qismi: qaysi qoida(lar) oshgani. `captchaPassed` (BE-86) — mijoz captcha’dan o‘tgan, ariza
+ * tekshiruvga emas, navbatga tushadi.
+ */
+export function rateReviewNote(
+  review: { ip: boolean; device: boolean },
+  captchaPassed = false,
+): string | null {
   const parts = [
     review.ip ? 'bir IP dan ko‘p ariza' : null,
     review.device ? 'bir qurilmadan ko‘p ariza' : null,
   ].filter(Boolean);
-  return parts.length ? `tekshiruvga: ${parts.join(' va ')}` : null;
+  if (!parts.length) return null;
+  return `${captchaPassed ? 'captcha’dan o‘tdi' : 'tekshiruvga'}: ${parts.join(' va ')}`;
 }
 
 /** Yashirin maydon to‘ldirilganmi: bo‘sh satr yoki yo‘q — odam; boshqa har qanday qiymat — bot (BE-12 TC4). */
