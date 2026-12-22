@@ -250,7 +250,12 @@ export const envValidationSchema = Joi.object({
     then: Joi.required(),
     otherwise: Joi.optional().allow(''),
   }),
-  TELEGRAM_BOT_TOKEN: Joi.string().optional(),
+  // BE-84 (SOT-10): Telegram bot. Shakli shu yerda tekshirilmaydi: qiymat yo‘q yoki noto‘g‘ri bo‘lsa faqat bot o‘chiq
+  // qoladi va notification-service logda aytadi (`telegram-api.ts`), hamma servis yiqilmaydi.
+  TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
+  TELEGRAM_WEBHOOK_URL: Joi.string().allow('').optional(),
+  TELEGRAM_WEBHOOK_SECRET: Joi.string().allow('').optional(),
+  TELEGRAM_API_URL: Joi.string().allow('').optional(),
 
   // C4.2 — xaridor posilka yetkazilgandan keyin necha kun ichida qaytarish
   // so'rovi yubora oladi (O'zbekiston qonuni / Uzum: sifatli tovar — 10 kun).

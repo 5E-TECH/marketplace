@@ -84,6 +84,6 @@ o'zgaruvchi/funksiya `camelCase`, enum qiymati `UPPER_SNAKE`. Kod inglizcha, izo
 
 ## Yangi microservice qo'shish (shablon)
 
-`apps/search-service` — kichik namuna: `ConfigModule → connectMicroservice(rmqServer) →
-startAllMicroservices`, `@MessagePattern({ cmd: '...' })` (echo-service BE-29 da o'chirildi).
+`apps/file-service` — kichik namuna (bazasiz): `ConfigModule → connectMicroservice(rmqServer) →
+startAllMicroservices`, `@MessagePattern({ cmd: '...' })`.
 `identity-service` — DB'li to'liq namuna (TypeORM + entity + auth). Yangi servisni `nest-cli.json`'ga qo'shing.

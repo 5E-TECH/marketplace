@@ -28,7 +28,6 @@ export * from './dto/category.dto';
 export * from './dto/banner.dto';
 export * from './dto/product.dto';
 export * from './dto/storefront.dto';
-export * from './dto/search.dto';
 export * from './dto/cart.dto';
 export * from './dto/order-events.dto';
 export * from './dto/lead-order.dto';
@@ -39,7 +38,6 @@ export * from './dto/creative.dto';
 export * from './dto/inventory.dto';
 export * from './dto/notification.dto';
 export * from './dto/admin-shop.dto';
-export * from './dto/admin-dashboard.dto';
 export * from './dto/platform-metrics.dto';
 export * from './dto/metrics-gates.dto'; // BE-123
 export * from './dto/admin-user.dto';
@@ -61,6 +59,7 @@ export * from './dto/admin-operations.dto';
 export * from './dto/lead.dto';
 export * from './dto/lead-captcha-fields'; // BE-86
 export * from './dto/lead-affiliate.dto';
+export * from './dto/tiktok-events.dto'; // BE-111
 export * from './dto/lead-operator.dto';
 export * from './dto/lead-upsell.dto';
 export * from './dto/lead-events.dto';
@@ -75,6 +74,7 @@ export * from './dto/operator-team.dto';
 export * from './dto/lead-admin.dto';
 export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
+export * from './dto/phone-number.dto'; // BE-93
 export * from './dto/call-recording-retention.dto'; // BE-52
 export * from './dto/call-review.dto'; // BE-89
 export * from './dto/affiliate-income.dto';
@@ -226,3 +226,10 @@ export * from './dto/operator-remote-access.dto';
 export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
 // BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
 export * from './dto/operator-shift.dto';
+export * from './dto/pii-retention.dto'; // BE-127: shaxsiy ma’lumotni saqlash muddati
+export * from './security/pii-mask'; // BE-127
+// BE-107 (SAYT-3): mijoz kabineti — telefon va SMS kod bilan kirish, buyurtmalar tarixi
+export * from './dto/customer-cabinet.dto';
+export * from './security/customer-token.util';
+// BE-84 (SOT-10): Telegram bot — ulash, xabar turlari
+export * from './dto/telegram-bot.dto';

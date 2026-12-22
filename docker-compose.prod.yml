@@ -154,10 +154,6 @@ services:
     <<: *app
     command: node dist/apps/notification-service/apps/notification-service/src/main.js
 
-  search-service:
-    <<: *app
-    command: node dist/apps/search-service/apps/search-service/src/main.js
-
   elchi-integration:
     <<: *app
     command: node dist/apps/elchi-integration/apps/elchi-integration/src/main.js
