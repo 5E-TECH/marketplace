@@ -15,6 +15,9 @@ import {
 } from '@app/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+// BE-85 (SOT-11): sotuvchilar akademiyasi
+import { AdminAcademyController } from './academy/admin-academy.controller';
+import { AffiliateAcademyController } from './academy/affiliate-academy.controller';
 import { AuthController } from './auth/auth.controller';
 import { CategoriesController } from './categories/categories.controller';
 import { StorefrontController } from './storefront/storefront.controller';
@@ -343,6 +346,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // BE-65
     AdminFraudSettingsController,
     AffiliateQualityController,
+    // BE-85 (SOT-11): akademiya
+    AdminAcademyController,
+    AffiliateAcademyController,
     // BE-51
     AdminOperatorBonusReportController,
     // BE-78
