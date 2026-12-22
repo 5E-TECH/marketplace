@@ -66,6 +66,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `lead.no-answer.sms` | `LEAD_EVENTS.NO_ANSWER_SMS` | lead-service (outbox, BE-49) | notification-service (mijozga SMS) |
 | `call.status`, `call.completed`, `recording.ready` | `CALL_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri — istisno, BE-15) | lead-service |
 | `auth.verification-code.requested` | `VERIFICATION_CODE_EVENT` | identity-service (outbox + darhol yuborish, BE-06 → BE-68) | notification-service |
+| `telephony.number.alert` | `PHONE_NUMBER_ALERT_EVENT` | lead-service (kunlik, outbox, BE-93) | notification-service (admin va superadmin paneli) |
 
 Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER_EVENTS` —
 `libs/common/src/dto/order-events.dto.ts`, `LOT_BLOCKED_EVENT` va `LOT_EXPIRY_WARNING_EVENT` —
@@ -1156,6 +1157,24 @@ gatewayda baza yo‘q, provayder 503 da qayta yuboradi, takror `eventId` bo‘yi
 
 **Qabul qiluvchi:** lead-service, `CallController` → `CallService` (`apps/lead-service/src/telephony`). Noma’lum `callRef` —
 log va ack. Mijoz raqami hodisada yo‘q.
+
+### `telephony.number.alert`
+
+**Qachon:** kunlik tekshiruvda chiquvchi raqamning javob foizi chegaradan past chiqdi (BE-93, TEL-15): `SPAM` — spam
+deb belgilandi (almashtirish ulanmagan, EQ-02 gacha); `REPLACED` — provayder yangi raqam berdi; `REPLACE_FAILED` —
+provayder xatosi, raqam o‘zgarmadi.
+
+**Yuboruvchi:** lead-service, `PhoneNumberCheckService` (`apps/lead-service/src/telephony/`) — holat o‘zgarishi bilan
+bitta tranzaksiyada `lead.outbox_event` ga, agregat `phone_number`. Yuborish — `PhoneNumberScheduler.relayAlerts`: har
+10 s, faqat `LEAD_OUTBOX_RELAY=on`.
+
+**Maydonlar** — `PhoneNumberAlertEvent` (`libs/common/src/dto/phone-number.dto.ts`): `eventId`, `kind`,
+`phoneNumberId`, `number`, `newNumber`, `reason`, `error`, `usable` (qolgan ishlatiladigan raqamlar), `at`. Mijoz
+ma’lumoti yo‘q.
+
+**Qabul qiluvchi:** notification-service, `PhoneNumberMessagesController.onAlert`
+(`apps/notification-service/src/phone-number-messages.controller.ts`) — har faol ADMIN va SUPERADMIN ga panel xabari, tur
+`phone_number_alert`. Bir marta: `processOnce` (consumer `notification.phone-number-alert`).
 
 ### `finance.cod.reconciliation.mismatch`
 

@@ -21317,6 +21317,343 @@
         ]
       }
     },
+    "/api/v1/calls/report": {
+      "get": {
+        "description": "Davr — Toshkent kunlari (sukut — oxirgi 7 kun, ko‘pi bilan 366). `groupBy`: NUMBER (har raqam bo‘yicha javob foizi, sukut), DAY, OPERATOR, CHANNEL. `totals.calls` — shu davr va operator bo‘yicha `GET /calls` dagi `total`.",
+        "operationId": "CallReportController_report",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni; berilmasa — `to` dan 6 kun oldin",
+            "schema": {
+              "example": "2027-01-08",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (shu kun ham); berilmasa — bugun. Davr ko‘pi bilan 366 kun",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupBy",
+            "required": false,
+            "in": "query",
+            "description": "Kesim",
+            "schema": {
+              "default": "NUMBER",
+              "type": "string",
+              "enum": [
+                "NUMBER",
+                "DAY",
+                "OPERATOR",
+                "CHANNEL"
+              ]
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "41",
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "required": false,
+            "in": "query",
+            "description": "Chiquvchi raqam; `+` siz ham bo‘ladi",
+            "schema": {
+              "example": "+998712000000",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr yoki kesim noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Telefoniya hisoboti: qo‘ng‘iroqlar soni, javob foizi, o‘rtacha davomiylik (TEL-15)",
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/api/v1/admin/phone-numbers": {
+      "get": {
+        "description": "Ishlatiladigan raqamlar (`usable`) qo‘ng‘iroqlarda navbat bilan tanlanadi. `replacementEnabled: false` — provayderda almashtirish hali ulanmagan (EQ-02): past raqam faqat spam deb belgilanadi.",
+        "operationId": "AdminPhoneNumbersController_list",
+        "parameters": [
+          {
+            "name": "replaced",
+            "required": false,
+            "in": "query",
+            "description": "Almashtirilgan (REPLACED) raqamlar ham",
+            "schema": {
+              "default": "false",
+              "example": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneNumberListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Raqamlar to‘plami: holat, spam belgisi, javob foizi",
+        "tags": [
+          "calls"
+        ]
+      },
+      "post": {
+        "operationId": "AdminPhoneNumbersController_add",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPhoneNumberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneNumberDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Raqam +998XXXXXXXXX emas"
+          },
+          "409": {
+            "description": "PHONE_NUMBER_EXISTS — raqam to‘plamda bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Raqam qo‘shish (darhol navbatga kiradi)",
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/api/v1/admin/phone-numbers/{id}": {
+      "patch": {
+        "description": "Kamida bitta maydon. `spam: false` — belgi olinadi va javob foizi shu paytdan qaytadan hisoblanadi.",
+        "operationId": "AdminPhoneNumbersController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePhoneNumberDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneNumberDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "O‘zgarish berilmagan yoki noto‘g‘ri"
+          },
+          "404": {
+            "description": "Raqam yo‘q"
+          },
+          "409": {
+            "description": "PHONE_NUMBER_REPLACED — almashtirilgan raqam o‘zgartirilmaydi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Holat (ACTIVE, INACTIVE) va spam belgisi",
+        "tags": [
+          "calls"
+        ]
+      },
+      "delete": {
+        "description": "Eski qo‘ng‘iroqlar hisobotda qoladi; raqamni keyin qayta qo‘shish mumkin.",
+        "operationId": "AdminPhoneNumbersController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "deleted": true
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Raqam yo‘q"
+          },
+          "409": {
+            "description": "PHONE_NUMBER_REPLACED"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Raqamni to‘plamdan olib tashlash",
+        "tags": [
+          "calls"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/phone-numbers": {
+      "get": {
+        "operationId": "AdminPhoneNumberSettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneNumberSettingDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Raqamlar tekshiruvi: javob foizi chegarasi va davri",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "put": {
+        "description": "Keyingi kunlik tekshiruvdan qo‘llanadi; mavjud spam belgilari o‘zgarmaydi. Auditda avvalgi va yangi qiymat.",
+        "operationId": "AdminPhoneNumberSettingsController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePhoneNumberSettingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneNumberSettingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Qiymat chegaradan tashqari"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Chegara va davrni o‘zgartirish (superadmin)",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
     "/api/v1/operator/leads/{id}/call": {
       "post": {
         "description": "Lid shu operatorning bronida bo‘lishi kerak. Provayder 3 soniyada javob bermasa ham 201 — bosqich `GET /operator/calls/{id}` da (TEL-2).",
@@ -50477,6 +50814,476 @@
         },
         "required": [
           "comment"
+        ]
+      },
+      "CallStatsDto": {
+        "type": "object",
+        "properties": {
+          "calls": {
+            "type": "number",
+            "example": 100,
+            "description": "Hamma qo‘ng‘iroqlar (`GET /calls` dagi `total` bilan bir xil)"
+          },
+          "reached": {
+            "type": "number",
+            "example": 100,
+            "description": "Mijozgacha yetgan: javob berdi, javob bermadi, band, o‘chiq — javob foizi maxraji [taklif]"
+          },
+          "answered": {
+            "type": "number",
+            "example": 60,
+            "description": "Mijoz javob bergan"
+          },
+          "noAnswer": {
+            "type": "number",
+            "example": 30
+          },
+          "busy": {
+            "type": "number",
+            "example": 6
+          },
+          "unreachable": {
+            "type": "number",
+            "example": 4,
+            "description": "Telefoni o‘chiq"
+          },
+          "notReached": {
+            "type": "number",
+            "example": 0,
+            "description": "Mijozgacha yetmagan: operator olmadi, operator to‘xtatdi yoki provayder boshlamadi"
+          },
+          "open": {
+            "type": "number",
+            "example": 0,
+            "description": "Hali tugamagan (javobsiz) yoki tugash hodisasi kelmagan"
+          },
+          "answerRate": {
+            "type": "number",
+            "example": 60,
+            "nullable": true,
+            "description": "Javob foizi: answered / reached × 100, 0,1 aniqlikda; reached = 0 — null"
+          },
+          "averageDurationSeconds": {
+            "type": "number",
+            "example": 118,
+            "nullable": true,
+            "description": "Suhbatning o‘rtacha davomiyligi, soniya; suhbat yo‘q — null"
+          }
+        },
+        "required": [
+          "calls",
+          "reached",
+          "answered",
+          "noAnswer",
+          "busy",
+          "unreachable",
+          "notReached",
+          "open",
+          "answerRate",
+          "averageDurationSeconds"
+        ]
+      },
+      "CallReportRowDto": {
+        "type": "object",
+        "properties": {
+          "calls": {
+            "type": "number",
+            "example": 100,
+            "description": "Hamma qo‘ng‘iroqlar (`GET /calls` dagi `total` bilan bir xil)"
+          },
+          "reached": {
+            "type": "number",
+            "example": 100,
+            "description": "Mijozgacha yetgan: javob berdi, javob bermadi, band, o‘chiq — javob foizi maxraji [taklif]"
+          },
+          "answered": {
+            "type": "number",
+            "example": 60,
+            "description": "Mijoz javob bergan"
+          },
+          "noAnswer": {
+            "type": "number",
+            "example": 30
+          },
+          "busy": {
+            "type": "number",
+            "example": 6
+          },
+          "unreachable": {
+            "type": "number",
+            "example": 4,
+            "description": "Telefoni o‘chiq"
+          },
+          "notReached": {
+            "type": "number",
+            "example": 0,
+            "description": "Mijozgacha yetmagan: operator olmadi, operator to‘xtatdi yoki provayder boshlamadi"
+          },
+          "open": {
+            "type": "number",
+            "example": 0,
+            "description": "Hali tugamagan (javobsiz) yoki tugash hodisasi kelmagan"
+          },
+          "answerRate": {
+            "type": "number",
+            "example": 60,
+            "nullable": true,
+            "description": "Javob foizi: answered / reached × 100, 0,1 aniqlikda; reached = 0 — null"
+          },
+          "averageDurationSeconds": {
+            "type": "number",
+            "example": 118,
+            "nullable": true,
+            "description": "Suhbatning o‘rtacha davomiyligi, soniya; suhbat yo‘q — null"
+          },
+          "key": {
+            "type": "string",
+            "example": "+998712000000",
+            "nullable": true,
+            "description": "NUMBER — raqam (null — raqamni provayder tanlagan); DAY — YYYY-MM-DD; OPERATOR — ID; CHANNEL — kanal"
+          },
+          "label": {
+            "type": "string",
+            "example": "+998712000000",
+            "description": "Ko‘rsatish uchun nom (operator ismi, raqam, kun)"
+          }
+        },
+        "required": [
+          "calls",
+          "reached",
+          "answered",
+          "noAnswer",
+          "busy",
+          "unreachable",
+          "notReached",
+          "open",
+          "answerRate",
+          "averageDurationSeconds",
+          "key",
+          "label"
+        ]
+      },
+      "CallReportDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2027-01-08"
+          },
+          "to": {
+            "type": "string",
+            "example": "2027-01-14"
+          },
+          "groupBy": {
+            "type": "string",
+            "enum": [
+              "NUMBER",
+              "DAY",
+              "OPERATOR",
+              "CHANNEL"
+            ],
+            "example": "NUMBER"
+          },
+          "totals": {
+            "description": "Davr bo‘yicha jami",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CallStatsDto"
+              }
+            ]
+          },
+          "rows": {
+            "description": "DAY — kun tartibida (qo‘ng‘iroqsiz kun yo‘q); boshqalari — ko‘p qo‘ng‘iroqdan kamiga",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallReportRowDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "groupBy",
+          "totals",
+          "rows"
+        ]
+      },
+      "PhoneNumberSpamDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "example": "2027-01-14T23:40:00.000Z"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "AUTO",
+              "ADMIN"
+            ],
+            "example": "AUTO"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Javob foizi 18% (chegara 30%), oxirgi 7 kunda 120 qo‘ng‘iroq",
+            "nullable": true
+          }
+        },
+        "required": [
+          "at",
+          "source",
+          "reason"
+        ]
+      },
+      "PhoneNumberCheckDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "example": "2027-01-14T23:40:00.000Z"
+          },
+          "reached": {
+            "type": "number",
+            "example": 120,
+            "description": "Mijozgacha yetgan qo‘ng‘iroqlar"
+          },
+          "answerRate": {
+            "type": "number",
+            "example": 18.3,
+            "nullable": true
+          }
+        },
+        "required": [
+          "at",
+          "reached",
+          "answerRate"
+        ]
+      },
+      "PhoneNumberDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "number": {
+            "type": "string",
+            "example": "+998712000000"
+          },
+          "provider": {
+            "type": "string",
+            "example": "provider-name",
+            "nullable": true,
+            "description": "Provayder nomi (EQ-02 da tanlanadi); noma’lum — null"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "INACTIVE",
+              "REPLACED"
+            ],
+            "example": "ACTIVE"
+          },
+          "usable": {
+            "type": "boolean",
+            "example": true,
+            "description": "Yangi qo‘ng‘iroqlarda ishlatiladi: ACTIVE va spam emas"
+          },
+          "spam": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhoneNumberSpamDto"
+              }
+            ]
+          },
+          "stats": {
+            "description": "Hozirgi ko‘rsatkichlar: sozlamadagi davr (`windowDays`), lekin raqam qo‘shilgan yoki spam olingan paytdan",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CallStatsDto"
+              }
+            ]
+          },
+          "lastCheck": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhoneNumberCheckDto"
+              }
+            ]
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Oxirgi chiquvchi qo‘ng‘iroqqa tanlangan vaqt"
+          },
+          "replacedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Almashtirilgan yangi raqam (REPLACED)"
+          },
+          "replaceError": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Provayder oxirgi marta almashtira olmagan sabab; keyingi kunlik tekshiruvda qayta uriniladi"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2027-01-10T06:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "provider",
+          "status",
+          "usable",
+          "spam",
+          "stats",
+          "lastCheck",
+          "lastUsedAt",
+          "replacedBy",
+          "replaceError",
+          "createdAt"
+        ]
+      },
+      "PhoneNumberListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhoneNumberDto"
+            }
+          },
+          "usable": {
+            "type": "number",
+            "example": 3,
+            "description": "Ishlatiladigan raqamlar soni; 0 — `TELEPHONY_CALLER_ID` yoki provayder tanlagan raqam"
+          },
+          "replacementEnabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "Provayderda avtomatik almashtirish ulanganmi (EQ-02 gacha false: faqat spam belgisi va xabar)"
+          }
+        },
+        "required": [
+          "items",
+          "usable",
+          "replacementEnabled"
+        ]
+      },
+      "AddPhoneNumberDto": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "example": "+998712000000",
+            "description": "Mahalliy raqam (TEL-1): +998XXXXXXXXX"
+          },
+          "provider": {
+            "type": "string",
+            "example": "provider-name",
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "number"
+        ]
+      },
+      "UpdatePhoneNumberDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "INACTIVE"
+            ]
+          },
+          "spam": {
+            "type": "boolean",
+            "example": false,
+            "description": "true — spam deb belgilash; false — belgini olish (javob foizi shu paytdan qaytadan hisoblanadi)"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Mijozlar spam ilovasida ko‘rgan",
+            "maxLength": 300,
+            "description": "Sabab — spam belgisida ko‘rinadi va auditga yoziladi"
+          }
+        }
+      },
+      "PhoneNumberSettingDto": {
+        "type": "object",
+        "properties": {
+          "minAnswerPercent": {
+            "type": "number",
+            "example": 30
+          },
+          "windowDays": {
+            "type": "number",
+            "example": 7
+          },
+          "minCalls": {
+            "type": "number",
+            "example": 50
+          },
+          "updatedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "1",
+            "description": "null — boshlang‘ich [taklif] qiymat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T09:00:00.000Z"
+          }
+        },
+        "required": [
+          "minAnswerPercent",
+          "windowDays",
+          "minCalls",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "UpdatePhoneNumberSettingDto": {
+        "type": "object",
+        "properties": {
+          "minAnswerPercent": {
+            "type": "number",
+            "example": 30,
+            "minimum": 0,
+            "maximum": 90,
+            "description": "Javob foizi shundan past bo‘lsa — spam; 0 — avtomatik belgi o‘chiq"
+          },
+          "windowDays": {
+            "type": "number",
+            "example": 7,
+            "minimum": 1,
+            "maximum": 90,
+            "description": "Javob foizi hisoblanadigan davr, kun"
+          },
+          "minCalls": {
+            "type": "number",
+            "example": 50,
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Davrda mijozgacha yetgan qo‘ng‘iroq shundan kam bo‘lsa — raqam baholanmaydi"
+          }
+        },
+        "required": [
+          "minAnswerPercent",
+          "windowDays",
+          "minCalls"
         ]
       },
       "CallRecordingDisputeDto": {
