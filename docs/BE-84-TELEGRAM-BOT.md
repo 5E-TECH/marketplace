@@ -101,6 +101,11 @@ o‘zgarmaydi:
 Navbat `notification_delivery` dan alohida: chat yuborish paytida olinadi, 429 va bloklash boshqacha ishlanadi, SMS
 navbati Telegram tufayli kechikmaydi.
 
+**Shaxsiy ma’lumot va BE-127 (niqoblash).** Bu ikki jadvalda mijoz ma’lumoti yo‘q, shuning uchun BE-127 jarayoniga
+qo‘shilmaydi: navbatda xabar matni emas, faqat kabinet xabari ID si, foydalanuvchi ID si, holat va Telegram xatosi matni
+turadi. `chat_id` va `username` — sotuvchi yoki optovikning o‘ziniki, uzilganda o‘chadi. SMS va kabinet xabari matnlari
+(`notification.notification`) bu kartada o‘zgarmadi — ularni niqoblash BE-127 dan keyingi alohida karta.
+
 ## [taklif]lar — ega tasdiqlaydi
 
 1. Webhook (long polling emas): server manzili ochiq, bir nechta nusxada ham ishlaydi.
@@ -112,7 +117,7 @@ navbati Telegram tufayli kechikmaydi.
 5. Tungi cheklov yo‘q: Telegram xabari kechasi ham darhol ketadi (SOT-10 «1 daqiqa»).
 6. Ommaviy xabar (BE-87) Telegramga ketmaydi — kanal sifatida alohida karta kerak.
 7. Xodimlar (admin, moliya, operator) botga ulanmaydi.
-8. Superadmin «nomidan kirish» rejimida Telegramni ulay, uza va sozlay olmaydi.
-9. Qayta urinish oraliqlari va bot javoblari matni.
-10. Hozir yo‘q, kerak bo‘lsa alohida karta: Telegram almashganda eski chatga va kabinetga ogohlantirish; kirish raqami
-    yoki parol almashganda Telegramni avtomatik uzish. Hozir kim ulangani kabinetda ko‘rinadi (`username`).
+8. Qayta urinish oraliqlari va bot javoblari matni.
+9. Hozir yo‘q, kerak bo‘lsa alohida karta: Telegram almashganda eski chatga va kabinetga ogohlantirish; kirish raqami
+   yoki parol almashganda, hisob bloklanganda yoki o‘chirilganda Telegramni avtomatik uzish. Hozir kim ulangani
+   kabinetda ko‘rinadi (`username`).

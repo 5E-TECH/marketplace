@@ -6,14 +6,12 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import {
   ActivityLog,
   Role,
   UpdateUserRoleDto,
   UserLanguage,
 } from '@app/common';
-import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
@@ -21,24 +19,14 @@ import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
 import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
 
-const IMPERSONATION_TTL_SECONDS = 15 * 60;
 /** Tokendagi `sid` — auth_session UUID (boshqa qiymat bazaga yuborilmaydi). */
 const SESSION_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** BE-05: sakkiz rolning istalgani (eski SELLER/BUYER/OPERATOR — 400). */
 const MANAGEABLE_ROLES: readonly Role[] = Object.values(Role);
-/**
- * Faqat tashqi foydalanuvchilar (sotuvchi, optovik) nomidan kiriladi. Xodim nomidan emas: aks holda superadmin moliya
- * xodimi nomidan pul yechishni tasdiqlab, ikki tasdiq qoidasini bir o‘zi bajarar edi (BE-23), auditda esa xodim qolardi.
- */
-const IMPERSONATABLE_ROLES: readonly Role[] = [Role.AFFILIATE, Role.WHOLESALER];
-
 @Injectable()
 export class AdminUserAccessService {
-  constructor(
-    private readonly dataSource: DataSource,
-    private readonly jwt: JwtService,
-  ) {}
+  constructor(private readonly dataSource: DataSource) {}
 
   async updateRole(
     actorId: string,
@@ -143,56 +131,6 @@ export class AdminUserAccessService {
         ip: ip ?? null,
       });
       return { ...this.view(saved), language: saved.language };
-    });
-  }
-
-  async impersonate(actorId: string, userId: string, ip?: string) {
-    return this.dataSource.transaction(async (manager) => {
-      const users = manager.getRepository(User);
-      await this.assertSuperadmin(users, actorId);
-      const user = await this.getUser(users, userId);
-
-      if (String(actorId) === String(user.id)) {
-        throw new ConflictException('O‘zingizning nomingizdan kirib bo‘lmaydi');
-      }
-      if (!IMPERSONATABLE_ROLES.includes(user.role)) {
-        throw new ForbiddenException(
-          'Faqat sotuvchi yoki optovik nomidan kirish mumkin',
-        );
-      }
-      if (!user.isActive || user.isBlocked) {
-        throw new ConflictException(
-          'Faol bo‘lmagan hisob nomidan kirib bo‘lmaydi',
-        );
-      }
-
-      const impersonationToken = this.jwt.sign(
-        {
-          sub: user.id,
-          role: user.role,
-          impersonatedBy: String(actorId),
-          tokenType: 'impersonation',
-          authVersion: user.authVersion ?? 1,
-          jti: randomUUID(),
-        },
-        { expiresIn: IMPERSONATION_TTL_SECONDS },
-      );
-      const decoded = this.jwt.decode(impersonationToken) as { exp: number };
-      const expiresAt = new Date(decoded.exp * 1000);
-
-      await this.audit(manager, actorId, 'user.impersonate', user.id, {
-        targetRole: user.role,
-        durationSeconds: IMPERSONATION_TTL_SECONDS,
-        expiresAt: expiresAt.toISOString(),
-        ip: ip ?? null,
-      });
-
-      return {
-        impersonationToken,
-        expiresIn: IMPERSONATION_TTL_SECONDS,
-        expiresAt,
-        user: this.impersonatedUser(user),
-      };
     });
   }
 
@@ -303,14 +241,6 @@ export class AdminUserAccessService {
       isBlocked: user.isBlocked,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
-    };
-  }
-
-  private impersonatedUser(user: User) {
-    return {
-      id: String(user.id),
-      name: user.name,
-      role: user.role,
     };
   }
 }

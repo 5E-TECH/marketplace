@@ -398,6 +398,12 @@ describeWithPostgres('BE-84 Telegram bot (PostgreSQL)', () => {
       'SENT',
       'SENT',
     ]);
+    // BE-127: Telegram jadvallarida mijoz ma’lumoti yo‘q — niqoblash jarayoniga kirmaydi
+    const stored = JSON.stringify([
+      await ds.query('SELECT * FROM notification.telegram_connection'),
+      await ds.query('SELECT * FROM notification.telegram_delivery'),
+    ]);
+    expect(stored).not.toMatch(/901234567|Chilonzor|Dilnoza/);
   });
 
   it('TC4: bir hodisa ikki marta, ish ikki marta va ikki nusxada — bitta xabar', async () => {

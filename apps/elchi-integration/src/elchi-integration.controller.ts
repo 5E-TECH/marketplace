@@ -7,10 +7,7 @@ import {
   OPS_RPC,
 } from '@app/common';
 import { ParcelService } from './parcel.service';
-import {
-  ElchiIntegrationService,
-  UpdateMarketTariffsInput,
-} from './elchi-integration.service';
+import { ElchiIntegrationService } from './elchi-integration.service';
 
 @Controller()
 export class ElchiIntegrationController {
@@ -57,28 +54,6 @@ export class ElchiIntegrationController {
   @MessagePattern({ cmd: ELCHI_CHECK_RPC.SHIPMENTS_STATUS })
   shipmentsStatus(@Payload() input: { shipmentIds?: string[] }) {
     return this.service.shipmentsStatus(input ?? {});
-  }
-
-  @MessagePattern({ cmd: 'integration.tariff.get' })
-  getTariff(
-    @Payload() input: Parameters<ElchiIntegrationService['getTariff']>[0],
-  ) {
-    return this.service.getTariff(input);
-  }
-
-  @MessagePattern({ cmd: 'integration.market.update-tariffs' })
-  updateMarketTariffs(@Payload() input: UpdateMarketTariffsInput) {
-    return this.service.updateMarketTariffs(input);
-  }
-
-  @MessagePattern({ cmd: 'integration.market.sync-tariffs' })
-  syncMarketTariffs() {
-    return this.service.syncMarketTariffs();
-  }
-
-  @MessagePattern({ cmd: 'integration.market.reprovision' })
-  reprovisionMarket(@Payload() input: { shopId: string }) {
-    return this.service.reprovisionMarket(input.shopId);
   }
 
   @MessagePattern({ cmd: 'integration.regions.list' })

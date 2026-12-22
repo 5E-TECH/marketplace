@@ -30,6 +30,7 @@ import {
   Stream,
 } from '../entities';
 import { LeadAddressService } from '../lead-address.service';
+import { CallReview1800000010890 } from '../migrations/1800000010890-call-review';
 import { Telephony1798675200000 } from '../migrations/1798675200000-telephony';
 import { LeadCardService } from '../lead-card.service';
 import { LeadQueueService } from '../lead-queue.service';
@@ -942,10 +943,14 @@ describeWithPostgres('BE-15 telefoniya (PostgreSQL)', () => {
   it('migratsiya qaytariladi', async () => {
     const migration = new Telephony1798675200000();
     const runner = db.createQueryRunner();
+    // BE-89: `call_review` `call` ga bog‘langan — avval u, oxirida qayta
+    const review = new CallReview1800000010890();
+    await review.down(runner);
     await migration.down(runner);
     expect(await runner.hasTable('lead.call')).toBe(false);
     await migration.up(runner);
     expect(await runner.hasTable('lead.call')).toBe(true);
+    await review.up(runner);
     await runner.release();
   });
 });

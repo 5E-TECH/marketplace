@@ -25,7 +25,6 @@ import { NotificationsController } from './notifications/notifications.controlle
 // BE-84 (SOT-10): Telegram bot — ulash va webhook
 import { TelegramNotificationsController } from './notifications/telegram-notifications.controller';
 import { TelegramWebhookController } from './webhooks/telegram-webhook.controller';
-import { AdminDashboardController } from './admin/admin-dashboard.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
 // BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
 import { AdminUserSecurityController } from './admin/admin-user-security.controller';
@@ -79,6 +78,7 @@ import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholdi
 import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
+import { AdminLegalDocumentsController } from './legal-documents/admin-legal-documents.controller'; // BE-125
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
 import { AdminModerationController } from './admin/admin-moderation.controller';
 import { OpsHealthController } from './ops-health.controller';
@@ -100,10 +100,23 @@ import { AdminGatesController } from './metrics/admin-gates.controller'; // BE-1
 import { OperatorLeadsController } from './leads/operator-leads.controller';
 import { AdminOperatorBonusController } from './leads/admin-operator-bonus.controller';
 import { OperatorCallsController } from './leads/operator-calls.controller';
+// BE-93 (TEL-15): chiquvchi raqamlar to‘plami va telefoniya hisoboti
+import {
+  AdminPhoneNumbersController,
+  AdminPhoneNumberSettingsController,
+  CallReportController,
+} from './calls/phone-numbers.controller';
 import { AdminOperatorPhoneController } from './calls/admin-operator-phone.controller';
 import { CallRecordingsController } from './calls/call-recordings.controller';
 import { CallRecordingCopyService } from './calls/call-recording-copy.service';
 import { CallsController } from './calls/calls.controller';
+// BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash varaqasi va haftalik kvota
+import {
+  AdminCallReviewTemplateController,
+  CallReviewCreateController,
+  CallReviewsController,
+  OperatorCallReviewsController,
+} from './calls/call-reviews.controller';
 import { ExportLinkService } from './exports/export-link.service';
 // BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
 import { AdminAuditExportController } from './exports/admin-audit-export.controller';
@@ -156,6 +169,11 @@ import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
 import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
+// BE-127: shaxsiy ma’lumotni saqlash muddati sozlamasi
+import { AdminPiiRetentionController } from './admin/admin-pii-retention.controller';
+// BE-107 (SAYT-3): mijoz kabineti — SMS kod bilan kirish, buyurtmalar tarixi
+import { CustomerAuthController } from './customer/customer-auth.controller';
+import { CustomerOrdersController } from './customer/customer-orders.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -220,12 +238,6 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
           ),
       },
       {
-        name: RmqClient.SEARCH,
-        inject: [ConfigService],
-        useFactory: (config: ConfigService) =>
-          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.SEARCH),
-      },
-      {
         name: RmqClient.INTEGRATION,
         inject: [ConfigService],
         useFactory: (config: ConfigService) =>
@@ -250,7 +262,6 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     NotificationsController,
     TelegramNotificationsController, // BE-84
     TelegramWebhookController, // BE-84
-    AdminDashboardController,
     AdminUsersController,
     AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
@@ -307,6 +318,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
     AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
@@ -331,10 +343,17 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     OperatorLeadsController,
     AdminOperatorBonusController,
     // BE-15: telefoniya
+    CallReportController, // BE-93
+    AdminPhoneNumbersController, // BE-93
+    AdminPhoneNumberSettingsController, // BE-93
     OperatorCallsController,
     CallsController,
     CallRecordingsController,
     AdminOperatorPhoneController,
+    AdminCallReviewTemplateController, // BE-89
+    CallReviewsController, // BE-89
+    CallReviewCreateController, // BE-89
+    OperatorCallReviewsController, // BE-89
     TelephonyWebhookController,
     PayoutWebhookController,
     OperatorOrdersController,
@@ -380,10 +399,15 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminOperatorRemoteAccessController,
     // BE-101
     AdminElchiForecastController,
+    // BE-107
+    CustomerAuthController,
+    CustomerOrdersController,
     // BE-108
     MarketingConsentController,
     SmsInboundWebhookController,
     AdminMarketingConsentsController,
+    // BE-127
+    AdminPiiRetentionController,
   ],
   providers: [
     AppService,

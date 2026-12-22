@@ -89,6 +89,14 @@ export class Stream extends BaseEntity {
   @Column({ name: 'capi_token_set_at', type: 'timestamptz', nullable: true })
   capiTokenSetAt: Date | null;
 
+  /** BE-111: TikTok Events API tokeni, AES-GCM bilan shifrlangan; javobda qaytmaydi. */
+  @Column({ name: 'tiktok_token_enc', type: 'text', nullable: true })
+  tiktokTokenEnc: string | null;
+
+  /** TikTok tokeni saqlangan vaqt; token o‘chirilsa bo‘sh. */
+  @Column({ name: 'tiktok_token_set_at', type: 'timestamptz', nullable: true })
+  tiktokTokenSetAt: Date | null;
+
   /** Firibgarlik markazi sahifani to‘xtatgan vaqt (BE-35). Sotuvchi bloki olinganda bunday sahifa qayta ochilmaydi. */
   @Column({ name: 'fraud_stopped_at', type: 'timestamptz', nullable: true })
   fraudStoppedAt: Date | null;

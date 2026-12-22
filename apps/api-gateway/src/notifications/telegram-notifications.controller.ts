@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -37,13 +36,9 @@ import {
   UpdateTelegramTopicDto,
 } from '@app/common';
 
-const IMPERSONATION =
-  'Impersonation rejimida Telegram ulanmaydi, uzilmaydi va sozlanmaydi';
-
 /**
  * BE-84 (SOT-10, TZ 6.12): sotuvchi va optovik kabinetidan Telegram botni ulash, uzish va xabar turlarini tanlash.
- * Foydalanuvchi ID si faqat tokendan. Superadmin «nomidan kirish» rejimida faqat ko‘radi — aks holda foydalanuvchi
- * xabarlari uning Telegramiga ketardi.
+ * Foydalanuvchi ID si va roli faqat tokendan.
  */
 @ApiTags('notifications')
 @Roles(...TELEGRAM_BOT_ROLES)
@@ -79,13 +74,12 @@ export class TelegramNotificationsController {
       'Foydalanuvchi havolani ochib botda «Start» ni bosadi; keyin `GET /notifications/telegram` da `ACTIVE`. Havola 10 daqiqa va bir marta ishlaydi, yangi havola eskisini bekor qiladi. Boshqa Telegram ulansa, avvalgisining o‘rnini oladi.',
   })
   @ApiOkResponse({ type: TelegramLinkDto })
-  @ApiForbiddenResponse({ description: 'Rol mos emas yoki impersonation' })
+  @ApiForbiddenResponse({ description: 'Rol mos emas' })
   @ApiServiceUnavailableResponse({
     description:
       '`TELEGRAM_NOT_CONFIGURED` — bot yoqilmagan; `TELEGRAM_UNAVAILABLE` — Telegram javob bermadi, keyinroq urinib ko‘ring',
   })
   link(@CurrentUser() user: JwtUser): Promise<TelegramLinkDto> {
-    ownOnly(user);
     return sendRpc(
       this.notifications,
       { cmd: TELEGRAM_BOT_RPC.LINK },
@@ -102,9 +96,8 @@ export class TelegramNotificationsController {
       'Navbatdagi xabarlar ham yuborilmaydi; ishlatilmagan havola bekor bo‘ladi. Xabar turlari sozlamasi saqlanadi.',
   })
   @ApiOkResponse({ type: TelegramConnectionDto })
-  @ApiForbiddenResponse({ description: 'Rol mos emas yoki impersonation' })
+  @ApiForbiddenResponse({ description: 'Rol mos emas' })
   unlink(@CurrentUser() user: JwtUser): Promise<TelegramConnectionDto> {
-    ownOnly(user);
     return sendRpc(
       this.notifications,
       { cmd: TELEGRAM_BOT_RPC.UNLINK },
@@ -120,7 +113,7 @@ export class TelegramNotificationsController {
   })
   @ApiParam({ name: 'topic', enum: TelegramTopic })
   @ApiOkResponse({ type: TelegramConnectionDto })
-  @ApiForbiddenResponse({ description: 'Rol mos emas yoki impersonation' })
+  @ApiForbiddenResponse({ description: 'Rol mos emas' })
   @ApiNotFoundResponse({
     description: 'Bunday tur yo‘q yoki shu rolga tegishli emas',
   })
@@ -129,15 +122,10 @@ export class TelegramNotificationsController {
     @Param('topic') topic: string,
     @Body() dto: UpdateTelegramTopicDto,
   ): Promise<TelegramConnectionDto> {
-    ownOnly(user);
     return sendRpc(
       this.notifications,
       { cmd: TELEGRAM_BOT_RPC.SET_TOPIC },
       { userId: user.sub, role: user.role, topic, enabled: dto.enabled },
     );
   }
-}
-
-function ownOnly(user: JwtUser): void {
-  if (user.impersonatedBy) throw new ForbiddenException(IMPERSONATION);
 }

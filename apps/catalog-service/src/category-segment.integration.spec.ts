@@ -83,7 +83,6 @@ describeWithPostgres('BE-87 kategoriya mahsulotlari (PostgreSQL)', () => {
       ds.getRepository(Category),
       ds.getRepository(ProductVariant),
       quiet,
-      quiet,
       rules,
     );
     categories = new CategoryService(ds.getRepository(Category));

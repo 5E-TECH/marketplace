@@ -23,16 +23,4 @@ describe('TelegramNotificationsController (BE-84)', () => {
       ],
     ]);
   });
-
-  it('superadmin «nomidan kirish» rejimida faqat ko‘radi: ulash, uzish va sozlash — 403', async () => {
-    const impersonated = { ...user, impersonatedBy: '1' } as JwtUser;
-    expect(() => controller.link(impersonated)).toThrow(/Impersonation/);
-    expect(() => controller.unlink(impersonated)).toThrow(/Impersonation/);
-    expect(() =>
-      controller.setTopic(impersonated, 'payout', { enabled: false }),
-    ).toThrow(/Impersonation/);
-    expect(send).not.toHaveBeenCalled();
-    await controller.status(impersonated);
-    expect(send).toHaveBeenCalledTimes(1);
-  });
 });
