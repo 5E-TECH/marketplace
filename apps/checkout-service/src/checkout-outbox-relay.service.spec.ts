@@ -138,7 +138,7 @@ describe('CheckoutOutboxRelayService (BE-03)', () => {
     expect(results[0]).toBeInstanceOf(OutboxPermanentError);
   });
 
-  it('BE-68: elchi.status.conflict — faqat notification-service ga (eventId bilan); navbat yiqilsa qayta urinish', async () => {
+  it('BE-68, BE-52: elchi.status.conflict — notification-service va lid servisiga (eventId bilan); navbat yiqilsa qayta urinish', async () => {
     const payload = {
       eventId: 'elchi-evt-9',
       orderId: '7',
@@ -156,7 +156,8 @@ describe('CheckoutOutboxRelayService (BE-03)', () => {
       payload,
     );
     expect(finance.emit).not.toHaveBeenCalled();
-    expect(lead.emit).not.toHaveBeenCalled();
+    // BE-52: lid qo‘ng‘iroqlari yozuvi nizoli (TEL-6)
+    expect(lead.emit).toHaveBeenCalledWith('elchi.status.conflict', payload);
 
     notification.emit.mockReturnValueOnce(
       throwError(() => new Error('RMQ uzilgan')) as never,
@@ -176,5 +177,22 @@ describe('CheckoutOutboxRelayService (BE-03)', () => {
       'order.status.changed',
       payload,
     );
+  });
+
+  it('BE-52: order.dispute.opened — faqat lid servisiga', async () => {
+    const payload = {
+      eventId: 'd-1',
+      orderId: '7',
+      leadId: '55',
+      openedAt: '2026-12-22T08:00:00.000Z',
+    };
+    const { relay, finance, lead, notification, integration } = setup([
+      { id: '10', eventType: 'order.dispute.opened', payload },
+    ]);
+    await expect(relay.relayPending()).resolves.toBe(1);
+    expect(lead.emit).toHaveBeenCalledWith('order.dispute.opened', payload);
+    expect(finance.emit).not.toHaveBeenCalled();
+    expect(notification.emit).not.toHaveBeenCalled();
+    expect(integration.emit).not.toHaveBeenCalled();
   });
 });

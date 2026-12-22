@@ -11,7 +11,8 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
-import { DataSource, QueryFailedError } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import {
   csvCell,
   ELCHI_CHECK_RPC,
@@ -27,13 +28,16 @@ import {
   LabelReprintDto,
   LeadOrderStatus,
   LeadRegionGroupDto,
+  ORDER_DISPUTE_OPENED_EVENT,
   ORDER_EVENTS,
   OrderDisputeClosedDto,
   OrderDisputeDto,
+  OrderDisputeOpenedEvent,
   OrderExportChunkInput,
   OrderExportColumn,
   OrderExportFilterDto,
   OrderViewer,
+  OutboxService,
   ParcelElchiState,
   RmqClient,
   tashkentDate,
@@ -175,6 +179,8 @@ export class AdminOrdersService {
     @Inject(RmqClient.INTEGRATION) private readonly integration: ClientProxy,
     @Inject(RmqClient.LEAD) private readonly lead: ClientProxy,
     @Optional() private readonly names?: UserNamesClient,
+    // BE-52: nizo hodisasi lead-service ga (outbox orqali)
+    @Optional() private readonly outbox?: OutboxService,
   ) {}
 
   async list(
@@ -549,7 +555,8 @@ export class AdminOrdersService {
 
   /**
    * «Nizoli» (TEL-6): qo‘ng‘iroq yozuvi 1 yil saqlanadigan muddat bilan belgilanadi. Bitta ochiq nizo; takror — 409.
-   * Yozuvning o‘zi provayderda (EQ-02): muddatni uzaytirish provayder ulangach.
+   * BE-52: lead-service ga `order.dispute.opened` (outbox, nizo bilan bitta tranzaksiyada) — lid qo‘ng‘iroqlari
+   * yozuvi 1 yil saqlanadi va o‘z shifrlangan nusxasi olinadi.
    */
   async openDisputeFor(
     orderId: string,
@@ -563,11 +570,15 @@ export class AdminOrdersService {
     const keepUntil = new Date(now);
     keepUntil.setUTCFullYear(keepUntil.getUTCFullYear() + DISPUTE_KEEP_YEARS);
     try {
-      await this.dataSource.query(
-        `INSERT INTO checkout.order_dispute (order_id, reason, opened_by, opened_at, keep_until)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [id, why, this.id(actorId), now, keepUntil],
-      );
+      await this.dataSource.transaction(async (manager) => {
+        await manager.query(
+          `INSERT INTO checkout.order_dispute (order_id, reason, opened_by, opened_at, keep_until)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [id, why, this.id(actorId), now, keepUntil],
+        );
+        // BE-52: lead-service shu buyurtma lidining qo‘ng‘iroq yozuvlarini 1 yil saqlaydi (o‘z shifrlangan nusxasi)
+        await this.recordDisputeEvent(manager, id, now);
+      });
     } catch (error) {
       const driver = (error as QueryFailedError)?.driverError as
         { code?: string; constraint?: string } | undefined;
@@ -585,6 +596,33 @@ export class AdminOrdersService {
       reason: why,
       keepUntil: keepUntil.toISOString(),
     };
+  }
+
+  private async recordDisputeEvent(
+    manager: EntityManager,
+    orderId: string,
+    openedAt: Date,
+  ): Promise<void> {
+    if (!this.outbox) return;
+    const [row] = (await manager.query(
+      `SELECT lead_id::text AS "leadId" FROM checkout.sales_order WHERE id = $1`,
+      [orderId],
+    )) as Array<{ leadId: string | null }>;
+    const event: OrderDisputeOpenedEvent = {
+      eventId: randomUUID(),
+      orderId,
+      leadId: row?.leadId ?? null,
+      openedAt: openedAt.toISOString(),
+    };
+    await this.outbox.record(
+      {
+        aggregateType: 'order_dispute',
+        aggregateId: orderId,
+        eventType: ORDER_DISPUTE_OPENED_EVENT,
+        payload: event,
+      },
+      manager,
+    );
   }
 
   async closeDispute(
