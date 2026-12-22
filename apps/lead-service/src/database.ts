@@ -22,6 +22,7 @@ import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-post
 import { FraudSetting1800000010650 } from './migrations/1800000010650-fraud-setting';
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
+import { CallReview1800000010890 } from './migrations/1800000010890-call-review'; // BE-89
 import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 import { LEAD_ENTITIES } from './entities';
@@ -57,6 +58,7 @@ export const LEAD_DB: DatabaseDefinition = {
     FraudSetting1800000010650, // BE-65
     OperatorSaleBonus1800000010651, // BE-51
     LeadDeviceId1800000010653, // BE-53
+    CallReview1800000010890, // BE-89
     DeliveryTest1800000010760, // BE-102
     CallRecordingRetention1800000005210, // BE-52
   ],

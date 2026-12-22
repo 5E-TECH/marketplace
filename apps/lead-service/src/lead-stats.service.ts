@@ -27,6 +27,7 @@ import {
   sendRpc,
 } from '@app/common';
 import { DELIVERED_LIKE } from './lead-order.service';
+import { CallReviewRating } from './call-review/call-review-rating'; // BE-89
 import {
   bonusTotals,
   emptyBonusTotals,
@@ -132,6 +133,8 @@ export class LeadStatsService {
     @Inject(RmqClient.FINANCE) private readonly finance: ClientProxy,
     // BE-51: bekor qilingan bonuslar ro‘yxati (qaror qilgan admin ismi bilan)
     @Optional() private readonly bonus?: OperatorBonusService,
+    // BE-89 (TEL-12): qo‘ng‘iroq sifati balli — operator reytingiga
+    @Optional() private readonly quality?: CallReviewRating,
   ) {}
 
   /** Bugungi Toshkent sanasi `YYYY-MM-DD` (testda almashtiriladi). */
@@ -425,6 +428,7 @@ export class LeadStatsService {
    * - upsell %: shu davrda tasdiqlaganlaridan qo‘shimcha tovarlilari / tasdiqlaganlari (BE-45);
    * - upsell bonusi: shu davrda yozilganlar minus shu davrda qaytarish sababli bekor qilinganlar (BE-45 TC6);
    * - sotuv bonusi (BE-51, 14-qoida): xuddi shunday; hisob oylik hisobot bilan bitta (`bonusTotals`).
+   * - sifat balli (BE-89, TEL-12): shu davrda yozilgan qo‘ng‘iroq baholarining o‘rtachasi (0–100) va soni.
    */
   async operatorStats(input: {
     operatorId: string;
@@ -494,6 +498,9 @@ export class LeadStatsService {
       salesBonusCount: bonus.saleCount - bonus.saleCancelledCount,
       salesBonusCancelled: bonus.saleCancelled,
       bonusCancellations,
+      // BE-89 (TEL-12): davrdagi baholar o‘rtachasi va soni (modulsiz yig‘ilgan testlarda — berilmaydi)
+      ...(this.quality &&
+        (await this.quality.forOperator(operatorId, p.start, p.end))),
     };
   }
 }
