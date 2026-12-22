@@ -1,6 +1,7 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  ACADEMY_RPC,
   AFFILIATE_DOCUMENT_RPC,
   CREATIVE_RPC,
   CreativeType,
@@ -52,6 +53,25 @@ export class FileServiceController {
   @MessagePattern({ cmd: CREATIVE_RPC.REMOVE })
   creativeRemove(@Payload() data: { objectKey: string }) {
     return this.creatives.remove(data);
+  }
+
+  /** BE-85: akademiya dars videosi uchun imzolangan POST policy. */
+  @MessagePattern({ cmd: ACADEMY_RPC.VIDEO_UPLOAD_POLICY })
+  academyUploadPolicy(
+    @Payload() data: { courseId: string; contentType: string; size: number },
+  ) {
+    return this.creatives.academyUploadPolicy(data);
+  }
+
+  /** BE-85: yuklangan dars videosini tekshirish va `academy/` ga ko‘chirish. */
+  @MessagePattern({ cmd: ACADEMY_RPC.VIDEO_VERIFY })
+  academyVerify(@Payload() data: { courseId: string; objectKey: string }) {
+    return this.creatives.academyVerify(data);
+  }
+
+  @MessagePattern({ cmd: ACADEMY_RPC.VIDEO_REMOVE })
+  academyRemove(@Payload() data: { objectKey: string }) {
+    return this.creatives.academyRemove(data);
   }
 
   /** BE-30: optovikning yopiq hujjatlari (KYC, sertifikat). */
