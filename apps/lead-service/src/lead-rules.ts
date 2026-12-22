@@ -30,6 +30,11 @@ export const LEAD_RULES = {
    * `finished_order_new_lead` (BE-48 lid qoidalari) — 0 bo‘lsa eski tartib (avvalgi lidga qo‘shiladi).
    */
   finishedOrderNewLead: true,
+  /**
+   * BE-49 (13-qoida, ega qarori 2026-12-22): ikkinchi muvaffaqiyatsiz urinishdan keyin mijozga bir martalik SMS.
+   * Sozlama `no_answer_sms` (BE-48 lid qoidalari) — sukutda o‘chiq, ega yoqmaguncha SMS ketmaydi.
+   */
+  noAnswerSms: false,
 } as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
