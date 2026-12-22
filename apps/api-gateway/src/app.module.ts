@@ -75,6 +75,7 @@ import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholdi
 import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
+import { AdminLegalDocumentsController } from './legal-documents/admin-legal-documents.controller'; // BE-125
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
 import { AdminModerationController } from './admin/admin-moderation.controller';
 import { OpsHealthController } from './ops-health.controller';
@@ -159,6 +160,8 @@ import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
 import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
+// BE-127: shaxsiy ma’lumotni saqlash muddati sozlamasi
+import { AdminPiiRetentionController } from './admin/admin-pii-retention.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -301,6 +304,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
     AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
@@ -382,6 +386,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     MarketingConsentController,
     SmsInboundWebhookController,
     AdminMarketingConsentsController,
+    // BE-127
+    AdminPiiRetentionController,
   ],
   providers: [
     AppService,
