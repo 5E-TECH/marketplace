@@ -130,7 +130,11 @@ export class LeadDistributionSettingsDto {
   ownModeEnabled: boolean;
   @ApiProperty({ example: '1', nullable: true, type: String })
   updatedBy: string | null;
-  @ApiProperty({ example: '2026-12-22T10:00:00.000Z', nullable: true })
+  @ApiProperty({
+    example: '2026-12-22T10:00:00.000Z',
+    nullable: true,
+    type: String,
+  })
   updatedAt: string | null;
 }
 
