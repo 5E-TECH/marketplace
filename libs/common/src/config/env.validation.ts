@@ -253,4 +253,11 @@ export const envValidationSchema = Joi.object({
   // C4.2 — xaridor posilka yetkazilgandan keyin necha kun ichida qaytarish
   // so'rovi yubora oladi (O'zbekiston qonuni / Uzum: sifatli tovar — 10 kun).
   RETURN_WINDOW_DAYS: Joi.number().integer().min(1).max(365).default(10),
+  // BE-95 (BUY-5, EQ-28): shu og‘irlikdan (gramm) og‘ir lid buyurtmasi ikki posilkaga bo‘linadi; bo‘sh — bo‘linmaydi
+  ORDER_SPLIT_WEIGHT_GRAMS: Joi.number()
+    .integer()
+    .min(1)
+    .max(1_000_000)
+    .empty('')
+    .optional(),
 });
