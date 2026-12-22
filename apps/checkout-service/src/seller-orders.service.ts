@@ -10,7 +10,6 @@ import {
 import {
   CheckoutPaymentMethod,
   ElchiShipmentResult,
-  FinanceRefundRequestedEvent,
   RefundPaymentDto,
   ReturnOrderItemsDto,
 } from '@app/common';
@@ -28,7 +27,7 @@ interface CountRow {
   total: string | number;
 }
 
-/** Yorliq so'ralgan seller-order (sales_order_seller) va uning do'koni. */
+/** Yorliq so'ralgan seller-order (parcel) va uning do'koni. */
 export interface ShippingLabelTarget {
   shopId: string;
   sellerOrderId: string;
@@ -81,7 +80,7 @@ const ADMIN_ORDER_JOINS = `
     SELECT i.product_id::text AS product_id, i.product_name, i.quantity, i.base_price, i.recommended_price, i.approved_price,
            i.markup, i.affiliate_fee, i.call_center_fee, i.hidden_delivery, i.platform_service,
            COUNT(*) OVER ()::int AS lines
-      FROM checkout.sales_order_item i JOIN checkout.parcel x ON x.id = i.sales_order_seller_id
+      FROM checkout.sales_order_item i JOIN checkout.parcel x ON x.id = i.parcel_id
      WHERE x.sales_order_id = so.id ORDER BY i.id LIMIT 1) li ON true
   LEFT JOIN LATERAL (
     SELECT x.elchi_shipment_id::text AS track, x.elchi_state, x.handover_act_id::text AS act_id
@@ -94,8 +93,8 @@ const ADMIN_ORDER_COLUMNS = `so.id, so.buyer_name AS "buyerName", so.status, so.
   so.source, so.lead_id::text AS "leadId", so.affiliate_id::text AS "affiliateId", so.stream_id::text AS "streamId",
   so.customer_phone AS "customerPhone", so.region_soato AS "regionSoato", so.district_soato AS "districtSoato",
   so.where_deliver AS "whereDeliver", so.confirmed_by::text AS "confirmedById",
-  (SELECT COUNT(*)::int FROM checkout.sales_order_seller s WHERE s.sales_order_id = so.id) AS "sellersCount",
-  (SELECT COUNT(*)::int FROM checkout.sales_order_seller s
+  (SELECT COUNT(*)::int FROM checkout.parcel s WHERE s.sales_order_id = so.id) AS "sellersCount",
+  (SELECT COUNT(*)::int FROM checkout.parcel s
     WHERE s.sales_order_id = so.id AND s.elchi_shipment_id IS NOT NULL) AS "shipmentsCount",
   li.product_id AS "productId", li.product_name AS "productName", li.quantity, li.lines,
   li.base_price::text AS "basePrice", li.recommended_price::text AS "recommendedPrice",
@@ -131,7 +130,7 @@ function adminOrderWhere(query: AdminOrderListQuery): {
   if (query.shopId)
     add(
       query.shopId,
-      (p) => `EXISTS (SELECT 1 FROM checkout.sales_order_seller x
+      (p) => `EXISTS (SELECT 1 FROM checkout.parcel x
                  WHERE x.sales_order_id = so.id AND x.shop_id = ${p})`,
     );
   if (query.dateFrom)
@@ -158,7 +157,7 @@ function adminOrderWhere(query: AdminOrderListQuery): {
     add(
       query.productId,
       (p) => `EXISTS (SELECT 1 FROM checkout.sales_order_item i
-                 JOIN checkout.parcel x ON x.id = i.sales_order_seller_id
+                 JOIN checkout.parcel x ON x.id = i.parcel_id
                 WHERE x.sales_order_id = so.id AND i.product_id = ${p}::bigint)`,
     );
   const text = query.search?.trim();
@@ -235,7 +234,7 @@ export type AdminOrderRow = ReturnType<typeof adminOrderRow>;
 export const maskPhone = (p: string) => `****${p.slice(-4)}`;
 
 /**
- * Eski do‘kon buyurtmasi (sales_order_seller): yangi holat → qaysi holatlardan o‘tish mumkin (BE-18, T9-8) [taklif].
+ * Eski do‘kon buyurtmasi (parcel): yangi holat → qaysi holatlardan o‘tish mumkin (BE-18, T9-8) [taklif].
  * Orqaga va yakuniy holatlardan (CANCELLED, RETURNED) o‘tish yo‘q.
  */
 export const LEGACY_SELLER_TRANSITIONS: Readonly<Record<string, string[]>> = {
@@ -267,9 +266,6 @@ export class SellerOrdersService {
     @Optional()
     @Inject(RmqClient.PAYMENT)
     private readonly payment?: ClientProxy,
-    @Optional()
-    @Inject(RmqClient.FINANCE)
-    private readonly finance?: ClientProxy,
     @Optional()
     @Inject(RmqClient.NOTIFICATION)
     private readonly notifications?: ClientProxy,
@@ -422,7 +418,7 @@ export class SellerOrdersService {
       `SELECT DISTINCT ON (i.product_id) i.product_id::text AS id, i.product_name AS name
          FROM checkout.sales_order so
          JOIN checkout.parcel x ON x.sales_order_id = so.id
-         JOIN checkout.sales_order_item i ON i.sales_order_seller_id = x.id
+         JOIN checkout.sales_order_item i ON i.parcel_id = x.id
         WHERE ${where}
         ORDER BY i.product_id, i.id DESC`,
       params,
@@ -476,12 +472,12 @@ export class SellerOrdersService {
                 sos.elchi_shipment_id AS "elchiShipmentId",
                 sos.tracking_url AS "trackingUrl",
                 sos.qr_code_token IS NOT NULL AS "hasQrToken"
-           FROM checkout.sales_order_seller sos
+           FROM checkout.parcel sos
           WHERE sos.sales_order_id = $1 ORDER BY sos.id`,
         [orderId],
       ),
       this.dataSource.query(
-        `SELECT i.sales_order_seller_id AS "sellerOrderId",
+        `SELECT i.parcel_id AS "sellerOrderId",
                 i.product_id AS "productId",
                 i.product_name AS "productName",
                 i.variant_id AS "variantId",
@@ -499,7 +495,7 @@ export class SellerOrdersService {
                 i.platform_service::text AS "platformService",
                 i.is_upsell AS "isUpsell"
            FROM checkout.sales_order_item i
-           JOIN checkout.sales_order_seller sos ON sos.id = i.sales_order_seller_id
+           JOIN checkout.parcel sos ON sos.id = i.parcel_id
           WHERE sos.sales_order_id = $1 ORDER BY i.id`,
         [orderId],
       ),
@@ -652,7 +648,7 @@ export class SellerOrdersService {
         },
       );
       const sellers = (await manager.query(
-        `SELECT shop_id::text FROM checkout.sales_order_seller WHERE sales_order_id=$1`,
+        `SELECT shop_id::text FROM checkout.parcel WHERE sales_order_id=$1`,
         [input.orderId],
       )) as Array<{ shop_id: string }>;
       await manager.query(
@@ -660,12 +656,12 @@ export class SellerOrdersService {
         [input.orderId],
       );
       await manager.query(
-        `UPDATE checkout.sales_order_seller SET status='CANCELLED',updated_at=now() WHERE sales_order_id=$1`,
+        `UPDATE checkout.parcel SET status='CANCELLED',updated_at=now() WHERE sales_order_id=$1`,
         [input.orderId],
       );
       await manager.query(
-        `INSERT INTO checkout.sales_order_seller_history (sales_order_seller_id,status,comment)
-         SELECT id,'CANCELLED',$2 FROM checkout.sales_order_seller WHERE sales_order_id=$1`,
+        `INSERT INTO checkout.parcel_history (parcel_id,status,comment)
+         SELECT id,'CANCELLED',$2 FROM checkout.parcel WHERE sales_order_id=$1`,
         [input.orderId, `Admin: ${input.reason}`],
       );
       return {
@@ -695,7 +691,7 @@ export class SellerOrdersService {
     amount?: number;
     actorId: string;
   }) {
-    if (!this.inventory || !this.payment || !this.finance) {
+    if (!this.inventory || !this.payment) {
       throw new BadRequestException('Refund servislaridan biri ulanmagan');
     }
     const result = await this.dataSource.transaction(async (manager) => {
@@ -743,14 +739,14 @@ export class SellerOrdersService {
         );
       }
       const sellers = await manager.query(
-        `SELECT id::text,shop_id::text FROM checkout.sales_order_seller WHERE sales_order_id=$1 ORDER BY id`,
+        `SELECT id::text,shop_id::text FROM checkout.parcel WHERE sales_order_id=$1 ORDER BY id`,
         [input.orderId],
       );
       if (!sellers.length)
         throw new BadRequestException('Sub-buyurtmalar topilmadi');
       const items = (await manager.query(
         `SELECT i.variant_id::text AS "variantId",SUM(i.quantity)::int AS quantity
-           FROM checkout.sales_order_item i JOIN checkout.sales_order_seller s ON s.id=i.sales_order_seller_id
+           FROM checkout.sales_order_item i JOIN checkout.parcel s ON s.id=i.parcel_id
           WHERE s.sales_order_id=$1 GROUP BY i.variant_id`,
         [input.orderId],
       )) as ReturnOrderItemsDto['items'];
@@ -767,25 +763,18 @@ export class SellerOrdersService {
         reason: input.reason,
         idempotencyKey: `admin-refund:${input.orderId}`,
       } satisfies ReturnOrderItemsDto);
-      for (const seller of sellers) {
-        await sendRpc(this.finance!, { cmd: 'finance.refund' }, {
-          eventId: `admin-refund:${input.orderId}:${seller.id}`,
-          sellerOrderId: seller.id,
-          shopId: seller.shop_id,
-          occurredAt: new Date().toISOString(),
-        } satisfies FinanceRefundRequestedEvent);
-      }
+      // BE-70: eski moliya (seller_ledger) o‘chirildi — `finance.refund` yuborilmaydi
       await manager.query(
         `UPDATE checkout.sales_order SET status='REFUNDED',updated_at=now() WHERE id=$1`,
         [input.orderId],
       );
       await manager.query(
-        `UPDATE checkout.sales_order_seller SET status='RETURNED',updated_at=now() WHERE sales_order_id=$1`,
+        `UPDATE checkout.parcel SET status='RETURNED',updated_at=now() WHERE sales_order_id=$1`,
         [input.orderId],
       );
       await manager.query(
-        `INSERT INTO checkout.sales_order_seller_history (sales_order_seller_id,status,comment)
-         SELECT id,'RETURNED',$2 FROM checkout.sales_order_seller WHERE sales_order_id=$1`,
+        `INSERT INTO checkout.parcel_history (parcel_id,status,comment)
+         SELECT id,'RETURNED',$2 FROM checkout.parcel WHERE sales_order_id=$1`,
         [input.orderId, `Admin refund: ${input.reason}`],
       );
       return {
@@ -839,7 +828,7 @@ export class SellerOrdersService {
 
   async getSellerOrder(shopId: string, id: string) {
     const rows = await this.dataSource.query(
-      `SELECT s.id,s.sales_order_id AS "salesOrderId",s.shop_id AS "shopId",o.buyer_name AS "buyerName",o.delivery_address AS "deliveryAddress",o.region_id AS "regionId",o.district_id AS "districtId",o.where_deliver AS "whereDeliver",s.subtotal,s.delivery_fee AS "deliveryFee",s.cod_amount AS "codAmount",s.status,s.elchi_shipment_id AS "elchiShipmentId",s.tracking_url AS "trackingUrl",s.qr_code_token AS "qrCodeToken",s.elchi_to_be_paid AS "elchiToBePaid",s.created_at AS "createdAt",s.updated_at AS "updatedAt" FROM checkout.sales_order_seller s JOIN checkout.sales_order o ON o.id=s.sales_order_id WHERE s.id=$1 AND s.shop_id=$2`,
+      `SELECT s.id,s.sales_order_id AS "salesOrderId",s.shop_id AS "shopId",o.buyer_name AS "buyerName",o.delivery_address AS "deliveryAddress",o.region_id AS "regionId",o.district_id AS "districtId",o.where_deliver AS "whereDeliver",s.subtotal,s.delivery_fee AS "deliveryFee",s.cod_amount AS "codAmount",s.status,s.elchi_shipment_id AS "elchiShipmentId",s.tracking_url AS "trackingUrl",s.qr_code_token AS "qrCodeToken",s.elchi_to_be_paid AS "elchiToBePaid",s.created_at AS "createdAt",s.updated_at AS "updatedAt" FROM checkout.parcel s JOIN checkout.sales_order o ON o.id=s.sales_order_id WHERE s.id=$1 AND s.shop_id=$2`,
       [id, shopId],
     );
     if (!rows[0])
@@ -864,7 +853,7 @@ export class SellerOrdersService {
   async getItems(shopId: string, id: string) {
     await this.getSellerOrder(shopId, id);
     const rows = await this.dataSource.query(
-      `SELECT i.id,i.product_id AS "productId",i.product_name AS "productName",i.variant_id AS "variantId",i.quantity,i.unit_price AS "unitPrice",i.line_total AS "lineTotal" FROM checkout.sales_order_item i WHERE i.sales_order_seller_id=$1 ORDER BY i.id`,
+      `SELECT i.id,i.product_id AS "productId",i.product_name AS "productName",i.variant_id AS "variantId",i.quantity,i.unit_price AS "unitPrice",i.line_total AS "lineTotal" FROM checkout.sales_order_item i WHERE i.parcel_id=$1 ORDER BY i.id`,
       [id],
     );
     return rows.map((r: any) => ({
@@ -962,7 +951,7 @@ export class SellerOrdersService {
   /**
    * Admin yorlig'i uchun maqsadlar. `orderIds` — `sales_order.id`, ya'ni admin
    * ro'yxati, `GET /admin/orders/:id` va `:id/cancel` bilan BIR XIL id fazosi.
-   * Avval bu yerda id `sales_order_seller.id` deb o'qilardi: ikki do'konli
+   * Avval bu yerda id `parcel.id` deb o'qilardi: ikki do'konli
    * buyurtmadan keyin ketma-ketliklar ajralib, admin BOSHQA xaridorning
    * yorlig'ini jimgina chop etardi. Endi buyurtmaning har bir posilkasi
    * (do'koni) uchun alohida yorliq chiqadi.
@@ -978,7 +967,7 @@ export class SellerOrdersService {
     const rows = (await this.dataSource.query(
       `SELECT id::text AS "sellerOrderId", sales_order_id::text AS "orderId",
               shop_id::text AS "shopId"
-         FROM checkout.sales_order_seller
+         FROM checkout.parcel
         WHERE sales_order_id = ANY($1::bigint[])
         ORDER BY sales_order_id, id`,
       [valid],
@@ -1007,7 +996,7 @@ export class SellerOrdersService {
   ): Promise<ShippingLabelData> {
     const rows = await this.dataSource.query(
       `SELECT shop_id::text AS "shopId"
-         FROM checkout.sales_order_seller
+         FROM checkout.parcel
         WHERE id=$1 AND sales_order_id=$2`,
       [String(sellerOrderId), String(orderId)],
     );
@@ -1040,7 +1029,7 @@ export class SellerOrdersService {
       `SELECT id::text, elchi_shipment_id::text AS "shipmentId",
               qr_code_token AS "qrCodeToken",
               elchi_to_be_paid::text AS "toBePaid"
-         FROM checkout.sales_order_seller
+         FROM checkout.parcel
         WHERE elchi_shipment_id IS NOT NULL AND id > $1
         ORDER BY id
         LIMIT $2`,
@@ -1085,7 +1074,7 @@ export class SellerOrdersService {
         }
         if (changed && !input.dryRun) {
           await this.dataSource.query(
-            `UPDATE checkout.sales_order_seller
+            `UPDATE checkout.parcel
                 SET qr_code_token=$1,
                     elchi_to_be_paid=COALESCE($2, elchi_to_be_paid),
                     updated_at=now()
@@ -1140,7 +1129,7 @@ export class SellerOrdersService {
     }
     if (!shipment.qr_code_token) return;
     await this.dataSource.query(
-      `UPDATE checkout.sales_order_seller
+      `UPDATE checkout.parcel
           SET qr_code_token=$1,
               elchi_to_be_paid=COALESCE(elchi_to_be_paid,$2),
               updated_at=now()

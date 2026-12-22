@@ -121,6 +121,11 @@ export const envValidationSchema = Joi.object({
   // Notification provider adapterlari (ixtiyoriy)
   EMAIL_WEBHOOK_URL: Joi.string().uri().optional(),
   SMS_WEBHOOK_URL: Joi.string().uri().optional(),
+  // BE-49: mijoz SMS idagi aloqa telefoni (EQ-05, [taklif]); berilmasa matn telefonsiz
+  CUSTOMER_SUPPORT_PHONE: Joi.string()
+    .pattern(/^\+998\d{9}$/)
+    .allow('')
+    .optional(),
   // BE-66: chora SMS i (sahifani to'xtatish, bloklash) — ega tasdiqlaguncha o'chiq (sukut)
   FRAUD_MEASURE_SMS: Joi.string()
     .valid('on', 'off', 'true', 'false')

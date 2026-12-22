@@ -566,6 +566,66 @@ describeWithPostgres('BE-09 narx kalkulyatori (PostgreSQL)', () => {
     );
   });
 
+  it('BE-102: sinov rejimi — narx yashirilgan yetkazish farqiga suriladi, taqsimot shu rejimda; offer har rejimni beradi', async () => {
+    // sukut — qisman: yashirilgan 10 000 → narxda 11 000; bepul: 40 000 → 43 000 (+32 000); alohida: 0 (−11 000)
+    const free = await offers.orderSnapshot(
+      productId,
+      1,
+      'CENTER',
+      DeliveryDisplayMode.FREE,
+    );
+    expect(free).toMatchObject({
+      approvedPrice: 294_000,
+      // taqsimotdagi yashirilgan yetkazish — narxga qo‘shilgan summa (TZ 2.4, NRX-9)
+      hiddenDelivery: 43_000,
+      delivery: { mode: 'FREE', shown: 0, elchiTariff: 40_000, shownOther: 0 },
+    });
+    const f = free!;
+    expect(
+      f.basePrice +
+        f.affiliateFee +
+        f.callCenterFee +
+        f.hiddenDelivery +
+        f.platformService,
+    ).toBe(294_000);
+    await expect(
+      offers.orderSnapshot(
+        productId,
+        1,
+        'ADDRESS',
+        DeliveryDisplayMode.SEPARATE,
+      ),
+    ).resolves.toMatchObject({
+      approvedPrice: 251_000,
+      hiddenDelivery: 0,
+      delivery: { mode: 'SEPARATE', shown: 60_000, shownOther: 40_000 },
+    });
+    // sukut rejimi berilsa — oddiy nusxa bilan bir xil
+    await expect(
+      offers.orderSnapshot(productId, 1, 'CENTER', DeliveryDisplayMode.PARTIAL),
+    ).resolves.toMatchObject({
+      approvedPrice: 262_000,
+      hiddenDelivery: 11_000,
+    });
+    const offer = await offers.get(productId);
+    expect(offer?.deliveryModes).toEqual({
+      SEPARATE: {
+        priceAdd: -11_000,
+        centerDeliveryFee: 40_000,
+        addressDeliveryFee: 60_000,
+      },
+      PARTIAL: {
+        priceAdd: 0,
+        centerDeliveryFee: 30_000,
+        addressDeliveryFee: 50_000,
+      },
+      FREE: { priceAdd: 32_000, centerDeliveryFee: 0, addressDeliveryFee: 0 },
+    });
+    await expect(
+      pricing.quote(productId, 1, 'CENTER', DeliveryDisplayMode.FREE),
+    ).resolves.toMatchObject({ deliveryFee: 0, deliveryMode: 'FREE' });
+  });
+
   it('BE-34: ko‘p tovarli posilka — har tovar nusxasi, yetkazish jami og‘irlik bo‘yicha (bitta tovar qoidasi bilan bir xil)', async () => {
     // bitta qator — orderSnapshot bilan bir xil
     const one = await offers.orderSnapshotMany(

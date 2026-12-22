@@ -97,6 +97,8 @@ export class LeadOutboxRelayService {
     if (eventType === LEAD_EVENTS.FRAUD_FEE_OVERDUE) return this.notification;
     // BE-34: saytdan buyurtma — mijozga SMS tasdiq havolasi
     if (eventType === LEAD_EVENTS.SITE_CONFIRM_SMS) return this.notification;
+    // BE-49: 13-qoida — javob bermagan mijozga bir martalik SMS
+    if (eventType === LEAD_EVENTS.NO_ANSWER_SMS) return this.notification;
     if (
       eventType === LEAD_EVENTS.FRAUD_FEE_HOLD ||
       eventType === LEAD_EVENTS.FRAUD_FEE_RELEASE ||
