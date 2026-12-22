@@ -25117,6 +25117,484 @@
         ]
       }
     },
+    "/api/v1/supervisor/shifts": {
+      "get": {
+        "description": "Sana, keyin boshlanish bo‘yicha. Nazoratchida — faqat o‘z jamoasi.",
+        "operationId": "SupervisorShiftsController_list",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorShiftDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri yoki 62 kundan uzun"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "503": {
+            "description": "Jamoa ma’lumoti olinmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenalar jadvali (davr, ixtiyoriy operator)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      },
+      "post": {
+        "description": "Operator, kun, boshlanish/tugash (HH:mm, Toshkent). Tugash ≤ boshlanish — ertasi kuni (tungi smena); 1–16 soat. Bir operatorga bir kunda bitta smena; smenalar vaqti kesishmaydi (409). Auditda: `operator.shift.create`.",
+        "operationId": "SupervisorShiftsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOperatorShiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sana/vaqt noto‘g‘ri yoki davomiylik 1–16 soatdan tashqari"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "409": {
+            "description": "Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smena qo‘shish",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/{id}": {
+      "patch": {
+        "description": "Yuborilmagan maydon o‘zgarmaydi. Boshqa smenasi bilan vaqt kesishsa — 409. Auditda: `operator.shift.update` (oldin/keyin).",
+        "operationId": "SupervisorShiftsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOperatorShiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sana/vaqt noto‘g‘ri"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "404": {
+            "description": "Smena topilmadi"
+          },
+          "409": {
+            "description": "Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenani o‘zgartirish (kun, vaqt, izoh)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      },
+      "delete": {
+        "description": "Auditda: `operator.shift.delete` (o‘chirilgan smena — operator, kun, vaqt).",
+        "operationId": "SupervisorShiftsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ id, deleted: true }`"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "404": {
+            "description": "Smena topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenani o‘chirish",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/report": {
+      "get": {
+        "description": "Kelish — smena kunidagi birinchi «Ishda» holati; kechikish = kelish − smena boshi, faqat chegaradan oshsa (chegara — smena boshida amaldagi `late_threshold_minutes`, sukut 10). Tanaffus — smena ichidagi «Tanaffus» holatlari jami. Operator holati jurnalidan (`operator_state` o‘zgarishlari) hisoblanadi.",
+        "operationId": "SupervisorShiftsController_report",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri yoki 62 kundan uzun"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "503": {
+            "description": "Jamoa ma’lumoti olinmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ish vaqti hisoboti: kechikishlar va tanaffuslar (operator, davr)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/report/csv": {
+      "get": {
+        "description": "Har smena bir qator, har operator oxirida «Jami». Yuklab olish auditga yoziladi (`operator.shift.export`); audit yozilmasa fayl berilmaydi.",
+        "operationId": "SupervisorShiftsController_csv",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV fayl: `operator-shifts_<from>_<to>.csv`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Rol yoki jamoa mos emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Jamoa olinmadi yoki audit yozilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Xuddi shu hisobot CSV da (UTF-8 BOM, «;»)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/operator/shifts": {
+      "get": {
+        "operationId": "OperatorShiftsController_list",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorShiftDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Boshqa operator so‘raldi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening smenalarim (davr)",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/shifts/report": {
+      "get": {
+        "description": "Faqat o‘zi (ID tokendan); `operatorId` boshqa operator — 403.",
+        "operationId": "OperatorShiftsController_report",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Boshqa operator hisoboti so‘raldi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening ish vaqti hisobotim: kechikishlar va tanaffuslar",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
     "/api/v1/admin/fraud/incidents": {
       "get": {
         "operationId": "AdminFraudController_list",
@@ -26164,7 +26642,8 @@
                 "max_new_bookings",
                 "reminder_minutes",
                 "finished_order_new_lead",
-                "no_answer_sms"
+                "no_answer_sms",
+                "late_threshold_minutes"
               ],
               "type": "string"
             }
@@ -26252,7 +26731,8 @@
                 "max_new_bookings",
                 "reminder_minutes",
                 "finished_order_new_lead",
-                "no_answer_sms"
+                "no_answer_sms",
+                "late_threshold_minutes"
               ],
               "type": "string"
             }
@@ -54231,6 +54711,358 @@
           "reason"
         ]
       },
+      "OperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00"
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2026-12-23T04:00:00.000Z"
+          },
+          "endsAt": {
+            "type": "string",
+            "example": "2026-12-23T13:00:00.000Z"
+          },
+          "comment": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "operatorName",
+          "date",
+          "start",
+          "end",
+          "startsAt",
+          "endsAt",
+          "comment",
+          "createdBy",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "CreateOperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "61",
+            "description": "Operator (foydalanuvchi) ID"
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23",
+            "description": "Smena kuni (Toshkent)"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00",
+            "description": "Boshlanish, HH:mm (Toshkent)"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00",
+            "description": "Tugash, HH:mm (Toshkent). Boshlanishdan kichik yoki teng bo‘lsa — ertasi kuni (tungi smena). Davomiyligi 1–16 soat"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Bayram oldi qisqa kun"
+          }
+        },
+        "required": [
+          "operatorId",
+          "date",
+          "start",
+          "end"
+        ]
+      },
+      "UpdateOperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "10:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "19:00"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Operator so‘rovi",
+            "nullable": true
+          }
+        }
+      },
+      "OperatorShiftDayDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00"
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2026-12-23T04:00:00.000Z"
+          },
+          "endsAt": {
+            "type": "string",
+            "example": "2026-12-23T13:00:00.000Z"
+          },
+          "comment": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PLANNED",
+              "ACTIVE",
+              "FINISHED"
+            ]
+          },
+          "arrivedAt": {
+            "type": "string",
+            "example": "2026-12-23T04:12:00.000Z",
+            "nullable": true,
+            "description": "Kelish — smena kunidagi birinchi «Ishda» (ONLINE) holati; yo‘q — null"
+          },
+          "lateThresholdMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "Shu smena boshlanishida amalda bo‘lgan kechikish chegarasi, daqiqa"
+          },
+          "lateMinutes": {
+            "type": "number",
+            "example": 12,
+            "description": "Kechikish = kelish − smena boshi (daqiqa, butun), faqat chegaradan oshsa; aks holda 0 (TC1: 09:00/09:12 → 12)"
+          },
+          "late": {
+            "type": "boolean",
+            "example": true
+          },
+          "absent": {
+            "type": "boolean",
+            "example": false,
+            "description": "Smena tugadi, operator «Ishda» bo‘lmadi"
+          },
+          "breakCount": {
+            "type": "number",
+            "example": 2,
+            "description": "Smena ichidagi tanaffuslar soni"
+          },
+          "breakMinutes": {
+            "type": "number",
+            "example": 35,
+            "description": "Smena ichidagi tanaffuslar jami, daqiqa (TC2: 15 + 20 → 35)"
+          },
+          "onlineMinutes": {
+            "type": "number",
+            "example": 420,
+            "description": "Smena ichida «Ishda» bo‘lgan vaqt, daqiqa"
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "operatorName",
+          "date",
+          "start",
+          "end",
+          "startsAt",
+          "endsAt",
+          "comment",
+          "createdBy",
+          "updatedBy",
+          "updatedAt",
+          "status",
+          "arrivedAt",
+          "lateThresholdMinutes",
+          "lateMinutes",
+          "late",
+          "absent",
+          "breakCount",
+          "breakMinutes",
+          "onlineMinutes"
+        ]
+      },
+      "OperatorShiftSummaryDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "shifts": {
+            "type": "number",
+            "example": 20,
+            "description": "Davrdagi smenalar"
+          },
+          "lateCount": {
+            "type": "number",
+            "example": 2,
+            "description": "Kechikkan smenalar"
+          },
+          "lateMinutes": {
+            "type": "number",
+            "example": 27,
+            "description": "Kechikishlar jami, daqiqa"
+          },
+          "absentCount": {
+            "type": "number",
+            "example": 1,
+            "description": "Kelmagan (tugagan) smenalar"
+          },
+          "breakCount": {
+            "type": "number",
+            "example": 14
+          },
+          "breakMinutes": {
+            "type": "number",
+            "example": 610,
+            "description": "Tanaffus jami, daqiqa"
+          },
+          "onlineMinutes": {
+            "type": "number",
+            "example": 8400
+          },
+          "items": {
+            "description": "Smenalar, sana bo‘yicha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorShiftDayDto"
+            }
+          }
+        },
+        "required": [
+          "operatorId",
+          "operatorName",
+          "shifts",
+          "lateCount",
+          "lateMinutes",
+          "absentCount",
+          "breakCount",
+          "breakMinutes",
+          "onlineMinutes",
+          "items"
+        ]
+      },
+      "OperatorShiftReportDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-31"
+          },
+          "lateThresholdMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "Hozir amaldagi kechikish chegarasi (sozlama `late_threshold_minutes`)"
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorShiftSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "lateThresholdMinutes",
+          "operators"
+        ]
+      },
       "FraudIncidentDto": {
         "type": "object",
         "properties": {
@@ -55144,14 +55976,15 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },
           "rule": {
             "type": "number",
             "example": 5,
-            "description": "TZ 5-bo‘lim qoidasi raqami"
+            "description": "TZ 5-bo‘lim qoidasi raqami; 0 — navbat qoidasi emas (BE-88 smena kechikish chegarasi)"
           },
           "unit": {
             "type": "string",
@@ -55265,7 +56098,8 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },
@@ -55362,7 +56196,8 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },

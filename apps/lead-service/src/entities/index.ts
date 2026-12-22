@@ -17,6 +17,8 @@ import { LeadItem } from './lead-item.entity';
 import { Lead } from './lead.entity';
 import { OfferContent } from './offer-content.entity';
 import { OperatorState } from './operator-state.entity';
+import { OperatorShift } from './operator-shift.entity'; // BE-88
+import { OperatorStateLog } from './operator-state-log.entity'; // BE-88
 import { Stream } from './stream.entity';
 
 export {
@@ -38,6 +40,8 @@ export {
   OfferContent,
   OperatorPhone,
   OperatorState,
+  OperatorShift, // BE-88
+  OperatorStateLog, // BE-88
   PostbackDelivery,
   Stream,
 };
@@ -64,4 +68,6 @@ export const LEAD_ENTITIES = [
   BlacklistRelease, // BE-64
   DeliveryTest, // BE-102
   DeliveryTestPage, // BE-102
+  OperatorShift, // BE-88
+  OperatorStateLog, // BE-88
 ];

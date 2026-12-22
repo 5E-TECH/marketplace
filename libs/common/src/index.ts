@@ -216,3 +216,5 @@ export * from './dto/warehouse-sku.dto';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 export * from './dto/operator-remote-access.dto';
 export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
+// BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
+export * from './dto/operator-shift.dto';
