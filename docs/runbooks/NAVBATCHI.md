@@ -1,6 +1,6 @@
 # Navbatchi qo‘llanmasi: ogohlantirishlar, uzilishlar va qo‘lda ish tartibi
 
-BE-76 · TZ T8 «Kuzatuv», QA-05 TC13. Holat: `dev` `81b0a432`, 2026-12-22.
+BE-76 · TZ T8 «Kuzatuv», QA-05 TC13. Holat: `dev` `ea0212a4` va BE-74, 2026-12-22.
 
 Ogohlantirish keldimi — [2-bo‘lim](#2-monitor-ogohlantirishlari) dan nomini toping. Ogohlantirish yo‘q, lekin nimadir
 ishlamayapti — [4-bo‘lim](#4-holatlar). Bu yerdagi server buyruqlari 2026-12-22 da prod compose faylining lokal nusxasida
@@ -83,16 +83,27 @@ Manba — `scripts/health-monitor.mjs` (compose’dagi `monitor` servisi). U har
 | [`lead_queue_firing`](#lead_queue_firing) | `lead_queue_resolved` | Lid qo‘ng‘iroqsiz uzoq kutyapti | Navbatchi → Nazoratchi |
 | [`ops_unavailable_firing`](#ops_unavailable_firing) | `ops_unavailable_resolved` | Monitor Elchi va lid ko‘rsatkichlarini o‘qiy olmayapti | Navbatchi → Server |
 | [`rate_limit_redis_firing`](#rate_limit_redis_firing) | `rate_limit_redis_resolved` | So‘rov chegarasi Redis’siz sanalyapti | Server (ish vaqtida) |
+| [`lead_errors_firing`](#lead_errors_firing) | `lead_errors_resolved` | Lidlar 5xx bilan qaytyapti — yo‘qolyapti | Navbatchi → Server |
+| [`lead_p95_firing`](#lead_p95_firing) | `lead_p95_resolved` | Lid qabuli 300 ms dan sekin | Navbatchi → Server |
+| [`operator_p95_firing`](#operator_p95_firing) | `operator_p95_resolved` | Operator ekrani 1 s dan sekin | Navbatchi → Server |
+| [`balance_check_firing`](#balance_check_firing) | `balance_check_resolved` | Kechki balans tekshiruvida farq | Navbatchi → Moliya, Server |
+| [`balance_check_stale_firing`](#balance_check_stale_firing) | `balance_check_stale_resolved` | Kechki balans tekshiruvi o‘tmagan | Server |
+| [`gateway_metrics_firing`](#gateway_metrics_firing) | `gateway_metrics_resolved` | Tezlik o‘lchanmayapti: metrika o‘qilmadi | Server (ish vaqtida) |
+| [`prometheus_unavailable_firing`](#prometheus_unavailable_firing) | `prometheus_unavailable_resolved` | Tezlik o‘lchanmayapti: Prometheus javob bermadi | Server (ish vaqtida) |
+
+Uptime, zaxira va disk xabarlari boshqa skriptlardan keladi — [pastda](#uptime-zaxira-va-disk-ogohlantirishlari).
 
 **Bilib qo‘ying:**
 
-- Har ogohlantirish bir marta keladi, hal bo‘lguncha takrorlanmaydi. Jim turgani «tuzaldi» degani emas — `…resolved`
+- Har ogohlantirish bir marta keladi, hal bo‘lguncha takrorlanmaydi (faqat `balance_check_firing` farq saqlansa har kechadan
+  keyin yana keladi). Jim turgani «tuzaldi» degani emas — `…resolved`
   kelishini kuting.
 - `firing` ochiq turganda DLQ **tekshirilmaydi**. `resolved` kelgach DLQ ni o‘zingiz ko‘ring: `queues | grep dlq`.
 - `firing` ochiq turganda ikkinchi nosozlik yangi xabar bermaydi. Hozirgi sabab — monitor logida.
 - Monitor qayta ishga tushsa (masalan, deployda), oldingi holatni unutadi: ochiq ogohlantirishning «hal bo‘ldi» xabari
   kelmay qolishi mumkin.
-- Monitorning o‘zi yoki butun server o‘chsa, hech qanday xabar kelmaydi.
+- Monitorning o‘zi o‘chsa, bu bo‘limdagi xabarlar kelmaydi. Butun server o‘chsa — faqat zaxira serveridan `uptime_lead_firing`
+  va `uptime_landing_firing`.
 
 Hozirgi holat:
 
@@ -181,7 +192,7 @@ Teskarisi: reklama ishlayapti, navbat esa bo‘sh. Shubhali arizalar operatorga 
 ### `ops_unavailable_firing`
 
 **Ma’nosi:** monitor `GET /api/v1/health/ops` ni ketma-ket 3 marta o‘qiy olmadi. Shu paytda `elchi_errors_firing`,
-`lead_queue_firing` va `rate_limit_redis_firing` **ishlamaydi**.
+`lead_queue_firing`, `balance_check_firing` va `rate_limit_redis_firing` **ishlamaydi**.
 
 **Birinchi qadamlar:**
 
@@ -210,6 +221,128 @@ Servislar Redis’ga o‘zi qayta ulanadi. Batafsil — [BE-36](../BE-36-KOP-NUS
 
 **Kim:** server, ish vaqtida. Kechasi uyg‘otish shart emas [taklif].
 
+### `lead_errors_firing`
+
+**Ma’nosi:** oxirgi 5 daqiqada `POST /leads` ga 3 va undan ko‘p so‘rov 5xx bilan qaytdi. Mijoz arizasi **yozilmadi**, reklama puli
+esa ketyapti. `uptime_lead_firing` jim turishi mumkin: u faqat o‘qishni tekshiradi.
+
+**Birinchi qadamlar:**
+
+1. `firing` ham kelgan bo‘lsa — avval uni hal qiling.
+2. Diskda joy bormi (baza yoza olmayotgan bo‘lishi mumkin): `df -h`.
+3. Xatoning o‘zi:
+
+   ```sh
+   compose logs --since 10m lead-service | grep -i error | tail -20
+   compose logs --since 10m postgres | tail -20
+   ```
+
+4. Deploydan keyin boshlangan bo‘lsa — [4.8](#48-orqaga-qaytarish).
+
+**Kim:** server, darhol. 15 daqiqada tuzalmasa — ega: reklamani to‘xtatish qarori [taklif].
+
+### `lead_p95_firing`
+
+**Ma’nosi:** lid qabulining 5% dan ko‘pi 300 ms dan sekin va bu kamida 5 daqiqa davom etyapti. Lidlar yoziladi, faqat sekin.
+2 daqiqada bittadan ham kam lid bo‘lsa o‘lchanmaydi.
+
+**Birinchi qadamlar:**
+
+1. Oxirgi soatda deploy bo‘lganmi — [4.8](#48-orqaga-qaytarish).
+2. Nima band: `docker stats --no-stream` (CPU, xotira).
+3. Baza nimani kutyapti:
+
+   ```sh
+   sql <<'SQL'
+   SELECT pid, now() - query_start AS davom, wait_event_type, left(query, 80) AS sorov
+     FROM pg_stat_activity WHERE state <> 'idle' AND pid <> pg_backend_pid() ORDER BY 2 DESC LIMIT 5;
+   SQL
+   ```
+
+4. `CAPTCHA_PROVIDER=siteverify` bo‘lsa, provayder sekin javob berayotgan bo‘lishi mumkin (3 s gacha kutiladi):
+   `compose logs --since 10m lead-service | grep -i captcha`.
+
+**Kim:** server.
+
+### `operator_p95_firing`
+
+**Ma’nosi:** operator ekranining `detail` dagi so‘rovi (kartochka, tovar, ro‘yxat, holat, navbat yoki natija) 1 s dan sekin va bu
+kamida 5 daqiqa davom etyapti. Operatorlar qo‘ng‘iroq paytida kutyapti.
+
+**Birinchi qadamlar:** [`lead_p95_firing`](#lead_p95_firing) dagi kabi. `detail` da bitta marshrut bo‘lsa — sabab shu so‘rovda;
+hammasi bo‘lsa — baza yoki RabbitMQ (`queues`).
+
+**Kim:** server; nazoratchiga ayting — operatorlar biladi.
+
+### `balance_check_firing`
+
+**Ma’nosi:** 03:00 dagi tekshiruvda hisob balansi yozuvlar yig‘indisiga teng chiqmadi. Bu bitta so‘m bo‘lsa ham xato: qayerdadir
+pul noto‘g‘ri hisoblangan. Farq saqlansa, har kechadan keyin yana keladi. Moliya va superadminga panelda ham boradi
+([5-bo‘lim](#5-xodimlar-paneliga-keladigan-ogohlantirishlar)).
+
+**Birinchi qadamlar:**
+
+1. Moliyaga ayting: farq aniqlanmaguncha pul yechish va optovik to‘lovlarini **o‘tkazmasin** [taklif].
+2. Qaysi hisob — panelda Moliya → Hisoblar.
+3. Balansni SQL bilan qo‘lda to‘g‘rilamang: iz yo‘qoladi.
+
+**Kim:** moliya to‘lovni to‘xtatadi, server sababini topadi. Kechasi uyg‘otish shart emas, to‘lov boshlanishidan oldin hal
+bo‘lsin [taklif].
+
+### `balance_check_stale_firing`
+
+**Ma’nosi:** kechki balans tekshiruvi 26 soatdan beri o‘tmagan yoki monitor uning natijasini o‘qiy olmayapti. Farq bo‘lsa ham hozir
+bilinmaydi.
+
+**Birinchi qadamlar:**
+
+```sh
+sql <<'SQL'
+SELECT id, started_at, finished_at, ok, diff_abs_total FROM finance.balance_check ORDER BY id DESC LIMIT 3;
+SQL
+compose logs --since 26h finance-service | grep -iE 'balans|error' | tail -20
+```
+
+Oxirgi qator eski bo‘lsa — servis 03:00 da ishlamagan yoki tekshiruv xato bergan; panelda qo‘lda ishga tushirish tugmasi yo‘q, keyingisi
+03:00 da. Qator yangi bo‘lsa — finance-service monitorga javob bermayapti.
+
+**Kim:** server, ish vaqtida; tuzalguncha moliyaga ayting.
+
+### `gateway_metrics_firing`
+
+**Ma’nosi:** Prometheus gatewaydan metrika o‘qiy olmayapti. Savdoga ta’siri yo‘q, lekin `lead_p95_firing`, `operator_p95_firing` va
+`lead_errors_firing` **ishlamaydi**.
+
+**Birinchi qadamlar:** gateway tirik bo‘lsa (`firing` kelmagan), `MONITOR_TOKEN` o‘zgargan va konteynerlardan biri eski qiymat bilan
+qolgan: `compose up -d api-gateway prometheus` (faqat o‘zgarganini qayta yaratadi).
+
+**Kim:** server, ish vaqtida.
+
+### `prometheus_unavailable_firing`
+
+**Ma’nosi:** monitor Prometheus’ga ketma-ket 3 marta ulana olmadi. Oqibati [`gateway_metrics_firing`](#gateway_metrics_firing) bilan
+bir xil: tezlik va lid xatolari kuzatilmayapti.
+
+**Birinchi qadamlar:** `compose ps -a prometheus && compose logs --tail 30 prometheus`. Servis yo‘q bo‘lsa — `COMPOSE_PROFILES` da
+`monitoring` qolmagan. Prometheus ataylab o‘chirilgan bo‘lsa — `MONITOR_PROMETHEUS_URL=` va `compose up -d monitor`.
+
+**Kim:** server, ish vaqtida.
+
+### Uptime, zaxira va disk ogohlantirishlari
+
+Bularni monitor emas, alohida skriptlar shu kanalga yuboradi. O‘rnatish va sozlash — [BE-74](../BE-74-METRIKALAR.md).
+
+| `status` | Ma’nosi | Birinchi qadamlar | Kim |
+|---|---|---|---|
+| `uptime_lead_firing`, `uptime_lead_resolved` | Lid qabuli **tashqaridan** ishlamayapti (zaxira serveridan tekshiriladi, 2 daqiqa) | `firing` ham kelganmi. Yo‘q bo‘lsa server yoki tunnel: SSH kiradimi, `compose ps -a`, `compose logs --tail 50 caddy cloudflared` | Server, darhol |
+| `uptime_landing_firing`, `uptime_landing_resolved` | Sotuvchi sahifasi tashqaridan ochilmayapti | [4.7](#47-landing-tushdi). `uptime_lead_firing` ham kelgan bo‘lsa — avval server | Server, darhol |
+| `backup_failed` | Zaxira olinmadi yoki zaxira serveriga yetmadi. `detail` dagi kod: 3 — `BACKUP_REMOTE` yo‘q, 4 — nusxa buzilgan | `df -h`; keyin `sh scripts/db-backup.sh` va xatosini o‘qing | Server, shu kuni |
+| `backup_stale_firing`, `backup_stale_resolved` | 26 soatdan beri yangi zaxira yo‘q (`detail` boshida — qaysi server) | GitHub Actions → «Production database backup»; ishga tushmagan bo‘lsa — `sh scripts/db-backup.sh` | Server, shu kuni |
+| `restore_test_failed` | Zaxira sinov bazasida tiklanmadi | Avval [8-bo‘lim](#8-malum-kamchiliklar): #213 gacha bu **har kuni yolg‘on keladi**. Keyin — yangi zaxira va qayta sinov | Server, shu kuni |
+| `disk_firing`, `disk_resolved` | Disk 85% dan to‘lgan (`detail` boshida — qaysi server) | `df -h`, `docker system df`, `docker image prune -f` (`rollback-previous` tegi qoladi). `docker volume` ni **o‘chirmang** — baza shu yerda | Server, shu kuni |
+| `uptime_report` | Oylik uptime hisoboti: maqsad (99.9%) bajarilgan | — | — |
+| `uptime_report_below_target` | Oylik uptime 99.9% dan past yoki ma’lumot yetarli emas («ANIQLANMADI») | Hisobotdagi uzilishlar ro‘yxatini egaga yuborish | Navbatchi → Ega |
+
 ### Monitor logidagi boshqa holatlar
 
 Bular kanalga bormaydi, faqat `compose logs monitor` da ko‘rinadi.
@@ -234,14 +367,13 @@ Bular bo‘yicha kanalga xabar **kelmaydi**. Navbat boshida bir marta tekshiring
 | Telefoniya ishlamayapti | `lead-service` logi: `Qo‘ng‘iroq … boshlanmadi`, `natijasi noma’lum` | [4.3](#43-telefoniya-ishlamaydi--qolda-rejim) |
 | Tasdiqlangan lid buyurtma bo‘lmayapti | `checkout-service` logi: `Lid …: buyurtma yaratilmadi` (5-urinishdan `ERROR`) | Server |
 | Hodisa yuborilmayapti (outbox) | pastdagi so‘rov: `PENDING` o‘sib boradi yoki `FAILED` bor | `LEAD_OUTBOX_RELAY`, `ELCHI_OUTBOX_RELAY` `on` mi; keyin server |
-| Hisoblar balansida farq | `finance-service` logi, 03:00: `Moliya balans tekshiruvi: farq` | Moliya, server |
 | Kunlik Elchi tekshiruvi yiqildi | `finance-service` logi, 10:00: `Elchi tekshiruvi bajarilmadi` | Moliya qayta ishga tushiradi |
 | Captcha provayderi javob bermayapti (faqat `CAPTCHA_PROVIDER=siteverify`) | `lead-service` logi: `captcha tekshirilmadi`, `captcha adapteri xatosi` | Ariza yo‘qolmaydi, tekshiruvga tushadi. Cho‘zilsa — `CAPTCHA_PROVIDER=off`, `compose up -d lead-service` |
 | Telegram bot xabar yubormayapti | `notification-service` logi: `Telegram bot o‘chiq — yo‘q yoki noto‘g‘ri`, `webhooki ro‘yxatdan o‘tmadi`, `Telegram xabari …, urinish` | Kabinet xabari va SMS bunga bog‘liq emas. Navbat o‘zi 24 soatgacha qayta urinadi; server ish vaqtida ([BE-84](../BE-84-TELEGRAM-BOT.md)) |
 | Shaxsiy ma’lumot niqoblanmadi (faqat yoqilgan bo‘lsa) | `checkout-service` 03:40, `lead-service` 04:10 logi: `Niqoblash jarayoni xato` | Keyingi kecha o‘zi davom etadi; ikki kecha ketma-ket bo‘lsa — server ([BE-127](../BE-127-PII-NIQOBLASH.md)) |
 | Telefon raqamlar tekshiruvi yurmadi | `lead-service` logi, 04:40 dan: `Raqamlar tekshiruvi xato` | O‘sha kuni har soat o‘zi qayta urinadi |
-| Kunlik zaxira olinmadi | GitHub Actions → «Production database backup» (har kuni 02:15) | Server, [8-bo‘lim](#8-malum-kamchiliklar) |
-| Disk, sertifikat, sayt tashqaridan ochilishi, tezlik | Hozir kuzatilmaydi (BE-74) | Server |
+| Tezlik va lid xatolari, tashqi uptime, zaxira yangiligi, disk — **serverda o‘rnatilmaguncha** | Kodda bor (BE-74), lekin Prometheus, zaxira serveridagi tekshiruv va cron’larni server mas’uli yoqadi. Yoqilganini undan so‘rang | [BE-74](../BE-74-METRIKALAR.md), 3- va 4-bo‘lim |
+| Sertifikat muddati tugashiga oz qoldi | Oldindan ogohlantirilmaydi; tugagach `uptime_lead_firing` keladi | Server |
 
 ```sh
 sql <<'SQL'
@@ -662,6 +794,7 @@ e-pochta va SMS ham. Shu rolda faol xodim bo‘lmasa, xabar hech kimga bormaydi 
 | `wholesaler_change_requested` | Admin, superadmin | Bank hisobi yoki rekvizit o‘zgarishi so‘raldi | Optovikka **qo‘ng‘iroq qilib** tasdiqlash, keyin qaror |
 | `call_review_quota_weekly` | Nazoratchi, admin | Hafta tugadi, ba’zi operatorlarga yetarli qo‘ng‘iroq bahosi yozilmagan | Nazoratchi → Qo‘ng‘iroq baholari ([BE-89](../BE-89-BAHOLASH-VARAQASI.md)) |
 | `phone_number_alert` | Admin, superadmin | 04:40 dan: telefon raqam spam deb belgilandi, almashtirildi yoki almashtirilmadi (`LEAD_OUTBOX_RELAY=on`) | Xabarda ishlatiladigan raqamlar soni bor. Kam qolgan bo‘lsa — telefoniya provayderidan yangi raqam, keyin to‘plamga qo‘shish |
+| `balance_check_mismatch` ✉ | Moliya, superadmin | 03:00, kechki balans tekshiruvida farq; kuniga bir marta | [`balance_check_firing`](#balance_check_firing) |
 | `price_orange` ✉ | Superadmin | Admin zararli narxni tasdiqladi | Sababni ko‘rish |
 | `elchi_forecast_failed` ✉ | Admin, superadmin | Kunlik prognoz 4 urinishda ham ketmadi | Prognozni Elchi’ga qo‘lda yuborish ([BE-101](../BE-101-ELCHI-PROGNOZ.md)) |
 
@@ -693,6 +826,7 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | Shaxsiy ma’lumotni niqoblash (superadmin → sozlamalar) | lead-service, checkout-service | Hech narsa niqoblanmaydi (sukut). Yoqish **qaytarilmaydi**: oldin zaxira va yurist muddati ([BE-127](../BE-127-PII-NIQOBLASH.md)) |
 | `ADMIN_2FA` (`on` yoki `off`, bo‘sh emas) | identity-service | `off` — admin faqat parol bilan kiradi |
 | `SELF_EMPLOYED_SECRET_KEY` | api-gateway, finance-service | Sotuvchi arizasi 503. Almashtirilsa eski JShShIR ochilmaydi |
+| `MONITOR_PROMETHEUS_URL` va `COMPOSE_PROFILES` da `monitoring` | monitor, prometheus | Tezlik va lid xatolari kuzatilmaydi (sukut), xabar ham kelmaydi ([BE-74](../BE-74-METRIKALAR.md)) |
 | `REDIS_URL` | api-gateway, lead-service | Chegara har nusxada alohida (`rate_limit_redis_firing` ham kelmaydi) |
 
 ### Hali `dev` da yo‘q (ochiq PR lar, 2026-12-22)
@@ -701,7 +835,6 @@ Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
 
 | PR | Nima qo‘shiladi | Bu qo‘llanmada nima o‘zgaradi |
 |---|---|---|
-| [#211](https://github.com/5E-TECH/marketplace/pull/211) BE-74 | Tezlik, lid xatolari, balans, zaxira, disk va tashqi uptime ogohlantirishlari | 2-bo‘limga 7 ta yangi monitor ogohlantirishi (test buni talab qiladi), 3-bo‘limdan «Hisoblar balansida farq», zaxira va disk qatorlari chiqadi |
 | [#213](https://github.com/5E-TECH/marketplace/pull/213) BE-75 | MinIO zaxirasi, zaxira nusxani shifrlash, oylik tiklash mashqi | 4.6: tashqi nusxa shifrlangan, avval ochiladi; MinIO ham tiklanadi |
 | [#216](https://github.com/5E-TECH/marketplace/pull/216) BE-112 | Vaqt nuqtasiga tiklash (sukutda o‘chiq) | 4.6: yo‘qotish 24 soatdan ~10 daqiqagacha kamayadi |
 | [#212](https://github.com/5E-TECH/marketplace/pull/212) BE-73 | Markaziy loglar, niqob, so‘rov ID zanjiri | `grep` qilinadigan log qatorlari JSON ichida bo‘ladi |
@@ -731,18 +864,19 @@ sinov lidida «Javob bermadi» kiriting, qayting. Sana, kim va natija kartaga yo
 
 | Kamchilik | Oqibati | Hozircha |
 |---|---|---|
-| `scripts/db-restore-test.sh` BE-70 o‘chirgan `finance.payout` jadvalini so‘raydi | BE-70 dan keyingi zaxirada skript **har doim xato** beradi: kunlik zaxira ishi va deployning oxirgi qadami qizil bo‘ladi, zaxiraning o‘zi esa sog‘lom | Zaxirani 4.6 dagi `sha256sum` va `pg_restore` bilan tekshiring. #213 tuzatadi |
+| `scripts/db-restore-test.sh` BE-70 o‘chirgan `finance.payout` jadvalini so‘raydi | BE-70 dan keyingi zaxirada skript **har doim xato** beradi: kunlik zaxira ishi va deployning oxirgi qadami qizil bo‘ladi, zaxiraning o‘zi esa sog‘lom. Kanalga har safar `restore_test_failed` keladi | Zaxirani 4.6 dagi `sha256sum` va `pg_restore` bilan tekshiring. #213 tuzatadi |
 | `readiness` javobida yiqilgan servis nomi yo‘q | Qaysi servis ekanini `queues` bilan topish kerak | `firing` bo‘limi |
 | Qo‘lda rejimda mijoz raqami yo‘q | Telefoniya uzilsa qo‘ng‘iroq qilib bo‘lmaydi | Ega qarori kerak, 4.3 |
 | Deploy `rollback-previous` tegini qo‘ymaydi | Muvaffaqiyatli deploydan keyin eski image yo‘qoladi, tez qaytarib bo‘lmaydi | Deploydan oldin qo‘lda, 4.8 |
 | `firing` ochiq paytda DLQ tekshirilmaydi | DLQ ogohlantirishi kechikadi | `resolved` dan keyin qo‘lda |
-| SMS, telefoniya, outbox va monitorning o‘zi kuzatilmaydi | Mijoz yoki operator birinchi bo‘lib biladi | 3-bo‘lim. #211 lid qabuli, landing, zaxira va diskni qo‘shadi |
+| SMS, telefoniya, outbox va monitorning o‘zi kuzatilmaydi | Mijoz yoki operator birinchi bo‘lib biladi | 3-bo‘lim. Lid qabuli va landing zaxira serveridan tekshiriladi (`uptime_lead_firing`), o‘rnatilgan bo‘lsa |
 | `minio/minio` image’i Docker Hub’da topilmadi (404) | Yangi serverda stack ko‘tarilmaydi | Mavjud serverda `docker image rm` qilmang |
 | MinIO zaxiralanmaydi | Rasm va hujjatlar tiklanmaydi | #213 qo‘shadi |
 
 ## 9. Boshqa hujjatlar
 
 - [C4.6-RUNBOOK](../C4.6-RUNBOOK.md) — deploy, monitor sozlamasi, zaxira, 2FA, Swagger.
+- [BE-74](../BE-74-METRIKALAR.md) — tezlik, tashqi uptime, balans, zaxira va disk ogohlantirishlari: o‘rnatish, chegaralar.
 - [BE-40](../BE-40-ISHGA-TUSHIRISH.md) — ishga tushirish, toza baza, yangi bazadan qaytish.
 - BE-02 — ishonchli navbatlar va DLQ. Alohida hujjati yo‘q: [EVENTS](../EVENTS.md) («Yetkazish qoidalari»),
   `scripts/rmq-dlq-replay.mjs` va `scripts/rmq-migrate-v2.mjs` boshidagi izohlar.
@@ -752,4 +886,4 @@ sinov lidida «Javob bermadi» kiriting, qayting. Sana, kim va natija kartaga yo
 
 **Yangi ogohlantirish qo‘shsangiz** — shu faylda `### <nom>` bo‘limini oching («Ma’nosi», «Birinchi qadamlar», «Kim»).
 `scripts/tests/navbatchi-runbook.test.mjs` buni CI da tekshiradi: `health-monitor.mjs` dagi nom qo‘llanmada bo‘lmasa yoki
-qo‘llanmada eskirgan nom qolsa, test yiqiladi.
+qo‘llanmada eskirgan nom qolsa, test yiqiladi. Boshqa skriptlar nomlari — «Uptime, zaxira va disk» jadvalida.

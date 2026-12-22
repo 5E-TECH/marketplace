@@ -30,6 +30,8 @@ RPC bilan birga — so‘rov gatewayga kelgandan javob yozilguncha; Cloudflare v
 
 ## 2. Ogohlantirishlar: ma’nosi va birinchi qadam
 
+Qisqasi shu yerda; navbatchi uchun buyruqlari bilan — [NAVBATCHI](runbooks/NAVBATCHI.md), 2-bo‘lim.
+
 `<nom>_firing` — buzildi (bir marta keladi), `<nom>_resolved` — me’yorga qaytdi. `backup_failed`, `restore_test_failed` va
 `uptime_report*` — bir martalik, «hal bo‘ldi» si yo‘q. `balance_check` farq saqlansa har kechadan keyin yana keladi.
 
