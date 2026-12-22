@@ -30,6 +30,9 @@ import { SettlementService } from './ledger/settlement.service';
 import { WholesalerBalanceService } from './ledger/wholesaler-balance.service';
 import { WholesalerSalesExportController } from './ledger/wholesaler-sales-export.controller';
 import { WholesalerSalesExportService } from './ledger/wholesaler-sales-export.service';
+// BE-125: Elchi oylik akt-sverkasi, komissioner hisoboti, ESF ma’lumoti
+import { LegalDocumentsDataController } from './ledger/legal-documents.controller';
+import { LegalDocumentsService } from './ledger/legal-documents.service';
 import { PlatformMetricsService } from './ledger/platform-metrics.service';
 import { ReconciliationController } from './ledger/reconciliation.controller';
 import { RemittanceService } from './ledger/remittance.service';
@@ -130,6 +133,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     AffiliateBalancesController,
     SettlementController,
     WholesalerSalesExportController, // BE-79
+    LegalDocumentsDataController, // BE-125
     ReconciliationController,
     SettlementResponseController,
     FinanceSettingsController,
@@ -169,6 +173,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     BalanceMovementsService,
     WithdrawalReceiptService,
     TaxWithholdingService, // BE-63
+    LegalDocumentsService, // BE-125
   ],
 })
 export class FinanceModule {}
