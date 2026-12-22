@@ -728,19 +728,10 @@ export class AuthController {
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
     description:
-      'Impersonation rejimida parol yoki telefon; optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat ' +
+      'Optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat ' +
       '`POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi',
   })
   updateProfile(@CurrentUser() user: JwtUser, @Body() dto: UpdateProfileDto) {
-    // Telefon ham: yangi telefonga parol tiklash orqali hisob egallanardi (BE-05 tekshiruvi)
-    if (
-      user.impersonatedBy &&
-      (dto.password !== undefined || dto.phone !== undefined)
-    ) {
-      throw new ForbiddenException(
-        'Impersonation rejimida parol yoki telefonni o‘zgartirish taqiqlangan',
-      );
-    }
     // BE-25 13-tur: optovik kirish raqamini faqat `POST /wholesaler/profile/phone-change` (yangi raqamga SMS kod) bilan
     // almashtiradi — bu yerda kodsiz almashtirilsa, o‘g‘irlangan sessiya bank hisobini ham o‘zgartira olardi
     if (user.role === Role.WHOLESALER && dto.phone !== undefined)

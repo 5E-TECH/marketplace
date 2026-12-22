@@ -22,7 +22,7 @@ Ega qarori 2026-12-22 (13-savol): **QISMAN** — telefon xeshi EQ-10 (yuridik) d
 Navbat, qayta urinish va jurnal BE-31 dan `server-event-delivery.ts` ga ajratildi (nusxalanmadi): `CapiService` va
 `TiktokEventsService` shundan voris. Meta xatti-harakati o‘zgarmadi — `capi.integration.spec.ts` testlari o‘zgarmagan
 holda o‘tadi (faqat migratsiya ro‘yxatiga qator qo‘shildi). `CapiService.enqueueLead/enqueuePurchase` TikTok navbatiga ham
-qo‘yadi: lid qabuli va admin qarori fayllari (ochiq PR #203, #204 da) o‘zgarmadi va shartlar ikki tarmoqda
+qo‘yadi: lid qabuli va admin qarori fayllari o‘zgarmadi va shartlar ikki tarmoqda
 ajralib ketmaydi.
 
 Migratsiya: `1800000011100-be111-tiktok-events` — `stream.tiktok_token_enc`, `stream.tiktok_token_set_at`,
@@ -91,7 +91,10 @@ Landing uchun shart (TC4 ning brauzer tomoni):
 2. `Purchase` valyutasi — UZS (yuqoridagi ochiq savol).
 3. 7 kundan eski hodisa TikTok ga ham yuborilmaydi: TikTok ning rasmiy chegarasi topilmadi, Meta qoidasi olindi.
 4. Jurnalda telefon xeshi ham `***` (Meta jurnalida xesh ko‘rinadi). Kalitsiz SHA-256 dan raqamni tiklash mumkin; BE-127
-   niqoblashi faqat `capi_delivery` ni biladi, bu jadvalda esa niqoblanadigan narsa qolmaydi.
+   niqoblashi faqat `capi_delivery` ni biladi, bu jadvalda esa niqoblanadigan narsa qolmaydi: telefon ustuni yo‘q,
+   `request` da xesh ham, IP ham `***`. Istisno: `LEAD_TIKTOK_SEND_PHONE=on` paytida TikTok xato matnida xeshni o‘zi
+   qaytarsa, u `last_error`/`response_body` da qolishi mumkin (Meta jurnalida ham shunday) — EQ-10 dan keyin bayroqni
+   yoqishdan oldin ikkalasini birga yopish kerak.
 5. Yo‘naltirishga (3xx) ergashilmaydi: token `Access-Token` sarlavhasida, boshqa domenga ketmasin.
 6. Telefon bayrog‘i Meta dan alohida (`LEAD_TIKTOK_SEND_PHONE`): yuridik javob har tarmoq uchun boshqacha bo‘lishi mumkin.
 

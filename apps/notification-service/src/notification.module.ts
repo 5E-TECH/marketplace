@@ -26,9 +26,11 @@ import { LeadMessagesController } from './lead-messages.controller';
 import { BasePriceMessagesController } from './base-price-messages.controller';
 // BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga
 import { ProblemOrdersMessagesController } from './problem-orders-messages.controller';
+import { CallReviewMessagesController } from './call-review-messages.controller'; // BE-89
 // BE-101: Elchi prognozi yuborilmadi — admin va superadminga
 import { ElchiForecastMessagesController } from './elchi-forecast-messages.controller';
 import { OtpSmsController } from './otp-sms.controller';
+import { PhoneNumberMessagesController } from './phone-number-messages.controller'; // BE-93
 import { OrderSmsController } from './order-sms.controller';
 import { OrderSmsJournalService } from './order-sms-journal.service';
 import { SiteOrderSmsController } from './site-order-sms.controller';
@@ -120,6 +122,7 @@ const entities = NOTIFICATION_DB.entities;
     BasePriceMessagesController,
     // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi paneli, kuniga bir marta
     ProblemOrdersMessagesController,
+    CallReviewMessagesController, // BE-89 (TEL-12): haftalik baho kvotasi
     // BE-101 (ELC-7): Elchi prognozi kanal xatosi — admin paneli
     ElchiForecastMessagesController,
     OtpSmsController,
@@ -127,6 +130,7 @@ const entities = NOTIFICATION_DB.entities;
     SiteOrderSmsController,
     // BE-49: 13-qoida — javob bermagan mijozga bir martalik SMS
     NoAnswerSmsController,
+    PhoneNumberMessagesController, // BE-93 (TEL-15): raqam spam yoki almashtirildi — admin paneli
   ],
   providers: [
     NotificationService,

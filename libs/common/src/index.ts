@@ -28,7 +28,6 @@ export * from './dto/category.dto';
 export * from './dto/banner.dto';
 export * from './dto/product.dto';
 export * from './dto/storefront.dto';
-export * from './dto/search.dto';
 export * from './dto/cart.dto';
 export * from './dto/order-events.dto';
 export * from './dto/lead-order.dto';
@@ -39,7 +38,6 @@ export * from './dto/creative.dto';
 export * from './dto/inventory.dto';
 export * from './dto/notification.dto';
 export * from './dto/admin-shop.dto';
-export * from './dto/admin-dashboard.dto';
 export * from './dto/platform-metrics.dto';
 export * from './dto/metrics-gates.dto'; // BE-123
 export * from './dto/admin-user.dto';
@@ -58,6 +56,7 @@ export * from './dto/order-tracking.dto';
 export * from './dto/return-request.dto';
 export * from './dto/admin-operations.dto';
 export * from './dto/lead.dto';
+export * from './dto/lead-captcha-fields'; // BE-86
 export * from './dto/lead-affiliate.dto';
 export * from './dto/tiktok-events.dto'; // BE-111
 export * from './dto/lead-operator.dto';
@@ -74,7 +73,9 @@ export * from './dto/operator-team.dto';
 export * from './dto/lead-admin.dto';
 export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
+export * from './dto/phone-number.dto'; // BE-93
 export * from './dto/call-recording-retention.dto'; // BE-52
+export * from './dto/call-review.dto'; // BE-89
 export * from './dto/affiliate-income.dto';
 export * from './dto/repeat-purchase.dto'; // BE-110
 export * from './dto/withdrawal.dto';
@@ -93,6 +94,7 @@ export * from './dto/finance-reconciliation.dto';
 export * from './dto/finance-accounts.dto';
 // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
 export * from './dto/tax-withholding.dto';
+export * from './dto/legal-documents.dto'; // BE-125: Elchi oylik akti, komissioner hisoboti, ESF ma’lumoti
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
 export * from './dto/elchi-check.dto';
@@ -223,3 +225,5 @@ export * from './dto/operator-remote-access.dto';
 export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
 // BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
 export * from './dto/operator-shift.dto';
+export * from './dto/pii-retention.dto'; // BE-127: shaxsiy ma’lumotni saqlash muddati
+export * from './security/pii-mask'; // BE-127

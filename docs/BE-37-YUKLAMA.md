@@ -148,7 +148,7 @@ Hammasi vaqtinchalik papkada (`<stend>`), repo `.env` ishlatilmaydi.
 2. `<stend>/.env`: `NODE_ENV=development`, `DB_*`, `RABBITMQ_URL`, `MINIO_*`, tasodifiy `JWT_SECRET`,
    `JWT_REFRESH_SECRET`, `INTEGRATION_CREDENTIAL_SECRET`, `ELCHI_WEBHOOK_SECRET`, `SEED_ADMIN_PHONE`,
    `SEED_ADMIN_PASSWORD`. **`ELCHI_PARTNER_API_URL` — lokal stubga** (`GET /partner/regions`, `/partner/districts`,
-   `/partner/tariff`, `POST /partner/markets` — ~20 qator `node:http`); `.env.example` dagi haqiqiy Elchi manzili
+   `POST /partner/shipments` — ~20 qator `node:http`); `.env.example` dagi haqiqiy Elchi manzili
    qo‘yilmaydi. `DB_USERNAME_<SXEMA>` qo‘yilmaydi (bitta foydalanuvchi, auto-migrate).
 3. `node --env-file=<stend>/.env scripts/migrate.mjs run --dist`, keyin `check --dist`.
 4. 12 servis `dist` dan, joriy papka `<stend>` (`.env` shu yerdan o‘qiladi):

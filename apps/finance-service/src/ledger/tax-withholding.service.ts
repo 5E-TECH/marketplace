@@ -72,7 +72,7 @@ const LEDGER = `
            AS "taxAccountEntriesSum"`;
 
 /** Soliq agenti rekvizitlari — kvitansiya bilan bir manba (`finance.text_setting`, EQ-05); $1 — sana. */
-const PAYER = `
+export const PAYER = `
   SELECT (SELECT value FROM finance.text_setting WHERE key = 'payer_name'
            ORDER BY (effective_from <= $1::timestamptz) DESC, effective_from DESC LIMIT 1) AS "payerName",
          (SELECT value FROM finance.text_setting WHERE key = 'payer_tin'

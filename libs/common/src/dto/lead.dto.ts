@@ -13,7 +13,12 @@ import {
   ValidateBy,
   ValidationOptions,
 } from 'class-validator';
+import { blankAsMissing } from './blank-as-missing';
 import { CheckoutDeliveryDestination } from './cart.dto';
+import {
+  LeadCaptchaTokenField,
+  LeadCaptchaUnavailableField,
+} from './lead-captcha-fields';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import {
   MarketingConsentFlagField,
@@ -123,10 +128,6 @@ export const trimLeadText = ({ value }: { value: unknown }) =>
  * raqam, `-` yoki `_`. 64 — firibgarlik choralari jurnalidagi `target_id` sig‘imi.
  */
 export const LEAD_DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
-
-/** Bo‘sh yoki faqat bo‘shliqdan iborat — yuborilmagan (ixtiyoriy maydon shu sabab 400 bermaydi). */
-const blankAsMissing = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim() || undefined : value;
 
 /**
  * `deviceId` maydoni (`POST /leads`, `POST /storefront/orders`): ixtiyoriy; bo‘sh — yuborilmagan; noto‘g‘ri format —
@@ -500,6 +501,12 @@ export class CreateLeadDto extends LeadTrackingDto {
 
   @LeadDeviceIdField()
   deviceId?: string;
+
+  @LeadCaptchaTokenField()
+  captchaToken?: string;
+
+  @LeadCaptchaUnavailableField()
+  captchaUnavailable?: boolean;
 
   @ApiPropertyOptional({
     type: String,
