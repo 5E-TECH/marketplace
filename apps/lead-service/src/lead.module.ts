@@ -46,6 +46,8 @@ import { CaptchaGateService } from './captcha/captcha-gate.service'; // BE-86
 import { captchaVerifierProvider } from './captcha/captcha.provider';
 import { LeadOfferController } from './lead-offer.controller';
 import { CapiService } from './capi.service';
+import { TiktokEventsController } from './tiktok-events.controller'; // BE-111
+import { TiktokEventsService } from './tiktok-events.service';
 import { LeadOrderService } from './lead-order.service';
 import { LeadStatsController } from './lead-stats.controller';
 import { LeadStatsService } from './lead-stats.service';
@@ -202,6 +204,7 @@ import { PiiRetentionSettingService } from './pii/pii-retention-setting.service'
     LeadOpsController,
     LeadAddressController,
     LeadOfferController,
+    TiktokEventsController, // BE-111
     AdminStreamController,
     LeadIntakeController,
     MarketingConsentController, // BE-108
@@ -273,6 +276,7 @@ import { PiiRetentionSettingService } from './pii/pii-retention-setting.service'
     AffiliateMeasuresService, // BE-66
     LeadOrderService,
     CapiService,
+    TiktokEventsService, // BE-111
     AffiliateIdentityClient,
     UserNamesClient,
     FraudService,
