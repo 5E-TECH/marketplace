@@ -19,6 +19,7 @@ import {
   LeadSource,
   OrderCreateFailedEvent,
   OrderCreateFailedReason,
+  OrderRepeatPurchase,
   orderCodAmount,
   OutboxService,
   RmqClient,
@@ -29,6 +30,11 @@ import {
   LeadOrderStatusService,
   SYSTEM_ACTOR,
 } from './lead-order-status.service';
+import {
+  applyRepeatQuotes,
+  findRepeatSeller,
+  recordRepeatPurchase,
+} from './repeat-purchase';
 
 const ID = /^[1-9]\d{0,18}$/;
 /**
@@ -162,6 +168,12 @@ export class LeadOrderService {
   private async process(row: RequestRow): Promise<void> {
     const event = row.payload;
     const lines = orderLines(event);
+    // BE-110 (SAYT-5): asosiy saytdagi takroriy xarid — katalog narxni «takroriy» rejimda ham hisoblaydi
+    const repeatSeller =
+      event.source === LeadSource.SITE
+        ? await findRepeatSeller(this.dataSource.manager, event.customerPhone)
+        : null;
+    const repeatFlag = repeatSeller ? { repeat: true } : {};
     let snapshots: Array<CatalogOrderSnapshot | null>;
     let delivery: CatalogOrderSnapshot['delivery'] | null;
     try {
@@ -175,6 +187,7 @@ export class LeadOrderService {
             whereDeliver: event.whereDeliver,
             // BE-102: yetkazish rejimi sinovidagi lid — narx nusxasi sahifa rejimida (NRX-10)
             ...(event.deliveryMode ? { deliveryMode: event.deliveryMode } : {}),
+            ...repeatFlag,
           },
         );
         snapshots = [snapshot];
@@ -196,6 +209,7 @@ export class LeadOrderService {
                 : {}),
             })),
             whereDeliver: event.whereDeliver,
+            ...repeatFlag,
           },
         );
         snapshots = lines.map((_, index) => many?.items?.[index] ?? null);
@@ -210,6 +224,14 @@ export class LeadOrderService {
         );
       return this.retryLater(row, `katalog: ${messageOf(error)}`);
     }
+    // BE-110: taklif bor qatorlar takroriy narxda (sotuv = tasdiqlangan = takroriy, haq = ulush)
+    const repeatPercent = repeatSeller
+      ? applyRepeatQuotes(lines, snapshots)
+      : null;
+    const repeat =
+      repeatSeller && repeatPercent
+        ? { ...repeatSeller, sharePercent: repeatPercent }
+        : null;
     for (const [index, snapshot] of snapshots.entries()) {
       const unavailable = offerProblem(snapshot);
       if (unavailable)
@@ -281,7 +303,7 @@ export class LeadOrderService {
         );
       return this.retryLater(row, `ombor: ${messageOf(error)}`);
     }
-    await this.create(row, parts, delivery);
+    await this.create(row, parts, delivery, repeat);
   }
 
   /**
@@ -292,6 +314,7 @@ export class LeadOrderService {
     row: RequestRow,
     parts: Array<{ line: OrderLine; offer: CatalogOrderSnapshot }>,
     delivery: CatalogOrderSnapshot['delivery'],
+    repeat: OrderRepeatPurchase | null = null,
   ) {
     const event = row.payload;
     const goods = parts.reduce(
@@ -363,6 +386,8 @@ export class LeadOrderService {
           delivery.shownOther ?? null,
         ],
       );
+      // BE-110: takroriy xarid belgisi (moliya ulushni asl sotuvchiga yozadi)
+      if (repeat) await recordRepeatPurchase(manager, row.orderId, repeat);
       const [seller] = (await manager.query(
         `INSERT INTO checkout.parcel
            (sales_order_id, shop_id, subtotal, cod_amount, delivery_fee, status, elchi_state)

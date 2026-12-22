@@ -304,6 +304,12 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
   });
 
   it('migratsiyalar qaytariladi va qayta o‘tadi', async () => {
+    await db.undoLastMigration(); // takroriy xarid belgisi (BE-110)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.order_repeat_purchase') AS t`,
+      ),
+    ).toEqual([{ t: null }]);
     await db.undoLastMigration(); // eski do‘kon nomlari (BE-70)
     expect(
       await db.query(

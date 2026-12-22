@@ -23,6 +23,7 @@ import {
   OutboxService,
   RmqClient,
 } from '@app/common';
+import { repeatPurchaseOf } from './repeat-purchase';
 
 const ID = /^[1-9]\d{0,18}$/;
 const STATUSES = new Set<string>(Object.values(LeadOrderStatus));
@@ -377,6 +378,11 @@ export class LeadOrderStatusService {
       [orderId],
     )) as Array<{ shipmentId: string; trackingUrl: string | null }>;
     const n = (v: unknown) => Number(v ?? 0);
+    // BE-110: takroriy xarid — faqat SITE buyurtmasida (oddiy buyurtma hodisasi o‘zgarmaydi)
+    const repeat =
+      order.source === 'SITE'
+        ? await repeatPurchaseOf(manager, String(order.id))
+        : null;
     return {
       eventId: randomUUID(),
       orderId: String(order.id),
@@ -435,6 +441,7 @@ export class LeadOrderStatusService {
             trackingUrl: parcel.trackingUrl ?? null,
           }
         : null,
+      ...(repeat ? { repeat } : {}),
       occurredAt: new Date().toISOString(),
     };
   }

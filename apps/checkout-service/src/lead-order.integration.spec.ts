@@ -77,6 +77,8 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
   let relay: CheckoutOutboxRelayService;
   let offer: CatalogOrderSnapshot;
   let offer2: CatalogOrderSnapshot;
+  /** BE-110: so‘rovda `repeat: true` bo‘lsa katalog qaytaradigan takroriy narx taklifi (undefined — maydon yo‘q). */
+  let repeatQuote: CatalogOrderSnapshot['repeat'];
   const catalogCalls: unknown[] = [];
   const inventoryCalls: Array<{ cmd: string; data: Record<string, unknown> }> =
     [];
@@ -252,7 +254,9 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
             }>;
             const snapshots = lines.map((line) =>
               line.productId === PRODUCT
-                ? offer
+                ? data.repeat === true && repeatQuote !== undefined
+                  ? { ...offer, repeat: repeatQuote }
+                  : offer
                 : line.productId === PRODUCT2
                   ? offer2
                   : null,
@@ -307,6 +311,9 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
           );
           return {
             ...offer,
+            ...(data.repeat === true && repeatQuote !== undefined
+              ? { repeat: repeatQuote }
+              : {}),
             delivery: {
               ...offer.delivery,
               elchiTariff: tariff,
@@ -380,6 +387,7 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
     catalogDown = false;
     inventoryDown = false;
     loseReserveReply = false;
+    repeatQuote = undefined;
   });
 
   const makeDue = (leadId: string) =>
@@ -968,6 +976,167 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
         [order.id],
       ),
     ).rejects.toThrow(/chk_checkout_sales_order_lead/);
+  });
+
+  describe('BE-110: takroriy xarid (SAYT-5)', () => {
+    /** EQ-29 tanlanmagan — sinov qiymati 3%: takroriy narx 200 000, ulush 6 000. */
+    const QUOTE = {
+      price: 200_000,
+      normalPrice: 251_000,
+      share: 6_000,
+      sharePercent: 3,
+      // 200 000 − 140 000 − 6 000 − 10 000 − 11 000
+      platformService: 33_000,
+    };
+    const lastCatalogData = () =>
+      (
+        catalogCalls[catalogCalls.length - 1] as {
+          data: Record<string, unknown>;
+        }
+      ).data;
+    /** Shu telefonning sotuvchi (77) sahifasidan yetkazilgan buyurtmasi. */
+    const deliveredLanding = async (leadId: string, phone: string) => {
+      await orders.onLeadConfirmed(
+        confirmed({ leadId, customerPhone: phone, salePrice: 251_000 }),
+      );
+      const order = await orderOfLead(leadId);
+      await checkoutDs.query(
+        `INSERT INTO checkout.order_status_history (order_id, from_status, to_status, accepted, actor_type)
+         VALUES ($1, 'IN_TRANSIT', 'DELIVERED', TRUE, 'ELCHI')`,
+        [order.id],
+      );
+      return String(order.id);
+    };
+    const siteLead = (leadId: string, phone: string) =>
+      confirmed({
+        leadId,
+        source: LeadSource.SITE,
+        streamId: null,
+        affiliateId: null,
+        salePrice: 251_000,
+        customerPhone: phone,
+      });
+    const itemOf = async (orderId: string) =>
+      (
+        (await checkoutDs.query(
+          `SELECT i.unit_price::int AS "unitPrice", i.approved_price::int AS "approvedPrice",
+                  i.markup::int AS markup, i.affiliate_fee::int AS "affiliateFee",
+                  i.platform_service::int AS "platformService"
+             FROM checkout.sales_order_item i JOIN checkout.parcel p ON p.id = i.parcel_id
+            WHERE p.sales_order_id = $1`,
+          [orderId],
+        )) as Array<Record<string, number>>
+      )[0];
+    const repeatRow = async (orderId: string) =>
+      (
+        (await checkoutDs.query(
+          `SELECT affiliate_id::text AS "affiliateId", first_order_id::text AS "firstOrderId",
+                  share_percent::float8 AS "sharePercent"
+             FROM checkout.order_repeat_purchase WHERE order_id = $1`,
+          [orderId],
+        )) as Array<Record<string, unknown>>
+      )[0];
+
+    beforeAll(() => inbound(10, 'in-be110'));
+
+    it('TC1 / qabul 1–2: takroriy SITE buyurtma — narx pastroq, haq = ulush, asl sotuvchi hodisada → moliyada 6 000', async () => {
+      const phone = '+998935550101';
+      const first = await deliveredLanding('8001', phone);
+      repeatQuote = QUOTE;
+      await orders.onLeadConfirmed(siteLead('8002', phone));
+      expect(lastCatalogData()).toMatchObject({ repeat: true });
+      const order = await orderOfLead('8002');
+      expect(order).toMatchObject({
+        source: LeadSource.SITE,
+        affiliateId: null,
+        codAmount: 200_000 + 30_000,
+      });
+      expect(await itemOf(String(order.id))).toEqual({
+        unitPrice: 200_000,
+        approvedPrice: 200_000,
+        markup: 0,
+        affiliateFee: 6_000,
+        platformService: 33_000,
+      });
+      expect(await repeatRow(String(order.id))).toEqual({
+        affiliateId: '77',
+        firstOrderId: first,
+        sharePercent: 3,
+      });
+      const [changed] = await outboxOf(
+        'order.status.changed',
+        String(order.id),
+      );
+      const event = changed.payload as unknown as OrderStatusChangedEvent;
+      expect(event.repeat).toEqual({
+        affiliateId: '77',
+        firstOrderId: first,
+        sharePercent: 3,
+      });
+      // moliya taqsimoti (BE-22): yetkazilganda ulush asl sotuvchiga
+      const lines = splitDelivered({
+        ...event,
+        status: LeadOrderStatus.DELIVERED,
+      });
+      expect(lines.find((l) => l.account === 'AFFILIATE')).toMatchObject({
+        ownerId: '77',
+        lineKind: 'AFFILIATE_FEE',
+        amount: 6_000,
+      });
+    });
+
+    it('TC3: takroriy narx qizil (katalog taklif bermadi) — odatiy narx, belgi yo‘q', async () => {
+      const phone = '+998935550102';
+      await deliveredLanding('8011', phone);
+      repeatQuote = null;
+      await orders.onLeadConfirmed(siteLead('8012', phone));
+      expect(lastCatalogData()).toMatchObject({ repeat: true });
+      const order = await orderOfLead('8012');
+      expect(await itemOf(String(order.id))).toMatchObject({
+        unitPrice: 251_000,
+        approvedPrice: 251_000,
+        affiliateFee: 65_000,
+      });
+      expect(await repeatRow(String(order.id))).toBeUndefined();
+      const [changed] = await outboxOf(
+        'order.status.changed',
+        String(order.id),
+      );
+      expect(changed.payload).not.toHaveProperty('repeat');
+    });
+
+    it('yetkazilgan buyurtmasi yo‘q yoki birinchisi saytdan — takroriy emas, katalogga belgi ketmaydi', async () => {
+      repeatQuote = QUOTE;
+      await orders.onLeadConfirmed(siteLead('8021', '+998935550103'));
+      expect(lastCatalogData()).not.toHaveProperty('repeat');
+      const plain = await orderOfLead('8021');
+      expect((await itemOf(String(plain.id))).unitPrice).toBe(251_000);
+      // birinchi yetkazilgani asosiy saytdan (sotuvchisiz) — olib kelgan sotuvchi yo‘q
+      await checkoutDs.query(
+        `INSERT INTO checkout.order_status_history (order_id, from_status, to_status, accepted, actor_type)
+         VALUES ($1, 'IN_TRANSIT', 'DELIVERED', TRUE, 'ELCHI')`,
+        [plain.id],
+      );
+      await deliveredLanding('8022', '+998935550103');
+      await orders.onLeadConfirmed(siteLead('8023', '+998935550103'));
+      expect(lastCatalogData()).not.toHaveProperty('repeat');
+      expect(
+        (await itemOf(String((await orderOfLead('8023')).id))).unitPrice,
+      ).toBe(251_000);
+    });
+
+    it('sotuvchi sahifasi lidi takroriy rejimga o‘tmaydi', async () => {
+      const phone = '+998935550104';
+      await deliveredLanding('8031', phone);
+      repeatQuote = QUOTE;
+      await orders.onLeadConfirmed(
+        confirmed({ leadId: '8032', customerPhone: phone, salePrice: 251_000 }),
+      );
+      expect(lastCatalogData()).not.toHaveProperty('repeat');
+      expect(
+        (await itemOf(String((await orderOfLead('8032')).id))).unitPrice,
+      ).toBe(251_000);
+    });
   });
 
   describe('BE-34: saytdan ko‘p tovarli buyurtma', () => {
