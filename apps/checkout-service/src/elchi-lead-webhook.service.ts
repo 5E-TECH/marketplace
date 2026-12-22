@@ -23,6 +23,7 @@ import {
   LeadOrderStatusService,
   TransitionRejected,
 } from './lead-order-status.service';
+import { gateSplitTarget } from './parcel-split';
 
 /** Webhook natijasi (`checkout.elchi_webhook_event.result`). */
 export type ElchiWebhookResult = 'APPLIED' | 'NOOP' | 'REJECTED' | 'IGNORED';
@@ -156,18 +157,29 @@ export class ElchiLeadWebhookService {
             [orderId],
           )) as unknown[]
         ).length > 0;
-      const target = returnedAfterDelivery
+      const elchiTarget = returnedAfterDelivery
         ? null
         : this.targetOf(event.status, from);
+      // BE-95: bo‘lingan buyurtma — oldinga holat eng orqadagi posilka bo‘yicha (ikkalasi yetkazilganda «Yetkazildi»)
+      const target = await gateSplitTarget(manager, {
+        orderId,
+        parcelId: order.parcelId,
+        target: elchiTarget,
+      });
+      const waiting =
+        target !== elchiTarget
+          ? `bo‘lingan buyurtma: posilka ${elchiTarget}, buyurtma boshqa posilkani kutadi`
+          : null;
       let result: ElchiWebhookResult;
       let detail: string | null = null;
       let status = from;
       let path: LeadOrderStatus[] = [];
       if (target === null) {
         result = 'NOOP';
-        detail = `holatga ta’siri yo‘q: ${event.status} (${from})`;
+        detail = waiting ?? `holatga ta’siri yo‘q: ${event.status} (${from})`;
       } else if (target === from) {
         result = 'NOOP';
+        detail = waiting;
       } else {
         const found = forwardPath(from, target);
         if (!found) {
