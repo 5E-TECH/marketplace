@@ -22,7 +22,7 @@ Ega qarori 2026-12-22 (13-savol): **QISMAN** — telefon xeshi EQ-10 (yuridik) d
 Navbat, qayta urinish va jurnal BE-31 dan `server-event-delivery.ts` ga ajratildi (nusxalanmadi): `CapiService` va
 `TiktokEventsService` shundan voris. Meta xatti-harakati o‘zgarmadi — `capi.integration.spec.ts` testlari o‘zgarmagan
 holda o‘tadi (faqat migratsiya ro‘yxatiga qator qo‘shildi). `CapiService.enqueueLead/enqueuePurchase` TikTok navbatiga ham
-qo‘yadi: lid qabuli va admin qarori fayllari (ochiq PR #200, #203, #204 da) o‘zgarmadi va shartlar ikki tarmoqda
+qo‘yadi: lid qabuli va admin qarori fayllari (ochiq PR #203, #204 da) o‘zgarmadi va shartlar ikki tarmoqda
 ajralib ketmaydi.
 
 Migratsiya: `1800000011100-be111-tiktok-events` — `stream.tiktok_token_enc`, `stream.tiktok_token_set_at`,
@@ -69,7 +69,7 @@ olinmagani uchun kodga qo‘shilmadi.
 
 | Metod | Yo‘l | O‘zgarish |
 |---|---|---|
-| PATCH | `/affiliate/streams/{id}` | + `tiktokToken` (faqat yoziladi; `""` — o‘chirish; 512 belgigacha, bo‘shliqsiz). `tiktokPixelId` avvaldan bor |
+| PATCH | `/affiliate/streams/{id}` | + `tiktokToken` (faqat yoziladi; `""` yoki `null` — o‘chirish; 512 belgigacha, bo‘shliq, `"` va `\` siz). `tiktokPixelId` avvaldan bor |
 | GET, PATCH | `/affiliate/streams…` javobi | + `hasTiktokToken`, `tiktokTokenSetAt` |
 | GET | `/affiliate/tiktok-deliveries` | Yangi: jurnal. Filtrlar, `items`, `summary` — `/affiliate/capi-deliveries` bilan bir xil |
 | GET | `/affiliate/tiktok-deliveries/{id}` | Yangi: tafsilot — urinishlar, so‘rov (tokensiz), javob |

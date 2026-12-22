@@ -155,13 +155,13 @@ describe('BE-111: TikTok hodisasi (sof funksiyalar)', () => {
       ],
     }).compile();
     const service = module.get(TiktokEventsService);
-    expect(service).toMatchObject({ db, config });
+    const capi = module.get(CapiService);
+    for (const svc of [service, capi]) {
+      expect(svc['db']).toBe(db);
+      expect(svc['config']).toBe(config);
+    }
     // `@Optional()`: topilmasa xato bermay, TikTok jim o‘chib qolardi
-    expect(module.get(CapiService)).toMatchObject({
-      db,
-      config,
-      tiktok: service,
-    });
+    expect(capi['tiktok']).toBe(service);
   });
 });
 

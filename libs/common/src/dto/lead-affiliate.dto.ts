@@ -14,12 +14,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import {
-  IsLeadBigintId,
-  LeadStatus,
-  StreamTemplate,
-  trimLeadText,
-} from './lead.dto';
+import { IsLeadBigintId, LeadStatus, StreamTemplate } from './lead.dto';
 import { UserLanguage } from './user-names.dto';
 
 // Lid-sotuv: sotuvchi (AFFILIATE) kabineti — offerlar, sotuvchi sahifalari, statistika (BE-25 shartnomasi).
@@ -359,11 +354,16 @@ export class UpdateAffiliateStreamBodyDto {
       'TikTok Events API access tokeni (BE-111): faqat yoziladi, javobda qaytmaydi; bo‘sh satr — o‘chirish. ' +
       'Chetdagi bo‘shliqlar olinadi',
   })
-  @Transform(trimLeadText)
+  // Faqat bo‘shliqdan iborat qiymat bo‘sh satrga aylanmaydi (400): adashib saqlangan token o‘chib ketmasin
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || value : value,
+  )
   @IsString()
   @MaxLength(512)
-  @Matches(/^[\x21-\x7e]*$/, {
-    message: 'tiktokToken bo‘shliqsiz lotin harflari, raqam va belgilardan',
+  // Token HTTP sarlavhasida ketadi; `"` va `\` JSON da boshqacha yoziladi — jurnalda yashirilmay qolardi
+  @Matches(/^[\x21\x23-\x5b\x5d-\x7e]*$/, {
+    message:
+      'tiktokToken lotin harflari, raqam va belgilardan iborat bo‘ladi (bo‘shliq, " va \\ siz)',
   })
   tiktokToken: string;
 }

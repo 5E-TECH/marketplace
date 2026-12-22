@@ -77,7 +77,15 @@ describe('BE-111: TikTok — sotuvchi API si', () => {
     await expect(
       parse(UpdateAffiliateStreamDto, { tiktokToken: '' }),
     ).resolves.toEqual({ tiktokToken: '' });
-    for (const bad of ['abc 123', 'abc\r\nX-Evil: 1', 'токен', 5])
+    for (const bad of [
+      'abc 123',
+      'abc\r\nX-Evil: 1',
+      'токен',
+      'abc"1',
+      'abc\\1',
+      '   ',
+      5,
+    ])
       await expect(
         parse(UpdateAffiliateStreamDto, { tiktokToken: bad }),
       ).rejects.toThrow();
