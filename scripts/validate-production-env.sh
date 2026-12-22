@@ -143,6 +143,49 @@ if grep -Eq '^BACKUP_REMOTE=.+' "$env_file" && ! grep -Eq "^BACKUP_AGE_RECIPIENT
   printf 'OGOHLANTIRISH: BACKUP_AGE_RECIPIENT yo‘q — zaxira serveriga baza shifrsiz ketadi, MinIO fayllari zaxiralanmaydi.\n' >&2
 fi
 
+# BE-71 (EQ-03): SMS provayderi. Chala sozlama bilan notification-service ko'tarilmaydi (create-sms-provider.ts) —
+# deploydan oldin aytamiz. Xabarda faqat nom, qiymat yo'q. docs/BE-71-SMS-ESKIZ.md
+sms_env() { # compose kabi: qo'shtirnoq, atrofidagi bo'shliq va ` # izoh` hisobga olinmaydi
+  sed -n "s/^$1=[[:space:]]*//p" "$env_file" | tail -n 1 | sed -e 's/^"\([^"]*\)".*$/\1/;t' \
+    -e "s/^'\([^']*\)'.*\$/\1/;t" -e 's/^#.*$//' -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//'
+}
+sms_fail() {
+  printf 'SMS sozlamasi: %s (docs/BE-71-SMS-ESKIZ.md)\n' "$1" >&2
+  exit 1
+}
+sms_provider=$(sms_env SMS_PROVIDER | tr '[:upper:]' '[:lower:]')
+case "$sms_provider" in
+  eskiz)
+    for key in ESKIZ_EMAIL ESKIZ_PASSWORD; do
+      [ -n "$(sms_env "$key")" ] || sms_fail "SMS_PROVIDER=eskiz, lekin $key yo‘q"
+    done
+    case "$(sms_env ESKIZ_API_URL)" in
+      '' | https://?*) ;;
+      *) sms_fail 'ESKIZ_API_URL https:// bilan boshlansin (yoki bo‘sh)' ;;
+    esac
+    if [ -z "$(sms_env ESKIZ_FROM)" ]; then
+      printf 'Ma’lumot: ESKIZ_FROM yo‘q — SMS umumiy 4546 raqamidan ketadi (alpha-name tasdiqlangach qo‘ying)\n' >&2
+    elif ! sms_env ESKIZ_FROM | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._-]{0,10}$'; then
+      sms_fail 'ESKIZ_FROM — 11 belgigacha lotin harfi, raqam, bo‘shliq, . _ -'
+    fi
+    if [ -z "$(sms_env ESKIZ_CALLBACK_URL)$(sms_env ESKIZ_CALLBACK_SECRET)" ]; then
+      printf 'OGOHLANTIRISH: ESKIZ_CALLBACK_URL va ESKIZ_CALLBACK_SECRET yo‘q — SMS yetgan-yetmagani bilinmaydi\n' >&2
+    else
+      sms_env ESKIZ_CALLBACK_URL | grep -Eq '^https://[^/?#]+/api/v1/webhooks/sms/eskiz/?$' ||
+        sms_fail 'ESKIZ_CALLBACK_URL=https://<API domeni>/api/v1/webhooks/sms/eskiz bo‘lsin (sirsiz)'
+      sms_env ESKIZ_CALLBACK_SECRET | grep -Eq '^[A-Za-z0-9_-]{32,128}$' ||
+        sms_fail 'ESKIZ_CALLBACK_SECRET — 32–128 ta harf, raqam, _ yoki -'
+    fi
+    ;;
+  webhook) [ -n "$(sms_env SMS_WEBHOOK_URL)" ] || sms_fail 'SMS_PROVIDER=webhook, lekin SMS_WEBHOOK_URL yo‘q' ;;
+  '' | stub)
+    if [ "$sms_provider" = stub ] || [ -z "$(sms_env SMS_WEBHOOK_URL)" ]; then
+      printf 'OGOHLANTIRISH: SMS o‘chiq (SMS_PROVIDER) — kirish kodi ham, mijoz SMS lari ham ketmaydi\n' >&2
+    fi
+    ;;
+  *) sms_fail 'SMS_PROVIDER — eskiz, webhook yoki stub' ;;
+esac
+
 domain=$(sed -n 's/^DOMAIN=//p' "$env_file" | tail -n 1)
 if [ -z "${domain:-}" ] || [ "${domain#:}" != "$domain" ]; then
   printf 'OGOHLANTIRISH: DOMAIN yo‘q yoki HTTP rejimi — API sertifikatsiz, IP orqali ochiladi.\n' >&2
