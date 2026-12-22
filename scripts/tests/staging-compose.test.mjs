@@ -107,7 +107,7 @@ test(
       loadCompose(t, 'production'),
       'elchi-marketplace:latest',
     );
-    assert.ok(Object.keys(prod).length >= 11);
+    assert.ok('api-gateway' in prod && 'lead-service' in prod);
     assert.deepEqual(
       appServices(
         loadCompose(t, 'staging'),

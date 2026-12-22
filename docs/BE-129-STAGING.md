@@ -28,7 +28,7 @@ Trello’ga yozilmaydi — faqat nomlari.
 ### 2.1. Server
 
 Tavsiya — **alohida server** (O‘zbekistonda, karta talabi). Prod bilan bitta serverda ham to‘qnashmaydi, lekin image qurish
-(12 servis) va test yuklamasi prod bilan bir xil CPU va diskni ishlatadi. Bo‘sh turganda stack ~1.3 GB RAM oladi
+(11 servis) va test yuklamasi prod bilan bir xil CPU va diskni ishlatadi. Bo‘sh turganda stack ~1.3 GB RAM oladi
 (lokal o‘lchov, 2026-12-22); har konteynerga xotira chegarasi qo‘yilgan (`mem_limit`, [taklif]).
 
 1. Docker, `docker compose` va `rsync`. Deploy uchun alohida Linux foydalanuvchisi va SSH kaliti (prodniki emas).
