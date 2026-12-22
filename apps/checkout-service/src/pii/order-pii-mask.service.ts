@@ -11,6 +11,7 @@ import {
   PII_RETENTION_ENTITY,
   PII_RETENTION_RPC,
   PII_TEXT_MASK,
+  PiiHeldLeadsInput,
   piiPhoneToken,
   PiiRetentionTerms,
   returningRows,
@@ -33,6 +34,12 @@ export const PII_MASK_MAX_PER_RUN = 20_000;
 const ID = /^[1-9]\d{0,18}$/;
 const MAX_LEAD_IDS = 1_000;
 
+interface DueOrder {
+  id: string;
+  /** Eski sayt buyurtmasida yo‘q. */
+  leadId: string | null;
+}
+
 export interface OrderPiiMaskRun {
   id: string;
   now: Date;
@@ -47,7 +54,7 @@ export interface OrderPiiMaskRun {
  * - Sukutda O‘CHIQ. Sozlama lead-service da; har partiyadan oldin so‘raladi. Javob yo‘q, o‘chiq yoki muddat bo‘sh —
  *   bitta ham yozuv o‘zgarmaydi.
  * - Summa, holat, sana, tovar va viloyat/tuman saqlanadi — pul yozuvlari va statistika o‘zgarmaydi.
- * - Nizoli buyurtma muddati uzayadi (`ORDER_PII_DUE_SQL`).
+ * - Nizoli buyurtma muddati uzayadi (`ORDER_PII_DUE_SQL`; lid tomonidagi nizo — `HELD_LEADS`).
  * - Niqoblash qaytarilmaydi; takror ishga tushish xavfsiz (`pii_masked_at`).
  */
 @Injectable()
@@ -125,19 +132,20 @@ export class OrderPiiMaskService {
       const terms = await this.terms();
       if (!terms?.orderDays) return;
       const cutoff = cutoffOf(run.now, terms.orderDays);
-      const due = (
-        (await this.db.query(
-          `SELECT o.id::text AS id FROM checkout.sales_order o
-            WHERE ${ORDER_PII_DUE_SQL} AND o.id > $3::bigint
-            ORDER BY o.id LIMIT ${PII_MASK_BATCH}`,
-          [cutoff, run.now, after],
-        )) as Array<{ id: string }>
-      ).map((row) => row.id);
+      const due = (await this.db.query(
+        `SELECT o.id::text AS id, o.lead_id::text AS "leadId" FROM checkout.sales_order o
+          WHERE ${ORDER_PII_DUE_SQL} AND o.id > $3::bigint
+          ORDER BY o.id LIMIT ${PII_MASK_BATCH}`,
+        [cutoff, run.now, after],
+      )) as DueOrder[];
       if (!due.length) return;
-      after = due[due.length - 1];
-      await this.db.transaction((m) =>
-        this.maskBatch(m, run, terms, cutoff, due),
-      );
+      after = due[due.length - 1].id;
+      const ids = await this.withoutHeldLeads(due, cutoff, run.now);
+      if (ids === null) return;
+      if (ids.length)
+        await this.db.transaction((m) =>
+          this.maskBatch(m, run, terms, cutoff, ids),
+        );
       if (due.length < PII_MASK_BATCH) return;
     }
   }
@@ -183,9 +191,44 @@ export class OrderPiiMaskService {
     run.copies += copies;
   }
 
+  /**
+   * Lidi nizoli buyurtmalarsiz (shikoyat, firibgarlik, nizoli qo‘ng‘iroq — lead sxemasida). lead-service javob bermasa —
+   * null: hech biri niqoblanmaydi, keyingi kechaga qoladi.
+   */
+  private async withoutHeldLeads(
+    due: DueOrder[],
+    cutoff: Date,
+    now: Date,
+  ): Promise<string[] | null> {
+    const leadIds = due.flatMap((row) => (row.leadId ? [row.leadId] : []));
+    if (!leadIds.length) return due.map((row) => row.id);
+    try {
+      const input: PiiHeldLeadsInput = {
+        leadIds,
+        cutoff: cutoff.toISOString(),
+        now: now.toISOString(),
+      };
+      const held = await sendRpc<string[]>(
+        this.lead,
+        { cmd: PII_RETENTION_RPC.HELD_LEADS },
+        input,
+      );
+      if (!Array.isArray(held)) throw new Error('kutilmagan javob');
+      const heldIds = new Set(held.map(String));
+      return due
+        .filter((row) => !row.leadId || !heldIds.has(row.leadId))
+        .map((row) => row.id);
+    } catch (error) {
+      this.logger.warn(
+        `Buyurtmalar niqoblanmadi — nizoli lidlar ro‘yxati olinmadi: ${(error as Error)?.message}`,
+      );
+      return null;
+    }
+  }
+
   /** `lead.confirmed` nusxalari — buyurtmasi yaratilmay qolgan lidlarniki ham. */
   private async maskRequests(run: OrderPiiMaskRun): Promise<void> {
-    for (;;) {
+    for (let done = 0; done < PII_MASK_MAX_PER_RUN; done += PII_MASK_BATCH) {
       const terms = await this.terms();
       if (!terms) return;
       const changed = await this.db.transaction(async (m) => {

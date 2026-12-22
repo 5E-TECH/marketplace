@@ -6,6 +6,7 @@ import {
   GATE_MAX_WEEKS,
   GateWeekDto,
   GateWeekValues,
+  isPiiPhoneToken,
   MetricsGatesDto,
   MetricsGatesQuery,
   piiPhoneToken,
@@ -21,6 +22,13 @@ import { validDay } from './platform-stats.rows';
 const DAY_MS = 86_400_000;
 /** «Faol sotuvchilar ulushi» maxraji: platformada kamida 4 hafta (28 kun) ishlagan sotuvchilar [taklif]. */
 const ACTIVE_AFFILIATE_TENURE_DAYS = 28;
+
+/** Haftada olgan xaridor (raqam yoki niqob). */
+interface Buyer {
+  id: string;
+  phone: string;
+  at: Date;
+}
 
 const addDays = (day: string, n: number) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS)
@@ -146,9 +154,9 @@ export class GateStatsService {
   }
 
   /**
-   * BE-127: avvalgi xaridi saqlash muddati o‘tib niqoblangan mijozlar — raqami `phone_e164` da endi niqob, shuning uchun
-   * yuqoridagi tenglik topmaydi. Niqob barqaror: haftadagi (niqoblanmagan) raqamlarniki hisoblab solishtiriladi. Jarayon
-   * hech qachon yoqilmagan bo‘lsa — 0 (bo‘sh indeks bo‘yicha bitta so‘rov).
+   * BE-127: ikki xariddan biri niqoblangan (`phone_e164` da niqob), ikkinchisi yo‘q — yuqoridagi tenglik topmaydi. Niqob
+   * barqaror: to‘liq raqamniki hisoblab solishtiriladi, ikki yo‘nalishda ham (avvalgisi eskirgan; yoki avvalgisi nizo
+   * sababli hali niqoblanmagan). Jarayon hech qachon yoqilmagan bo‘lsa — 0 (bo‘sh indeks bo‘yicha bitta so‘rov).
    */
   private async repeatOfMasked(start: Date, end: Date): Promise<number> {
     const [masked] = (await this.db.query(
@@ -158,28 +166,59 @@ export class GateStatsService {
     const secret = this.config.getOrThrow<string>(
       'INTEGRATION_CREDENTIAL_SECRET',
     );
-    const rows = (await this.db.query(
+    // haftada olganlardan avvalgi xaridi shu ko‘rinishdagi raqam bilan topilmaganlari
+    const buyers = (await this.db.query(
       `SELECT l.id::text AS id, l.phone_e164 AS phone, l.delivered_at AS at FROM lead.lead l
-        WHERE l.is_deleted = false AND l.delivered_at >= $1 AND l.delivered_at < $2 AND l.pii_masked_at IS NULL
+        WHERE l.is_deleted = false AND l.delivered_at >= $1 AND l.delivered_at < $2
           AND NOT EXISTS (
             SELECT 1 FROM lead.lead p
              WHERE p.phone_e164 = l.phone_e164 AND p.id <> l.id AND p.is_deleted = false
                AND p.delivered_at IS NOT NULL
                AND (p.delivered_at < l.delivered_at OR (p.delivered_at = l.delivered_at AND p.id < l.id)))`,
       [start, end],
-    )) as Array<{ id: string; phone: string; at: Date }>;
-    if (!rows.length) return 0;
+    )) as Buyer[];
+    const tokens = buyers.filter((b) => isPiiPhoneToken(b.phone));
+    return (
+      (await this.repeatByPhone(
+        buyers
+          .filter((b) => !isPiiPhoneToken(b.phone))
+          .map((b) => ({ ...b, phone: piiPhoneToken(b.phone, secret) })),
+      )) + (await this.repeatByPhone(await this.rawPhones(tokens, secret)))
+    );
+  }
+
+  /** Niqobli xaridorlarning hali niqoblanmagan avvalgi xaridi bo‘lsa — o‘sha to‘liq raqam bilan (oxirgi 4 raqam orqali). */
+  private async rawPhones(buyers: Buyer[], secret: string): Promise<Buyer[]> {
+    if (!buyers.length) return [];
+    const rows = (await this.db.query(
+      `SELECT DISTINCT p.phone_e164 AS phone FROM lead.lead p
+        WHERE p.pii_masked_at IS NULL AND p.is_deleted = false AND p.delivered_at IS NOT NULL
+          AND right(p.phone_e164, 4) = ANY($1::text[])`,
+      [[...new Set(buyers.map((b) => b.phone.slice(-4)))]],
+    )) as Array<{ phone: string }>;
+    const raw = new Map(
+      rows.map((row) => [piiPhoneToken(row.phone, secret), row.phone]),
+    );
+    return buyers.flatMap((b) => {
+      const phone = raw.get(b.phone);
+      return phone ? [{ ...b, phone }] : [];
+    });
+  }
+
+  /** Shu raqam (yoki niqob) bilan avvalroq olgan xaridorlar soni. */
+  private async repeatByPhone(buyers: Buyer[]): Promise<number> {
+    if (!buyers.length) return 0;
     const [r] = (await this.db.query(
       `SELECT count(*)::int AS repeat
-         FROM unnest($1::bigint[], $2::text[], $3::timestamptz[]) AS l(id, token, at)
+         FROM unnest($1::bigint[], $2::text[], $3::timestamptz[]) AS l(id, phone, at)
         WHERE EXISTS (
           SELECT 1 FROM lead.lead p
-           WHERE p.phone_e164 = l.token AND p.is_deleted = false
+           WHERE p.phone_e164 = l.phone AND p.is_deleted = false
              AND (p.delivered_at < l.at OR (p.delivered_at = l.at AND p.id < l.id)))`,
       [
-        rows.map((row) => row.id),
-        rows.map((row) => piiPhoneToken(row.phone, secret)),
-        rows.map((row) => new Date(row.at).toISOString()),
+        buyers.map((b) => b.id),
+        buyers.map((b) => b.phone),
+        buyers.map((b) => new Date(b.at).toISOString()),
       ],
     )) as Array<{ repeat: number }>;
     return Number(r.repeat);

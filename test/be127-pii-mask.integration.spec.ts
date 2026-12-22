@@ -1,12 +1,13 @@
 import { Client } from 'pg';
 import { defer, from, of, throwError } from 'rxjs';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import {
   AffiliateStatsGroupBy,
   CheckoutDeliveryDestination,
   isPiiPhoneToken,
   LEAD_PII_MASKED,
   LEADER_LOCK_CLASS,
+  LeadOrderStatus,
   LeadSource,
   LeadStatus,
   PII_RETENTION_RPC,
@@ -63,6 +64,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
   let leadMask: LeadPiiMaskService;
   let orderMask: OrderPiiMaskService;
   let leadDown = false;
+  let heldDown = false;
   let checkoutDown = false;
   const audit = jest.fn((..._args: unknown[]) => of({ id: '1' }));
   const config = { getOrThrow: () => SECRET, get: () => undefined } as never;
@@ -110,15 +112,18 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     lead = await connect(LEAD_DB);
     checkout = await connect(CHECKOUT_DB);
     settings = new PiiRetentionSettingService(lead);
-    const leadRpc = new PiiRetentionController(settings);
     orderMask = new OrderPiiMaskService(
       checkout,
       config,
       client(
         () => leadDown,
-        (cmd) => {
-          expect(cmd).toBe(PII_RETENTION_RPC.GET);
-          return leadRpc.get();
+        (cmd, data) => {
+          const leadRpc = new PiiRetentionController(settings, leadMask);
+          if (cmd === PII_RETENTION_RPC.GET) return leadRpc.get();
+          expect(cmd).toBe(PII_RETENTION_RPC.HELD_LEADS);
+          return heldDown
+            ? Promise.reject(new Error('lead javob bermadi'))
+            : leadRpc.heldLeads(data);
         },
       ),
       { send: audit } as never,
@@ -160,6 +165,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
 
   beforeEach(async () => {
     leadDown = false;
+    heldDown = false;
     checkoutDown = false;
     seq = 0;
     audit.mockClear();
@@ -342,6 +348,56 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
         closedAgo === undefined ? null : ago(closedAgo),
       ],
     );
+
+  const returnRequest = (orderId: string, status: string, daysAgo: number) =>
+    checkout.query(
+      `INSERT INTO checkout.return_request (sales_order_id, parcel_id, shop_id, status, reason, requested_amount, source,
+                                            created_by, created_at, updated_at)
+       SELECT $1, p.id, p.shop_id, $2, 'DEFECTIVE', 1000, 'STAFF', 7, $3, $3 FROM checkout.parcel p
+        WHERE p.sales_order_id = $1`,
+      [orderId, status, ago(daysAgo)],
+    );
+  const complaint = (leadId: string) =>
+    lead.query(
+      `INSERT INTO lead.complaint (source, lead_id, affiliate_id, product_id, text, created_by, status)
+       VALUES ('SUPERVISOR', $1, 42, 501, 'Shikoyat', 7, 'NEW')`,
+      [leadId],
+    );
+  const incident = async (leadId: string, status = 'OPEN') =>
+    (
+      (await lead.query(
+        `INSERT INTO lead.fraud_incident (rule, status, subject_key, lead_id, summary, evidence, detected_at)
+         VALUES ('SELF_ORDER', $2, 'lead:' || $1::text, $1::bigint, 'x', '{}', $3) RETURNING id::text AS id`,
+        [leadId, status, ago(900)],
+      )) as Array<{ id: string }>
+    )[0].id;
+  const disputedCall = async (leadId: string, at = 300, until = -65) =>
+    (
+      (await lead.query(
+        `INSERT INTO lead.call (ref, lead_id, operator_id, channel, customer_phone_hash, status, ended_at, end_reason,
+                                requested_at, dispute_reason, dispute_at, dispute_until)
+         VALUES (gen_random_uuid(), $1, 41, 'OFFICE', 'x', 'ENDED', $2, 'ANSWERED', $2, 'ORDER_DISPUTE', $2, $3)
+         RETURNING id::text AS id`,
+        [leadId, ago(at), ago(until)],
+      )) as Array<{ id: string }>
+    )[0].id;
+  /** Eski sayt buyurtmasi: telefon manzil matnida, holat posilkada. */
+  const legacyOrder = async (status: string, parcelStatus: string) => {
+    const id = await addLeadOrder(
+      checkout,
+      { shop: '9', status, createdAt: ago(1500), legacy: true },
+      ++seq,
+    );
+    await checkout.query(
+      `UPDATE checkout.sales_order SET delivery_address = $2 WHERE id = $1`,
+      [id, `${ADDRESS}\n${PHONE}`],
+    );
+    await checkout.query(
+      `UPDATE checkout.parcel SET status = $2, updated_at = $3 WHERE sales_order_id = $1`,
+      [id, parcelStatus, ago(1400)],
+    );
+    return id;
+  };
 
   describe('sukutda o‘chiq (qabul mezoni 3)', () => {
     /** Muddati ancha o‘tgan yozuvlar: yoqilsa — hammasi niqoblanadi (oxirgi test shuni ko‘rsatadi). */
@@ -555,23 +611,15 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     const ids: string[] = [];
     for (let i = 0; i < 5; i++)
       ids.push(await addLead(LeadStatus.REJECTED, 900));
-    const [complaint, call, fraud, group, pending] = ids;
+    const [complained, called, fraud, group, pending] = ids;
+    await complaint(complained);
+    await disputedCall(called);
+    await incident(fraud);
     await lead.query(
-      `INSERT INTO lead.complaint (source, lead_id, affiliate_id, product_id, text, created_by, status)
-       VALUES ('SUPERVISOR', $1, 42, 501, 'Shikoyat', 7, 'NEW')`,
-      [complaint],
-    );
-    await lead.query(
-      `INSERT INTO lead.call (ref, lead_id, operator_id, channel, customer_phone_hash, status, ended_at, end_reason,
-                              requested_at, dispute_reason, dispute_at, dispute_until)
-       VALUES (gen_random_uuid(), $1, 41, 'OFFICE', 'x', 'ENDED', $2, 'ANSWERED', $2, 'ORDER_DISPUTE', $3, $4)`,
-      [call, ago(900), ago(300), ago(-65)],
-    );
-    await lead.query(
-      `INSERT INTO lead.fraud_incident (rule, status, subject_key, lead_id, summary, evidence, detected_at)
-       VALUES ('SELF_ORDER', 'OPEN', 'lead:1', $1, 'x', '{}', $3),
-              ('SELF_ORDER', 'OPEN', 'address:1', NULL, 'x', jsonb_build_object('address', 'Uy 1', 'leadIds', jsonb_build_array($2::text)), $3)`,
-      [fraud, group, ago(900)],
+      `INSERT INTO lead.fraud_incident (rule, status, subject_key, summary, evidence, detected_at)
+       VALUES ('SELF_ORDER', 'OPEN', 'address:1', 'x',
+               jsonb_build_object('address', 'Uy 1', 'leadIds', jsonb_build_array($1::text)), $2)`,
+      [group, ago(900)],
     );
     await outbox(
       lead,
@@ -597,14 +645,14 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     );
     await lead.query(`UPDATE lead.outbox_event SET status = 'PROCESSED'`);
     await expect(night()).resolves.toMatchObject({ leads: { leads: 3 } });
-    expect(isPiiPhoneToken((await leadRow(complaint)).phone_e164)).toBe(false);
+    expect(isPiiPhoneToken((await leadRow(complained)).phone_e164)).toBe(false);
     await expect(
       night(new Date(NOW.getTime() + 366 * DAY)),
     ).resolves.toMatchObject({ leads: { leads: 2 } });
-    const [incident] = (await lead.query(
+    const [row] = (await lead.query(
       `SELECT evidence FROM lead.fraud_incident WHERE subject_key = 'address:1'`,
     )) as any[];
-    expect(incident.evidence).toEqual({ address: null, leadIds: [group] });
+    expect(row.evidence).toEqual({ address: null, leadIds: [group] });
   });
 
   it('TC3: nizoli buyurtma o‘zgarmaydi — ochiq nizo, saqlash muddati tugamagan, yaqinda yopilgan; lidi ham', async () => {
@@ -641,6 +689,266 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     });
     expect((await orderRow(old.orderId)).delivery_address).toBeNull();
     expect((await orderRow(open.orderId)).delivery_address).not.toBeNull();
+  });
+
+  /** Har himoya sharti alohida: 90 kunlik muddatda faqat shu shart to‘xtatadi (nazorat holati — niqoblanadi). */
+  const orderGuards: Array<
+    [string, number, (o: { orderId: string; leadId: string }) => unknown]
+  > = [
+    ['nazorat: hech qanday to‘siq yo‘q', 1, () => undefined],
+    [
+      'nizo yopilgan, lekin 1 yili tugamagan',
+      0,
+      (o) => dispute(o.orderId, 300, 200),
+    ],
+    ['nizo ochiq', 0, (o) => dispute(o.orderId, 1400)],
+    ['nizo yaqinda yopilgan', 0, (o) => dispute(o.orderId, 1400, 20)],
+    [
+      'buyurtma holati yaqinda o‘zgargan',
+      0,
+      (o) =>
+        checkout.query(
+          `UPDATE checkout.sales_order SET updated_at = $2 WHERE id = $1`,
+          [o.orderId, ago(30)],
+        ),
+    ],
+    [
+      'qaytarish so‘rovi ko‘rib chiqilmoqda',
+      0,
+      (o) => returnRequest(o.orderId, 'IN_REVIEW', 1400),
+    ],
+    [
+      'qaytarish so‘rovi yaqinda hal bo‘lgan',
+      0,
+      (o) => returnRequest(o.orderId, 'REJECTED', 30),
+    ],
+    [
+      'Elchi ziddiyati 1 yil ichida',
+      0,
+      (o) =>
+        checkout.query(
+          `INSERT INTO checkout.outbox_event (aggregate_type, aggregate_id, event_type, payload, status, created_at)
+           VALUES ('elchi_status_conflict', $1, 'elchi.status.conflict', '{}', 'PROCESSED', $2)`,
+          [o.orderId, ago(200)],
+        ),
+    ],
+    [
+      'holat hodisasi yuborilmagan',
+      0,
+      () =>
+        checkout.query(`UPDATE checkout.outbox_event SET status = 'PENDING'`),
+    ],
+    [
+      'yaratish so‘rovi tugamagan',
+      0,
+      () =>
+        checkout.query(
+          `UPDATE checkout.lead_order_request SET status = 'PENDING'`,
+        ),
+    ],
+    ['lidida ochiq shikoyat', 0, (o) => complaint(o.leadId)],
+    ['lidida ochiq firibgarlik hodisasi', 0, (o) => incident(o.leadId)],
+    ['lidida nizoli qo‘ng‘iroq', 0, (o) => disputedCall(o.leadId)],
+  ];
+  it.each(orderGuards)('buyurtma — %s', async (_name, orders, arrange) => {
+    const o = await addOrder('SETTLED', 1500);
+    await arrange(o);
+    await enable({ orderRetentionDays: 90 });
+    const before = await dump();
+    await expect(night()).resolves.toMatchObject({ orders: { orders } });
+    const after = await dump();
+    if (orders) expect(after).not.toEqual(before);
+    else expect(after).toEqual(before);
+  });
+
+  it('nizoli lidlar ro‘yxati olinmasa — buyurtma niqoblanmaydi', async () => {
+    await addOrder('SETTLED', 1500);
+    await enable();
+    heldDown = true;
+    const before = await dump();
+    await expect(orderMask.runDaily(NOW)).resolves.toMatchObject({ orders: 0 });
+    await expect(dump()).resolves.toEqual(before);
+  });
+
+  it('yakunlanmagan buyurtma va ochiq lidning hech bir holati niqoblanmaydi', async () => {
+    for (const status of Object.values(LeadOrderStatus))
+      if (!['SETTLED', 'RETURNED_GRADED', 'CANCELLED'].includes(status))
+        await addOrder(status, 1500, 'CONFIRMED');
+    for (const status of ['DRAFT', 'PENDING_PAYMENT', 'PAID', 'CONFIRMED'])
+      await legacyOrder(status, 'ON_THE_ROAD');
+    for (const status of [
+      LeadStatus.NEW,
+      LeadStatus.BOOKED,
+      LeadStatus.CALLBACK,
+      LeadStatus.CONFIRMED,
+    ])
+      await addLead(status, 1500);
+    // yopilgan, lekin yaqinda tahrirlangan lid
+    await lead.query(`UPDATE lead.lead SET updated_at = $2 WHERE id = $1`, [
+      await addLead(LeadStatus.REJECTED, 1500),
+      ago(30),
+    ]);
+    await enable();
+    const before = await dump();
+    await night();
+    await expect(dump()).resolves.toEqual(before);
+  });
+
+  it('poyga: niqoblash paytida ochilgan nizo buyurtmani saqlab qoladi', async () => {
+    const openDispute = `INSERT INTO checkout.order_dispute (order_id, reason, opened_by, opened_at, keep_until)
+                         VALUES ($1, 'Mijoz shikoyati', 7, now(), now() + interval '1 year')`;
+    const transaction = checkout.transaction.bind(checkout) as (
+      work: (m: EntityManager) => Promise<unknown>,
+    ) => Promise<unknown>;
+    const once = (
+      work: (fn: (m: EntityManager) => Promise<unknown>) => Promise<unknown>,
+    ) =>
+      jest.spyOn(checkout, 'transaction').mockImplementationOnce(work as never);
+    await enable();
+
+    // tanlangandan keyin, qulfdan oldin
+    const first = await addOrder('SETTLED', 900);
+    once(async (fn) => {
+      await checkout.query(openDispute, [first.orderId]);
+      return transaction(fn);
+    });
+    await expect(orderMask.runDaily(NOW)).resolves.toMatchObject({ orders: 0 });
+
+    // hali commit bo‘lmagan nizo
+    const second = await addOrder('SETTLED', 900);
+    const other = checkout.createQueryRunner();
+    await other.startTransaction();
+    await other.query(openDispute, [second.orderId]);
+    await expect(orderMask.runDaily(NOW)).resolves.toMatchObject({ orders: 0 });
+    await other.commitTransaction();
+    await other.release();
+    await expect(orderMask.runDaily(NOW)).resolves.toMatchObject({ orders: 0 });
+
+    // qulf va UPDATE orasida
+    const third = await addOrder('SETTLED', 900);
+    once((fn) =>
+      transaction((m) => {
+        let calls = 0;
+        const query = m.query.bind(m) as EntityManager['query'];
+        const spied = Object.create(m) as EntityManager;
+        spied.query = (async (sql: string, params: unknown[]) => {
+          if (++calls === 2) await query(openDispute, [third.orderId]);
+          return query(sql, params);
+        }) as never;
+        return fn(spied);
+      }),
+    );
+    await expect(orderMask.runDaily(NOW)).resolves.toMatchObject({ orders: 0 });
+    for (const { orderId } of [first, second, third])
+      expect((await orderRow(orderId)).customer_phone).toBe(PHONE);
+  });
+
+  it('dublikat lid asosiy lididan oldin niqoblanmaydi', async () => {
+    const root = await addLead(LeadStatus.REJECTED, 900);
+    const copy = await addLead(LeadStatus.MERGED, 890, { mergedIntoId: root });
+    await complaint(root);
+    await enable();
+    await expect(night()).resolves.toMatchObject({ leads: { leads: 0 } });
+    await lead.query(
+      `UPDATE lead.complaint SET status = 'CLOSED', closed_at = $1, closed_by = 7, close_comment = 'Hal'`,
+      [ago(400)],
+    );
+    await night();
+    await night();
+    for (const id of [root, copy])
+      expect(isPiiPhoneToken((await leadRow(id)).phone_e164)).toBe(true);
+  });
+
+  it('matn ichidagi raqam hamma joyda yopiladi — izoh, sabab, firibgarlik, ombor buyrug‘i', async () => {
+    const { orderId, leadId } = await addOrder('CANCELLED', 1500);
+    const text = `Aloqa: ${PHONE} yoki 90 123-45-67, buyurtma #1183`;
+    const old = ago(1500);
+    await dispute(orderId, 1500, 1400);
+    await returnRequest(orderId, 'REJECTED', 1400);
+    const [parcel] = (await checkout.query(
+      `SELECT id FROM checkout.parcel WHERE sales_order_id = $1`,
+      [orderId],
+    )) as Array<{ id: string }>;
+    for (const sql of [
+      `UPDATE checkout.order_status_history SET reason = $1`,
+      `UPDATE checkout.order_dispute SET reason = $1, close_comment = $1`,
+      `UPDATE checkout.return_request SET comment = $1, decision_comment = $1`,
+      `INSERT INTO checkout.return_request_history (return_request_id, to_status, actor_role, comment)
+       SELECT id, 'REJECTED', 'ADMIN', $1 FROM checkout.return_request`,
+      `INSERT INTO checkout.parcel_history (parcel_id, status, comment) VALUES (${parcel.id}, 'CANCELLED', $1)`,
+      `INSERT INTO checkout.label_reprint (order_id, actor_id, reason) VALUES (${orderId}, 7, $1)`,
+      `INSERT INTO checkout.problem_order_resolution (order_id, reason, note, order_status, status_since, resolved_by)
+       VALUES (${orderId}, 'STALE_STATUS', $1, 'PACKED', now(), 7)`,
+      `INSERT INTO checkout.outbox_event (aggregate_type, aggregate_id, event_type, payload, status)
+       VALUES ('inventory_command', '${orderId}', 'inventory.release', jsonb_build_object('reason', $1::text), 'PROCESSED')`,
+    ])
+      await checkout.query(sql, [text]);
+
+    const callId = await disputedCall(leadId, 1400, 1000);
+    const incidentId = await incident(leadId, 'RESOLVED');
+    for (const sql of [
+      `INSERT INTO lead.lead_attempt (lead_id, operator_id, outcome, comment) VALUES (${leadId}, 41, 'REJECTED', $1)`,
+      `INSERT INTO lead.complaint (source, lead_id, affiliate_id, product_id, text, created_by, status, closed_at, closed_by, close_comment)
+       VALUES ('SUPERVISOR', ${leadId}, 42, 501, $1, 7, 'CLOSED', '${old}', 7, $1)`,
+      `UPDATE lead.call SET dispute_note = $1`,
+      `INSERT INTO lead.call_recording_log (call_id, action, meta) VALUES (${callId}, 'dispute.set', jsonb_build_object('note', $1::text))`,
+      `UPDATE lead.fraud_incident SET summary = $1, evidence = jsonb_build_object('text', $1::text, 'comment', $1::text, 'orderId', '${orderId}')`,
+      `INSERT INTO lead.fraud_action (incident_id, action, target_type, target_id, reason, evidence)
+       VALUES (${incidentId}, 'WARN', 'AFFILIATE', '42', $1, jsonb_build_object('note', $1::text, 'n', 5))`,
+      `INSERT INTO lead.outbox_event (aggregate_type, aggregate_id, event_type, payload, status)
+       VALUES ('fraud', '${incidentId}', 'fraud.measure.applied', jsonb_build_object('incidentId', '${incidentId}', 'reason', $1::text), 'PROCESSED')`,
+    ])
+      await lead.query(sql, [text]);
+    await lead.query(`UPDATE lead.lead_history SET created_at = $1`, [old]);
+
+    await enable();
+    await expect(night()).resolves.toMatchObject({
+      orders: { orders: 1 },
+      leads: { leads: 1 },
+    });
+    const all = JSON.stringify(await dump());
+    expect(all).not.toMatch(/901234567|123-45-67/);
+    // matnning qolgani va boshqa kalitlar joyida
+    // checkout 11 (holat jurnalida 2 qator) + lead 11
+    expect(all.split('Aloqa: *** yoki ***, buyurtma #1183').length - 1).toBe(
+      22,
+    );
+    const [action] = (await lead.query(
+      `SELECT evidence->'n' AS n FROM lead.fraud_action`,
+    )) as any[];
+    expect(action.n).toBe(5);
+  });
+
+  it('matndagi raqam qoidasi: ikkala sxemada bir xil; sana, summa va buyurtma raqami qoladi', async () => {
+    const cases: Array<[string, string]> = [
+      ['+998 90 123 45 67', '***'],
+      ['998901234567', '***'],
+      ['901234567 ga', '*** ga'],
+      ['(90) 123-45-67', '(***'],
+      ['901 234 567', '***'],
+      ['901-23-45-67', '***'],
+      ['90–123–45–67', '***'],
+      ['71.200.11.22', '***'],
+      ['2026-12-19 9:30', '2026-12-19 9:30'],
+      ['19.12.2026 12:30', '19.12.2026 12:30'],
+      ['summa 125000000', 'summa 125000000'],
+      ['narx 25 000 1200', 'narx 25 000 1200'],
+      ['1 250 000 so‘m, #1183', '1 250 000 so‘m, #1183'],
+      ['posilka 9012345678', 'posilka 9012345678'],
+    ];
+    for (const [db, schema] of [
+      [lead, 'lead'],
+      [checkout, 'checkout'],
+    ] as const)
+      for (const [input, output] of cases)
+        expect([
+          input,
+          (
+            (await db.query(`SELECT ${schema}.pii_scrub_text($1) AS t`, [
+              input,
+            ])) as any[]
+          )[0].t,
+        ]).toEqual([input, output]);
   });
 
   it('buyurtma: faqat ism, telefon, manzil o‘zgaradi; nusxalar tozalanadi; lid buyurtmasidan keyin', async () => {
@@ -699,16 +1007,19 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
       { shop: '9', status: 'FULFILLED', createdAt: ago(800), legacy: true },
       ++seq,
     );
+    // haqiqiy oqim: yetkazilgach ham buyurtma CONFIRMED da qoladi
+    const delivered = await legacyOrder('CONFIRMED', 'DELIVERED');
     await enable();
     await expect(night()).resolves.toMatchObject({
-      orders: { orders: 1, copies: 1 },
+      orders: { orders: 2, copies: 1 },
       leads: { leads: 1 },
     });
-    expect(await orderRow(legacy)).toMatchObject({
-      buyer_name: '***',
-      customer_phone: null,
-      delivery_address: null,
-    });
+    for (const orderId of [legacy, delivered])
+      expect(await orderRow(orderId)).toMatchObject({
+        buyer_name: '***',
+        customer_phone: null,
+        delivery_address: null,
+      });
     const requests = (await checkout.query(
       `SELECT lead_id::text AS id, payload->>'customerPhone' AS phone FROM checkout.lead_order_request ORDER BY id`,
     )) as any[];
@@ -731,7 +1042,17 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     const other = await addLead(LeadStatus.CONFIRMED, 100, {
       phoneE164: '+998937777777',
     });
+    // teskari yo‘nalish: birinchi xaridi nizo sababli niqoblanmaydi, ikkinchisi niqoblanadi
+    const held = await addLead(LeadStatus.CONFIRMED, 800, {
+      phoneE164: '+998971112233',
+    });
+    const later = await addLead(LeadStatus.CONFIRMED, 780, {
+      phoneE164: '+998971112233',
+    });
+    await disputedCall(held);
     for (const [id, at] of [
+      [held, '2026-12-04T09:00:00Z'],
+      [later, '2027-01-12T09:00:00Z'],
       [first, '2026-12-05T09:00:00Z'],
       [second, '2028-05-17T09:00:00Z'],
       [other, '2028-05-18T09:00:00Z'],
@@ -746,8 +1067,8 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     );
     // hamma tasdiqlangan lidning buyurtmasi bor
     for (const { id } of (await lead.query(
-      `SELECT id FROM lead.lead WHERE status = 'CONFIRMED' AND id <= $1 ORDER BY id`,
-      [first],
+      `SELECT id FROM lead.lead WHERE status = 'CONFIRMED' AND (id <= $1 OR id = ANY($2)) ORDER BY id`,
+      [first, [held, later]],
     )) as Array<{ id: string }>) {
       const at = '2026-12-06T00:00:00.000Z';
       const orderId = await addLeadOrder(
@@ -800,6 +1121,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
           list: () => Promise.resolve([]),
         } as never).report(period, NOW),
         gates: await gates.gates({ weeks: 2 }),
+        oldGates: await gates.gates({ weeks: 1, to: '2027-01-17' }),
         // pul va sanalar: shaxsiy ustunlardan boshqa hamma ustun
         leads: await lead.query(
           `SELECT to_jsonb(l) - '{name,phone_e164,address_line,pii_masked_at}'::text[] AS r FROM lead.lead l ORDER BY id`,
@@ -812,7 +1134,9 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
           `SELECT * FROM checkout.sales_order_item ORDER BY id`,
         ),
         phones: await lead.query(
-          `SELECT count(DISTINCT phone_e164)::int AS n FROM lead.lead WHERE created_at < '2027-01-01'`,
+          `SELECT count(DISTINCT phone_e164)::int AS n FROM lead.lead
+            WHERE created_at < '2027-01-01' AND id <> ALL($1)`,
+          [[held, later]],
         ),
       };
     };
@@ -820,12 +1144,13 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     // ko‘rsatkichlar bo‘sh emas; takroriy xarid — 2 tadan 1 tasi
     expect(JSON.stringify(before.affiliate)).toMatch(/"delivered":[1-9]/);
     expect(JSON.stringify(before.gates)).toMatch(/50/);
+    expect(JSON.stringify(before.oldGates)).toMatch(/"value":100/);
 
     await enable({ orderRetentionDays: 365 });
     const result = await night();
-    // 4 rad/yaroqsiz/dublikat/aloqasiz + 4 tasdiqlangan (seed) + birinchi xarid
-    expect(result.orders!.orders).toBe(5);
-    expect(result.leads!.leads).toBe(9);
+    // 4 rad/yaroqsiz/dublikat/aloqasiz + 4 tasdiqlangan (seed) + birinchi xarid + `later`; `held` — nizoli
+    expect(result.orders!.orders).toBe(6);
+    expect(result.leads!.leads).toBe(10);
     await expect(snapshot()).resolves.toEqual(before);
   });
 
@@ -868,6 +1193,27 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     expect(await masked()).toBe(200);
     terms.mockRestore();
     await expect(leadMask.runDaily(NOW)).resolves.toMatchObject({ leads: 50 });
+  });
+
+  it('checkout ham sozlamani har partiyadan oldin so‘raydi', async () => {
+    const order = await legacyOrder('CANCELLED', 'CANCELLED');
+    await checkout.query(
+      `INSERT INTO checkout.sales_order (customer_id, buyer_name, status, payment_method, total_amount, delivery_address,
+                                         where_deliver, delivery_fee, created_at, updated_at)
+       SELECT customer_id, buyer_name, status, payment_method, total_amount, delivery_address, where_deliver,
+              delivery_fee, created_at, updated_at FROM checkout.sales_order, generate_series(1, 249) WHERE id = $1`,
+      [order],
+    );
+    const { after: on } = await enable();
+    const { after: off } = await enable({}, false);
+    jest
+      .spyOn(settings, 'state')
+      .mockResolvedValueOnce(on)
+      .mockResolvedValueOnce(on)
+      .mockResolvedValue(off);
+    await expect(orderMask.runDaily(NOW)).resolves.toMatchObject({
+      orders: 200,
+    });
   });
 
   it('qora ro‘yxat: niqoblangan rad etish sanalmaydi, chora yozuvidagi raqam niqoblanadi, jurnal baribir o‘zgarmas', async () => {
@@ -915,6 +1261,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
       `UPDATE lead.fraud_action SET target_id = '${recent}' WHERE target_id LIKE '*%'`,
       `UPDATE lead.fraud_action SET evidence = '{}'`,
       `UPDATE lead.fraud_action SET evidence = evidence || '{"address": null}'`,
+      `UPDATE lead.fraud_action SET reason = '***'`,
       `DELETE FROM lead.fraud_action`,
     ])
       await expect(lead.query(sql)).rejects.toThrow(/faqat qo‘shiladi/);

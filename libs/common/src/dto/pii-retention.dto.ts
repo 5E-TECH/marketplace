@@ -23,6 +23,8 @@ export const PII_RETENTION_RPC = {
   SET: 'lead.pii-retention.set',
   /** lead → checkout: shu lidlardan qaysilarining buyurtmasi niqoblangan. */
   MASKED_LEADS: 'checkout.pii-mask.masked-leads',
+  /** checkout → lead: shu lidlardan qaysilari nizoli (shikoyat, firibgarlik, qo‘ng‘iroq) — buyurtmasi ham kutadi. */
+  HELD_LEADS: 'lead.pii-mask.held-leads',
 } as const;
 
 export const PII_RETENTION_AUDIT = {
@@ -116,6 +118,13 @@ export class PiiRetentionSettingDto {
   updatedBy: string | null;
   @ApiProperty({ nullable: true, type: String, example: null })
   updatedAt: string | null;
+}
+
+/** `HELD_LEADS` so‘rovi: `cutoff` — hozir − buyurtma muddati (ISO). */
+export interface PiiHeldLeadsInput {
+  leadIds: string[];
+  cutoff: string;
+  now: string;
 }
 
 export interface PiiRetentionSetInput extends UpdatePiiRetentionDto {

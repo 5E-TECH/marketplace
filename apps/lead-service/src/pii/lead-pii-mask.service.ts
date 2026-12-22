@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ClientProxy } from '@nestjs/microservices';
 import { randomUUID } from 'crypto';
@@ -9,6 +15,7 @@ import {
   PII_RETENTION_ENTITY,
   PII_RETENTION_RPC,
   PII_TEXT_MASK,
+  PiiHeldLeadsInput,
   piiPhoneToken,
   PiiRetentionTerms,
   returningRows,
@@ -17,6 +24,8 @@ import {
   sendRpc,
 } from '@app/common';
 import {
+  FRAUD_COPIES_SQL,
+  LEAD_PII_HELD_SQL,
   LeadPiiKind,
   leadPiiDueSql,
   maskLeadCopies,
@@ -71,12 +80,29 @@ export class LeadPiiMaskService {
     return run.ran ? run.result : null;
   }
 
+  /** checkout uchun: shu lidlardan qaysilari nizoli — ularning buyurtmasi ham niqoblanmaydi. */
+  async heldLeads(input: PiiHeldLeadsInput): Promise<string[]> {
+    const cutoff = new Date(input?.cutoff);
+    const now = new Date(input?.now);
+    if (
+      !Array.isArray(input?.leadIds) ||
+      Number.isNaN(cutoff.getTime()) ||
+      Number.isNaN(now.getTime())
+    )
+      throw new BadRequestException('leadIds, cutoff va now kerak');
+    const rows = (await this.db.query(
+      `SELECT l.id::text AS id FROM lead.lead l WHERE l.id = ANY($3::bigint[]) AND ${LEAD_PII_HELD_SQL}`,
+      [cutoff, now, input.leadIds],
+    )) as Array<{ id: string }>;
+    return rows.map((row) => row.id);
+  }
+
   private async mask(now: Date): Promise<LeadPiiMaskRun> {
     const run: LeadPiiMaskRun = { id: randomUUID(), now, leads: 0, copies: 0 };
     try {
       await this.pass(run, 'closed');
       await this.pass(run, 'ordered');
-      await this.maskPhoneRecords(run);
+      await this.maskSharedRecords(run);
     } finally {
       // xato bo‘lsa ham: shu paytgacha niqoblangani auditda ko‘rinsin
       this.audit(run);
@@ -151,10 +177,10 @@ export class LeadPiiMaskService {
   }
 
   /**
-   * Raqam bo‘yicha yozuvlar (qora ro‘yxat chorasi va undan chiqarish) va guruh dalilidagi manzil: shu raqamning yoki
-   * dalildagi lidlarning hammasi niqoblangach. Ochiq lidi bor raqam yozuvi tegilmaydi — qora ro‘yxat ishlayveradi.
+   * Bir nechta lidga tegishli yozuvlar: raqam bo‘yicha (qora ro‘yxat chorasi va undan chiqarish) va firibgarlik dalili —
+   * shu raqamning yoki dalildagi lidlarning hammasi niqoblangach. Ochiq lidi bor raqam yozuvi tegilmaydi.
    */
-  private async maskPhoneRecords(run: LeadPiiMaskRun): Promise<void> {
+  private async maskSharedRecords(run: LeadPiiMaskRun): Promise<void> {
     const terms = await this.settings.terms();
     if (!terms) return;
     await this.db.transaction(async (m) => {
@@ -182,19 +208,8 @@ export class LeadPiiMaskService {
               [phones, tokens],
             ),
           );
-      const noOpenLead = `jsonb_typeof(r.evidence->'address') = 'string' AND jsonb_typeof(r.evidence->'leadIds') = 'array'
-        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(r.evidence->'leadIds') AS x(id)
-                          JOIN lead.lead l ON l.id = x.id::bigint WHERE l.pii_masked_at IS NULL)`;
-      for (const [table, extra] of [
-        ['fraud_incident', `AND r.status <> 'OPEN'`],
-        ['fraud_action', ''],
-      ])
-        copies += affectedRows(
-          await m.query(
-            `UPDATE lead.${table} r SET evidence = r.evidence || '{"address": null}'::jsonb
-              WHERE ${noOpenLead} ${extra}`,
-          ),
-        );
+      for (const sql of FRAUD_COPIES_SQL)
+        copies += affectedRows(await m.query(sql));
       if (!copies) return;
       await this.journal(m, run, terms, 0, copies);
       run.copies += copies;

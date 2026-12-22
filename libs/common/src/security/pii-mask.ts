@@ -31,19 +31,3 @@ export function piiPhoneToken(phone: string, secret: string): string {
   const tail = phone.replace(/\D/g, '').slice(-4).padStart(4, '0');
   return `*${hash}${tail}`;
 }
-
-/**
- * Erkin matndagi (izoh, sabab) telefon raqami — PostgreSQL ifodasi: `+998 90 123 45 67`, `998901234567`, `90-123-45-67`,
- * `901234567`; atrofida boshqa raqam yo‘q (audit eksportidagi qoida bilan bir). Sana va summa bunga tushmaydi.
- */
-const PHONE_IN_TEXT = String.raw`(?<![0-9])(?:\+?998[\s().-]*)?[0-9]{2}[\s().-]*[0-9]{3}[\s.-]*[0-9]{2}[\s.-]*[0-9]{2}(?![0-9])`;
-
-/** SQL: matnda telefon raqami bormi. */
-export function textHasPhoneSql(expression: string): string {
-  return `${expression} ~ '${PHONE_IN_TEXT}'`;
-}
-
-/** SQL: matndagi telefon raqamlari `***` ga almashtirilgan. */
-export function scrubPhonesSql(expression: string): string {
-  return `regexp_replace(${expression}, '${PHONE_IN_TEXT}', '${PII_TEXT_MASK}', 'g')`;
-}
