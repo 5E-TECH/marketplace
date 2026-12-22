@@ -61,7 +61,7 @@ age-keygen -o elchi-zaxira.txt     # ichida yopiq kalit; ochiq kalit (age1…) e
 Faylni parol saqlagichga qo‘ying va kompyuterdan o‘chiring. [taklif] Ega ham o‘zi uchun shunday kalit yaratadi: ikkalasidan
 bittasi bo‘lsa ham nusxa ochiladi.
 
-**2. Zaxira serveri** (O‘zbekistonda, boshqa server). Kerak: Docker, bo‘sh RAM ≥ 4 GB, disk ≥ fayllar hajmining 3 barobari
+**2. Zaxira serveri** (O‘zbekistonda, boshqa server). Kerak: Docker, `curl`, `rsync`, `age` (qo‘lda ochish uchun), bo‘sh RAM ≥ 4 GB, disk ≥ fayllar hajmining 3 barobari
 (nusxa, 30 kunlik o‘chirilganlar, mashqdagi ochiq nusxa).
 
 ```sh
@@ -116,9 +116,18 @@ age -r <age1…> -o elchi-arxiv-<vaqt>.dump.age elchi-marketplace-<vaqt>.dump
 sha256sum elchi-arxiv-<vaqt>.dump.age > elchi-arxiv-<vaqt>.dump.age.sha256
 ```
 
+**6a. Prod serverdagi eski ochiq nusxalar.** BE-75 gacha `db-restore-test.sh` har ishga tushganda (deploy va kunlik ish) bazaning
+to‘liq ochiq nusxasini Docker’ning nomsiz volume’ida qoldirgan. Endi qoldirmaydi, lekin eskilari diskda turibdi. Avval
+ro‘yxatni ko‘ring, faqat nomi 64 belgili (nomsiz) va hech qaysi konteynerga ulanmaganlarini o‘chiring:
+
+```sh
+docker volume ls -f dangling=true -f label=com.docker.volume.anonymous     # marketplace_* bu yerda bo‘lmasligi kerak
+docker volume prune                                                        # faqat nomsiz, ulanmagan volume’lar
+```
+
 **7. Mashq — zaxira serverida.** Kod va image prod bilan bir xil versiyada bo‘lsin. `minio/minio` Docker Hub’da endi
-yo‘q (404), shuning uchun u ham proddan olinadi. **Prod serverdan**, zaxira serverida Docker ishlata oladigan foydalanuvchi
-bilan:
+yo‘q (404), shuning uchun u ham proddan olinadi. `<admin>` — zaxira serverida sudo va Docker huquqi bor foydalanuvchi. Unda bir
+marta: `sudo install -d -o <admin> /srv/marketplace-restore`. Keyin **prod serverdan**:
 
 ```sh
 docker save elchi-marketplace:latest minio/minio:latest | gzip | ssh <admin>@<zaxira server> 'gunzip | docker load'
@@ -157,7 +166,12 @@ Tekshiruv (kartadagi TC lar):
 
 3. `sudo systemctl start elchi-restore-drill.service` — tugagach `journalctl -u elchi-restore-drill -n 40`. Taymer ham har oyning
    1-kuni 06:00 da o‘zi yurgizadi. O‘shanda kalit qo‘yilmagan bo‘lsa, mashq o‘tmaydi va kanalga eslatma keladi.
-4. `sudo rm -r /run/elchi-restore`. Hisobotni kartaga yoki jurnalga ilova qiling (unda mijoz ma’lumoti yo‘q).
+4. `sudo rm -r /run/elchi-restore`. Hisobotni kartaga yoki jurnalga ilova qiling: unda mijoz ma’lumoti yo‘q. Mashq yiqilsa,
+   servis loglari faqat `journalctl` da bo‘ladi — ularni kartaga **qo‘ymang**, ichida mijoz ma’lumoti bo‘lishi mumkin.
+
+Mashq o‘rtasida server o‘chib qolsa, tiklangan tizim o‘zi ko‘tarilmaydi, lekin ochiq nusxa diskda qoladi. Keyingi mashq uni
+o‘chiradi; kutmasdan o‘chirish: `docker ps -aq --filter label=com.docker.compose.project=elchi-mashq | xargs -r docker rm -f`,
+keyin `docker volume ls -q --filter label=com.docker.compose.project=elchi-mashq | xargs -r docker volume rm`.
 
 ## Ogohlantirishlar
 
@@ -170,6 +184,9 @@ Monitor bilan bir xil kanal va bir xil JSON (`{service, status, detail, timestam
 | `restore_drill_firing` | Oylik mashq yiqildi yoki kalit qo‘yilmagan | Hisobot: `/srv/elchi-backups/mashq/` dagi oxirgi fayl. «MinIO nusxasi buzilgan» — ko‘rsatilgan `blobs/…` faylni o‘chiring: keyingi kunlik nusxa uni qayta yuboradi |
 | `restore_drill_passed` | Mashq o‘tdi, qisqa hisobot | — |
 
+Mashq bazaning **fayllar nusxasidan oldingi** oxirgi nusxasini oladi: keyingi nusxada (har deploy ham nusxa oladi) hali
+zaxiralanmagan fayllar bo‘ladi. Shuning uchun birinchi mashqdan oldin 5-qadamdagi tartib muhim: avval baza, keyin fayllar.
+
 Skript umuman ishga tushmasa (server o‘chiq, taymer yo‘q), xabar ham kelmaydi — buni BE-74 kuzatadi. Oxirgi muvaffaqiyatli
 nusxa: prodda `backups/minio/last-success.json` (`finishedAt`, `objects`, `bytes`).
 
@@ -178,10 +195,14 @@ nusxa: prodda `backups/minio/last-success.json` (`finishedAt`, `objects`, `bytes
 Qarorni ega beradi. Baza — navbatchi qo‘llanmasi, «Bazani tiklash» (BE-76); shifrlangan nusxa avval ochiladi:
 `age -d -i <kalit> <nusxa>.dump.age > <nusxa>.dump`.
 
-**Fayllar** — hammasi yoki bittasi (masalan, tasodifan o‘chirilgan KYC). Prod serverda, zaxira serveridagi `minio/` ni
-`/srv/tiklash/minio` ga nusxalab va kalitni `/run/elchi-restore/key.txt` ga qo‘yib:
+**Fayllar** — hammasi yoki bittasi (masalan, tasodifan o‘chirilgan KYC). Prod serverda, deploy foydalanuvchisi bilan (nusxa
+hajmicha bo‘sh joy kerak):
 
 ```sh
+sudo install -d -o "$USER" -m 700 /srv/tiklash /run/elchi-restore
+ssh -i /srv/elchi-secrets/backup_ed25519 elchi-backup@<zaxira server> 'tar -cf - -C /srv/elchi-backups minio' | tar -xf - -C /srv/tiklash
+(umask 077; cat > /run/elchi-restore/key.txt)     # yopiq kalitni qo‘yib, Ctrl+D
+ls /srv/tiklash/minio/snapshots                   # nusxani tanlang
 cd /srv/marketplace
 docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps -T --user "$(id -u):$(id -g)" \
   -v "$PWD/scripts:/app/scripts:ro" -v /srv/tiklash:/srv/tiklash:ro -v /run/elchi-restore/key.txt:/run/identity:ro \
@@ -190,7 +211,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --
 ```
 
 `<nusxa>` — `snapshots/` dagi nom (`.sha256` siz). MinIO’da bor faylga tegilmaydi (`--overwrite` bilan — almashtiriladi).
-Oxirida ochiq nusxa va kalitni o‘chiring.
+Oxirida: `sudo rm -r /srv/tiklash /run/elchi-restore`.
 
 Ilova kodisiz ham ochiladi: `age -d -i <kalit> snapshots/<nusxa>.manifest.age` — ro‘yxat (har qatorda `key` va `blob`), keyin
 `age -d -i <kalit> blobs/ab/<blob>.age`.
@@ -234,5 +255,6 @@ Lokal mashq (2026-12-22): prod compose fayli, haqiqiy PostgreSQL, RabbitMQ, MinI
 | TC2 | Baza va hamma fayl tiklandi, `readiness` 200, test buyurtma va KYC API orqali ochildi, SHA-256 mos; 1 daqiqa. Konteyner va volume qolmadi |
 | TC3 | MinIO o‘chiq va zaxira serveri yo‘q — ikkalasida `minio_backup_firing`; tuzalgach `minio_backup_resolved` |
 | TC4 | Kalitsiz va boshqa kalit bilan ochilmadi |
+| Uzilish | SSH o‘rtada uzildi, zaxira serverida disk to‘ldi — nusxa e’lon qilinmadi, buzuq fayl qolmadi, keyingi ishga tushirish davom ettirdi |
 
 Mashq tarmog‘idan internetga ulanib bo‘lmadi (`ENETUNREACH`), prod tarmog‘idan bo‘ldi. Prodda hech narsa bajarilmagan.

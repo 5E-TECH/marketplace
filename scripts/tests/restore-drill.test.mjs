@@ -43,11 +43,17 @@ async function setup(t) {
     APP_ENV_FILE: join(s.dir, 'app.env'),
   });
   assert.equal(copied.status, 0, copied.stderr);
-  const dump = 'elchi-marketplace-20261222T211500Z-1.dump.age';
-  execFileSync('sh', [
-    '-c',
-    `printf 'baza dump' | node scripts/backup/age.mjs encrypt ${s.key.recipient} > '${s.remote}/${dump}' && cd '${s.remote}' && sha256sum ${dump} > ${dump}.sha256`,
-  ]);
+  // nomi — vaqti: fayllar nusxasidan oldingi (2026) olinadi, keyingisi (deploydan qolgan, 2099) emas
+  const dump = 'elchi-marketplace-20260101T000000Z-1.dump.age';
+  const later = 'elchi-marketplace-20990101T000000Z-1.dump.age';
+  for (const [name, body] of [
+    [dump, 'baza dump'],
+    [later, 'keyingi dump'],
+  ])
+    execFileSync('sh', [
+      '-c',
+      `printf '${body}' | node scripts/backup/age.mjs encrypt ${s.key.recipient} > '${s.remote}/${name}' && cd '${s.remote}' && sha256sum ${name} > ${name}.sha256`,
+    ]);
 
   const restored = join(s.dir, 'restored.dump');
   const fake = join(s.dir, 'docker-fake.sh');
@@ -56,7 +62,6 @@ async function setup(t) {
     `case "$*" in
   *pg_restore*) cat > '${restored}'; exit 0 ;;
   *'config --format json'*) printf '%s' "$FAKE_CONFIG"; exit 0 ;;
-  *'process.argv[1]'*) shift; while [ "$1" != node ]; do shift; done; exec "$@" ;;
   *api/v1/health/readiness*) exit "\${READY_EXIT:-0}" ;;
   *drill-check.mjs*) if [ -n "\${CHECK_FAIL:-}" ]; then echo 'XATO: KYC hujjati fayl zaxirasida yo‘q' >&2; exit 1; fi; echo '- Test buyurtma: №1 ochildi'; exit 0 ;;
   *minio-import.mjs*) export ${Object.entries(target.env)
@@ -65,16 +70,25 @@ async function setup(t) {
 esac
 `,
   );
-  const config = (internal) =>
-    JSON.stringify({
+  const config = (internal) => {
+    const app = {
+      image: 'elchi-marketplace:latest',
+      restart: 'unless-stopped',
+      depends_on: { postgres: {}, minio: {} },
+    };
+    return JSON.stringify({
       services: {
-        'api-gateway': { image: 'elchi-marketplace:latest' },
-        'lead-service': { image: 'elchi-marketplace:latest' },
-        monitor: { image: 'elchi-marketplace:latest' },
-        caddy: { image: 'caddy:2.10-alpine' },
+        'api-gateway': { ...app, build: { context: '.' } },
+        'file-service': app,
+        monitor: { ...app, depends_on: { 'api-gateway': {} } },
+        caddy: { image: 'caddy:2.10-alpine', depends_on: { minio: {} } },
+        postgres: { image: 'postgres:16-alpine', ports: ['5432:5432'] },
+        minio: { image: 'minio/minio:latest', restart: 'unless-stopped' },
       },
       networks: { backend: { internal: true }, frontend: { internal } },
+      volumes: { minio_data: {} },
     });
+  };
   const env = {
     ...s.env,
     DOCKER_FAKE: fake,
@@ -93,6 +107,7 @@ esac
     alerts: channel.alerts,
     drill: (extra = {}) =>
       run('sh', ['scripts/restore-drill.sh'], { ...env, ...extra }),
+    config: config(true),
     openNetwork: { FAKE_CONFIG: config(false) },
     calls: () => readFile(join(s.dir, 'calls'), 'utf8'),
     report: async () => {
@@ -131,12 +146,7 @@ test('TC2: baza va fayllar tiklanadi, readiness, namuna tekshiriladi → hisobot
   );
 
   const calls = (await s.calls()).split('\n');
-  // monitor va caddy ko'tarilmaydi
-  assert.ok(
-    calls.some((line) =>
-      / up -d --no-build api-gateway lead-service$/.test(line),
-    ),
-  );
+  assert.ok(calls.some((line) => / up -d --no-build$/.test(line)));
   assert.match(calls.filter((line) => / down /.test(line)).at(-1), /--volumes/);
   assert.ok(
     calls.every((line) => !/ up /.test(line) || /-p elchi-mashq/.test(line)),
@@ -164,7 +174,7 @@ test('tarmoq internetga ochiq qolsa ilova ko‘tarilmaydi (tiklangan SMS, posilk
   const result = await s.drill(s.openNetwork);
   assert.notEqual(result.status, 0);
   assert.match(s.alerts[0].detail, /frontend tarmog‘i internetga ochiq/);
-  assert.doesNotMatch(await s.calls(), /--no-build api-gateway/);
+  assert.doesNotMatch(await s.calls(), / up /); // baza ham, ilova ham
 });
 
 test('kalit yo‘q yoki boshqa kalit, buzilgan yoki eski nusxa — mashq to‘xtaydi va kanalga xabar boradi', async (t) => {
@@ -197,6 +207,30 @@ test('kalit yo‘q yoki boshqa kalit, buzilgan yoki eski nusxa — mashq to‘xt
   await appendFile(join(s.remote, s.dump), 'x');
   await failed({}, /baza nusxasi buzilgan/);
   assert.equal(s.target.buckets.size, 0);
+});
+
+test('mashq compose’i: faqat ilova va uning bazalari; portsiz, qayta yoqilganda ko‘tarilmaydi, nusxani ochadigan konteyner logsiz', async (t) => {
+  const s = await setup(t);
+  const stack = JSON.parse(
+    execFileSync(
+      process.execPath,
+      ['scripts/backup/drill-stack.mjs', 'elchi-marketplace:latest'],
+      { input: s.config },
+    ),
+  );
+  assert.deepEqual(Object.keys(stack.services).sort(), [
+    'api-gateway',
+    'asbob',
+    'file-service',
+    'minio',
+    'postgres',
+  ]);
+  for (const service of Object.values(stack.services)) {
+    assert.equal(service.restart, 'no');
+    assert.ok(!('ports' in service) && !('build' in service));
+  }
+  assert.deepEqual(stack.services.asbob.logging, { driver: 'none' });
+  assert.deepEqual(stack.services.asbob.profiles, ['asbob']);
 });
 
 test('docker-compose.restore.yml prod compose’dagi har tarmoqni yopadi (internal: true)', async () => {

@@ -256,6 +256,42 @@ test('yuklash uzilsa nusxa e’lon qilinmaydi, yetib borgan fayllar qayta yubori
   });
 });
 
+test('zaxira serverida tekshiruvning o‘zi yiqilsa (disk to‘la) yarim fayl «bor» bo‘lib qolmaydi', async (t) => {
+  const s = await setup(t);
+  // yarim yuklangan blob o'z nomi bilan turibdi va checksum hisoblab bo'lmayapti
+  const failed = await s.backup({ SSH_CUT: '20000', SHA_FAIL: '1' });
+  assert.notEqual(failed.status, 0);
+  assert.equal(s.alerts[0].status, 'minio_backup_firing');
+  assert.deepEqual(await s.blobs(), []);
+  assert.deepEqual(await s.snapshots(), []);
+
+  const again = await s.backup();
+  assert.equal(again.status, 0, again.stderr);
+  const [snapshot] = await s.snapshots();
+  execFileSync('sha256sum', ['-c', `snapshots/${snapshot}.sha256`], {
+    cwd: s.store,
+  });
+});
+
+test('eksport konteyneri: logsiz (nusxa prod diskiga yozilmasin), nomli va oqim uzilsa ham o‘chiriladi', async (t) => {
+  const s = await setup(t);
+  await s.backup({ SSH_CUT: '3000' });
+  const calls = (await readFile(join(s.dir, 'calls'), 'utf8')).split('\n');
+  const runs = calls.filter((line) => / run /.test(line));
+  assert.equal(runs.length, 1);
+  assert.match(
+    runs[0],
+    /-f \S+compose\.no-log\.yml run --rm --name elchi-minio-backup /,
+  );
+  assert.match(
+    await readFile('scripts/backup/compose.no-log.yml', 'utf8'),
+    /^ {2}file-service:\n {4}logging:\n {6}driver: none$/m,
+  );
+  assert.ok(
+    calls.lastIndexOf('rm -f elchi-minio-backup') > calls.indexOf(runs[0]),
+  );
+});
+
 test('zaxira serverida yo‘qolgan fayl keyingi nusxada qayta yuboriladi', async (t) => {
   const s = await setup(t);
   assert.equal((await s.backup()).status, 0);

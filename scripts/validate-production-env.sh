@@ -130,7 +130,7 @@ if [ -n "$redis_url" ]; then
 fi
 
 # BE-75: zaxira nusxasi ochiq kalit bilan shifrlanadi. Yopiq kalit prodda bo'lsa shifrlash ma'nosiz — qiymati ko'rsatilmaydi.
-if grep -q 'AGE-SECRET-KEY-' "$env_file"; then
+if grep -Eq 'AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]' "$env_file"; then
   printf 'Env faylida age YOPIQ kaliti bor — olib tashlang: bu yerda faqat ochiq kalit, BACKUP_AGE_RECIPIENT=age1… (docs/BE-75-ZAXIRA.md)\n' >&2
   exit 1
 fi

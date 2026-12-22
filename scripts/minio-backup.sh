@@ -13,11 +13,14 @@ ENV_FILE=${APP_ENV_FILE:-.env.production}
 alert() { sh "$scripts_dir/ops-alert.sh" "$@"; }
 
 work=
+container=
 step='sozlama'
 on_exit() {
   code=$?
   trap - EXIT
   trap '' HUP PIPE # SSH sessiyasi uzilgan bo'lsa ham xabar ketsin
+  # oqim uzilganda compose chiqib ketadi, konteyner esa MinIO ni o'qishda davom etadi
+  if [ -n "$container" ]; then docker rm -f "$container" >/dev/null 2>&1 || true; fi
   if [ "$code" != 0 ]; then
     reason=
     if [ -n "$work" ]; then reason=$(grep '^XATO' "$work/errors" 2>/dev/null | head -n 1 | cut -c1-400 || true); fi
@@ -67,6 +70,8 @@ mkdir -p "$backup_dir/minio"
 state=$(cd "$backup_dir/minio" && pwd)
 exec 9> "$state/lock"
 flock -n 9 || fail 7 'oldingi MinIO zaxirasi hali tugamagan'
+container=elchi-minio-backup # faqat qulf bizda bo'lgach: aks holda ishlayotgan nusxaning konteyneri o'chib ketardi
+docker rm -f "$container" >/dev/null 2>&1 || true
 
 ssh_opts="-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=20"
 if [ -n "${BACKUP_SSH_KEY:-}" ]; then ssh_opts="$ssh_opts -i $BACKUP_SSH_KEY"; fi
@@ -83,7 +88,8 @@ on_remote list < /dev/null > "$state/remote-blobs"
 step='nusxalash'
 {
   export_code=0
-  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" run --rm --no-deps -T --user "$(id -u):$(id -g)" \
+  docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" -f "$scripts_dir/backup/compose.no-log.yml" \
+    run --rm --name "$container" --no-deps -T --user "$(id -u):$(id -g)" \
     -v "$scripts_dir:/app/scripts:ro" -v "$state:$state" file-service \
     node scripts/backup/minio-export.mjs "$state" "$snapshot" "$@" < /dev/null 2>> "$work/errors" || export_code=$?
   printf '%s' "$export_code" > "$work/export-code"

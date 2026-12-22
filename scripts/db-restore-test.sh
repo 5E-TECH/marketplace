@@ -8,7 +8,8 @@ esac
 
 backup=${1:-}
 if [ -z "$backup" ]; then
-  backup=$(find "${BACKUP_DIR:-backups}" -type f \( -name 'elchi-marketplace-*.dump' -o -name 'elchi-marketplace-*.dump.age' \) | sort | tail -n 1)
+  # yopiq kalit berilgan — zaxira serveri: shifrlangan nusxalar (BE-75)
+  backup=$(find "${BACKUP_DIR:-backups}" -type f -name "elchi-marketplace-*.dump${BACKUP_AGE_IDENTITY_FILE:+.age}" | sort | tail -n 1)
 fi
 test -n "$backup"
 test -s "$backup"
@@ -17,26 +18,11 @@ test -f "$backup.sha256"
 (cd "$(dirname "$backup")" && sha256sum -c "$(basename "$backup").sha256")
 
 container="marketplace-restore-test-$$"
-decrypted=
-cleanup() {
-  docker rm -f "$container" >/dev/null 2>&1 || true
-  if [ -n "$decrypted" ]; then rm -f "$decrypted"; fi
-}
+# -v: postgres image'ining nomsiz volume'i ham — aks holda har sinovdan bazaning ochiq nusxasi diskda qoladi
+cleanup() { docker rm -fv "$container" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-
-# BE-75: zaxira serveridagi nusxa shifrlangan — yopiq kalit bilan vaqtincha ochiladi (oxirida o'chiriladi)
-case "$backup" in
-  *.age)
-    identity=${BACKUP_AGE_IDENTITY_FILE:?shifrlangan nusxa: yopiq kalit fayli kerak (BACKUP_AGE_IDENTITY_FILE)}
-    decrypted=$(umask 077 && mktemp)
-    docker run --rm -i --network none --user "$(id -u):$(id -g)" -v "$(cd "$(dirname "$0")" && pwd):/app/scripts:ro" \
-      -v "$(cd "$(dirname "$identity")" && pwd)/$(basename "$identity"):/run/identity:ro" elchi-marketplace:latest \
-      node scripts/backup/age.mjs decrypt /run/identity < "$backup" > "$decrypted"
-    backup=$decrypted
-    ;;
-esac
 
 docker run -d --name "$container" -e POSTGRES_PASSWORD=restore_test -e POSTGRES_DB=restore_test postgres:16-alpine >/dev/null
 attempt=0
@@ -48,7 +34,23 @@ until docker exec "$container" pg_isready -U postgres -d restore_test >/dev/null
   fi
   sleep 1
 done
-docker cp "$backup" "$container:/tmp/backup.dump"
+case "$backup" in
+  *.age)
+    # BE-75: shifrlangan nusxa to'g'ridan-to'g'ri konteynerga ochiladi — serverda ochiq fayl ham, Docker logi ham qolmaydi
+    identity=${BACKUP_AGE_IDENTITY_FILE:?shifrlangan nusxa: yopiq kalit fayli kerak (BACKUP_AGE_IDENTITY_FILE)}
+    # quvurda faqat oxirgi buyruqning kodi ko'rinadi — ochish natijasi 3-deskriptor orqali
+    decrypted=$({
+      {
+        docker run --rm -i --network none --log-driver none --user "$(id -u):$(id -g)" \
+          -v "$(cd "$(dirname "$0")" && pwd):/app/scripts:ro" \
+          -v "$(cd "$(dirname "$identity")" && pwd)/$(basename "$identity"):/run/identity:ro" elchi-marketplace:latest \
+          node scripts/backup/age.mjs decrypt /run/identity < "$backup" && echo ok >&3
+      } | docker exec -i "$container" sh -c 'cat > /tmp/backup.dump' >&2
+    } 3>&1)
+    [ "$decrypted" = ok ] || { printf 'Nusxa ochilmadi: %s\n' "$backup" >&2; exit 1; }
+    ;;
+  *) docker cp "$backup" "$container:/tmp/backup.dump" ;;
+esac
 docker exec "$container" pg_restore --exit-on-error -U postgres -d restore_test --no-owner --no-acl /tmp/backup.dump
 # A blank database already has the public schema; count(*) on schemas is not proof.
 # BE-13 TC9: lid-sotuv jadvallari ham — lidlar (BE-10), posilka (BE-19), yangi moliya hisoblari (BE-22, BE-23, BE-33, BE-35).

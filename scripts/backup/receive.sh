@@ -11,39 +11,51 @@ export LC_ALL
 mkdir -p "$root/minio/blobs" "$root/minio/snapshots"
 cd "$root/minio"
 
-# incoming/ dagi blob'lar: checksum nomiga mos kelsa — blobs/ ga, mos kelmasa — o'chiriladi. Buzilgani bo'lsa — 1.
+# incoming/ dagi blob'lar: faqat o'zi hisoblangan checksum nomiga TENG bo'lgani blobs/ ga o'tadi, qolgani o'chiriladi.
+# Biror qadam yiqilsa ham (masalan, disk to'la: checksum ro'yxati ham yozilmaydi) — 1, tekshirilmagan fayl o'tmaydi.
+# `||` bilan chaqirilganda `set -e` ishlamaydi, shuning uchun har qadam o'zi tekshiriladi.
 promote() {
   [ -d incoming/blobs ] || return 0
-  find incoming/blobs -type f -exec sha256sum {} + |
-    awk '{ name = $2; sub(/.*\//, "", name); if (name != $1 ".age") print $2 }' > incoming/broken
-  while IFS= read -r file; do
-    printf 'Buzilgan yoki yarim yuklangan: %s\n' "$file" >&2
-    rm -f "$file"
-  done < incoming/broken
-  for from in incoming/blobs/*/; do
-    [ -d "$from" ] || continue
-    to="blobs/$(basename "$from")"
-    mkdir -p "$to"
-    find "$from" -type f -exec mv -f {} "$to/" \;
-  done
-  [ ! -s incoming/broken ]
+  find incoming/blobs -type f -exec sha256sum {} + > incoming/sums || return 1
+  broken=0
+  while read -r sum file; do
+    case "$file" in
+      */"$sum".age)
+        to=${file%/*}
+        to=blobs/${to##*/}
+        [ -d "$to" ] || mkdir -p "$to" || return 1
+        mv -f "$file" "$to/" || return 1
+        ;;
+      *)
+        printf 'Buzilgan yoki yarim yuklangan: %s\n' "$file" >&2
+        rm -f "$file"
+        broken=1
+        ;;
+    esac
+  done < incoming/sums
+  return "$broken"
 }
 
 # Muddati o'tgan nusxalar (`keep_days` kun), keyin hech qaysi qolgan nusxada yo'q blob'lar. Faqat yangi nusxa to'liq
-# qabul qilingandan keyin chaqiriladi, shuning uchun oxirgi nusxa hech qachon o'chmaydi.
+# qabul qilingandan keyin chaqiriladi, shuning uchun oxirgi nusxa hech qachon o'chmaydi. Ro'yxatlardan biri o'qilmasa —
+# hech narsa o'chirilmaydi (`set -e`).
 prune() {
-  find snapshots -type f -name '*.sha256' -mtime "+$keep_days" ! -name "$snapshot.sha256" |
-    while IFS= read -r list; do
-      rm -f "$list" "${list%.sha256}.manifest.age"
-    done
-  cat snapshots/*.sha256 | cut -c67- | sort -u > incoming/used
-  find blobs -type f | sort > incoming/present
-  comm -13 incoming/used incoming/present | while IFS= read -r file; do rm -f "$file"; done
+  find snapshots -type f -name '*.sha256' -mtime "+$keep_days" ! -name "$snapshot.sha256" > incoming/expired
+  while IFS= read -r list; do
+    rm -f "$list" "${list%.sha256}.manifest.age"
+  done < incoming/expired
+  cat snapshots/*.sha256 > incoming/lists
+  cut -c67- incoming/lists > incoming/names
+  sort -u incoming/names > incoming/used
+  find blobs -type f > incoming/files
+  sort incoming/files > incoming/present
+  comm -13 incoming/used incoming/present > incoming/unused
+  while IFS= read -r file; do rm -f "$file"; done < incoming/unused
 }
 
 case "$step" in
   list)
-    promote || true
+    promote || printf 'Oldingi yuklashning qoldig‘i to‘liq o‘tmadi — qayta yuboriladi\n' >&2
     rm -rf incoming
     find blobs -type f -name '*.age' | sed 's|.*/||; s|\.age$||'
     ;;
@@ -52,7 +64,7 @@ case "$step" in
     mkdir incoming
     unpacked=0
     tar -xmf - -C incoming || unpacked=$?
-    promote || { printf 'XATO: yuklangan fayl checksum ga mos emas\n' >&2; exit 4; }
+    promote || { printf 'XATO: yuklangan fayllar tekshiruvdan o‘tmadi (checksum yoki disk to‘la)\n' >&2; exit 4; }
     if [ "$unpacked" != 0 ] || [ ! -f "incoming/snapshots/$snapshot.sha256" ]; then
       printf 'XATO: oqim oxirigacha kelmadi — nusxa e’lon qilinmadi\n' >&2
       exit 5
@@ -61,8 +73,9 @@ case "$step" in
     # ro'yxatdagi hamma fayl joyidami (oldindan bor blob'lar ham), ro'yxatning o'zi — eng oxirida
     head -n 1 "incoming/snapshots/$snapshot.sha256" | sha256sum -c - >/dev/null
     cut -c67- "incoming/snapshots/$snapshot.sha256" | while IFS= read -r file; do
-      [ -f "$file" ] || { printf 'XATO: nusxadagi fayl yo‘q: %s\n' "$file" >&2; exit 6; }
+      [ -s "$file" ] || { printf 'XATO: nusxadagi fayl yo‘q: %s\n' "$file" >&2; exit 6; }
     done
+    sync # tok o'chsa «bor» deb sanalgan fayl bo'sh qolmasin
     mv "incoming/snapshots/$snapshot.sha256" snapshots/
     prune
     rm -rf incoming

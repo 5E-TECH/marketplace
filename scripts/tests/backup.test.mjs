@@ -72,7 +72,8 @@ test('failed dump is not published; successful backup has checksum and restores 
       calls,
       new RegExp(`SELECT count\\(\\*\\) FROM ${table.replace('.', '\\.')};`),
     );
-  assert.match(calls, /rm -f marketplace-restore-test-/);
+  // -v: nomsiz volume (bazaning ochiq nusxasi) ham o'chadi
+  assert.match(calls, /rm -fv marketplace-restore-test-/);
   assert.notEqual(
     spawnSync('sh', [restore], { env: { ...env, SCHEMA_EXIT: '1' } }).status,
     0,
@@ -190,9 +191,14 @@ test('BE-75 TC4: zaxira serveriga baza faqat shifrlangan holda ketadi; muddati o
     `for a in "$@"; do from="$to"; to="$a"; done\ncp "$from" "\${to#*:}"\n`,
   );
   const fake = join(dir, 'fake.sh');
+  const inside = join(dir, 'konteynerda.dump');
   await writeFile(
     fake,
-    `case "$*" in *pg_dump*) printf 'MIJOZ TELEFONI'; exit "\${DUMP_EXIT:-0}" ;; esac\n`,
+    `case "$*" in
+  *pg_dump*) printf 'MIJOZ TELEFONI'; exit 0 ;;
+  *'cat > /tmp/backup.dump'*) cat > '${inside}'; exit 0 ;;
+esac
+`,
   );
   await writeFile(
     join(dir, 'app.env'),
@@ -233,6 +239,24 @@ test('BE-75 TC4: zaxira serveriga baza faqat shifrlangan holda ketadi; muddati o
     [],
   );
 
+  // shifrlash konteyneri logsiz; yonma-yon ketayotgan nusxaning yarim fayli tiklash sinoviga tanlanmaydi
+  assert.match(
+    await readFile(join(dir, 'calls'), 'utf8'),
+    /--log-driver none .*age\.mjs encrypt/,
+  );
+  await writeFile(
+    join(
+      env.BACKUP_DIR,
+      'elchi-marketplace-20990101T000000Z-1.dump.age.partial',
+    ),
+    'yarim',
+  );
+  const local = spawnSync('sh', ['scripts/db-restore-test.sh'], {
+    env: all,
+    encoding: 'utf8',
+  });
+  assert.equal(local.status, 0, local.stderr);
+
   // arxiv nomi (launch-fresh-db.sh)
   assert.equal(backup({ BACKUP_NAME: 'elchi-arxiv' }).status, 0);
   assert.ok(
@@ -250,6 +274,7 @@ test('BE-75 TC4: zaxira serveriga baza faqat shifrlangan holda ketadi; muddati o
     });
   const restored = restore({ BACKUP_AGE_IDENTITY_FILE: key.file });
   assert.equal(restored.status, 0, restored.stderr);
+  assert.equal(await readFile(inside, 'utf8'), 'MIJOZ TELEFONI');
   const other = await newKey(dir, 'other.txt');
   assert.notEqual(restore({}).status, 0);
   assert.notEqual(restore({ BACKUP_AGE_IDENTITY_FILE: other.file }).status, 0);

@@ -148,6 +148,13 @@ esac
 exec sh -c "$last"
 `,
   );
+  // SHA_FAIL — yuklangan fayllarni tekshirish yiqiladi (zaxira serverida disk to'la: ro'yxat yozilmaydi)
+  await tool(
+    'sha256sum',
+    `case "\${SHA_FAIL:-}:$*" in 1:*incoming/blobs*) exit 1 ;; esac
+PATH="\${PATH#*:}" exec sha256sum "$@"
+`,
+  );
   const env = {
     PATH: `${dir}:${process.env.PATH}`,
     HOME: dir,

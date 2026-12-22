@@ -47,7 +47,8 @@ Arxiv nomi — `elchi-arxiv-<vaqt>.dump.age` (BE-75: shifrlangan; kunlik nusxala
 
 ```sh
 # zaxira serverida
-BACKUP_AGE_IDENTITY_FILE=/run/elchi-restore/key.txt sh scripts/db-restore-test.sh /srv/elchi-backups/elchi-arxiv-<vaqt>.dump.age
+cd /srv/marketplace-restore
+sudo BACKUP_AGE_IDENTITY_FILE=/run/elchi-restore/key.txt sh scripts/db-restore-test.sh /srv/elchi-backups/elchi-arxiv-<vaqt>.dump.age
 ```
 
 ## 3. Yangi bazaga o‘tish

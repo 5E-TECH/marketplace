@@ -21,8 +21,7 @@ timestamp=$(date -u +%Y%m%dT%H%M%SZ)-$$
 target="$BACKUP_DIR/${BACKUP_NAME:-elchi-marketplace}-$timestamp.dump"
 
 partial="$target.partial"
-encrypted="$target.age"
-cleanup() { rm -f "$partial" "$encrypted" "$encrypted.sha256"; }
+cleanup() { rm -f "$partial"; }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -57,28 +56,28 @@ case "$keep_days" in
   ''|*[!0-9]*|0) printf 'BACKUP_REMOTE_KEEP_DAYS musbat butun son bo‘lishi kerak\n' >&2; exit 2 ;;
 esac
 # BE-75: zaxira serveriga faqat shifrlangan nusxa ketadi (age, ochiq kalit bilan; ilova image'ida — hostga hech narsa
-# o'rnatilmaydi). Shu serverdagi nusxa ochiq qoladi: jonli baza ham shu yerda, deploy tiklash sinovi uni ochadi.
+# o'rnatilmaydi; `--log-driver none` — nusxa Docker logiga yozilmasin). Shu serverdagi nusxa ochiq qoladi: jonli baza ham
+# shu yerda, deploy tiklash sinovi uni ochadi.
 send=$target
+name=$(basename "$target")
 if [ -n "${BACKUP_AGE_RECIPIENT:-}" ]; then
-  docker run --rm -i --network none -v "$(cd "$(dirname "$0")" && pwd):/app/scripts:ro" elchi-marketplace:latest \
-    node scripts/backup/age.mjs encrypt "$BACKUP_AGE_RECIPIENT" < "$target" > "$encrypted"
-  (cd "$BACKUP_DIR" && sha256sum "$(basename "$encrypted")") > "$encrypted.sha256"
-  send=$encrypted
+  partial="$target.age.partial" # chiqishda o'chiriladi (yuqoridagi trap)
+  docker run --rm -i --network none --log-driver none -v "$(cd "$(dirname "$0")" && pwd):/app/scripts:ro" \
+    elchi-marketplace:latest node scripts/backup/age.mjs encrypt "$BACKUP_AGE_RECIPIENT" < "$target" > "$partial"
+  send=$partial
+  name="$name.age"
 else
   printf 'OGOHLANTIRISH: BACKUP_AGE_RECIPIENT berilmagan — zaxira serveridagi nusxa SHIFRLANMAGAN (BE-75)\n' >&2
 fi
 ssh_opts="-o BatchMode=yes -o StrictHostKeyChecking=yes"
 if [ -n "${BACKUP_SSH_KEY:-}" ]; then ssh_opts="$ssh_opts -i $BACKUP_SSH_KEY"; fi
-name=$(basename "$send")
-expected=$(cut -d' ' -f1 "$send.sha256")
+expected=$(sha256sum < "$send" | cut -d' ' -f1)
 # `.partial` nomi bilan yuklanadi; u yerda checksum mos kelgandagina asl nomga o'tadi — uzilgan yuklash
 # «eng yangi nusxa» bo'lib qolmaydi
 # shellcheck disable=SC2086
 scp $ssh_opts -q "$send" "$remote_host:$remote_dir/$name.partial"
 # shellcheck disable=SC2086
-scp $ssh_opts -q "$send.sha256" "$remote_host:$remote_dir/$name.sha256"
-# shellcheck disable=SC2086
-if ! ssh $ssh_opts "$remote_host" "cd '$remote_dir' && [ \"\$(sha256sum '$name.partial' | cut -d' ' -f1)\" = '$expected' ] && mv '$name.partial' '$name'"; then
+if ! ssh $ssh_opts "$remote_host" "cd '$remote_dir' && [ \"\$(sha256sum '$name.partial' | cut -d' ' -f1)\" = '$expected' ] && printf '%s  %s\n' '$expected' '$name' > '$name.sha256' && mv '$name.partial' '$name'"; then
   printf 'XATO: zaxira serverdagi nusxa checksum ga mos emas: %s\n' "$remote_host:$remote_dir/$name" >&2
   exit 4
 fi

@@ -20,10 +20,7 @@ started=$(date +%s)
 work=
 report=
 step='sozlama'
-compose() {
-  docker compose -p "$project" --env-file "$work/drill.env" \
-    -f "$repo/docker-compose.prod.yml" -f "$repo/docker-compose.restore.yml" "$@"
-}
+compose() { docker compose -p "$project" -f "$work/stack.json" "$@"; }
 # muvaffaqiyatli bo'lsa ham, yiqilsa ham: ochiq nusxa zaxira serverida qolmasin
 remove_stack() { compose down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1; }
 minutes() { echo $((($(date +%s) - started + 59) / 60)); }
@@ -32,10 +29,9 @@ on_exit() {
   trap - EXIT
   trap '' HUP PIPE # SSH sessiyasi uzilgan bo'lsa ham tozalash va xabar bo'lsin
   if [ -n "$work" ]; then
-    if [ "$code" != 0 ] && [ -f "$work/drill.env" ]; then
-      compose logs --no-color --tail 30 > "$work/stack.log" 2>&1 || true
-    fi
-    if [ -f "$work/drill.env" ] && ! remove_stack; then
+    # servis loglari faqat stderr (journal) ga: xatolarida mijoz ma'lumoti bo'lishi mumkin, hisobot esa kartaga qo'yiladi
+    if [ "$code" != 0 ] && [ -f "$work/stack.json" ]; then compose logs --no-color --tail 30 >&2 || true; fi
+    if [ -f "$work/stack.json" ] && ! remove_stack; then
       printf 'XATO: mashq konteynerlari o‘chirilmadi: docker compose -p %s down --volumes\n' "$project" >> "$work/errors"
       [ "$code" != 0 ] || code=8
     fi
@@ -49,10 +45,7 @@ on_exit() {
       {
         printf '# Tiklash mashqi — YIQILDI\n\n- Vaqt: %s\n- %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$summary"
         cat "$work/checks"
-        printf '\n```\n'
-        tail -n 40 "$work/errors"
-        cat "$work/stack.log" 2>/dev/null || true
-        printf '```\n'
+        printf -- '- To‘liq log: journalctl -u elchi-restore-drill\n'
       } > "$report"
     fi
     alert restore_drill_firing "$summary" || true
@@ -81,7 +74,7 @@ fail() {
 check() { printf -- '- %s\n' "$1" >> "$work/checks"; }
 
 [ -d "${BACKUP_DIR:-}" ] || fail 'BACKUP_DIR — zaxira nusxalari katalogi (prod BACKUP_REMOTE dagi) topilmadi'
-backups=$(cd "$BACKUP_DIR" && pwd)
+backups=$(cd "$BACKUP_DIR" && pwd -P)
 max_age=${RESTORE_MAX_AGE_HOURS:-48}
 case "$max_age" in ''|*[!0-9]*|0) fail 'RESTORE_MAX_AGE_HOURS musbat butun son bo‘lishi kerak' ;; esac
 mkdir -p "$backups/mashq"
@@ -91,17 +84,19 @@ exec 9> "$backups/mashq/lock"
 flock -n 9 || fail 'boshqa mashq hali tugamagan'
 [ -n "${BACKUP_AGE_IDENTITY_FILE:-}" ] && [ -r "$BACKUP_AGE_IDENTITY_FILE" ] ||
   fail 'yopiq kalit qo‘yilmagan (BACKUP_AGE_IDENTITY_FILE) — kalitni qo‘yib, mashqni qo‘lda yurgizing: docs/BE-75-ZAXIRA.md'
-identity=$(cd "$(dirname "$BACKUP_AGE_IDENTITY_FILE")" && pwd)/$(basename "$BACKUP_AGE_IDENTITY_FILE")
+identity=$(cd "$(dirname "$BACKUP_AGE_IDENTITY_FILE")" && pwd -P)/$(basename "$BACKUP_AGE_IDENTITY_FILE")
 for image in "$app_image" minio/minio:latest; do
   docker image inspect "$image" >/dev/null 2>&1 || fail "$image image'i yo‘q — prod serverdan oling: docs/BE-75-ZAXIRA.md"
 done
 
 step='nusxa checksum i'
-dump=$(find "$backups" -maxdepth 1 -type f -name 'elchi-marketplace-*.dump.age' | sort | tail -n 1)
 list=$(find "$backups/minio/snapshots" -type f -name '*.sha256' 2>/dev/null | sort | tail -n 1)
-[ -n "$dump" ] || fail 'shifrlangan baza nusxasi (elchi-marketplace-*.dump.age) yo‘q'
 [ -n "$list" ] || fail 'MinIO nusxasi yo‘q'
 snapshot=$(basename "$list" .sha256)
+# fayllar nusxasidan OLDINGI oxirgi baza nusxasi: keyingisida (deploy ham nusxa oladi) hali zaxiralanmagan fayl bo'ladi
+dump=$(find "$backups" -maxdepth 1 -type f -name 'elchi-marketplace-*.dump.age' | sort |
+  awk -v snapshot="$snapshot" '{ time = $0; sub(/.*elchi-marketplace-/, "", time); if (time < snapshot) print }' | tail -n 1)
+[ -n "$dump" ] || fail "fayllar nusxasidan ($snapshot) oldin olingan shifrlangan baza nusxasi (elchi-marketplace-*.dump.age) yo‘q"
 for file in "$dump" "$list"; do
   [ -n "$(find "$file" -mmin "-$((max_age * 60))")" ] ||
     fail "oxirgi nusxa $max_age soatdan eski: $(basename "$file") — kunlik zaxira to‘xtab qolgan"
@@ -146,13 +141,19 @@ ENV
 set -a
 . "$work/drill.env"
 set +a
-remove_stack || true
+# prod compose'dan: ilova servislari va ular tayanadigani; internetsiz tarmoq shu yerda, birinchi konteynerdan oldin tekshiriladi
+docker compose -p "$project" --env-file "$work/drill.env" -f "$repo/docker-compose.prod.yml" \
+  -f "$repo/docker-compose.restore.yml" config --format json 2>> "$work/errors" |
+  docker run --rm -i --network none --log-driver none -v "$repo/scripts:/app/scripts:ro" "$app_image" \
+    node scripts/backup/drill-stack.mjs "$app_image" > "$work/stack.partial" 2>> "$work/errors"
+mv "$work/stack.partial" "$work/stack.json"
+remove_stack || true # oldingi mashq yarmida o'chgan bo'lsa
 compose up -d --wait --no-build postgres rabbitmq minio >/dev/null 2>> "$work/errors"
 
 app() {
   compose run --rm --no-deps -T --user "$(id -u):$(id -g)" \
     -v "$repo/scripts:/app/scripts:ro" -v "$backups:$backups:ro" -v "$identity:/run/identity:ro" \
-    file-service node "$@" 2>> "$work/errors"
+    asbob node "$@" 2>> "$work/errors"
 }
 
 step='baza tiklash'
@@ -168,19 +169,7 @@ files=$(app scripts/backup/minio-import.mjs "$backups/minio" "$snapshot" /run/id
 check "Fayllar (MinIO nusxasi $snapshot): $files, SHA-256 mos"
 
 step='servislarni ko‘tarish'
-# prod compose'dagi ilova servislari (monitorsiz). Prodga yangi tarmoq qo'shilib, bu yerda yopilmagan bo'lsa — to'xtaydi:
-# tiklangan bazadagi SMS, posilka va to'lov navbati haqiqiy
-services=$(compose config --format json | docker run --rm -i --network none "$app_image" node -e '
-  const { services, networks } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-  const open = Object.keys(networks).filter((n) => !networks[n].internal);
-  if (open.length) {
-    console.error(`XATO: ${open} tarmog‘i internetga ochiq — docker-compose.restore.yml da internal: true qiling`);
-    process.exit(1);
-  }
-  console.log(Object.keys(services).filter((n) => services[n].image === process.argv[1] && n !== "monitor").join(" "));
-' "$app_image" 2>> "$work/errors")
-# shellcheck disable=SC2086
-compose up -d --no-build $services >/dev/null 2>> "$work/errors"
+compose up -d --no-build >/dev/null 2>> "$work/errors"
 
 step='readiness'
 attempt=0
@@ -191,14 +180,14 @@ until compose exec -T api-gateway node -e '
   [ "$attempt" -lt "${RESTORE_READY_ATTEMPTS:-60}" ] || fail 'readiness 200 bo‘lmadi'
   sleep 5
 done
-check "Readiness: 200 ($(echo "$services" | wc -w) servis ko‘tarildi)"
+check 'Readiness: 200 (hamma servis va bazalari javob berdi)'
 
 step='test buyurtma va KYC fayli'
 app scripts/backup/drill-check.mjs "$backups/minio" "$snapshot" /run/identity < /dev/null >> "$work/checks"
 
 step='tozalash'
 remove_stack || fail "mashq konteynerlari o‘chirilmadi: docker compose -p $project down --volumes"
-rm -f "$work/drill.env"
+rm -f "$work/stack.json"
 check "Davomiyligi: $(minutes) daqiqa"
 {
   printf '# Tiklash mashqi — O‘TDI\n\n- Vaqt: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
