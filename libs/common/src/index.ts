@@ -230,3 +230,5 @@ export * from './security/pii-mask'; // BE-127
 // BE-107 (SAYT-3): mijoz kabineti — telefon va SMS kod bilan kirish, buyurtmalar tarixi
 export * from './dto/customer-cabinet.dto';
 export * from './security/customer-token.util';
+// BE-84 (SOT-10): Telegram bot — ulash, xabar turlari
+export * from './dto/telegram-bot.dto';

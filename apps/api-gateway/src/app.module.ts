@@ -22,6 +22,9 @@ import { AuthController } from './auth/auth.controller';
 import { CategoriesController } from './categories/categories.controller';
 import { StorefrontController } from './storefront/storefront.controller';
 import { NotificationsController } from './notifications/notifications.controller';
+// BE-84 (SOT-10): Telegram bot — ulash va webhook
+import { TelegramNotificationsController } from './notifications/telegram-notifications.controller';
+import { TelegramWebhookController } from './webhooks/telegram-webhook.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
 // BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
 import { AdminUserSecurityController } from './admin/admin-user-security.controller';
@@ -257,6 +260,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     CategoriesController,
     StorefrontController,
     NotificationsController,
+    TelegramNotificationsController, // BE-84
+    TelegramWebhookController, // BE-84
     AdminUsersController,
     AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
