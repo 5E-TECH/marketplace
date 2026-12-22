@@ -688,7 +688,7 @@ tugagan yoki o'chirilgan banner keyingi sahifa ochilishidayoq yo'qoladi.
 ### 8.13 Platforma sozlamalari ✅ C6.2
 **`GET /admin/settings` · ADMIN, SUPERADMIN** — joriy `{ commissionPercent, minimumOrderAmount, supportPhone, updatedBy, updatedAt }`.
 **`PUT /admin/settings` · SUPERADMIN** — to'liq `{ commissionPercent, minimumOrderAmount, supportPhone }`; komissiya `0..100`, summa manfiy emas, telefon bo'sh yoki `+998XXXXXXXXX`. O'zgarish eski/yangi qiymatlar va IP bilan auditga atomar yoziladi. Oddiy ADMIN uchun `403`.
-Checkout minimal summani har so'rovda shu sozlamalardan oladi; servis restart talab qilinmaydi.
+Bu qiymatlarni hozir hech qaysi servis hisobda ishlatmaydi (`BE-138-ESKI-KOD.md`).
 
 ### 8.14 Admin jamoa ✅ C6.1
 **`GET /admin/team` · SUPERADMIN** · **`POST /admin/team` · SUPERADMIN** — `{ name, phone, role, password? }`. Parol berilmasa bir martalik `temporaryPassword` yaratiladi.
