@@ -14,6 +14,8 @@ export interface VerificationCodeRequestedEvent {
   code: string;
   /** REGISTER, LOGIN (BE-06), PASSWORD_RESET, PHONE_VERIFY (eski), BANK_CHANGE va PHONE_CHANGE (BE-25 13-tur). */
   purpose: string;
+  /** ISO; berilsa va o‘tgan bo‘lsa — kod yuborilmaydi (BE-71). */
+  expiresAt?: string;
 }
 
 interface OtpSms {
@@ -53,6 +55,13 @@ export class OtpSmsController {
     const code = String(event?.code ?? '');
     if (!/^\+998\d{9}$/.test(phone) || !/^\d{6}$/.test(code)) {
       this.logger.warn('SMS kod hodisasi noto‘g‘ri — tashlandi');
+      return;
+    }
+    // navbatda turib qolgan (servis to‘xtagan) kod: eskirgani chalkashtiradi, foydalanuvchi yangisini so‘raydi
+    if (Date.parse(String(event.expiresAt)) <= Date.now()) {
+      this.logger.warn(
+        `SMS kod muddati o‘tgan — yuborilmadi (${maskPhone(phone)})`,
+      );
       return;
     }
     if (

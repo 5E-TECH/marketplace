@@ -28,7 +28,7 @@ Ega qarori (2026-12-22, 13-savol): **QISMAN** — qarorga bog‘liq bo‘lmagan 
 2. Relay (`CheckoutOutboxRelayService`, har 10 s) hodisani notification-service ga beradi.
 3. `OrderSmsController.customerSms` (BE-24 yo‘li) holat `CUSTOMER_SMS_STATUSES` da bo‘lsa, matnni
    `customerSmsText` dan oladi (yangi holatlar — `apps/notification-service/src/customer-order-sms.ts`) va
-   `NotificationService.create` bilan SMS kanalida yuboradi (`SMS_WEBHOOK_URL` adapteri, BE-71). Provayder javob
+   `NotificationService.create` bilan SMS kanalida yuboradi (`SmsAdapter`, BE-71). Provayder javob
    bermasa — qayta urinish navbati (24 soatgacha, `DeliveryRetryService`).
 4. Mijoz telefoni — `event.recipient.phone` (operator tasdiqlagan, BE-38). Telefon yo‘q — SMS yo‘q.
 

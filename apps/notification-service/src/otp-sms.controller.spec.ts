@@ -147,6 +147,21 @@ describe('BE-06 TC4: SMS kod hodisasi notification-service ga yetadi', () => {
     }
   });
 
+  it('BE-71: navbatda turib qolgan kod — muddati o‘tgani yuborilmaydi, o‘tmagani va muddatsiz (eski) hodisa yuboriladi', async () => {
+    const sms = {
+      isConfigured: () => true,
+      send: jest.fn(async () => undefined),
+    };
+    const ctrl = new OtpSmsController(sms as never, config({}));
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    await ctrl.onCode({ ...event, expiresAt: at(-1) });
+    expect(sms.send).not.toHaveBeenCalled();
+    expect(String(warn.mock.calls[0][0])).not.toContain('305918');
+    await ctrl.onCode({ ...event, expiresAt: at(60_000) });
+    await ctrl.onCode(event);
+    expect(sms.send).toHaveBeenCalledTimes(2);
+  });
+
   it('BE-71: provayder raqamni rad etdi — qayta urinilmaydi; qabul qildi — jurnalda kod va ichki maqsad yo‘q', async () => {
     jest.useFakeTimers();
     try {

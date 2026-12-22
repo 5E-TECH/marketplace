@@ -16,7 +16,7 @@ yoqmaguncha SMS ketmaydi. «Javob bermadi», «band» va «telefon o‘chiq» �
 2. Bu **ikkinchi** muvaffaqiyatsiz urinish bo‘lsa va sozlama yoqilgan bo‘lsa — outbox’ga `lead.no-answer.sms` hodisasi
    yoziladi. Natija bilan bitta tranzaksiyada, lid qatori qulf ostida.
 3. Commitdan keyin relay darhol chaqiriladi (zaxira — 10 s cron). notification-service SMS ni BE-24 dagi mijoz SMS yo‘li
-   orqali yuboradi (`SMS_WEBHOOK_URL` adapteri).
+   orqali yuboradi (`SmsAdapter`, BE-71).
 4. Birinchi, uchinchi va keyingi urinishlar SMS bermaydi.
 
 Lid holati 13-qoidadan o‘zgarmaydi: navbat 1–3-qoidalar bo‘yicha yuradi (qayta qo‘ng‘iroq yoki «Aloqa bo‘lmadi»). SMS

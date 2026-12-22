@@ -136,8 +136,9 @@ describe('NotificationService', () => {
     );
 
     await expect(service.retryDue()).resolves.toBe(1);
+    // 1 — osilib qolgan PROCESSING (BE-71), 2 — 24 soatdan eskilari
     expect(deliveries.update).toHaveBeenNthCalledWith(
-      2,
+      3,
       { id: '7', status: DeliveryStatus.RETRY },
       { status: DeliveryStatus.PROCESSING },
     );
@@ -164,7 +165,8 @@ describe('NotificationService', () => {
 
     await expect(service.retryDue()).resolves.toBe(0);
 
-    const [where, patch] = deliveries.update.mock.calls[0];
+    // 0 — osilib qolgan PROCESSING (BE-71): undan keyin, eskisi shu yerda FAILED bo‘lsin
+    const [where, patch] = deliveries.update.mock.calls[1];
     expect(where.status.value).toEqual([
       DeliveryStatus.PENDING,
       DeliveryStatus.RETRY,

@@ -1172,7 +1172,8 @@ uchun oddiy javob.
 (`+998XXXXXXXXX`), `code` (6 raqam), `purpose` (`REGISTER`, `LOGIN`, `PASSWORD_RESET`, `PHONE_VERIFY`, `PHONE_CHANGE`,
 `BANK_CHANGE`). `PHONE_CHANGE` va `BANK_CHANGE` — faqat SMS matni uchun: bazada bu kodlar foydalanuvchiga bog‘langan
 maqsad bilan (`PC:<userId>`, `BC:<userId>`) saqlanadi, hodisaga u yozilmaydi. `BANK_CHANGE` kodi kirish raqamiga; SMS
-matni «bank hisobini o‘zgartirish kodi», hisob raqami SMS ga yozilmaydi.
+matni «bank hisobini o‘zgartirish kodi», hisob raqami SMS ga yozilmaydi. `expiresAt` (ISO 8601, BE-71) — kod muddati:
+notification-service to‘xtab turgan paytda eskirgan kod yuborilmaydi.
 
 **Qabul qiluvchi:** notification-service, `OtpSmsController.onCode` — noto‘g‘ri telefon yoki kod tashlanadi; bir hodisaga
 bitta SMS (`claimEvent`, consumer `notification.verification-code`; kod bazaga yozilmaydi); SMS adapteri orqali, provayder javob bermasa 15 s va 60 s dan keyin qayta urinadi (BE-24 TC5). Adapter sozlanmagan bo‘lsa:

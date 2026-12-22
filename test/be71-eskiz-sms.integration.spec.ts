@@ -191,6 +191,7 @@ describeWithPostgres('BE-71 Eskiz SMS (PostgreSQL, HTTP)', () => {
     otp = new OtpSmsController(sms, config, notifications, journal);
   });
   afterEach(async () => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
     await eskiz?.stop();
   });
@@ -439,9 +440,75 @@ describeWithPostgres('BE-71 Eskiz SMS (PostgreSQL, HTTP)', () => {
     );
     eskiz.failNext(DOWN);
     await orders.onOrderStatus(event({ orderId: '1285' }));
-    const row = (await deliveries())[1];
-    // cron har 30 s: eng yomon holatda 15 + 30 = 45 s
-    expect(row.wait! + 30).toBeLessThan(60);
+    expect(eskiz.sent).toHaveLength(1);
+    // cron har 30 s: 14 s da hali erta, eng yomon holatda 15 + 30 = 45 s da ketadi
+    const failedAt = Date.now();
+    const cronAt = (seconds: number) => {
+      // faqat soat suriladi, taymerlar haqiqiy (HTTP va PostgreSQL ishlayveradi)
+      jest.useFakeTimers({
+        now: failedAt + seconds * 1000,
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+      return notifications.retryDue();
+    };
+    await cronAt(14);
+    expect(eskiz.sent).toHaveLength(1);
+    await cronAt(45);
+    expect(eskiz.sent).toHaveLength(2);
+    expect((await deliveries())[1]).toMatchObject({
+      status: 'SENT',
+      attempts: 2,
+    });
+  });
+
+  it('qabul mezoni 2: qayta urinish o‘rtasida servis to‘xtadi (PROCESSING) — 10 daqiqadan keyin SMS ketadi', async () => {
+    eskiz.failNext(DOWN);
+    await orders.onOrderStatus(event());
+    const interrupted = (age: string) =>
+      ds.query(
+        `UPDATE notification.notification_delivery SET status = 'PROCESSING', updated_at = now() - $1::interval`,
+        [age],
+      );
+    await interrupted('2 minutes'); // hali yuborilayotgan bo‘lishi mumkin
+    await notifications.retryDue();
+    expect(eskiz.sent).toHaveLength(0);
+    await interrupted('11 minutes');
+    await notifications.retryDue();
+    expect(eskiz.sent).toHaveLength(1);
+    expect(await deliveries()).toMatchObject([{ status: 'SENT', attempts: 2 }]);
+
+    // bir kundan eskisi endi yuborilmaydi
+    await interrupted('25 hours');
+    await ds.query(
+      `UPDATE notification.notification_delivery SET created_at = now() - interval '25 hours'`,
+    );
+    await notifications.retryDue();
+    expect(eskiz.sent).toHaveLength(1);
+    expect(await deliveries()).toMatchObject([{ status: 'FAILED' }]);
+  });
+
+  it('Eskiz osilib qolsa navbat bitta-bittalab kutmaydi: 20 ta SMS parallel yuboriladi', async () => {
+    eskiz.failNext(...Array.from({ length: 20 }, () => DOWN));
+    for (let i = 0; i < 20; i += 1)
+      await orders.onOrderStatus(event({ orderId: String(2000 + i) }));
+    eskiz.delayMs = 200;
+    const started = Date.now();
+    await retry();
+    expect(eskiz.sent).toHaveLength(20);
+    // ketma-ket bo‘lsa — kamida 4 s
+    expect(Date.now() - started).toBeLessThan(2_500);
+    expect(new Set(eskiz.sent.map((sms) => sms.id)).size).toBe(20);
   });
 
   it('noto‘g‘ri holat hodisasi tashlanadi', async () => {

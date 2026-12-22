@@ -14,7 +14,7 @@ yuborilmagan. Birinchi haqiqiy SMS — [quyidagi tekshiruv](#prodda-birinchi-tek
 |---|---|---|
 | `SMS_PROVIDER` | notification-service | `eskiz` |
 | `ESKIZ_EMAIL`, `ESKIZ_PASSWORD` | notification-service | Eskiz kabinetidagi API login va paroli. Parolda maxsus belgi bo‘lsa — `'bir tirnoqda'` |
-| `ESKIZ_FROM` | notification-service | Yuboruvchi nomi. **Alpha-name tasdiqlanguncha qatorni yozmang** — SMS Eskizning umumiy `4546` raqamidan ketadi |
+| `ESKIZ_FROM` | notification-service | Yuboruvchi nomi (bo‘shlig‘i bo‘lsa — `'bir tirnoqda'`). **Alpha-name tasdiqlanguncha qatorni yozmang** — SMS Eskizning umumiy `4546` raqamidan ketadi |
 | `ESKIZ_CALLBACK_URL` | notification-service | `https://<API domeni>/api/v1/webhooks/sms/eskiz` — **sirsiz** |
 | `ESKIZ_CALLBACK_SECRET` | notification-service va api-gateway | `openssl rand -hex 32` (32–128 ta harf, raqam, `_`, `-`) |
 | `ESKIZ_API_URL` | notification-service | Yozilmaydi (sukut — `https://notify.eskiz.uz/api`); faqat sinov serveri uchun |
@@ -29,7 +29,8 @@ yuborilmagan. Birinchi haqiqiy SMS — [quyidagi tekshiruv](#prodda-birinchi-tek
      grep -c 'webhooks/sms/eskiz' /etc/caddy/Caddyfile
    ```
 
-3. `sh scripts/validate-production-env.sh` — chala sozlamani aytadi (nomi bilan, qiymatsiz).
+3. `sh scripts/validate-production-env.sh` — chala sozlamani aytadi (nomi bilan, qiymatsiz). Qo‘shtirnoqsiz bo‘shliq yoki
+   maxsus belgini ham: deploy va tungi zaxira shu faylni shell bilan o‘qiydi va yiqilardi. **Deploydan oldin** ishlating.
 4. `docker compose --env-file .env.production -f docker-compose.prod.yml up -d api-gateway notification-service`.
    Logda: `SMS provayderi: eskiz, yuboruvchi 4546, yetkazish holati callback bilan`.
 5. `SMS_WEBHOOK_URL` qolsa ham bo‘ladi — `SMS_PROVIDER=eskiz` ustun.
@@ -77,7 +78,7 @@ TC1 va «haqiqiy raqamga boradi» mezoni faqat shu yerda tekshiriladi:
 | berilmagan | Avvalgidek: `SMS_WEBHOOK_URL` bor — `webhook`, yo‘q — o‘chiq |
 
 Noma’lum qiymat yoki `eskiz` chala bo‘lsa faqat **notification-service ko‘tarilmaydi** [taklif]: hodisalar RabbitMQ da kutadi va
-tuzatilgach yuboriladi. Jim o‘chiq qolganda SMS lar `SKIPPED` bo‘lib yo‘qolardi.
+tuzatilgach yuboriladi (muddati o‘tgan kirish kodlaridan tashqari). Jim o‘chiq qolganda SMS lar `SKIPPED` bo‘lib yo‘qolardi.
 
 **Test muhiti (staging, BE-129).** SMS stubga boradi, `SMS_PROVIDER` yozilmaydi. `eskiz` yoqilsa va `notify.eskiz.uz`
 `STAGING_SANDBOX_HOSTS` ga ataylab qo‘shilmagan bo‘lsa, servislar ko‘tarilmaydi: sinov buyurtmasi haqiqiy odamga SMS yubormasin.
@@ -98,9 +99,10 @@ tuzatilgach yuboriladi. Jim o‘chiq qolganda SMS lar `SKIPPED` bo‘lib yo‘qo
 
 | Eskiz javobi | Nima qilinadi |
 |---|---|
-| Tarmoq xatosi, 10 s javob yo‘q, 5xx, 429, 403, ikkinchi 401, tushunarsiz javob | Qayta uriniladi |
+| Tarmoq xatosi, 10 s javob yo‘q, 5xx, 429, 403, ikkinchi 401, JSON bo‘lmagan javob | Qayta uriniladi |
+| 2xx JSON, lekin `id` yo‘q | Yuborilgan deb olinadi, logda ogohlantirish: qayta urinish bir xil SMS ni 5 martagacha yuborardi [taklif] |
 | 400 yoki 422, yoki 200 ichida `status: error` | Raqam yoki matn rad etilgan — darhol `FAILED` [taklif] |
-| O‘shaning o‘zi, lekin sababida «balans», «средств», «mablag‘» | Hisobda pul yo‘q — qayta uriniladi [taklif] |
+| O‘shaning o‘zi, lekin sababida «balans», «funds», «средств», «mablag‘», «pul» | Hisobda pul yo‘q — qayta uriniladi, ~13 daqiqada to‘ldirilmasa `FAILED` [taklif] |
 
 Eskiz xato javoblarini hujjatlamagan, shuning uchun jadval — faraz. Sabab matni `last_error` da turadi (telefon va kod
 niqoblangan): birinchi haqiqiy xatolardan keyin aniqlashtiriladi.
@@ -111,9 +113,10 @@ niqoblangan): birinchi haqiqiy xatolardan keyin aniqlashtiriladi.
 | Sayt buyurtmasi tasdig‘i | 15 s, 60 s, havola muddati o‘tmasa; keyin DLQ |
 | Qolgan hammasi | 15 s, 60 s, 4, 8 daqiqa — jami 5 urinish, keyin `FAILED`. Navbat har 30 s da ko‘riladi, ya’ni 15 s amalda 15–45 s |
 
+Navbat bir vaqtda 10 tadan yuboriladi. Qayta urinish o‘rtasida servis to‘xtasa, SMS 10 daqiqadan keyin navbatga qaytadi.
 Buyurtma SMS ini `FAILED` dan keyin admin buyurtma kartasidan qayta yuboradi.
 
-**Ikkilanish xavfi.** Eskiz SMS ni olib, javobi yo‘lda yo‘qolsa (10 s kutish), qayta urinish ikkinchi nusxani yuboradi:
+**Ikkilanish xavfi.** Eskiz SMS ni olib, javobi yo‘lda yo‘qolsa (10 s kutish yoki servis to‘xtashi), qayta urinish ikkinchi nusxani yuboradi:
 Eskiz so‘rovida takrorni ushlaydigan kalit yo‘q.
 
 ### Yetkazish holati

@@ -122,11 +122,13 @@ export function parseEskizStatus(
   body: unknown,
   now: Date = new Date(),
 ): SmsDeliveryStatusEvent | null {
-  const { request_id: id, status } = (body ?? {}) as {
+  const { request_id: rawId, status } = (body ?? {}) as {
     request_id?: unknown;
     status?: unknown;
   };
-  if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) return null;
+  const id =
+    typeof rawId === 'string' || typeof rawId === 'number' ? `${rawId}` : '';
+  if (!/^[\w-]{1,100}$/.test(id)) return null;
   const name = typeof status === 'string' ? status.trim().toUpperCase() : '';
   if (!/^[A-Z_]{1,30}$/.test(name)) return null;
   return {

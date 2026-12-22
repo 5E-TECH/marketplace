@@ -20,6 +20,8 @@ export class EskizMock {
   requests = 0;
   /** Login javobi (null — odatdagidek). */
   loginReply: Reply | null = null;
+  /** Javob shuncha kechikadi (ms). */
+  delayMs = 0;
   tokenLifetimeSeconds = 30 * 24 * 60 * 60;
   private readonly replies: Reply[] = [];
   private validToken = '';
@@ -74,6 +76,8 @@ export class EskizMock {
   }
 
   private async handle(request: IncomingMessage): Promise<Reply> {
+    if (this.delayMs)
+      await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const form = await new Response(Buffer.concat(chunks), {

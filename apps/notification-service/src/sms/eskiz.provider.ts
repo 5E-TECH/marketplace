@@ -18,8 +18,8 @@ const TOKEN_TTL_MS = 29 * 24 * 60 * 60 * 1000;
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
 /** Login yoki parol rad etilsa navbatdagi har SMS yana login qilmasin — hisob bloklanib qolmasin [taklif]. */
 const LOGIN_PAUSE_MS = 30_000;
-/** Hisobda pul tugagan: 400 bo‘lsa ham xabar aybdor emas, to‘ldirilgach ketadi [taklif]. */
-const BALANCE = /balan[cs]|баланс|средств|mablag/i;
+/** Hisobda pul tugagan: 400 bo‘lsa ham xabar aybdor emas — qayta uriniladi (~13 daqiqa ichida to‘ldirilsa ketadi) [taklif]. */
+const BALANCE = /balan[cs]|funds|баланс|средств|денег|mablag|\bpul\b/i;
 
 export interface EskizConfig {
   apiUrl: string;
@@ -99,7 +99,7 @@ export class EskizSmsProvider implements SmsProvider {
     return `eskiz, yuboruvchi ${this.config.from}, yetkazish holati ${this.config.callbackUrl ? 'callback bilan' : 'so‘ralmaydi'}`;
   }
 
-  async send(message: AdapterMessage): Promise<DeliveryReceipt> {
+  async send(message: AdapterMessage): Promise<DeliveryReceipt | void> {
     const phone = message.recipient.replace(/^\+/, '');
     if (!/^998\d{9}$/.test(phone))
       throw new SmsProviderError('eskiz: raqam +998 shaklida emas', false);
@@ -198,18 +198,25 @@ export class EskizSmsProvider implements SmsProvider {
 
   /**
    * Eskiz xato javoblarini hujjatlamagan [taklif]: 400/422 (yoki 2xx ichida `status: error`) — xabar rad etildi, qayta
-   * urinilmaydi; hisobda pul yo‘q, 401, 403, 429, 5xx va tushunarsiz javob — qayta.
+   * urinilmaydi; hisobda pul yo‘q, 401, 403, 429, 5xx va JSON bo‘lmagan javob — qayta.
+   *
+   * 2xx JSON, lekin `id` yo‘q — qabul qilingan deb olinadi: qayta urinish mijozga bir xil SMS ni 5 martagacha
+   * yuborardi. Bunday SMS ning yetkazish holati bilinmaydi (logda ogohlantirish).
    */
-  private receipt({ status, body }: EskizResponse): DeliveryReceipt {
+  private receipt({ status, body }: EskizResponse): DeliveryReceipt | void {
     const failed = String(body?.status ?? '').toLowerCase() === 'error';
-    const id = body?.id;
-    if (
-      isOk(status) &&
-      !failed &&
-      (typeof id === 'string' || typeof id === 'number') &&
-      /^[\w-]{1,100}$/.test(String(id))
-    )
-      return { provider: this.name, messageId: String(id) };
+    if (isOk(status) && body && !failed) {
+      const id =
+        typeof body.id === 'string' || typeof body.id === 'number'
+          ? String(body.id)
+          : '';
+      if (/^[\w-]{1,100}$/.test(id))
+        return { provider: this.name, messageId: id };
+      this.logger.warn(
+        'Eskiz SMS ni qabul qildi, lekin ID bermadi — yetkazish holati bilinmaydi',
+      );
+      return;
+    }
     const reason = reasonOf(body);
     const rejected =
       (status === 400 || status === 422 || (isOk(status) && failed)) &&

@@ -161,6 +161,9 @@ describe('EskizSmsWebhookController (BE-71)', () => {
       status: 'UNDELIV',
       receivedAt: '2026-12-22T10:00:00.000Z',
     });
+    expect(
+      parseEskizStatus({ request_id: 4385062, status: 'DELIVRD' })?.messageId,
+    ).toBe('4385062');
     expect(parseEskizStatus(null)).toBeNull();
   });
 });

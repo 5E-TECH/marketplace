@@ -137,9 +137,8 @@ describe('BE-71: Eskiz adapteri (soxta HTTP server)', () => {
     [502, '<html>bad gateway</html>', true],
     [429, { message: 'Too many requests' }, true],
     [403, { message: 'Forbidden' }, true],
-    // tushunarsiz 200: yuborilgani noma’lum — qayta
+    // JSON emas (proksi sahifasi) — Eskiz ko‘rmagan
     [200, '<html>ok</html>', true],
-    [200, { status: 'waiting' }, true],
     // xabarning o‘zi rad etildi
     [
       400,
@@ -155,6 +154,8 @@ describe('BE-71: Eskiz adapteri (soxta HTTP server)', () => {
     // hisobda pul yo‘q — xabar aybdor emas
     [400, { status: 'error', message: 'Недостаточно средств' }, true],
     [400, { status: 'error', message: 'Not enough balance' }, true],
+    [400, { status: 'error', message: 'Insufficient funds' }, true],
+    [400, { status: 'error', message: 'Hisobda pul yetarli emas' }, true],
   ])('javob %i %j — qayta urinish: %s', async (status, body, retryable) => {
     eskiz.failNext({ status, body });
     const caught = await failure(adapter().send(message()));
@@ -162,6 +163,21 @@ describe('BE-71: Eskiz adapteri (soxta HTTP server)', () => {
     expect(caught.message).toContain(`eskiz HTTP ${status}`);
     expect(eskiz.requests).toBe(1);
   });
+
+  it.each([
+    [{ status: 'waiting', message: 'Waiting for SMS provider' }],
+    [{ status: 'success', data: { id: 'x' } }],
+  ])(
+    '2xx, lekin ID yo‘q (%j) — yuborilgan: takror SMS ketmaydi, logda ogohlantirish',
+    async (body) => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      eskiz.failNext({ status: 200, body });
+      await expect(adapter().send(message())).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('ID bermadi'));
+    },
+  );
 
   it('xato matnida telefon, kod, token va sir yo‘q', async () => {
     eskiz.failNext({

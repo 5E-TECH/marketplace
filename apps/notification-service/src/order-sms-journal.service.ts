@@ -18,7 +18,10 @@ import {
 } from './entities/notification-delivery.entity';
 import { Notification } from './entities/notification.entity';
 import { SmsMessageStatus } from './entities/sms-message.entity';
-import { NotificationService } from './notification.service';
+import {
+  NotificationService,
+  PROCESSING_STUCK_MS,
+} from './notification.service';
 
 const ID = /^[1-9]\d{0,18}$/;
 
@@ -161,9 +164,6 @@ export class OrderSmsJournalService {
   }
 }
 
-/** Yetkazish shu vaqtdan ko‘p PROCESSING da — jarayon o‘rtada to‘xtagan (SMS so‘rovi 10 s bilan cheklangan). */
-const STUCK_MS = 10 * 60_000;
-
 function stateOf(
   row: Pick<SmsRow, 'status' | 'updatedAt' | 'smsStatus'>,
 ): OrderSmsState {
@@ -177,7 +177,7 @@ function stateOf(
     return 'PENDING';
   if (row.status === DeliveryStatus.PROCESSING)
     return row.updatedAt &&
-      Date.now() - new Date(row.updatedAt).getTime() > STUCK_MS
+      Date.now() - new Date(row.updatedAt).getTime() > PROCESSING_STUCK_MS
       ? 'FAILED'
       : 'PENDING';
   return 'FAILED';
