@@ -130,6 +130,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /operator/calls/:id',
     'POST /operator/calls/:id/hangup',
     'POST /operator/leads/:id/call',
+    // BE-89 (TEL-12): faqat o‘z qo‘ng‘iroq baholari (boshqa operatorniki — 403, lead-service tekshiradi)
+    'GET /call-reviews/:id',
+    'GET /operator/call-reviews',
     'GET /operator/attempts',
     'GET /operator/leads',
     'GET /operator/leads/:id',
@@ -171,6 +174,13 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /operator/calls/:id',
     'POST /operator/calls/:id/hangup',
     'POST /operator/leads/:id/call',
+    // BE-89 (TEL-12): yozuvni varaqa bo‘yicha baholash, baholar, varaqa va haftalik kvota; o‘z baholari
+    'POST /calls/:id/review',
+    'GET /call-reviews',
+    'GET /call-reviews/:id',
+    'GET /call-reviews/quota',
+    'GET /call-reviews/template',
+    'GET /operator/call-reviews',
     'GET /admin/finance/cod-reconciliation',
     'GET /admin/leads',
     'GET /admin/leads/filter-options',
