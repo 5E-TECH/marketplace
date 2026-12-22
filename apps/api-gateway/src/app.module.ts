@@ -60,6 +60,7 @@ import { AdminReturnsController } from './admin/admin-returns.controller';
 import { AdminOrderReturnsController } from './admin/admin-order-returns.controller';
 import { PublicLeadsController } from './leads/public-leads.controller';
 import { AffiliateStreamsController } from './leads/affiliate-streams.controller';
+import { AffiliateDistributionController } from './leads/affiliate-distribution.controller'; // BE-82
 import { AffiliateMeasuresController } from './leads/affiliate-measures.controller';
 import { AffiliateWithdrawalsController } from './withdrawals/affiliate-withdrawals.controller';
 import { AdminWithdrawalsController } from './withdrawals/admin-withdrawals.controller';
@@ -122,6 +123,7 @@ import { AffiliateAdRulesController } from './affiliate-account/affiliate-ad-rul
 import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari
 import { AdminLeadSettingsController } from './admin/admin-lead-settings.controller';
+import { AdminLeadDistributionController } from './admin/admin-lead-distribution.controller'; // BE-82
 // BE-67: mijoz shikoyatlari
 import { AdminComplaintsController } from './leads/admin-complaints.controller';
 // BE-99 (OPT-5): optovik sotuv tahlili
@@ -271,6 +273,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminDeliveryTestsController, // BE-102
     PublicLeadsController,
     AffiliateStreamsController,
+    AffiliateDistributionController, // BE-82
     AffiliateMeasuresController, // BE-66: sotuvchining o‘z choralari
     AffiliateOfferCreativesController, // BE-25 (FE-05): kreativlar ZIP
     // BE-23: pul yechish
@@ -345,6 +348,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminBlacklistController,
     // BE-48
     AdminLeadSettingsController,
+    AdminLeadDistributionController, // BE-82
     // BE-67
     AdminComplaintsController,
     // BE-99

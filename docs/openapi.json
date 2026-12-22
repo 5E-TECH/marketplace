@@ -12830,6 +12830,187 @@
         ]
       }
     },
+    "/api/v1/affiliate/streams/{id}/distribution": {
+      "get": {
+        "operationId": "AffiliateDistributionController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamDistributionDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sahifa lidlarini kim qo‘ng‘iroq qiladi: rejim va operatorlar",
+        "tags": [
+          "affiliate"
+        ]
+      },
+      "put": {
+        "description": "ALL — hamma operator; SELECTED — `operatorIds` (1–20 ta faol operator; tanlanganlar `fallbackMinutes` ichida olmasa lid umumiy navbatga o‘tadi); OWN — sotuvchining o‘z operatorlari (superadmin yoqqanda, EQ-23). Yangi rejim navbatdagi lidlarga darhol qo‘llanadi, bron qilingan lid o‘z operatorida qoladi. Qizil ro‘yxat va nazoratchi o‘tkazishi rejimdan qat’i nazar ishlaydi.",
+        "operationId": "AffiliateDistributionController_set",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStreamDistributionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamDistributionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Faol bo‘lmagan yoki boshqa sotuvchining operatori, operator soni noto‘g‘ri, OWN yoqilmagan yoki o‘z operatori yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqsimlash rejimini o‘zgartirish",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/distribution-operators": {
+      "get": {
+        "description": "Faol platforma operatorlari va sotuvchining o‘z operatorlari (`own: true`). Boshqa sotuvchining o‘z operatori ko‘rinmaydi. Telefon qaytmaydi.",
+        "operationId": "AffiliateDistributionController_operators",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DistributionOperatorDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SELECTED uchun tanlanadigan faol operatorlar (ID va ism)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
     "/api/v1/affiliate/measures": {
       "get": {
         "description": "Ogohlantirish, sahifa to‘xtatildi yoki qayta ochildi, haq ushlandi yoki qo‘yib yuborildi, hisob bloklandi — sabab va sahifa kodi bilan. Dalil, admin va hodisa ID si yo‘q. Faqat o‘z choralari.",
@@ -26792,6 +26973,294 @@
           }
         ],
         "summary": "Hali kuchga kirmagan rejalashtirilgan qiymatni bekor qilish; izoh majburiy — auditga",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/lead-distribution": {
+      "get": {
+        "operationId": "AdminLeadDistributionController_getSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadDistributionSettingsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lid taqsimlash sozlamalari (16-qoida)",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "put": {
+        "description": "Berilgan maydon o‘zgaradi. Muddat navbatdagi lidlarga darhol qo‘llanadi. OWN o‘chirilsa OWN sahifa lidlari hamma operatorga beriladi.",
+        "operationId": "AdminLeadDistributionController_setSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLeadDistributionSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadDistributionSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Muddat chegaradan tashqari"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SELECTED muddati va OWN rejimini o‘zgartirish",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/lead-distribution/own-operators": {
+      "get": {
+        "operationId": "AdminLeadDistributionController_listOwn",
+        "parameters": [
+          {
+            "name": "affiliateId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SellerOwnOperatorDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvchilarning o‘z operatorlari (OWN, EQ-23)",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/lead-distribution/own-operators/{operatorId}": {
+      "put": {
+        "description": "Biriktirilgan operator faqat o‘z sotuvchisi sahifalaridan lid oladi; boshqa sotuvchilar tanlovidan chiqariladi.",
+        "operationId": "AdminLeadDistributionController_setOwn",
+        "parameters": [
+          {
+            "name": "operatorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSellerOwnOperatorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerOwnOperatorDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Faol operator yoki sotuvchi emas"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Boshqa sotuvchiga biriktirilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operatorni sotuvchiga biriktirish (BE-80 gacha)",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminLeadDistributionController_removeOwn",
+        "parameters": [
+          {
+            "name": "operatorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ operatorId }"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Operator biriktirilmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Biriktirishni olib tashlash",
         "tags": [
           "admin-settings"
         ]
@@ -42812,6 +43281,99 @@
           "key"
         ]
       },
+      "DistributionOperatorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "41"
+          },
+          "name": {
+            "type": "string",
+            "example": "Operator Malika",
+            "nullable": true
+          },
+          "own": {
+            "type": "boolean",
+            "example": false,
+            "description": "Sotuvchining o‘z operatori (OWN rejimi uchun, EQ-23)"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "own"
+        ]
+      },
+      "StreamDistributionDto": {
+        "type": "object",
+        "properties": {
+          "streamId": {
+            "type": "string",
+            "example": "12"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "SELECTED",
+              "OWN"
+            ],
+            "example": "SELECTED"
+          },
+          "operators": {
+            "description": "SELECTED: tanlangan operatorlar; boshqa rejimda — bo‘sh",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DistributionOperatorDto"
+            }
+          },
+          "fallbackMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "SELECTED: tanlanganlar shuncha daqiqada olmasa lid umumiy navbatga o‘tadi (superadmin sozlamasi)"
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "OWN rejimi yoqilganmi (EQ-23 gacha o‘chiq). O‘chiq bo‘lsa OWN sahifa lidlari hamma operatorga beriladi"
+          }
+        },
+        "required": [
+          "streamId",
+          "mode",
+          "operators",
+          "fallbackMinutes",
+          "ownModeEnabled"
+        ]
+      },
+      "UpdateStreamDistributionDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "SELECTED",
+              "OWN"
+            ]
+          },
+          "operatorIds": {
+            "example": [
+              "41",
+              "42"
+            ],
+            "description": "SELECTED uchun majburiy: 1–20 ta faol operator. Boshqa sotuvchining o‘z operatori yoki faol bo‘lmagan operator — 400. ALL va OWN da berilmaydi",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
       "AffiliateMeasureDto": {
         "type": "object",
         "properties": {
@@ -56216,6 +56778,91 @@
           "createdAt",
           "key",
           "restoredValue"
+        ]
+      },
+      "LeadDistributionSettingsDto": {
+        "type": "object",
+        "properties": {
+          "selectedFallbackMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "SELECTED → umumiy navbat muddati, daqiqa (1–1440) [taklif]"
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "OWN rejimi (sotuvchining o‘z operatori) — EQ-23 gacha o‘chiq"
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "1",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z",
+            "nullable": true
+          }
+        },
+        "required": [
+          "selectedFallbackMinutes",
+          "ownModeEnabled",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "UpdateLeadDistributionSettingsDto": {
+        "type": "object",
+        "properties": {
+          "selectedFallbackMinutes": {
+            "type": "number",
+            "example": 15
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      },
+      "SellerOwnOperatorDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "41"
+          },
+          "name": {
+            "type": "string",
+            "example": "Operator Malika",
+            "nullable": true
+          },
+          "affiliateId": {
+            "type": "string",
+            "example": "42"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "operatorId",
+          "name",
+          "affiliateId",
+          "createdAt"
+        ]
+      },
+      "SetSellerOwnOperatorDto": {
+        "type": "object",
+        "properties": {
+          "affiliateId": {
+            "type": "string",
+            "example": "42",
+            "description": "Sotuvchi (AFFILIATE) ID si"
+          }
+        },
+        "required": [
+          "affiliateId"
         ]
       },
       "CreateComplaintDto": {

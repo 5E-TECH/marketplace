@@ -63,6 +63,12 @@ import {
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
 import { logOperatorState } from './operator-state-log'; // BE-88
 import { dropUpsellLines, LeadUpsellService } from './lead-upsell.service';
+// BE-82 (16-qoida): sahifa taqsimlash rejimi — «Keyingi lid» faqat ruxsatli operatorga
+import {
+  distributionCondition,
+  loadOperatorDistribution,
+  OperatorDistribution,
+} from './lead-distribution';
 // 1-qoida zinapoyasi faqat aloqa bo‘lmagan natijalar soniga qarab yuradi (TZ 5-bo‘lim jadvali); 13-qoida SMS i (BE-49)
 import { enqueueNoAnswerSms, MISSED_OUTCOMES } from './no-answer-sms.event';
 
@@ -191,6 +197,7 @@ export class LeadQueueService {
       const atLimit =
         (await this.activeNewBookings(manager, operatorId)) >=
         rules.maxNewBookings;
+      const distribution = await loadOperatorDistribution(manager, operatorId);
 
       let lead = await this.pick(
         manager,
@@ -199,6 +206,7 @@ export class LeadQueueService {
         now,
         atLimit,
         rules,
+        distribution,
       );
       if (!lead && atLimit)
         throw new ConflictException({
@@ -213,6 +221,7 @@ export class LeadQueueService {
           now,
           atLimit,
           rules,
+          distribution,
         );
       if (!lead)
         throw new NotFoundException({
@@ -661,13 +670,16 @@ export class LeadQueueService {
     now: Date,
     atLimit: boolean,
     rules: LeadRules,
+    distribution: OperatorDistribution,
   ): Promise<Lead | null> {
+    const allowed = distributionCondition('l', distribution, now); // BE-82
     const qb = manager
       .getRepository(Lead)
       .createQueryBuilder('l')
       .where('l.is_deleted = false')
       .andWhere('l.review_reason IS NULL')
-      .andWhere('l.merged_into_id IS NULL');
+      .andWhere('l.merged_into_id IS NULL')
+      .andWhere(allowed.sql, allowed.params);
     if (kind === 'due') {
       qb.andWhere(
         `l.status = 'CALLBACK' AND l.next_attempt_at <= :now

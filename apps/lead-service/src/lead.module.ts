@@ -58,6 +58,10 @@ import { AffiliateMeasuresService } from './affiliate-measures.service';
 import { OfferService } from './offer.service';
 import { PostbackService } from './postback.service';
 import { StreamService } from './stream.service';
+// BE-82: lid taqsimlash rejimlari (16-qoida)
+import { DistributionIdentityClient } from './distribution-identity.client';
+import { LeadDistributionController } from './lead-distribution.controller';
+import { LeadDistributionService } from './lead-distribution.service';
 import { AdminStreamController } from './admin-stream.controller';
 import { AdminStreamListService } from './admin-stream-list.service';
 import { AdminStreamService } from './admin-stream.service';
@@ -182,6 +186,7 @@ import { OperatorShiftService } from './operator-shift.service'; // BE-88
     LeadIntakeController,
     VariantReportController,
     LeadQueueController,
+    LeadDistributionController, // BE-82
     LeadUpsellController,
     LeadAdminController,
     LeadStatsController,
@@ -211,6 +216,8 @@ import { OperatorShiftService } from './operator-shift.service'; // BE-88
     LeadIntakeService,
     SiteOrderService,
     LeadQueueService,
+    LeadDistributionService, // BE-82
+    DistributionIdentityClient, // BE-82
     OperatorReleaseService, // BE-78
     LeadCardService,
     LeadUpsellService,
