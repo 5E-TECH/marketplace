@@ -202,28 +202,6 @@ export class AuthService {
     }));
   }
 
-  /** C1.28 — foydalanuvchilar soni rol bo'yicha (admin dashboard). BE-05: sakkiz rol, yo‘q rol — 0. */
-  async countUsersByRole(): Promise<{ total: number } & Record<Role, number>> {
-    const rows = await this.users
-      .createQueryBuilder('u')
-      .select('u.role', 'role')
-      .addSelect('COUNT(*)', 'count')
-      .where('u.is_deleted = FALSE')
-      .groupBy('u.role')
-      .getRawMany<{ role: string; count: string }>();
-
-    const base = Object.fromEntries(
-      Object.values(Role).map((role) => [role, 0]),
-    ) as Record<Role, number>;
-    let total = 0;
-    for (const row of rows) {
-      const n = Number(row.count);
-      total += n;
-      if (row.role in base) base[row.role as Role] = n;
-    }
-    return { total, ...base };
-  }
-
   /**
    * C1.29 — admin: foydalanuvchilar ro'yxati (rol/blok/qidiruv filtri +
    * pagination). Qidiruv ism yoki telefon bo'yicha. Parol hash chiqmaydi.
