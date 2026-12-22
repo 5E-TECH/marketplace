@@ -24,9 +24,12 @@ export interface CallStatsRow {
   averageDuration: number | null;
 }
 
-/** 0,1 aniqlikda foiz; maxraj 0 — null. */
+/**
+ * 0,1 aniqlikda foiz, pastga yaxlitlanadi; maxraj 0 — null. Pastga — chegaradan (butun son) past raqam ekranda ham
+ * past ko‘rinsin: 29,95% «30%» bo‘lib chiqsa, spam belgisi noto‘g‘riday tuyuladi.
+ */
 export function percent(part: number, whole: number): number | null {
-  return whole > 0 ? Math.round((part * 1000) / whole) / 10 : null;
+  return whole > 0 ? Math.floor((part * 1000) / whole) / 10 : null;
 }
 
 export function callStats(row: CallStatsRow): CallStatsDto {

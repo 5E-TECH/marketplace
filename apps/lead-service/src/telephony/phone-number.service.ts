@@ -39,8 +39,14 @@ export const USABLE_NUMBER = `n.status = 'ACTIVE' AND n.spam_at IS NULL AND n.de
 
 /** Navbat qulfi: qo‘ng‘iroqlar raqamni ketma-ket oladi (tranzaksiya — bir necha ms). */
 const PICK_LOCK = 'lead.phone_number.pick';
-/** Provayderga so‘rov ketgan raqamni admin shu vaqt ichida o‘zgartirmaydi; jarayon uzilsa keyingi soat qayta so‘raydi. */
-const REPLACING = `n.replace_requested_at > now() - interval '1 hour'`;
+/** Qulf shuncha kutiladi: osilib qolgan bitta tranzaksiya hamma qo‘ng‘iroqni to‘xtatib qo‘ymasin (TEL-2 — 3 s). */
+const PICK_LOCK_TIMEOUT = '1s';
+/**
+ * Provayderga so‘rov ketgan va natijasi hali aniq emas (javob yo‘q yoki yangi raqam saqlanmagan): eski raqam endi
+ * platformaniki bo‘lmasligi mumkin, admin uni navbatga qaytarmaydi. Kunlik tekshiruv har kuni qayta so‘raydi; ikki kun
+ * urinish bo‘lmasa (almashtirish uzib qo‘yilgan) — qaror adminda.
+ */
+const REPLACING = `n.replace_requested_at > now() - interval '2 days'`;
 
 export interface PhoneNumberStatsRow extends CallStatsRow {
   id: string;
@@ -85,23 +91,25 @@ export class PhoneNumberService {
    * Navbatdagi chiquvchi raqam — eng uzoq ishlatilmagani. Qo‘ng‘iroq tranzaksiyasi ichida: qo‘ng‘iroq yozilmasa navbat
    * ham siljimaydi, parallel qo‘ng‘iroqlar ham navbat tartibida. Ishlatiladigan raqam yo‘q — BE-15 dagidek `fallback`
    * (`TELEPHONY_CALLER_ID`); u to‘plamda bo‘lgan bo‘lsa (demak spam, o‘chiq, almashtirilgan yoki o‘chirib tashlangan) —
-   * null: provayder o‘zi tanlaydi.
+   * null: provayder o‘zi tanlaydi. Navbat qulfi bo‘shamasa — navbatsiz, istalgan ishlatiladigan raqam.
    */
   async pick(
     manager: EntityManager,
     fallback: string | null,
   ): Promise<string | null> {
-    await manager.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
-      PICK_LOCK,
-    ]);
-    const [rows] = (await manager.query(
-      // `now()` — tranzaksiya boshi; navbat uchun tanlangan payt kerak
-      `UPDATE lead.phone_number SET last_used_at = clock_timestamp()
-        WHERE id = (SELECT n.id FROM lead.phone_number n WHERE ${USABLE_NUMBER}
-                     ORDER BY n.last_used_at NULLS FIRST, n.id LIMIT 1 FOR UPDATE)
-        RETURNING number`,
-    )) as [Array<{ number: string }>, number];
-    if (rows.length) return rows[0].number;
+    const [spare] = (await manager.query(
+      `SELECT n.number FROM lead.phone_number n WHERE ${USABLE_NUMBER} ORDER BY random() LIMIT 1`,
+    )) as Array<{ number: string }>;
+    if (spare)
+      try {
+        // ichki tranzaksiya (savepoint): qulf kutish xatosi qo‘ng‘iroq tranzaksiyasini buzmaydi
+        const number = await manager.transaction((m) => this.next(m));
+        if (number) return number;
+      } catch (error) {
+        if (!isLockTimeout(error)) throw error;
+        this.logger.warn('Raqamlar navbati band — navbatsiz raqam tanlandi');
+        return spare.number;
+      }
     if (!fallback) return null;
     const [known] = (await manager.query(
       `SELECT 1 FROM lead.phone_number WHERE number = $1 LIMIT 1`,
@@ -112,6 +120,20 @@ export class PhoneNumberService {
       'Ishlatiladigan raqam yo‘q, TELEPHONY_CALLER_ID ham to‘plamdan chiqarilgan — raqamni provayder tanlaydi',
     );
     return null;
+  }
+
+  private async next(m: EntityManager): Promise<string | null> {
+    await m.query(`SET LOCAL lock_timeout = '${PICK_LOCK_TIMEOUT}'`);
+    await m.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [PICK_LOCK]);
+    const [rows] = (await m.query(
+      // `now()` — tranzaksiya boshi; navbat uchun tanlangan payt kerak
+      `UPDATE lead.phone_number SET last_used_at = clock_timestamp()
+        WHERE id = (SELECT n.id FROM lead.phone_number n WHERE ${USABLE_NUMBER}
+                     ORDER BY n.last_used_at NULLS FIRST, n.id LIMIT 1 FOR UPDATE)
+        RETURNING number`,
+    )) as [Array<{ number: string }>, number];
+    await m.query(`SET LOCAL lock_timeout TO DEFAULT`);
+    return rows[0]?.number ?? null;
   }
 
   // ------------------------------------------------------------------ admin
@@ -178,7 +200,8 @@ export class PhoneNumberService {
         );
       if (dto.spam === false && before.spam)
         set.push(
-          `spam_at = NULL, spam_source = NULL, spam_reason = NULL, replace_error = NULL, stats_from = now()`,
+          `spam_at = NULL, spam_source = NULL, spam_reason = NULL, replace_error = NULL, replace_requested_at = NULL,
+           replace_attempted_on = NULL, stats_from = now()`,
         );
       if (set.length)
         await m.query(
@@ -279,6 +302,8 @@ export class PhoneNumberService {
            SELECT ${CALL_STATS_COLUMNS} FROM lead.call c
             WHERE c.platform_number = n.number AND c.direction = 'OUT' AND c.requested_at <= $1
               AND c.requested_at >= GREATEST(n.stats_from, $1::timestamptz - make_interval(days => t.window_days))
+              -- almashtirilgan raqam keyin qayta qo‘shilsa, uning qo‘ng‘iroqlari eski qatorga tushmaydi
+              AND (n.status <> 'REPLACED' OR c.requested_at <= n.updated_at)
          ) s
         WHERE ${where.join(' AND ')}
         ORDER BY n.id`,
@@ -310,7 +335,7 @@ export class PhoneNumberService {
     if (row.replacing)
       throw new ConflictException({
         message:
-          'Raqam hozir provayderda almashtirilmoqda — birozdan keyin qayta urinib ko‘ring',
+          'Raqam provayderda almashtirilmoqda, natijasi hali aniq emas — keyinroq qayta urinib ko‘ring',
         errorCode: PhoneNumberErrorCode.PHONE_NUMBER_REPLACING,
       });
   }
@@ -329,6 +354,14 @@ function isDuplicateNumber(error: unknown): boolean {
     error instanceof QueryFailedError &&
     driver?.code === '23505' &&
     driver.constraint === LIVE_INDEX
+  );
+}
+
+/** `lock_not_available` — `lock_timeout` tugadi. */
+function isLockTimeout(error: unknown): boolean {
+  return (
+    error instanceof QueryFailedError &&
+    (error.driverError as { code?: string })?.code === '55P03'
   );
 }
 

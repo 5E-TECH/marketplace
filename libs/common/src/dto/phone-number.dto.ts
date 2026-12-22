@@ -15,6 +15,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { NoNulChar } from './admin-stream.dto';
 import { IsLeadBigintId } from './lead.dto';
 
 /**
@@ -43,7 +44,7 @@ export enum PhoneNumberErrorCode {
   PHONE_NUMBER_EXISTS = 'PHONE_NUMBER_EXISTS',
   /** Almashtirilgan raqam o‘zgartirilmaydi va o‘chirilmaydi — 409. */
   PHONE_NUMBER_REPLACED = 'PHONE_NUMBER_REPLACED',
-  /** Raqam hozir provayderda almashtirilmoqda — 409, keyinroq qayta uriniladi. */
+  /** Provayderda almashtirilmoqda, natijasi hali aniq emas — 409, keyinroq qayta uriniladi. */
   PHONE_NUMBER_REPLACING = 'PHONE_NUMBER_REPLACING',
 }
 
@@ -96,8 +97,9 @@ const toPhone = ({ value }: { value: unknown }): unknown => {
   const digits = value.trim().replace(/[\s()+-]/g, '');
   return /^\d+$/.test(digits) ? `+${digits}` : value;
 };
+/** Yarim emoji (UI matnni kesganda qoladi) audit `jsonb` iga yozilmaydi — olib tashlanadi. */
 const trimmed = ({ value }: { value: unknown }): unknown =>
-  typeof value === 'string' ? value.trim() : value;
+  typeof value === 'string' ? value.replace(/\p{Cs}/gu, '').trim() : value;
 const emptyToUndefined = ({ value }: { value: unknown }) =>
   value === '' ? undefined : value;
 
@@ -139,7 +141,7 @@ export class CallStatsDto {
     nullable: true,
     type: Number,
     description:
-      'Javob foizi: answered / reached × 100, 0,1 aniqlikda; reached = 0 — null',
+      'Javob foizi: answered / reached × 100, 0,1 gacha pastga yaxlitlanadi; reached = 0 — null',
   })
   answerRate: number | null;
   @ApiProperty({
@@ -362,6 +364,7 @@ export class AddPhoneNumberDto {
   @IsString()
   @MinLength(1)
   @MaxLength(50)
+  @NoNulChar('provider')
   provider?: string;
 }
 
@@ -393,6 +396,7 @@ export class UpdatePhoneNumberDto {
   @IsString()
   @MinLength(3)
   @MaxLength(300)
+  @NoNulChar('reason')
   reason?: string;
 }
 

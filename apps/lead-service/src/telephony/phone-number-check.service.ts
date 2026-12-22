@@ -16,6 +16,7 @@ import { callStats } from './call-stats';
 import {
   PHONE_NUMBER_PROVISIONER,
   PhoneNumberProvisioner,
+  PhoneNumberRejectedError,
   ReplacedNumber,
 } from './phone-number-provisioner';
 import {
@@ -36,7 +37,10 @@ export interface PhoneNumberCheckResult {
   checked: number;
   spam: number;
   replaced: number;
+  /** Provayder almashtirmadi yoki yangi raqam saqlanmadi. */
   failed: number;
+  /** Bizdagi xato (baza): raqam tekshirilmay qoldi. */
+  errors: number;
 }
 
 /**
@@ -72,6 +76,8 @@ export class PhoneNumberCheckService {
       )) as unknown[];
       if (done) return null;
       const result = await this.check(now);
+      // tekshirilmay qolgan raqam bor — kun yopilmaydi, keyingi soat qayta (spam va so‘ralganlari takrorlanmaydi)
+      if (result.errors) return result;
       await this.db.query(
         `INSERT INTO lead.phone_number_check_run (run_on, result) VALUES ($1, $2::jsonb)`,
         [day, JSON.stringify(result)],
@@ -84,8 +90,14 @@ export class PhoneNumberCheckService {
   private async check(now: Date): Promise<PhoneNumberCheckResult> {
     const setting = await this.numbers.setting();
     const rows = await this.numbers.rows(now, { where: USABLE_NUMBER });
-    const result = { checked: rows.length, spam: 0, replaced: 0, failed: 0 };
-    // bitta raqamdagi xato qolganlarini to‘xtatmaydi va kunlik tekshiruvni qayta-qayta yurgizmaydi
+    const result: PhoneNumberCheckResult = {
+      checked: rows.length,
+      spam: 0,
+      replaced: 0,
+      failed: 0,
+      errors: 0,
+    };
+    // bitta raqamdagi xato qolganlarini to‘xtatmaydi
     const each = async (
       list: PhoneNumberStatsRow[],
       work: (row: PhoneNumberStatsRow) => Promise<void>,
@@ -94,7 +106,7 @@ export class PhoneNumberCheckService {
         try {
           await work(row);
         } catch (error) {
-          result.failed++;
+          result.errors++;
           this.logger.error(
             `Raqam ${row.id} tekshirilmadi: ${errorText(error)}`,
           );
@@ -168,42 +180,44 @@ export class PhoneNumberCheckService {
 
   /**
    * Provayderdan yangi raqam (tranzaksiyadan tashqarida), so‘ng ikkala qator bitta tranzaksiyada. Oldin raqam band
-   * qilinadi: admin shu orada belgini olgan yoki raqamni o‘chirgan bo‘lsa provayderga borilmaydi (null), so‘rov ketgach
-   * esa admin uni o‘zgartira olmaydi (409). false — almashtirilmadi.
+   * qilinadi (`replace_requested_at`): admin shu orada belgini olgan yoki raqamni o‘chirgan bo‘lsa provayderga
+   * borilmaydi, so‘rov ketgach esa natija aniq bo‘lguncha admin uni o‘zgartira olmaydi (409). false — almashtirilmadi;
+   * null — so‘rov kerak emas (admin o‘zgartirgan, bugun so‘ralgan yoki boshqa nusxa yakunlagan).
    */
   private async replace(
     row: PhoneNumberStatsRow,
     now: Date,
   ): Promise<boolean | null> {
     const [[claim]] = (await this.db.query(
-      `UPDATE lead.phone_number n SET replace_requested_at = now() WHERE n.id = $1 AND ${PENDING_REPLACEMENT}
+      `UPDATE lead.phone_number n SET replace_requested_at = now()
+        WHERE n.id = $1 AND ${PENDING_REPLACEMENT} AND n.replace_attempted_on IS DISTINCT FROM $2::date
         RETURNING n.spam_at AS "spamAt", n.spam_reason AS "spamReason"`,
-      [row.id],
+      [row.id, tashkentDate(now)],
     )) as [Array<Pick<PhoneNumberStatsRow, 'spamAt' | 'spamReason'>>, number];
     if (!claim) return null;
     const current = { ...row, ...claim };
-    let next: ReplacedNumber;
+    let newNumber: string | null = null;
     try {
-      next = await this.provisioner.replace({
+      const next = await this.provisioner.replace({
         // spam belgisi olinib qayta qo‘yilsa — yangi so‘rov, qayta urinishda — o‘sha
         requestId: `phone-number:${row.id}:${claim.spamAt!.getTime()}`,
         number: row.number,
         provider: row.provider,
       });
-      if (!NUMBER.test(String(next?.number ?? '')))
-        throw new Error('provayder yaroqsiz raqam qaytardi');
-      if (next.number === row.number)
-        throw new Error('provayder o‘sha raqamni qaytardi');
+      const number = `+${String(next?.number ?? '').replace(/[\s()+-]/g, '')}`;
+      if (!NUMBER.test(number))
+        throw new Error(
+          `provayder yaroqsiz raqam qaytardi: ${String(next?.number)}`,
+        );
+      if (number === row.number)
+        throw new PhoneNumberRejectedError('provayder o‘sha raqamni qaytardi');
+      newNumber = number;
+      return (await this.saveReplacement(current, { ...next, number }, now))
+        ? true
+        : null;
     } catch (error) {
-      await this.replaceFailed(current, errorText(error), null, now);
-      return false;
-    }
-    try {
-      await this.saveReplacement(current, next, now);
-      return true;
-    } catch (error) {
-      // provayder raqamni allaqachon berdi: yangi raqam jurnal va xabarda ko‘rinsin
-      await this.replaceFailed(current, errorText(error), next.number, now);
+      // `newNumber` bor — provayder raqamni bergan, saqlash o‘tmagan: yangi raqam jurnal va xabarda ko‘rinsin
+      await this.replaceFailed(current, error, newNumber, now);
       return false;
     }
   }
@@ -212,32 +226,32 @@ export class PhoneNumberCheckService {
     row: PhoneNumberStatsRow,
     next: ReplacedNumber,
     now: Date,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const provider =
-      String(next.provider ?? row.provider ?? '')
-        .trim()
-        .slice(0, PROVIDER_MAX) || null;
+      cleanText(next.provider ?? row.provider ?? '', PROVIDER_MAX) || null;
     const meta = {
       number: row.number,
       newNumber: next.number,
       provider,
       reason: row.spamReason,
     };
-    await this.db.transaction(async (m) => {
-      await m.query(
-        // admin yangi raqamni provayder kabinetida ko‘rib o‘zi qo‘shgan bo‘lishi mumkin
-        `INSERT INTO lead.phone_number (number, provider) VALUES ($1, $2)
-         ON CONFLICT (number) WHERE deleted_at IS NULL AND status <> 'REPLACED' DO NOTHING`,
+    const saved = await this.db.transaction(async (m) => {
+      if (!(await this.lockOpen(m, row.id))) return false;
+      // Raqam to‘plamda bo‘lishi mumkin: admin uni provayder kabinetida ko‘rib o‘zi qo‘shgan yoki u ilgari o‘chirib
+      // qo‘yilgan (spam bo‘lgan). Provayder uni hozir yangi raqam qilib berdi — navbatga toza holatda kiradi
+      const [{ id }] = (await m.query(
+        `INSERT INTO lead.phone_number AS p (number, provider) VALUES ($1, $2)
+         ON CONFLICT (number) WHERE deleted_at IS NULL AND status <> 'REPLACED' DO UPDATE SET
+           stats_from = CASE WHEN p.status = 'ACTIVE' AND p.spam_at IS NULL THEN p.stats_from ELSE now() END,
+           status = 'ACTIVE', spam_at = NULL, spam_source = NULL, spam_reason = NULL, replace_error = NULL,
+           replace_requested_at = NULL, replace_attempted_on = NULL, updated_at = now()
+         RETURNING id::text AS id`,
         [next.number, provider],
-      );
-      // provayder eski raqamni allaqachon qaytarib oldi — holatidan qat’i nazar endi ishlamaydi
+      )) as Array<{ id: string }>;
       await m.query(
-        `UPDATE lead.phone_number SET status = 'REPLACED', replace_error = NULL, replace_requested_at = NULL,
-                updated_at = now(), replaced_by_id = (
-                  SELECT id FROM lead.phone_number
-                   WHERE number = $2 AND deleted_at IS NULL AND status <> 'REPLACED')
-          WHERE id = $1`,
-        [row.id, next.number],
+        `UPDATE lead.phone_number SET status = 'REPLACED', replaced_by_id = $2, replace_error = NULL,
+                replace_requested_at = NULL, updated_at = now() WHERE id = $1`,
+        [row.id, id],
       );
       await this.log(m, row.id, PHONE_NUMBER_AUDIT.REPLACED, meta);
       await this.alert(m, now, {
@@ -248,17 +262,23 @@ export class PhoneNumberCheckService {
         reason: row.spamReason,
         error: null,
       });
+      return true;
     });
-    await this.audit(PHONE_NUMBER_AUDIT.REPLACED, row.id, meta);
+    if (saved) await this.audit(PHONE_NUMBER_AUDIT.REPLACED, row.id, meta);
+    return saved;
   }
 
-  /** `newNumber` — provayder bergan, lekin saqlanmagan raqam; null — provayder almashtirmadi. */
+  /**
+   * `newNumber` — provayder bergan, lekin saqlanmagan raqam. Aniq rad (`PhoneNumberRejectedError`) — raqam bo‘shaydi;
+   * boshqa xatoda natija noma’lum, raqam band qoladi va ertaga o‘sha so‘rov bilan aniqlanadi.
+   */
   private async replaceFailed(
     row: PhoneNumberStatsRow,
-    error: string,
+    cause: unknown,
     newNumber: string | null,
     now: Date,
   ): Promise<void> {
+    const error = errorText(cause);
     this.logger.error(
       `Raqam ${row.id} almashtirilmadi${newNumber ? ` (provayder bergan raqam: ${newNumber})` : ''}: ${error}`,
     );
@@ -268,10 +288,17 @@ export class PhoneNumberCheckService {
       error,
       reason: row.spamReason,
     };
-    await this.db.transaction(async (m) => {
+    const saved = await this.db.transaction(async (m) => {
+      if (!(await this.lockOpen(m, row.id))) return false;
       await m.query(
-        `UPDATE lead.phone_number SET replace_error = $2, replace_requested_at = NULL, updated_at = now() WHERE id = $1`,
-        [row.id, error],
+        `UPDATE lead.phone_number SET replace_error = $2, replace_attempted_on = $3::date, updated_at = now(),
+                replace_requested_at = CASE WHEN $4 THEN NULL ELSE replace_requested_at END WHERE id = $1`,
+        [
+          row.id,
+          error,
+          tashkentDate(now),
+          cause instanceof PhoneNumberRejectedError,
+        ],
       );
       await this.log(m, row.id, PHONE_NUMBER_AUDIT.REPLACE_FAILED, meta);
       await this.alert(m, now, {
@@ -282,8 +309,19 @@ export class PhoneNumberCheckService {
         reason: row.spamReason,
         error,
       });
+      return true;
     });
-    await this.audit(PHONE_NUMBER_AUDIT.REPLACE_FAILED, row.id, meta);
+    if (saved)
+      await this.audit(PHONE_NUMBER_AUDIT.REPLACE_FAILED, row.id, meta);
+  }
+
+  /** Almashtirish hali yakunlanmagan: yetakchi qulfi uzilib qolgan bo‘lsa, uni boshqa nusxa yakunlagan bo‘lishi mumkin. */
+  private async lockOpen(m: EntityManager, id: string): Promise<boolean> {
+    const rows = (await m.query(
+      `SELECT 1 FROM lead.phone_number WHERE id = $1 AND status <> 'REPLACED' FOR UPDATE`,
+      [id],
+    )) as unknown[];
+    return rows.length > 0;
   }
 
   // ------------------------------------------------------------------ yordamchi
@@ -346,9 +384,14 @@ export class PhoneNumberCheckService {
   }
 }
 
-/** Bazaga va xabarga: boshqaruv belgilarisiz (Postgres NUL ni qabul qilmaydi), cheklangan uzunlikda. */
+/** Boshqaruv belgilari va yarim emoji (kesilgan surrogat) siz: Postgres `jsonb` ularni qabul qilmaydi. */
+function cleanText(value: unknown, max: number): string {
+  return String(value)
+    .slice(0, max)
+    .replace(/[\p{Cc}\p{Cs}]+/gu, ' ')
+    .trim();
+}
+
 function errorText(error: unknown): string {
-  return String((error as Error)?.message ?? error)
-    .replace(/\p{Cc}+/gu, ' ')
-    .slice(0, ERROR_MAX);
+  return cleanText((error as Error)?.message ?? error, ERROR_MAX);
 }

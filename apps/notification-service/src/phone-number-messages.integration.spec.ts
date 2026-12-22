@@ -1,13 +1,16 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { PATTERN_METADATA } from '@nestjs/microservices/constants';
 import { Client } from 'pg';
 import { of } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
+  PHONE_NUMBER_ALERT_EVENT,
   PhoneNumberAlertEvent,
   PhoneNumberAlertKind,
   RpcHttpExceptionFilter,
 } from '@app/common';
 import { NOTIFICATION_DB } from './database';
+import { NotificationModule } from './notification.module';
 import { NotificationDelivery } from './entities/notification-delivery.entity';
 import { Notification } from './entities/notification.entity';
 import { NotificationService } from './notification.service';
@@ -17,6 +20,20 @@ const url = process.env.TEST_DATABASE_URL;
 /** notification sxemasini DROP/CREATE qiladigan spec’lar bilan bir qulf (ketma-ket). */
 const NOTIFICATION_SCHEMA_TEST_LOCK = 2_304_024;
 const describeWithPostgres = url ? describe : describe.skip;
+
+describe('BE-93 raqam xabari ulangan', () => {
+  it('controller modulda va `telephony.number.alert` ni tinglaydi', () => {
+    expect(Reflect.getMetadata('controllers', NotificationModule)).toContain(
+      PhoneNumberMessagesController,
+    );
+    expect(
+      Reflect.getMetadata(
+        PATTERN_METADATA,
+        PhoneNumberMessagesController.prototype.onAlert,
+      ),
+    ).toEqual([PHONE_NUMBER_ALERT_EVENT]);
+  });
+});
 
 /** BE-93 (TEL-15): raqam spam, almashtirildi, almashtirilmadi — har admin va superadminga bitta panel xabari. */
 describeWithPostgres('BE-93 raqam xabarlari (PostgreSQL)', () => {
@@ -94,8 +111,11 @@ describeWithPostgres('BE-93 raqam xabarlari (PostgreSQL)', () => {
 
   beforeEach(async () => {
     identityDown = false;
-    // ikki rolda bitta odam — bitta xabar
-    users = { ADMIN: [{ id: '71' }, { id: '73' }], SUPERADMIN: [{ id: '73' }] };
+    // 73 — ikki rolda (bitta xabar), 75 — faqat superadmin
+    users = {
+      ADMIN: [{ id: '71' }, { id: '73' }],
+      SUPERADMIN: [{ id: '73' }, { id: '75' }],
+    };
     await ds.query(
       `TRUNCATE notification.notification_delivery, notification.notification, notification.processed_event CASCADE`,
     );
@@ -113,7 +133,7 @@ describeWithPostgres('BE-93 raqam xabarlari (PostgreSQL)', () => {
     await controller.onAlert(event());
     await controller.onAlert(event());
     const saved = await rows();
-    expect(saved.map((row) => row.userId)).toEqual(['71', '73']);
+    expect(saved.map((row) => row.userId)).toEqual(['71', '73', '75']);
     expect(saved[0]).toMatchObject({
       type: 'phone_number_alert',
       title: 'Raqam spam deb belgilandi: +998712000001',
@@ -141,10 +161,10 @@ describeWithPostgres('BE-93 raqam xabarlari (PostgreSQL)', () => {
     const saved = await rows();
     expect(saved[0].title).toBe('Raqam almashtirildi: +998712000001');
     expect(saved[0].body).toContain('Yangi raqam — +998712000009');
-    expect(saved[2].title).toBe('Raqam almashtirilmadi: +998712000001');
-    expect(saved[2].body).toContain('Provayder xatosi: provayder HTTP 503.');
-    expect(saved[2].body).toContain('Raqam o‘zgarmadi');
-    expect(saved[2].body).toContain('Ishlatiladigan raqam qolmadi');
+    expect(saved[3].title).toBe('Raqam almashtirilmadi: +998712000001');
+    expect(saved[3].body).toContain('Provayder xatosi: provayder HTTP 503.');
+    expect(saved[3].body).toContain('To‘plamdagi raqam o‘zgarmadi');
+    expect(saved[3].body).toContain('Ishlatiladigan raqam qolmadi');
     // provayder raqam bergan, bizda saqlanmagan: «o‘zgarmadi» deyilmaydi, yangi raqam ko‘rinadi
     await controller.onAlert(
       event({

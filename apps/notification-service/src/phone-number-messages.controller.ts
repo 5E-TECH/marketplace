@@ -40,7 +40,7 @@ export function phoneNumberMessage(
         title: `Raqam almashtirilmadi: ${number}`,
         body: PHONE.test(String(newNumber ?? ''))
           ? `Provayder yangi raqam berdi — ${newNumber}, lekin u saqlanmadi: ${event.error || 'noma’lum xato'}. Ertaga qayta uriniladi.${reason}${left}`
-          : `Provayder xatosi: ${event.error || 'noma’lum'}. Raqam o‘zgarmadi, spam belgisi bilan ishlatilmaydi; ertaga qayta uriniladi.${reason}${left}`,
+          : `Provayder xatosi: ${event.error || 'noma’lum'}. To‘plamdagi raqam o‘zgarmadi, spam belgisi bilan ishlatilmaydi; ertaga qayta uriniladi.${reason}${left}`,
       };
     default:
       return null;

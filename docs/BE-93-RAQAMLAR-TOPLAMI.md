@@ -21,6 +21,7 @@ bo‘lmagan qism hozir; raqamni provayderda almashtirish — EQ-02 (provayder) v
 
 - Yangi qo‘ng‘iroqqa eng uzoq ishlatilmagan raqam beriladi (`ACTIVE`, spam emas). Tanlov qo‘ng‘iroq tranzaksiyasi
   ichida va navbat qulfi bilan: qo‘ng‘iroq yozilmasa navbat siljimaydi, parallel qo‘ng‘iroqlar ham navbat tartibida.
+  Qulf 1 soniyada bo‘shamasa (osilib qolgan tranzaksiya) — navbatsiz, istalgan ishlatiladigan raqam: qo‘ng‘iroq to‘xtamaydi.
 - Tanlangan raqam `call.platform_number` da — hisobot shu bo‘yicha.
 - Ishlatiladigan raqam yo‘q — BE-15 dagidek: `TELEPHONY_CALLER_ID`, u ham bo‘lmasa provayder o‘zi tanlaydi. Istisno:
   `TELEPHONY_CALLER_ID` to‘plamda bo‘lib, spam, o‘chiq, almashtirilgan yoki o‘chirib tashlangan bo‘lsa — ishlatilmaydi,
@@ -29,19 +30,22 @@ bo‘lmagan qism hozir; raqamni provayderda almashtirish — EQ-02 (provayder) v
 ## Kunlik tekshiruv
 
 Toshkent 04:40 da, bitta nusxada (yetakchi qulf, BE-03) va kuniga bir marta (`phone_number_check_run`). Cron 23:40 gacha
-har soat uradi: 04:40 da servis o‘chiq bo‘lsa, tekshiruv o‘sha kuni keyinroq bajariladi.
+har soat uradi: 04:40 da servis o‘chiq bo‘lsa yoki baza xatosi sabab biror raqam tekshirilmay qolsa, o‘sha kuni
+keyinroq bajariladi (belgilangan va so‘ralgan raqamlar takrorlanmaydi).
 
 | Holat | Natija |
 |---|---|
 | Javob foizi chegaradan past, almashtirish ulanmagan (hozir) | `spam` (AUTO), audit, adminga xabar |
-| … almashtirish ulangan, provayder raqam berdi | eski — `REPLACED`, yangisi navbatda, audit, xabar |
+| … almashtirish ulangan, provayder raqam berdi | eski — `REPLACED`, yangisi navbatda (to‘plamda o‘chiq yoki spam holda turgan bo‘lsa ham toza holatda), audit, xabar |
 | … provayder xatosi | raqam o‘zgarmaydi (spam belgisi bilan qoladi, ishlatilmaydi), `replaceError`, audit, ogohlantirish; ertaga o‘sha `requestId` bilan qayta |
 | … provayder raqam berdi, lekin bizda saqlanmadi | yangi raqam xabar, audit va jurnalda; ertaga o‘sha `requestId` bilan yakunlanadi |
 | Davrda qo‘ng‘iroq `minCalls` dan kam | baholanmaydi |
 
 Provayderga so‘rov ketishidan oldin raqam band qilinadi (`replace_requested_at`): admin belgini olgan yoki raqamni
-o‘chirgan bo‘lsa provayderga borilmaydi, so‘rov ketgach esa admin uni 409 `PHONE_NUMBER_REPLACING` bilan o‘zgartira
-olmaydi (jarayon uzilsa — ko‘pi bilan 1 soat). Bitta raqamdagi xato qolganlarini to‘xtatmaydi.
+o‘chirgan bo‘lsa provayderga borilmaydi. So‘rov ketgach natija aniq bo‘lguncha (javob kutilmoqda, vaqt tugadi yoki yangi
+raqam saqlanmadi) admin raqamni o‘zgartira olmaydi — 409 `PHONE_NUMBER_REPLACING`: eski raqam endi platformaniki
+bo‘lmasligi mumkin. Provayder aniq rad etsa (`PhoneNumberRejectedError`) raqam darhol bo‘shaydi; ikki kun urinish
+bo‘lmasa ham. Bitta raqamdagi xato qolganlarini to‘xtatmaydi.
 
 Admin qo‘lda spam qilgan raqam ham almashtiriladi; `INACTIVE` — yo‘q. Admin belgini olsa, javob foizi shu paytdan qaytadan
 hisoblanadi (eski qo‘ng‘iroqlar ertaga yana spam qilib qo‘ymasin).
@@ -72,6 +76,7 @@ Hisobot manbai va davr filtri — BE-15 `GET /calls` bilan bir xil: `totals.call
    0–90% (0 — avtomatik belgi o‘chiq), 1–90 kun, 1–10 000 qo‘ng‘iroq.
 2. **Javob foizi maxraji** — mijozgacha yetgan qo‘ng‘iroqlar: javob berdi, javob bermadi, band, o‘chiq. Operator olmagan,
    to‘xtatgan yoki provayder boshlamagan qo‘ng‘iroq foizga kirmaydi (raqam aybi emas), soniga kiradi (`notReached`).
+   Foiz 0,1 gacha pastga yaxlitlanadi: chegaradan past raqam ekranda ham past ko‘rinadi.
 3. **Provayder xatosida** spam belgisi qoladi, faqat raqamning o‘zi o‘zgarmaydi: past raqamdan qo‘ng‘iroq qilinmaydi.
 4. **Tekshiruv vaqti** 04:40 (ish vaqtidan oldin; BE-83 00:40 va BE-52 03:20 bilan to‘qnashmaydi).
 5. **Hamma raqam spam bo‘lsa** qo‘ng‘iroqlar to‘xtamaydi (yuqoridagi zaxira); xabarda «Ishlatiladigan raqam qolmadi».
@@ -82,8 +87,8 @@ Hisobot manbai va davr filtri — BE-15 `GET /calls` bilan bir xil: `totals.call
 ## Keyin (EQ-02 va EQ-26 dan so‘ng)
 
 1. EQ-02: `PhoneNumberProvisioner` ga provayder adapteri yoziladi va `lead.module.ts` da `StubPhoneNumberProvisioner`
-   o‘rniga ulanadi. Shartlari interfeysda: `requestId` bo‘yicha idempotent, o‘z kutish vaqti, xato matnida maxfiy qiymat
-   yo‘q. Kalit — faqat env da.
+   o‘rniga ulanadi. Shartlari interfeysda: `requestId` bo‘yicha idempotent, o‘z kutish vaqti, aniq rad —
+   `PhoneNumberRejectedError`, xato matnida maxfiy qiymat yo‘q. Kalit — faqat env da.
 2. EQ-26: chegara va davr superadmin sozlamasida o‘zgartiriladi, kod o‘zgarmaydi.
 3. PR #201 (BE-89) birlashgach, xohlansa `telephony.number.alert` umumiy `LeadOutboxRelayService` ga ko‘chiriladi: hozir
    parallel ish fayllariga tegmaslik uchun alohida (`PhoneNumberScheduler.relayAlerts`).

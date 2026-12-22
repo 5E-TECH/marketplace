@@ -28,8 +28,10 @@ import { CallService } from './call.service';
 import { PhoneNumberCheckService } from './phone-number-check.service';
 import {
   PhoneNumberProvisioner,
+  PhoneNumberRejectedError,
   StubPhoneNumberProvisioner,
 } from './phone-number-provisioner';
+import { PhoneNumberController } from './phone-number.controller';
 import { PhoneNumberScheduler } from './phone-number.scheduler';
 import { PhoneNumberService } from './phone-number.service';
 import { TelephonyProvider } from './telephony.provider';
@@ -296,6 +298,45 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
       );
     });
 
+    it('osilib qolgan tranzaksiya qo‘ng‘iroqlarni to‘xtatmaydi: 1 soniyadan keyin navbatsiz, lekin ishlatiladigan raqam', async () => {
+      const [a] = [await add(A), await add(B)];
+      await numbers().update(a.id, { spam: true });
+      const { operatorId, leadId } = await caller();
+      const stuck = db.createQueryRunner();
+      await stuck.startTransaction();
+      try {
+        await numbers().pick(stuck.manager, ENV_NUMBER); // qulfni ushlab turibdi
+        const before = Date.now();
+        const call = await calls().start(operatorId, leadId);
+        expect(Date.now() - before).toBeLessThan(3_000); // TEL-2
+        expect(callerIds).toEqual([B]);
+        expect(
+          (await db.getRepository(Call).findOneByOrFail({ id: call.id }))
+            .platformNumber,
+        ).toBe(B);
+      } finally {
+        await stuck.rollbackTransaction();
+        await stuck.release();
+      }
+    });
+
+    it('bo‘sh to‘plamda navbat qulfi olinmaydi; qulf muddati qo‘ng‘iroq tranzaksiyasida qolmaydi', async () => {
+      await db.transaction(async (m) => {
+        await numbers().pick(m, ENV_NUMBER);
+        const [{ locks }] = (await m.query(
+          `SELECT count(*)::int AS locks FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()`,
+        )) as Array<{ locks: number }>;
+        expect(locks).toBe(0);
+      });
+      await add(A);
+      await db.transaction(async (m) => {
+        const timeout = () => m.query(`SHOW lock_timeout`);
+        const before: unknown = await timeout();
+        await numbers().pick(m, ENV_NUMBER);
+        expect(await timeout()).toEqual(before);
+      });
+    });
+
     it('boshlanmagan qo‘ng‘iroq navbatni siljitmaydi', async () => {
       for (const n of [A, B]) await add(n);
       const { operatorId, leadId } = await caller();
@@ -461,6 +502,26 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
         totals: { calls: 0, answerRate: null, averageDurationSeconds: null },
         rows: [],
       });
+      // davr chegarasi — Toshkent yarim tuni: ikki chetidagi 1 ms li qo‘ng‘iroqlar, `GET /calls` bilan bir xil
+      for (const at of [
+        '2027-01-08T18:59:59.999Z',
+        '2027-01-08T19:00:00.000Z',
+        '2027-01-10T18:59:59.999Z',
+        '2027-01-10T19:00:00.000Z',
+      ])
+        await history(C, CallEndReason.ANSWERED, 1, { at: new Date(at) });
+      for (const [query, count] of [
+        [{ from: '2027-01-09', to: '2027-01-10', number: C }, 2],
+        [{ from: '2027-01-09', to: '2027-01-09', number: C }, 1],
+        [{ from: '2027-01-08', to: '2027-01-08', number: C }, 1],
+        [{ from: '2027-01-11', to: '2027-01-11', number: C }, 1],
+      ] as const) {
+        expect((await reports().report(query)).totals.calls).toBe(count);
+        const all = { from: query.from, to: query.to };
+        expect((await reports().report(all)).totals.calls).toBe(
+          (await calls().list(all)).total,
+        );
+      }
       const now = new Date('2027-01-14T20:00:00Z'); // Toshkentda 15-yanvar
       expect(await reports().report({}, now)).toMatchObject({
         from: '2027-01-09',
@@ -474,6 +535,24 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
           status: 400,
         });
     });
+  });
+
+  it('kanal kesimi — RPC controller orqali (davr va kesim yetib boradi)', async () => {
+    await history(A, CallEndReason.ANSWERED, 2);
+    await history(A, CallEndReason.NO_ANSWER, 3, {
+      at: new Date(Date.now() - 40 * DAY),
+    });
+    await db.query(
+      `UPDATE lead.call SET channel = 'APP_BRIDGE' WHERE id = (SELECT max(id) FROM lead.call WHERE end_reason = 'ANSWERED')`,
+    );
+    const rpc = new PhoneNumberController(numbers(), reports());
+    const report = await rpc.report({
+      query: { groupBy: CallReportGroup.CHANNEL },
+    });
+    expect(report.rows.map((x) => [x.key, x.calls])).toEqual([
+      ['APP_BRIDGE', 1],
+      ['OFFICE', 1],
+    ]);
   });
 
   describe('kunlik tekshiruv (TC2, TC3, TC6)', () => {
@@ -495,6 +574,7 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
         spam: 1,
         replaced: 0,
         failed: 0,
+        errors: 0,
       });
       const reason =
         'Javob foizi 20% (chegara 30%), oxirgi 7 kunda 60 qo‘ng‘iroq';
@@ -576,6 +656,22 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
         ['telephony.number.spam', a.id],
         ['telephony.number.replaced', a.id],
       ]);
+      expect(audit[1]).toEqual({
+        actorId: null,
+        action: 'telephony.number.replaced',
+        entityType: 'PhoneNumber',
+        entityId: a.id,
+        meta: {
+          number: A,
+          newNumber: NEW,
+          provider: 'yangi',
+          reason: expect.stringContaining('Javob foizi 20%'),
+        },
+      });
+      expect(await log()).toEqual([
+        'telephony.number.spam',
+        'telephony.number.replaced',
+      ]);
       for (let i = 0; i < 2; i++) await dial();
       expect(new Set(callerIds)).toEqual(new Set([B, NEW]));
       await expect(
@@ -613,10 +709,12 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
           error: 'provayder HTTP 503',
         }),
       ]);
-      expect(audit.map((x) => x.action)).toEqual([
+      const actions = [
         'telephony.number.spam',
         'telephony.number.replace-failed',
-      ]);
+      ];
+      expect(audit.map((x) => x.action)).toEqual(actions);
+      expect(await log()).toEqual(actions);
       // shu kuni takrorlanmaydi
       await expect(checks(p).runDaily()).resolves.toBeNull();
       expect(p.replace).toHaveBeenCalledTimes(1);
@@ -637,7 +735,7 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
       await pool(p);
       await checks(p).runDaily();
       expect((await find(A)).replaceError).toBe(
-        'provayder yaroqsiz raqam qaytardi',
+        'provayder yaroqsiz raqam qaytardi: +79001234567',
       );
       p.replace.mockResolvedValueOnce({ number: A });
       await checks(p).runDaily(new Date(Date.now() + DAY));
@@ -646,6 +744,51 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
         replaceError: 'provayder o‘sha raqamni qaytardi',
       });
       expect((await numbers().list(true)).items).toHaveLength(2);
+    });
+
+    it('provayder boshqa ko‘rinishda bergan raqam ham qabul qilinadi', async () => {
+      const p = provisioner(async () => ({ number: '998 71 200-00-09' }));
+      await pool(p);
+      await expect(checks(p).runDaily()).resolves.toMatchObject({
+        replaced: 1,
+      });
+      expect((await find(NEW)).usable).toBe(true);
+    });
+
+    it('provayder bergan raqam to‘plamda o‘chiq va spam holda turgan — toza holatda navbatga kiradi', async () => {
+      const p = provisioner(async () => ({ number: NEW }));
+      const old = await add(NEW);
+      await history(NEW, CallEndReason.NO_ANSWER, 60);
+      await numbers().update(old.id, {
+        spam: true,
+        status: PhoneNumberStatus.INACTIVE,
+      });
+      const a = await add(A);
+      await numbers().update(a.id, { spam: true });
+      await checks(p).runDaily();
+      expect(await find(NEW)).toMatchObject({
+        id: old.id,
+        usable: true,
+        spam: null,
+        stats: { calls: 0 },
+      });
+      await dial();
+      expect(callerIds).toEqual([NEW]);
+    });
+
+    it('almashtirilgan raqam qayta qo‘shilsa, yangi qo‘ng‘iroqlari eski qatorda sanalmaydi', async () => {
+      const p = provisioner(async () => ({ number: NEW }));
+      await pool(p);
+      await checks(p).runDaily();
+      await numbers().add({ number: A }, ADMIN);
+      await history(A, CallEndReason.ANSWERED, 5);
+      const both = (await numbers().list(true)).items.filter(
+        (x) => x.number === A,
+      );
+      expect(both.map((x) => [x.status, x.stats.calls])).toEqual([
+        [PhoneNumberStatus.REPLACED, 60],
+        [PhoneNumberStatus.ACTIVE, 5],
+      ]);
     });
 
     it('yangi raqamni admin allaqachon o‘zi qo‘shgan — takror qo‘shilmaydi, almashtirish yakunlanadi; uzun provayder nomi qisqaradi', async () => {
@@ -699,6 +842,12 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
         action: 'telephony.number.replace-failed',
         meta: { newNumber: NEW },
       });
+      // eski raqam endi provayderda: admin uni navbatga qaytara olmaydi
+      await expect(
+        numbers().update(a.id, { spam: false }),
+      ).rejects.toMatchObject({
+        response: { errorCode: PhoneNumberErrorCode.PHONE_NUMBER_REPLACING },
+      });
       await checks(p).runDaily(new Date(Date.now() + DAY));
       expect(p.replace.mock.calls[1]).toEqual(p.replace.mock.calls[0]);
       expect(await find(A)).toMatchObject({ id: a.id, replacedBy: NEW });
@@ -748,50 +897,146 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
       expect(stuck).toBe(0);
     });
 
-    it('provayder xatosidan keyin admin raqamni o‘zgartira oladi; jarayon uzilgan so‘rov 1 soat band', async () => {
+    it('aniq rad — admin raqamni darhol qaytara oladi; natija noma’lum (vaqt tugadi) — 2 kun band', async () => {
       const p = provisioner(async () => {
-        throw new Error('HTTP\u0000 503');
+        throw new PhoneNumberRejectedError('tarifda raqam yo‘q');
       });
       const a = await pool(p);
       await checks(p).runDaily();
-      expect((await find(A)).replaceError).toBe('HTTP  503');
-      await db.query(
-        `UPDATE lead.phone_number SET replace_requested_at = now() - interval '59 minutes' WHERE id = $1`,
-        [a.id],
-      );
+      expect((await find(A)).replaceError).toBe('tarifda raqam yo‘q');
       await expect(
         numbers().update(a.id, { spam: false }),
-      ).rejects.toMatchObject({ status: 409 });
-      await db.query(
-        `UPDATE lead.phone_number SET replace_requested_at = now() - interval '61 minutes' WHERE id = $1`,
-        [a.id],
-      );
+      ).resolves.toMatchObject({ after: { usable: true, replaceError: null } });
+
+      await numbers().update(a.id, { spam: true });
+      p.replace.mockRejectedValueOnce(new Error('javob kutish vaqti tugadi'));
+      await checks(p).runDaily(new Date(Date.now() + DAY));
+      const requestedAgo = (hours: number) =>
+        db.query(
+          `UPDATE lead.phone_number SET replace_requested_at = now() - make_interval(hours => $2) WHERE id = $1`,
+          [a.id, hours],
+        );
+      await requestedAgo(47);
+      for (const work of [
+        () => numbers().update(a.id, { spam: false }),
+        () => numbers().remove(a.id),
+      ])
+        await expect(work()).rejects.toMatchObject({ status: 409 });
+      await requestedAgo(49);
       await expect(
         numbers().update(a.id, { spam: false }),
       ).resolves.toMatchObject({ after: { usable: true, replaceError: null } });
     });
 
-    it('bitta raqamdagi baza xatosi qolganlarini to‘xtatmaydi va kun takrorlanmaydi', async () => {
-      await pool();
-      await add(C);
+    it('xato matnidagi NUL va kesilgan emoji xabarni yo‘qotmaydi', async () => {
+      const p = provisioner(async () => {
+        throw new Error(`a\u0000${'x'.repeat(297)}😀 davomi`);
+      });
+      await pool(p);
+      await expect(checks(p).runDaily()).resolves.toMatchObject({
+        failed: 1,
+        errors: 0,
+      });
+      expect((await find(A)).replaceError).toBe(`a ${'x'.repeat(297)}`);
+      expect(await alerts()).toHaveLength(1);
+    });
+
+    it('bir raqamdagi baza xatosi qolganlarini to‘xtatmaydi; kun yopilmaydi va xato o‘tgach o‘sha kuni tugaydi — takror xabarsiz', async () => {
+      const p = provisioner(async () => {
+        throw new Error('HTTP 503');
+      });
+      await pool(p);
+      await add(C, p);
       await history(C, CallEndReason.NO_ANSWER, 60);
       await db.query(
         `ALTER TABLE lead.phone_number ADD CONSTRAINT test_reject CHECK (number <> '${A}' OR checked_at IS NULL)`,
       );
       try {
-        await expect(checks().runDaily()).resolves.toEqual({
+        await expect(checks(p).runDaily()).resolves.toEqual({
           checked: 3,
           spam: 1,
           replaced: 0,
           failed: 1,
+          errors: 1,
         });
-        await expect(checks().runDaily()).resolves.toBeNull();
       } finally {
         await db.query(
           `ALTER TABLE lead.phone_number DROP CONSTRAINT test_reject`,
         );
       }
-      expect((await alerts()).map((x) => x.number)).toEqual([C]);
+      await expect(checks(p).runDaily()).resolves.toMatchObject({
+        spam: 1,
+        failed: 1,
+        errors: 0,
+      });
+      expect(p.replace.mock.calls.map(([x]) => x.number)).toEqual([C, A]);
+      expect((await alerts()).map((x) => x.number)).toEqual([C, A]);
+      await expect(checks(p).runDaily()).resolves.toBeNull();
+    });
+
+    it('yetakchi qulfi uzilib, boshqa nusxa almashtirgan bo‘lsa — ikkinchi xabar ham, «almashtirilmadi» ham yo‘q', async () => {
+      const other = provisioner(async () => ({ number: NEW }));
+      for (const late of [
+        async () => ({ number: NEW }),
+        async () => {
+          throw new Error('allaqachon bajarilgan');
+        },
+      ]) {
+        await db.query(
+          `TRUNCATE lead.phone_number_log, lead.phone_number, lead.phone_number_check_run, lead.outbox_event, lead.call_event, lead.call RESTART IDENTITY CASCADE`,
+        );
+        await pool();
+        const p = provisioner(async () => {
+          // shu so‘rov ketayotganda boshqa nusxa ishni tugatdi
+          await (
+            checks(other) as unknown as {
+              check(now: Date): Promise<unknown>;
+            }
+          ).check(new Date());
+          return late();
+        });
+        await checks(p).runDaily();
+        expect((await alerts()).map((x) => x.kind)).toEqual([
+          PhoneNumberAlertKind.REPLACED,
+        ]);
+        expect(await find(A)).toMatchObject({
+          status: PhoneNumberStatus.REPLACED,
+          replacedBy: NEW,
+          replaceError: null,
+        });
+      }
+    });
+
+    it('sozlama tekshiruvga ta’sir qiladi: davr va eng kam qo‘ng‘iroq (aynan chegarada — baholanadi)', async () => {
+      await add(A);
+      await history(A, CallEndReason.NO_ANSWER, 10, {
+        at: new Date(Date.now() - 10 * DAY),
+      });
+      await expect(checks().runDaily()).resolves.toMatchObject({ spam: 0 });
+      await numbers().setSetting(
+        { minAnswerPercent: 30, windowDays: 14, minCalls: 10 },
+        '1',
+      );
+      await expect(
+        checks().runDaily(new Date(Date.now() + DAY)),
+      ).resolves.toMatchObject({ spam: 1 });
+    });
+
+    it('operator olmagan qo‘ng‘iroqlar raqamga qarshi sanalmaydi; 29,95% ekranda ham 30% dan past', async () => {
+      // mijozgacha yetganining 33% i, hammasining 20% i
+      await add(A);
+      await history(A, CallEndReason.ANSWERED, 20);
+      await history(A, CallEndReason.NO_ANSWER, 40);
+      await history(A, CallEndReason.OPERATOR_NO_ANSWER, 40);
+      await add(B);
+      await history(B, CallEndReason.ANSWERED, 62);
+      await history(B, CallEndReason.NO_ANSWER, 145);
+      await checks().runDaily();
+      expect((await find(A)).spam).toBeNull();
+      expect(await find(B)).toMatchObject({
+        spam: { reason: expect.stringContaining('29.9% (chegara 30%)') },
+        lastCheck: { answerRate: 29.9 },
+      });
     });
 
     it('admin belgilagan spam ham almashtiriladi, o‘chirib qo‘yilgani — yo‘q', async () => {
@@ -856,9 +1101,8 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
       expect(audit).toHaveLength(1);
     });
 
-    it('xabar outboxdan notification-service ga: LEAD_OUTBOX_RELAY=on, bir marta; navbat xatosida qayta uriniladi', async () => {
+    it('jadval ishidan xabargacha: LEAD_OUTBOX_RELAY=on, bir marta; navbat xatosida qayta uriniladi', async () => {
       await pool();
-      await checks().runDaily();
       const emit = jest.fn((_type: string, _payload: unknown) => of(undefined));
       const scheduler = (relay: string) =>
         new PhoneNumberScheduler(
@@ -867,6 +1111,7 @@ describeWithPostgres('BE-93 telefon raqamlar to‘plami (PostgreSQL)', () => {
           new ConfigService({ LEAD_OUTBOX_RELAY: relay }),
           { emit } as never,
         );
+      await scheduler('off').daily();
       await scheduler('off').relayAlerts();
       expect(emit).not.toHaveBeenCalled();
       emit.mockImplementationOnce(() => throwError(() => new Error('RMQ')));

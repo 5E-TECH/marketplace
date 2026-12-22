@@ -243,6 +243,27 @@ describe('BE-93: raqamlar to‘plami va hisobot — HTTP', () => {
     ]);
   });
 
+  it('kesilgan emoji sababdan olib tashlanadi; `?replaced=true` yetib boradi', async () => {
+    await call('PATCH', '/admin/phone-numbers/12', {
+      body: { spam: true, reason: 'Mijoz aytdi 😀'.slice(0, -1) },
+    });
+    expect(lead.send).toHaveBeenLastCalledWith(
+      { cmd: PHONE_NUMBER_RPC.UPDATE },
+      { id: '12', dto: { spam: true, reason: 'Mijoz aytdi' } },
+    );
+    for (const [query, replaced] of [
+      ['?replaced=true', true],
+      ['?replaced=false', false],
+      ['', false],
+    ] as const) {
+      await call('GET', `/admin/phone-numbers${query}`);
+      expect(lead.send).toHaveBeenLastCalledWith(
+        { cmd: PHONE_NUMBER_RPC.LIST },
+        { replaced },
+      );
+    }
+  });
+
   it('sozlama auditi: avvalgi va yangi qiymat; chegaradan tashqari — 400', async () => {
     const body = { minAnswerPercent: 25, windowDays: 7, minCalls: 50 };
     expect(
@@ -287,6 +308,13 @@ describe('BE-93: raqamlar to‘plami va hisobot — HTTP', () => {
       ['PATCH', '/admin/phone-numbers/12', { status: null }],
       ['PATCH', '/admin/phone-numbers/12', { spam: 'yes' }],
       ['PATCH', '/admin/phone-numbers/x', { spam: true }],
+      // NUL audit jsonb iga yozilmaydi: amal auditsiz o‘tib ketmasin
+      ['PATCH', '/admin/phone-numbers/12', { spam: true, reason: 'abc\u0000' }],
+      [
+        'POST',
+        '/admin/phone-numbers',
+        { number: NUMBER, provider: 'a\u0000b' },
+      ],
     ] as const)
       expect((await call(method, path, { body })).status).toBe(400);
     expect(lead.send).not.toHaveBeenCalled();

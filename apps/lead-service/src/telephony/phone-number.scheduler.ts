@@ -37,9 +37,9 @@ export class PhoneNumberScheduler {
   async daily(): Promise<void> {
     try {
       const result = await this.checks.runDaily();
-      if (result?.checked || result?.replaced || result?.failed)
+      if (result && Object.values(result).some(Boolean))
         this.logger.log(
-          `Raqamlar tekshiruvi: ${result.checked} ta, spam ${result.spam}, almashtirildi ${result.replaced}, xato ${result.failed}`,
+          `Raqamlar tekshiruvi: ${result.checked} ta, spam ${result.spam}, almashtirildi ${result.replaced}, almashtirilmadi ${result.failed}, tekshirilmadi ${result.errors}`,
         );
     } catch (error) {
       this.logger.error(
