@@ -23,6 +23,7 @@ import { FraudSetting1800000010650 } from './migrations/1800000010650-fraud-sett
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
+import { AffiliateQualityDaily1800000010833 } from './migrations/1800000010833-affiliate-quality-daily';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
 import { LEAD_ENTITIES } from './entities';
 
@@ -59,5 +60,6 @@ export const LEAD_DB: DatabaseDefinition = {
     LeadDeviceId1800000010653, // BE-53
     DeliveryTest1800000010760, // BE-102
     CallRecordingRetention1800000005210, // BE-52
+    AffiliateQualityDaily1800000010833, // BE-83
   ],
 };
