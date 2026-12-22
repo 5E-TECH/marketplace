@@ -10,7 +10,7 @@ import {
 import { TelegramAdapter } from '../adapters/telegram.adapter';
 import { TelegramApiError, telegramBotEnabled } from './telegram-api';
 import { TelegramConnectionService } from './telegram-connection.service';
-import { hidePhones } from './telegram-text';
+import { withoutFreeText } from './telegram-text';
 import { TELEGRAM_TYPE_MAP } from './telegram-topics';
 
 /** Bir bo‘lakda nechta xabar; bo‘lak — kamida 1 s: Telegram chegarasi ~30 xabar/s, bir chatga ~1 xabar/s. */
@@ -20,10 +20,16 @@ const BATCH_PACE_MS = 1_000;
 const RUN_MAX_MS = 20_000;
 /** Olingan xabar shu vaqt band: jarayon yuborish paytida to‘xtasa, keyin qayta olinadi. */
 const LEASE_SECONDS = 120;
-/** Vaqtinchalik xatodan keyingi kutish [taklif]: birinchi qayta urinish bir daqiqa ichida. */
-export const RETRY_DELAYS_SECONDS = [10, 30, 120, 600] as const;
-/** 429 da boshqa xabarlar ham ko‘pi bilan shuncha kutadi. */
-const MAX_PAUSE_SECONDS = 30;
+/**
+ * Telegram yoki tarmoq javob bermasa kutish [taklif]; oxirgisi 24 soatgacha takrorlanadi — uzilish tugagach xabar bir
+ * daqiqa ichida ketadi.
+ */
+export const RETRY_DELAYS_SECONDS = [10, 30, 60] as const;
+/** Shuncha chat bir vaqtda 429 kutayotgan bo‘lsa — chegara umumiy, hech kimga yuborilmaydi. */
+const FLOOD_CHATS = 2;
+
+const TYPES = TELEGRAM_TYPE_MAP.map(({ type }) => type);
+const TOPICS = TELEGRAM_TYPE_MAP.map(({ topic }) => topic);
 
 interface ClaimedMessage {
   id: string;
@@ -31,6 +37,7 @@ interface ClaimedMessage {
   attempts: number;
   title: string;
   body: string;
+  reason: string | null;
 }
 
 /**
@@ -44,7 +51,6 @@ interface ClaimedMessage {
 @Injectable()
 export class TelegramDispatchService {
   private readonly logger = new Logger(TelegramDispatchService.name);
-  private pausedUntil = 0;
   /** Bo‘laklar orasi, ms (testda 0). */
   paceMs = BATCH_PACE_MS;
 
@@ -69,15 +75,13 @@ export class TelegramDispatchService {
 
   async run(): Promise<void> {
     const startedAt = Date.now();
-    if (startedAt < this.pausedUntil) return;
     await this.enqueueNew();
     while (Date.now() - startedAt < RUN_MAX_MS) {
-      await this.skipStale();
+      await this.dropStale();
       const batchAt = Date.now();
       const batch = await this.claim();
       if (!batch.length) return;
       await Promise.all(batch.map((message) => this.deliver(message)));
-      if (Date.now() < this.pausedUntil) return;
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(0, batchAt + this.paceMs - Date.now())),
       );
@@ -86,7 +90,8 @@ export class TelegramDispatchService {
 
   /**
    * Ulangandan keyin yozilgan yangi xabarlar navbatga. O‘chirilgan tur — SKIPPED: keyin yoqilsa eskisi ketmaydi.
-   * Oyna 1 soat: xabarni shu servisning o‘zi yozadi, undan eskisi — bot o‘chiq turgan payt, yuborilmaydi.
+   * Oyna 1 soat: xabarni shu servisning o‘zi yozadi, undan eskisi — bot o‘chiq turgan payt, yuborilmaydi. Oyna alohida
+   * shart bo‘lib turadi (`linked_at` bilan bitta ifodada emas): shunda indeks butun tarixni o‘qimaydi.
    */
   private async enqueueNew(): Promise<void> {
     await this.dataSource.query(
@@ -97,55 +102,63 @@ export class TelegramDispatchService {
          FROM notification.telegram_connection c
          JOIN notification.notification n
            ON n.user_id = c.user_id
-          AND n.created_at >= GREATEST(c.linked_at, now() - interval '1 hour')
+          AND n.created_at >= now() - interval '1 hour'
+          AND n.created_at >= c.linked_at
          JOIN unnest($1::text[], $2::text[]) AS t(type, topic) ON t.type = n.type
         WHERE c.chat_id IS NOT NULL
        ON CONFLICT (notification_id) DO NOTHING`,
-      [
-        TELEGRAM_TYPE_MAP.map(({ type }) => type),
-        TELEGRAM_TYPE_MAP.map(({ topic }) => topic),
-      ],
+      [TYPES, TOPICS],
     );
   }
 
-  /** Uzilgan (yoki keyin qayta ulangan) chatning kutayotgan xabarlari yuborilmaydi; 24 soatdan eskisi — FAILED. */
-  private async skipStale(): Promise<void> {
+  /** Uzilgan (yoki keyin qayta ulangan) chat va o‘chirilgan tur — SKIPPED; 24 soatdan eskisi — FAILED. */
+  private async dropStale(): Promise<void> {
     await this.dataSource.query(
       `UPDATE notification.telegram_delivery d
-          SET status = 'SKIPPED', next_attempt_at = NULL, updated_at = now(),
-              last_error = COALESCE(d.last_error || ' · ', '') || 'Telegram uzilgan'
-         FROM notification.telegram_connection c, notification.notification n
-        WHERE d.status = 'PENDING' AND c.user_id = d.user_id AND n.id = d.notification_id
-          AND (c.chat_id IS NULL OR n.created_at < c.linked_at)`,
+          SET status = 'SKIPPED', next_attempt_at = NULL, rate_limited = false, updated_at = now(),
+              last_error = COALESCE(d.last_error || ' · ', '') || 'Telegram uzilgan yoki tur o‘chirilgan'
+         FROM notification.telegram_connection c, notification.notification n,
+              unnest($1::text[], $2::text[]) AS t(type, topic)
+        WHERE d.status = 'PENDING' AND c.user_id = d.user_id AND n.id = d.notification_id AND t.type = n.type
+          AND (c.chat_id IS NULL OR n.created_at < c.linked_at OR t.topic = ANY(c.muted_topics))`,
+      [TYPES, TOPICS],
     );
     await this.dataSource.query(
       `UPDATE notification.telegram_delivery
-          SET status = 'FAILED', next_attempt_at = NULL, updated_at = now(),
+          SET status = 'FAILED', next_attempt_at = NULL, rate_limited = false, updated_at = now(),
               last_error = 'Eskirgan (24 soatdan oshdi): ' || COALESCE(last_error, '')
         WHERE status = 'PENDING' AND created_at < now() - interval '24 hours'`,
     );
   }
 
-  /** Vaqti kelgan eng eski xabarlar — har foydalanuvchidan bittadan (tartib saqlansin, chat chegarasi oshmasin). */
+  /**
+   * Har foydalanuvchining eng eski kutayotgan xabari, vaqti kelgan bo‘lsa. Eskisi kutyapti (xato, 429) — keyingisi ham
+   * kutadi: tartib saqlanadi va cheklangan chatga qayta-qayta urinilmaydi. Umumiy 429 da hech narsa olinmaydi — holat
+   * bazada, hamma nusxa rioya qiladi.
+   */
   private async claim(): Promise<ClaimedMessage[]> {
     return returningRows<ClaimedMessage>(
       await this.dataSource.query(
         `UPDATE notification.telegram_delivery d
-            SET attempts = d.attempts + 1, updated_at = now(),
+            SET attempts = d.attempts + 1, rate_limited = false, updated_at = now(),
                 next_attempt_at = now() + make_interval(secs => $2)
            FROM notification.telegram_connection c, notification.notification n
           WHERE d.notification_id IN (
                   SELECT q.notification_id
-                    FROM (SELECT DISTINCT ON (user_id) notification_id
+                    FROM (SELECT DISTINCT ON (user_id) notification_id, next_attempt_at
                             FROM notification.telegram_delivery
-                           WHERE status = 'PENDING' AND next_attempt_at <= now()
+                           WHERE status = 'PENDING'
                            ORDER BY user_id, notification_id) q
-                   ORDER BY q.notification_id LIMIT $1)
+                   WHERE q.next_attempt_at <= now()
+                   ORDER BY q.next_attempt_at, q.notification_id LIMIT $1)
+            AND (SELECT count(*) FROM notification.telegram_delivery l
+                  WHERE l.status = 'PENDING' AND l.rate_limited AND l.next_attempt_at > now()) < $3
             AND d.status = 'PENDING' AND d.next_attempt_at <= now()
             AND c.user_id = d.user_id AND c.chat_id IS NOT NULL
             AND n.id = d.notification_id
-          RETURNING d.notification_id::text AS id, c.chat_id::text AS "chatId", d.attempts, n.title, n.body`,
-        [TELEGRAM_BATCH, LEASE_SECONDS],
+          RETURNING d.notification_id::text AS id, c.chat_id::text AS "chatId", d.attempts,
+                    n.title, n.body, n.data->>'reason' AS reason`,
+        [TELEGRAM_BATCH, LEASE_SECONDS, FLOOD_CHATS],
       ),
     );
   }
@@ -155,8 +168,8 @@ export class TelegramDispatchService {
       try {
         await this.adapter.send({
           recipient: message.chatId,
-          title: hidePhones(message.title),
-          body: hidePhones(message.body),
+          title: message.title,
+          body: withoutFreeText(message.body, message.reason),
         });
       } catch (error) {
         await this.onError(message, error);
@@ -177,30 +190,33 @@ export class TelegramDispatchService {
   ): Promise<void> {
     const kind = error instanceof TelegramApiError ? error.kind : 'UNAVAILABLE';
     const text = String((error as Error)?.message ?? error).slice(0, 500);
-    if (kind === 'BLOCKED') {
-      await this.connections.disconnectChat(
-        message.chatId,
-        TelegramDisconnectReason.BLOCKED,
-      );
-      await this.finish(message.id, 'SKIPPED', text);
-      this.logger.log(`Telegram xabari ${message.id}: chat uzildi (${text})`);
-      return;
-    }
-    if (kind === 'RATE_LIMITED') {
-      const seconds = (error as TelegramApiError).retryAfterSeconds;
-      this.pausedUntil =
-        Date.now() + Math.min(seconds, MAX_PAUSE_SECONDS) * 1000;
-      // chegara — xabarning aybi emas: urinish sanalmaydi
-      await this.retryLater(message.id, message.attempts - 1, seconds, text);
-      return;
-    }
-    const delay = RETRY_DELAYS_SECONDS[message.attempts - 1];
-    if (kind === 'REJECTED' || delay === undefined)
-      await this.finish(message.id, 'FAILED', text);
-    else await this.retryLater(message.id, message.attempts, delay, text);
     this.logger.warn(
       `Telegram xabari ${message.id}, urinish ${message.attempts}: ${text}`,
     );
+    switch (kind) {
+      case 'BLOCKED':
+        await this.connections.disconnectChat(
+          message.chatId,
+          TelegramDisconnectReason.BLOCKED,
+        );
+        return this.finish(message.id, 'SKIPPED', text);
+      case 'REJECTED':
+        return this.finish(message.id, 'FAILED', text);
+      case 'RATE_LIMITED':
+        return this.retryLater(
+          message.id,
+          (error as TelegramApiError).retryAfterSeconds,
+          text,
+          true,
+        );
+      default:
+        return this.retryLater(
+          message.id,
+          RETRY_DELAYS_SECONDS[message.attempts - 1] ??
+            RETRY_DELAYS_SECONDS.at(-1)!,
+          text,
+        );
+    }
   }
 
   private async finish(
@@ -219,16 +235,16 @@ export class TelegramDispatchService {
 
   private async retryLater(
     id: string,
-    attempts: number,
     delaySeconds: number,
     lastError: string,
+    rateLimited = false,
   ): Promise<void> {
     await this.dataSource.query(
       `UPDATE notification.telegram_delivery
-          SET attempts = $2, last_error = $4, updated_at = now(),
-              next_attempt_at = now() + make_interval(secs => $3)
+          SET last_error = $3, rate_limited = $4, updated_at = now(),
+              next_attempt_at = now() + make_interval(secs => $2)
         WHERE notification_id = $1 AND status = 'PENDING'`,
-      [id, attempts, delaySeconds, lastError],
+      [id, delaySeconds, lastError, rateLimited],
     );
   }
 }

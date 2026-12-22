@@ -50,7 +50,7 @@ export enum TelegramTopic {
   INBOUND = 'inbound',
   STOCK = 'stock',
   LOT_RETURN = 'lot_return',
-  PRICE = 'price',
+  PRODUCT = 'product',
   ACCOUNT = 'account',
 }
 

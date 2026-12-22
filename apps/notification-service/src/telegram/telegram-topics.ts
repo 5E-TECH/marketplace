@@ -12,8 +12,9 @@ const WHOLESALER = [Role.WHOLESALER] as const;
 
 /**
  * BE-84 (TZ 6.12, BE-47): Telegramga boradigan kabinet xabarlari — FAQAT shu ro‘yxat. Yangi `type` avtomatik ketmaydi:
- * bu yerga qo‘shishdan oldin matnida mijoz ismi, raqami va manzili yo‘qligi tekshiriladi. Xodim xabarlari (operator,
- * moliya, admin), mijoz SMS lari va ommaviy xabar (BE-87) ataylab yo‘q.
+ * bu yerga qo‘shishdan oldin matnida mijoz ismi, raqami va manzili yo‘qligi tekshiriladi. Ataylab yo‘q: xodim xabarlari
+ * (operator, moliya, admin), mijoz SMS lari, ommaviy xabar (BE-87) va eski do‘kon buyurtmalari (`order_*`, `return_*` —
+ * lid-sotuvga tegishli emas, matnida xaridor izohi bo‘lishi mumkin).
  */
 export const TELEGRAM_TOPICS: Readonly<Record<TelegramTopic, TopicDefinition>> =
   {
@@ -72,10 +73,10 @@ export const TELEGRAM_TOPICS: Readonly<Record<TelegramTopic, TopicDefinition>> =
         'wholesaler_return_cancelled',
       ],
     },
-    [TelegramTopic.PRICE]: {
-      title: 'Bazaviy narx qarori',
+    [TelegramTopic.PRODUCT]: {
+      title: 'Bazaviy narx va mahsulot qarori',
       roles: WHOLESALER,
-      types: ['base_price_approved', 'base_price_rejected'],
+      types: ['base_price_approved', 'base_price_rejected', 'product_hidden'],
     },
     [TelegramTopic.ACCOUNT]: {
       title: 'Rekvizit va kirish raqami',

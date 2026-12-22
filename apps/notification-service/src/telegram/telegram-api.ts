@@ -29,16 +29,39 @@ const value = (config: ConfigService, key: string) =>
   String(config.get<string>(key) ?? '').trim();
 
 /**
- * Bot yoqilganmi: token, webhook manzili va webhook kaliti — uchalasi bo‘lsa. Bittasi yo‘q — bot o‘chiq (sukut): havola
- * berilmaydi, hech narsa yuborilmaydi.
+ * Bot nima uchun o‘chiqligi: yo‘q yoki shakli noto‘g‘ri sozlamalar nomi (qiymatsiz). Bo‘sh ro‘yxat — bot yoqiq. Kalit —
+ * `setWebhook` qabul qiladigan belgilar; webhook manzili — faqat https; prod’da Bot API manzili ham (unda token bor).
  */
-export function telegramBotEnabled(config: ConfigService): boolean {
-  return [
-    'TELEGRAM_BOT_TOKEN',
-    'TELEGRAM_WEBHOOK_URL',
-    'TELEGRAM_WEBHOOK_SECRET',
-  ].every((key) => value(config, key) !== '');
+export function telegramConfigProblems(config: ConfigService): string[] {
+  const api = value(config, 'TELEGRAM_API_URL');
+  const checks: Array<[string, boolean]> = [
+    [
+      'TELEGRAM_BOT_TOKEN',
+      /^[A-Za-z0-9:_-]+$/.test(value(config, 'TELEGRAM_BOT_TOKEN')),
+    ],
+    [
+      'TELEGRAM_WEBHOOK_URL',
+      /^https:\/\/\S+$/.test(value(config, 'TELEGRAM_WEBHOOK_URL')),
+    ],
+    [
+      'TELEGRAM_WEBHOOK_SECRET',
+      /^[A-Za-z0-9_-]{32,256}$/.test(value(config, 'TELEGRAM_WEBHOOK_SECRET')),
+    ],
+    [
+      'TELEGRAM_API_URL',
+      !api ||
+        (value(config, 'NODE_ENV') === 'production'
+          ? /^https:\/\/\S+$/
+          : /^https?:\/\/\S+$/
+        ).test(api),
+    ],
+  ];
+  return checks.filter(([, ok]) => !ok).map(([key]) => key);
 }
+
+/** Token, webhook manzili va kaliti to‘g‘ri berilganmi. Aks holda bot o‘chiq (sukut): havola ham, xabar ham yo‘q. */
+export const telegramBotEnabled = (config: ConfigService): boolean =>
+  telegramConfigProblems(config).length === 0;
 
 interface TelegramResponse<T> {
   ok?: boolean;

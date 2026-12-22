@@ -1,36 +1,47 @@
 import { ConfigService } from '@nestjs/config';
 import { TelegramTopic } from '@app/common';
 import { TelegramAdapter } from '../adapters/telegram.adapter';
-import { TelegramApiError, telegramBotEnabled } from './telegram-api';
-import { hidePhones } from './telegram-text';
+import { SELLER_MESSAGES } from '../order-sms';
+import {
+  TelegramApiError,
+  telegramBotEnabled,
+  telegramConfigProblems,
+} from './telegram-api';
+import { withoutFreeText } from './telegram-text';
 import { TELEGRAM_TOPICS, TELEGRAM_TYPE_MAP } from './telegram-topics';
 
 const TOKEN = 'stub-bot-token';
 const configOf = (env: Record<string, string>) =>
   ({ get: (key: string) => env[key] }) as unknown as ConfigService;
 
-describe('hidePhones', () => {
+describe('withoutFreeText', () => {
   it.each([
-    'Mijoz +998901234567 shikoyat qildi',
-    'Mijoz +998 90 123-45-67 shikoyat qildi',
-    'Mijoz 998901234567 shikoyat qildi',
-    'Mijoz 901234567 shikoyat qildi',
-    'Mijoz (90) 123 45 67 shikoyat qildi',
-  ])('raqam yashiriladi: %s', (text) => {
-    const hidden = hidePhones(text);
-    expect(hidden).toContain('***');
-    expect(hidden).not.toMatch(/\d{2}/);
+    [
+      'Sizga ogohlantirish berildi. Sabab: Dilnoza, Chilonzor 5, tel-90 123 45 67. Takrorlansa sahifa to‘xtatilishi mumkin.',
+      null,
+      'Sizga ogohlantirish berildi. Sabab — kabinetda.',
+    ],
+    [
+      'So‘rovingiz rad etildi. Izoh: ko‘p\nqatorli\nmatn',
+      null,
+      'So‘rovingiz rad etildi. Sabab — kabinetda.',
+    ],
+    // admin shablonni «Sabab:» siz qayta yozgan
+    [
+      'Termos yashirildi (Dilnoza shikoyati)',
+      'Dilnoza shikoyati',
+      'Termos yashirildi ( Sabab — kabinetda.',
+    ],
+  ])('%s', (body, reason, expected) => {
+    expect(withoutFreeText(body, reason)).toBe(expected);
   });
 
-  it('summa, sana va hujjat raqamlari o‘zgarmaydi', () => {
+  it('tizim matni o‘zgarmaydi: summa, sana, SKU va seriya', () => {
     for (const text of [
       'Elchi Market: 2026-11-16 – 2026-11-22 davri uchun 1 250 000 so‘m o‘tkazildi (akt OPT-2026-48).',
-      'Pul kartangizga o‘tkazildi: 25 990 000 so‘m. So‘rov 123 456 789 so‘m, 1% soliq 10 000 so‘m.',
-      'L-1284 · Simsiz quloqchin ×12. Sotuvchi haqi: 65 000 so‘m',
-      '«Termos» (TR-901234567), partiya PS-000120, 40 dona: 21.02.2027 dan keyin sotuvdan chiqadi',
-      'Shtrix-kod 4780012345678',
+      '«Vitamin D3» (901234567), partiya PS-000101, seriya 202611001: 40 dona sotuvdan chiqarildi.',
     ])
-      expect(hidePhones(text)).toBe(text);
+      expect(withoutFreeText(text, null)).toBe(text);
   });
 });
 
@@ -41,6 +52,30 @@ describe('Telegram turlari', () => {
     expect(Object.keys(TELEGRAM_TOPICS).sort()).toEqual(
       Object.values(TelegramTopic).sort(),
     );
+  });
+
+  it('sotuvchi va optovik oladigan tirik xabar turlari — hammasi bor; xodim va mijoz turlari — yo‘q', () => {
+    const types = TELEGRAM_TYPE_MAP.map(({ type }) => type);
+    expect(types).toEqual(
+      expect.arrayContaining([
+        ...Object.values(SELLER_MESSAGES).map(({ type }) => type),
+        'withdrawal_paid',
+        'offer_out_of_stock',
+        'fraud_measure',
+        'wholesaler_paid',
+        'product_hidden',
+      ]),
+    );
+    for (const type of [
+      'lead_callback_reminder',
+      'order_confirmed',
+      'customer_marketing',
+      'fraud_measure_sms',
+      'broadcast',
+      'order_refunded',
+      'return_rejected',
+    ])
+      expect(types).not.toContain(type);
   });
 });
 
@@ -55,6 +90,27 @@ describe('telegramBotEnabled', () => {
     expect(telegramBotEnabled(configOf({}))).toBe(false);
     for (const key of Object.keys(full))
       expect(telegramBotEnabled(configOf({ ...full, [key]: ' ' }))).toBe(false);
+  });
+
+  it('noto‘g‘ri shakl — bot o‘chiq, sozlama nomi aytiladi (qiymati emas)', () => {
+    const problems = (over: Record<string, string>) =>
+      telegramConfigProblems(configOf({ ...full, ...over }));
+    expect(problems({})).toEqual([]);
+    // `openssl rand -base64` — Telegram bunday kalitni qabul qilmaydi
+    expect(
+      problems({ TELEGRAM_WEBHOOK_SECRET: `${'a'.repeat(40)}+/=` }),
+    ).toEqual(['TELEGRAM_WEBHOOK_SECRET']);
+    expect(problems({ TELEGRAM_WEBHOOK_SECRET: 'qisqa' })).toHaveLength(1);
+    expect(
+      problems({
+        TELEGRAM_WEBHOOK_URL: 'http://x/api/v1/webhooks/telegram',
+        TELEGRAM_BOT_TOKEN: 'a/b',
+      }),
+    ).toEqual(['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_URL']);
+    expect(problems({ TELEGRAM_API_URL: 'http://stub' })).toEqual([]);
+    expect(
+      problems({ TELEGRAM_API_URL: 'http://stub', NODE_ENV: 'production' }),
+    ).toEqual(['TELEGRAM_API_URL']);
   });
 });
 

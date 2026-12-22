@@ -14,6 +14,8 @@ import {
   TelegramConnectionStatus,
   TelegramDisconnectReason,
   TelegramTopic,
+  WholesalerChangeDecision,
+  WholesalerChangeKind,
 } from '@app/common';
 import { TelegramNotificationsController } from '../apps/api-gateway/src/notifications/telegram-notifications.controller';
 import { TelegramWebhookController } from '../apps/api-gateway/src/webhooks/telegram-webhook.controller';
@@ -23,6 +25,9 @@ import { NOTIFICATION_DB } from '../apps/notification-service/src/database';
 import { NotificationDelivery } from '../apps/notification-service/src/entities/notification-delivery.entity';
 import { Notification } from '../apps/notification-service/src/entities/notification.entity';
 import { LeadMessagesController } from '../apps/notification-service/src/lead-messages.controller';
+import { NotificationEventsController } from '../apps/notification-service/src/notification-events.controller';
+import { NotificationTemplateService } from '../apps/notification-service/src/notification-template.service';
+import { NotificationTemplate } from '../apps/notification-service/src/entities/notification-template.entity';
 import { NotificationService } from '../apps/notification-service/src/notification.service';
 import { OrderSmsController } from '../apps/notification-service/src/order-sms.controller';
 import { TelegramBotService } from '../apps/notification-service/src/telegram/telegram-bot.service';
@@ -119,6 +124,7 @@ describeWithPostgres('BE-84 Telegram bot (PostgreSQL)', () => {
   let orders: OrderSmsController;
   let cabinet: CabinetMessagesController;
   let leads: LeadMessagesController;
+  let events: NotificationEventsController;
   let dispatch: TelegramDispatchService;
   let telegram: TelegramNotificationsController;
   let webhook: TelegramWebhookController;
@@ -182,6 +188,13 @@ describeWithPostgres('BE-84 Telegram bot (PostgreSQL)', () => {
     ds.query(
       `UPDATE notification.telegram_delivery SET next_attempt_at = now() WHERE status = 'PENDING'`,
     );
+  const waitSeconds = async () =>
+    (
+      (await ds.query(
+        `SELECT extract(epoch FROM next_attempt_at - now())::float AS wait
+           FROM notification.telegram_delivery WHERE status = 'PENDING' ORDER BY notification_id LIMIT 1`,
+      )) as Array<{ wait: number }>
+    )[0].wait;
   const deliveries = () =>
     ds.query(
       `SELECT status, attempts, last_error AS "lastError" FROM notification.telegram_delivery ORDER BY notification_id`,
@@ -246,6 +259,11 @@ describeWithPostgres('BE-84 Telegram bot (PostgreSQL)', () => {
     leads = new LeadMessagesController(notifications, config(), {
       send: () => of([]),
     } as never);
+    events = new NotificationEventsController(
+      notifications,
+      new NotificationTemplateService(ds.getRepository(NotificationTemplate)),
+      { send: () => of([]) } as never,
+    );
     const connections = new TelegramConnectionService(ds);
     const service = new TelegramController(
       new TelegramBotService(config(), connections),
@@ -469,62 +487,122 @@ describeWithPostgres('BE-84 Telegram bot (PostgreSQL)', () => {
     },
   );
 
-  it('vaqtinchalik xato — 10 s dan keyin qayta (bir daqiqa ichida); 5 urinishdan keyin FAILED; token jurnalda yo‘q', async () => {
+  it('vaqtinchalik xato — 10 s dan keyin qayta; uzoq uzilishda ham xabar yo‘qolmaydi, 24 soatdan keyin FAILED; token jurnalda yo‘q', async () => {
     await connect();
     api.failures = [{ status: 500, body: { ok: false, error_code: 500 } }];
     await orders.onOrderStatus(orderEvent(LeadOrderStatus.CONFIRMED));
     await dispatch.run();
-    const [{ wait }] = (await ds.query(
-      `SELECT extract(epoch FROM next_attempt_at - now())::float AS wait FROM notification.telegram_delivery`,
-    )) as Array<{ wait: number }>;
-    expect(wait).toBeGreaterThan(5);
-    expect(wait).toBeLessThanOrEqual(10);
+    expect(await waitSeconds()).toBeGreaterThan(5);
+    expect(await waitSeconds()).toBeLessThanOrEqual(10);
     await dispatch.run(); // vaqti kelmagan — yuborilmaydi
     expect(api.sent()).toHaveLength(1);
-    await makeDue();
-    await dispatch.run();
-    expect(api.sent()).toHaveLength(2);
-    expect(await deliveries()).toMatchObject([{ status: 'SENT', attempts: 2 }]);
 
     env.TELEGRAM_API_URL = 'http://127.0.0.1:1'; // hech kim tinglamaydi
     try {
-      await orders.onOrderStatus(orderEvent(LeadOrderStatus.DELIVERED));
-      for (let i = 0; i < 6; i++) {
-        await dispatch.run();
+      for (let i = 0; i < 7; i++) {
         await makeDue();
+        await dispatch.run();
       }
     } finally {
       env.TELEGRAM_API_URL = api.url;
     }
-    const failed = (await deliveries())[1];
-    expect(failed).toMatchObject({ status: 'FAILED', attempts: 5 });
-    expect(failed.lastError).not.toContain(BOT_TOKEN);
+    const [waiting] = await deliveries();
+    expect(waiting).toMatchObject({ status: 'PENDING', attempts: 8 });
+    expect(waiting.lastError).not.toContain(BOT_TOKEN);
+    expect(await waitSeconds()).toBeLessThanOrEqual(60);
+    await makeDue();
+    await dispatch.run(); // uzilish tugadi
+    expect(await deliveries()).toMatchObject([{ status: 'SENT' }]);
+
+    api.failures = [{ status: 500, body: { ok: false, error_code: 500 } }];
+    await orders.onOrderStatus(orderEvent(LeadOrderStatus.DELIVERED));
+    await dispatch.run();
+    await ds.query(
+      `UPDATE notification.telegram_delivery SET created_at = now() - interval '25 hours' WHERE status = 'PENDING'`,
+    );
+    await dispatch.run();
+    expect((await deliveries()).map((row) => row.status)).toEqual([
+      'SENT',
+      'FAILED',
+    ]);
   });
 
-  it('429 — Telegram aytgan vaqtdan keyin; urinish sanalmaydi, ulanish uzilmaydi', async () => {
+  it('birinchi xabar xato olsa, keyingisi undan oldin ketmaydi (tartib)', async () => {
     await connect();
-    api.failures = [
-      {
-        status: 429,
-        body: {
-          ok: false,
-          error_code: 429,
-          description: 'Too Many Requests: retry after 7',
-          parameters: { retry_after: 7 },
-        },
-      },
-    ];
+    api.failures = [{ status: 500, body: { ok: false, error_code: 500 } }];
     await orders.onOrderStatus(orderEvent(LeadOrderStatus.CONFIRMED));
+    await orders.onOrderStatus(orderEvent(LeadOrderStatus.DELIVERED));
     await dispatch.run();
-    expect(await deliveries()).toMatchObject([
-      { status: 'PENDING', attempts: 0 },
-    ]);
-    await makeDue();
-    await dispatch.run(); // pauza — yangi so‘rov yo‘q
     expect(api.sent()).toHaveLength(1);
+    await makeDue();
+    await dispatch.run();
+    expect(
+      api.sent().map((message) => /<b>(.*)<\/b>/.exec(message.text)![1]),
+    ).toEqual(['Yangi sotuv', 'Yangi sotuv', 'Yetkazildi']);
+  });
+
+  it('429 bitta chatda — faqat o‘sha chat kutadi; ikki chatda — umumiy chegara, boshqa nusxa ham yubormaydi', async () => {
+    const flood = (retry: number) => ({
+      status: 429,
+      body: {
+        ok: false,
+        error_code: 429,
+        description: `Too Many Requests: retry after ${retry}`,
+        parameters: { retry_after: retry },
+      },
+    });
+    const sale = (affiliateId: string, orderId: string) =>
+      orders.onOrderStatus(
+        orderEvent(LeadOrderStatus.CONFIRMED, { affiliateId, orderId }),
+      );
+    for (const id of ['77', '78', '79'])
+      await connect(seller(id), `7000000${id}`);
+
+    api.failures = [flood(300)];
+    await sale('77', '1');
+    await sale('77', '2');
+    await dispatch.run();
+    expect(api.sent()).toHaveLength(1); // ikkinchisi ham kutadi
+    expect(await waitSeconds()).toBeGreaterThan(290);
+    await sale('78', '3');
+    await dispatch.run();
+    expect(api.sent().at(-1)!.chat).toBe('700000078');
     await expect(telegram.status(seller())).resolves.toMatchObject({
       status: TelegramConnectionStatus.ACTIVE,
     });
+
+    api.failures = [flood(300)];
+    await sale('78', '4');
+    await dispatch.run();
+    const calls = api.sent().length;
+    await sale('79', '5');
+    const replica = new TelegramDispatchService(
+      ds,
+      config(),
+      new TelegramConnectionService(ds),
+      new TelegramAdapter(config()),
+    );
+    await replica.run();
+    expect(api.sent()).toHaveLength(calls);
+    await makeDue(); // Telegram aytgan vaqt o‘tdi
+    await replica.run();
+    expect((await deliveries()).every((row) => row.status === 'SENT')).toBe(
+      true,
+    );
+  });
+
+  it('tur navbatdagi xabar kutayotganda o‘chirilsa — qayta urinish ham ketmaydi', async () => {
+    await connect();
+    api.failures = [{ status: 500, body: { ok: false, error_code: 500 } }];
+    await orders.onOrderStatus(orderEvent(LeadOrderStatus.CONFIRMED));
+    await dispatch.run();
+    await telegram.setTopic(seller(), TelegramTopic.NEW_SALE, {
+      enabled: false,
+    });
+    await makeDue();
+    await dispatch.run();
+    expect(api.sent()).toHaveLength(1);
+    expect(await deliveries()).toMatchObject([{ status: 'SKIPPED' }]);
   });
 
   it('tur sozlamasi: o‘chirilgan tur Telegramga ketmaydi (kabinetda bor), yoqilganda eskisi ham ketmaydi; begona rol turi — 404', async () => {
@@ -582,20 +660,50 @@ describeWithPostgres('BE-84 Telegram bot (PostgreSQL)', () => {
     ]);
   });
 
-  it('admin sababiga yozib yuborilgan mijoz raqami Telegramga yashirilib ketadi', async () => {
+  it('admin yozgan sabab (mijoz ismi, raqami, manzili bo‘lishi mumkin) Telegramga ketmaydi — kabinetda qoladi', async () => {
     await connect();
+    await connect(wholesaler, '700000501');
+    const reason =
+      'Mijoz Dilnoza Karimova, Chilonzor 5-mavze 12-uy, tel 8-90-123-45-67 shikoyat qildi';
     await leads.onFraudMeasure({
       eventId: 'm-1',
       affiliateId: '77',
       action: FraudActionType.WARN,
-      reason: 'Mijoz +998 90 123-45-67 shikoyat qildi',
+      reason,
       streamId: null,
       streamCode: null,
     } as never);
+    await cabinet.onWholesalerChangeReviewed({
+      requestId: '3',
+      wholesalerId: '15',
+      ownerUserId: '501',
+      kind: WholesalerChangeKind.REQUISITES,
+      decision: WholesalerChangeDecision.REJECT,
+      note: reason,
+    } as never);
+    await events.productHidden({
+      sellerUserId: '501',
+      productId: '42',
+      productName: 'Termos',
+      shopId: '15',
+      reason,
+    });
     await dispatch.run();
-    const [{ text }] = api.sent();
-    expect(text).toContain('Mijoz *** shikoyat qildi');
-    expect(text).not.toContain('123');
+    // turli foydalanuvchilarga bir vaqtda — tartibi muhim emas
+    expect(
+      api
+        .sent()
+        .map((message) => message.text)
+        .sort(),
+    ).toEqual([
+      '<b>Mahsulot yashirildi</b>\nTermos mahsulotingiz ko‘rinishdan olib tashlandi. Sabab — kabinetda.',
+      '<b>Ogohlantirish</b>\nSizga ogohlantirish berildi. Sabab — kabinetda.',
+      '<b>Rekvizit so‘rovi rad etildi</b>\nRekvizitlarni o‘zgartirish so‘rovingiz rad etildi — avvalgi rekvizitlar amal qiladi. Sabab — kabinetda.',
+    ]);
+    const cabinetTexts = (await ds.query(
+      'SELECT body FROM notification.notification',
+    )) as Array<{ body: string }>;
+    expect(cabinetTexts.every(({ body }) => body.includes(reason))).toBe(true);
   });
 
   it('xodim xabari ro‘yxatda yo‘q — ulangan bo‘lsa ham Telegramga ketmaydi', async () => {

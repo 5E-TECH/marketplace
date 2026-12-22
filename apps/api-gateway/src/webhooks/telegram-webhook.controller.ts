@@ -63,7 +63,23 @@ export class TelegramWebhookController {
   })
   @ApiHeader({ name: 'X-Telegram-Bot-Api-Secret-Token', required: true })
   @ApiBody({
-    schema: { type: 'object', description: 'Telegram `Update` obyekti' },
+    description: 'Telegram `Update` obyekti; faqat shu maydonlar o‘qiladi',
+    schema: {
+      type: 'object',
+      properties: {
+        update_id: { type: 'integer', example: 1 },
+        message: {
+          type: 'object',
+          additionalProperties: true,
+          description: 'Xabar: `chat` (id, type, username) va `text`',
+        },
+        my_chat_member: {
+          type: 'object',
+          additionalProperties: true,
+          description: 'Bot bloklandi: `new_chat_member.status = kicked`',
+        },
+      },
+    },
   })
   @ApiOkResponse({
     description: 'Bot javobi (`sendMessage`) yoki `{ ok: true }`',

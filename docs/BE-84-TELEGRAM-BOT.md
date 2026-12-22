@@ -16,9 +16,25 @@ odatdagidek ko‘tariladi. Kabinet xabarlari va SMS bunga bog‘liq emas.
 | `TELEGRAM_WEBHOOK_SECRET` | api-gateway va notification-service | 32–256 belgi, faqat harf, raqam, `_`, `-`; masalan `openssl rand -hex 32` |
 | `TELEGRAM_API_URL` | notification-service | Ixtiyoriy: soxta Bot API (sinov). Bo‘sh — `https://api.telegram.org` |
 
+0. **Avval Caddy jurnali.** `deploy/Caddyfile` dagi API bloki so‘rov sarlavhalarini JSON jurnalga yozadi va
+   `X-Telegram-Bot-Api-Secret-Token` ni yashirmaydi — webhook kaliti jurnalga ochiq tushadi. Kalitni bilgan odam soxta
+   `/stop` yuborib sotuvchini uzib qo‘yishi mumkin (o‘zini ulay olmaydi: havola tokeni kerak). Yoqishdan oldin API
+   blokidagi `format json` o‘rniga (bu kartada `deploy/` ga tegilmadi — Dilshod hududi):
+
+   ```
+   format filter {
+   	wrap json
+   	fields {
+   		request>headers>X-Telegram-Bot-Api-Secret-Token delete
+   	}
+   }
+   ```
+
 1. Uch qiymatni env faylga qo‘shing, `api-gateway` va `notification-service` ni qayta ishga tushiring.
 2. notification-service o‘zi `setWebhook` qiladi; logda «Telegram bot webhooki ro‘yxatdan o‘tdi». Telegram javob bermasa
    har 5 daqiqada qayta urinadi.
+   Sozlama chala yoki noto‘g‘ri bo‘lsa faqat bot o‘chiq qoladi, logda «Telegram bot o‘chiq — yo‘q yoki noto‘g‘ri: …»
+   (nomi, qiymatsiz); boshqa servislar ko‘taraveradi.
 3. Kabinetda havola oling, botda «Start» ni bosing — «Ulandi» javobi keladi.
 
 O‘chirish: `TELEGRAM_BOT_TOKEN` ni bo‘shating. Ulanishlar bazada qoladi, qayta yoqilsa davom etadi (o‘chiq paytdagi
@@ -42,8 +58,10 @@ xabar/s, biz 25 tadan yuboramiz: bir vaqtda ~1 000 dan ko‘p xabar yig‘ilsa, 
 kabinet xabari ID si — birlamchi kalit. Istisno: Telegram xabarni olib, javobi yo‘lda yo‘qolsa (tarmoq uzilishi, 10 s
 kutish), qayta urinish ikkinchi nusxani yuborishi mumkin — Bot API da buni oldini oladigan kalit yo‘q.
 
-**Qayta urinish** [taklif]: 10 s, 30 s, 2 daqiqa, 10 daqiqa; 5 urinishdan keyin FAILED. 429 — Telegram aytgan vaqtdan
-keyin, urinish sanalmaydi. 24 soatdan eskisi yuborilmaydi.
+**Qayta urinish** [taklif]: Telegram yoki tarmoq javob bermasa — 10 s, 30 s, keyin har daqiqada; 24 soatdan keyin
+FAILED. Telegram so‘rovni noto‘g‘ri desa (400) — darhol FAILED. 429 — Telegram aytgan vaqtdan keyin; bitta chat
+cheklansa faqat o‘sha chat kutadi, ikki va undan ko‘p chat birdan cheklansa — hamma kutadi. Bir foydalanuvchi xabarlari
+tartib bilan: birinchisi ketmaguncha keyingisi kutadi.
 
 ## Xabar turlari
 
@@ -61,12 +79,15 @@ yoqiq [taklif]; o‘chirilgan tur kabinetda qoladi.
 | `inbound` | optovik | Postavka qabul qilindi, brak topildi, e’tirozga javob |
 | `stock` | optovik | Partiya sotuvdan chiqdi yoki chiqishi yaqin, sotilmayotgan tovar |
 | `lot_return` | optovik | Qaytarib olish kuni yoki radi, topshirish akti |
-| `price` | optovik | Bazaviy narx qarori |
+| `product` | optovik | Bazaviy narx qarori, mahsulot yashirildi |
 | `account` | optovik | Rekvizit va bank so‘rovi qarori, kirish raqami almashdi |
 
-**Mijoz ma’lumoti.** Bu xabarlarda mijoz ismi, raqami va manzili uchun joy yo‘q (BE-47). Admin yozgan sabab yoki izohga
-telefon tushib qolsa, Telegramga `***` bo‘lib ketadi. Qo‘lda yozilgan manzilni avtomatik topib bo‘lmaydi — adminlar
-sababga mijoz manzilini yozmasligi kerak.
+**Mijoz ma’lumoti.** Bu xabarlarning tizim matnida mijoz ismi, raqami va manzili yo‘q (BE-47). Xodim qo‘lda yozgan
+sabab yoki izohda bo‘lishi mumkin — shuning uchun u Telegramga umuman ketmaydi: «Sabab — kabinetda.» Kabinet xabarida
+to‘liq matn qoladi.
+
+**Ataylab yo‘q:** xodim xabarlari, mijoz SMS lari, ommaviy xabar (`broadcast`, BE-87) va eski do‘kon buyurtmalari
+(`order_*`, `return_*` — lid-sotuvga tegishli emas, matnida xaridor izohi bo‘lishi mumkin).
 
 ## Baza
 
@@ -93,3 +114,5 @@ navbati Telegram tufayli kechikmaydi.
 7. Xodimlar (admin, moliya, operator) botga ulanmaydi.
 8. Superadmin «nomidan kirish» rejimida Telegramni ulay, uza va sozlay olmaydi.
 9. Qayta urinish oraliqlari va bot javoblari matni.
+10. Hozir yo‘q, kerak bo‘lsa alohida karta: Telegram almashganda eski chatga va kabinetga ogohlantirish; kirish raqami
+    yoki parol almashganda Telegramni avtomatik uzish. Hozir kim ulangani kabinetda ko‘rinadi (`username`).

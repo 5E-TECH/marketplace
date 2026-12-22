@@ -1,13 +1,16 @@
-/**
- * Matndagi telefon raqamini yashiradi (`+998 90 123-45-67`, `998901234567`, `901234567`, `90 123 45 67`). Telegramga
- * boradigan xabarlar tuzilishida mijoz raqami yo‘q (BE-47); bu — admin qo‘lda yozgan sabab yoki izohga raqam tushib
- * qolgan holat uchun ikkinchi himoya. Summalar («1 250 000»), sana va hujjat raqamlari o‘zgarmaydi.
- */
-const PHONE =
-  /(?<![\d-])(?:\+?998[\s().-]*)?\d{2}[\s().-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)/g;
+const FREE_TEXT = /\s*(?:Sabab|Izoh): /;
 
-export function hidePhones(text: string): string {
-  return text.replace(PHONE, '***');
+/**
+ * Xodim qo‘lda yozgan sabab yoki izohni Telegram matnidan olib tashlaydi: unda mijoz ismi, raqami yoki manzili bo‘lishi
+ * mumkin va buni avtomatik aniqlab bo‘lmaydi. Xabarlarning qolgan qismi tizim matni — mijoz ma’lumoti yo‘q (BE-47).
+ * `reason` — xabar ma’lumotidagi sabab: admin shablonni «Sabab:» siz qayta yozgan bo‘lsa ham topiladi.
+ */
+export function withoutFreeText(body: string, reason: string | null): string {
+  const marker = body.search(FREE_TEXT);
+  const quoted = reason?.trim() ? body.indexOf(reason.trim()) : -1;
+  const cuts = [marker, quoted].filter((index) => index >= 0);
+  if (!cuts.length) return body;
+  return `${body.slice(0, Math.min(...cuts)).trimEnd()} Sabab — kabinetda.`.trim();
 }
 
 /** Bot javoblari [taklif]. */

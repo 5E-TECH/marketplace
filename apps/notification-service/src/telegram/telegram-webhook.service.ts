@@ -1,7 +1,11 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { callTelegram, telegramBotEnabled } from './telegram-api';
+import {
+  callTelegram,
+  telegramBotEnabled,
+  telegramConfigProblems,
+} from './telegram-api';
 
 /**
  * BE-84: bot webhookini Telegramda ro‘yxatdan o‘tkazadi (`setWebhook`, maxfiy `secret_token` bilan — Telegram uni har
@@ -16,6 +20,17 @@ export class TelegramWebhookService implements OnApplicationBootstrap {
   constructor(private readonly config: ConfigService) {}
 
   onApplicationBootstrap(): void {
+    const problems = telegramConfigProblems(this.config);
+    // hech narsa berilmagan — odatiy holat; chala yoki noto‘g‘ri berilgan bo‘lsa — nomini aytamiz
+    if (
+      problems.length &&
+      ['BOT_TOKEN', 'WEBHOOK_URL', 'WEBHOOK_SECRET'].some((key) =>
+        this.config.get<string>(`TELEGRAM_${key}`)?.trim(),
+      )
+    )
+      this.logger.warn(
+        `Telegram bot o‘chiq — yo‘q yoki noto‘g‘ri: ${problems.join(', ')} (docs/BE-84-TELEGRAM-BOT.md)`,
+      );
     void this.register();
   }
 

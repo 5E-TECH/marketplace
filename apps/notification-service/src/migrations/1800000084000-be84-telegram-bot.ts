@@ -39,6 +39,7 @@ export class Be84TelegramBot1800000084000 implements MigrationInterface {
         "status" VARCHAR(15) NOT NULL DEFAULT 'PENDING',
         "attempts" INTEGER NOT NULL DEFAULT 0,
         "next_attempt_at" TIMESTAMPTZ NULL,
+        "rate_limited" BOOLEAN NOT NULL DEFAULT false,
         "last_error" TEXT NULL,
         "sent_at" TIMESTAMPTZ NULL,
         "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),

@@ -34,6 +34,10 @@ export class TelegramDelivery {
   @Column({ name: 'next_attempt_at', type: 'timestamptz', nullable: true })
   nextAttemptAt: Date | null;
 
+  /** Oxirgi urinish 429 oldi: `next_attempt_at` gacha kutyapti (ikki chatda birdan — hamma kutadi). */
+  @Column({ name: 'rate_limited', type: 'boolean', default: false })
+  rateLimited: boolean;
+
   @Column({ name: 'last_error', type: 'text', nullable: true })
   lastError: string | null;
 
