@@ -313,6 +313,7 @@ exports[`BE-05: gateway yo‘llari va rollar ADMIN va SUPERADMIN ro‘yxati qoti
     "GET /admin/leads/filter-options",
     "GET /admin/metrics",
     "GET /admin/metrics/export",
+    "GET /admin/metrics/gates",
     "GET /admin/metrics/operators/export",
     "GET /admin/moderation/banned",
     "GET /admin/moderation/base-prices",
