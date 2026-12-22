@@ -208,6 +208,8 @@ export * from './dto/operator-bonus.dto'; // BE-51
 export * from './dto/complaint.dto';
 // BE-96: muammoli buyurtmalar — nazoratchiga kunlik ro‘yxat (checkout)
 export * from './dto/problem-orders.dto';
+// BE-101: Elchi quvvat prognozi — viloyatlar bo‘yicha kunlik posilka soni (checkout)
+export * from './dto/elchi-forecast.dto';
 // BE-59: ombor SKU va yacheykalari — skan, ko‘chirish, yorliq (OMB-2)
 export * from './dto/warehouse-sku.dto';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati

@@ -333,6 +333,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     // BE-51: oylik operator bonuslari hisoboti (ish haqi uchun) — faqat FINANCE va SUPERADMIN (TC6: operator — 403)
     'GET /admin/finance/operator-bonuses',
     'GET /admin/finance/operator-bonuses/csv',
+    // BE-124: bonus vedomosti PDF va moliya kvitansiyasi — faqat FINANCE va SUPERADMIN
+    'GET /admin/finance/operator-bonuses/pdf',
+    'GET /admin/finance/withdrawals/:id/receipt',
   ],
 };
 
@@ -584,6 +587,19 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       expect(
         (await reachable(role)).filter((k) => statement.includes(k)),
       ).toEqual([]);
+  });
+
+  it('BE-124 (TC3): moliya hujjatlari — faqat FINANCE va SUPERADMIN; sotuvchi kvitansiyasi — faqat AFFILIATE', async () => {
+    const finance = [
+      'GET /admin/finance/operator-bonuses/pdf',
+      'GET /admin/finance/withdrawals/:id/receipt',
+    ];
+    for (const role of Object.values(Role))
+      expect(
+        (await reachable(role)).filter((k) => finance.includes(k)),
+      ).toEqual(
+        role === Role.FINANCE || role === Role.SUPERADMIN ? finance : [],
+      );
   });
 
   it('BE-65: sotuvchi sifati (`affiliate/quality`) — faqat AFFILIATE', async () => {
