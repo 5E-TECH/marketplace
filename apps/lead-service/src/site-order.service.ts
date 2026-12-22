@@ -16,6 +16,7 @@ import {
   LeadErrorCode,
   LeadSource,
   LeadStatus,
+  MarketingConsentSource,
   OutboxEvent,
   SITE_ORDER_MAX_LINES,
   SiteConfirmMode,
@@ -28,6 +29,10 @@ import {
 import { CatalogOfferClient } from './catalog-offer.client';
 import { Lead, LeadHistory, LeadItem } from './entities';
 import { LeadAddressService } from './lead-address.service';
+import {
+  formMarketingConsentVersion,
+  grantMarketingConsent,
+} from './marketing-consent';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
 import { recordOrderReasked } from './order-reasked';
 import {
@@ -102,7 +107,12 @@ export class SiteOrderService {
     lines: SiteOrderLine[];
     ip: string | null;
     userAgent: string | null;
-  }): Promise<SiteOrderCreatedDto> {
+    /**
+     * BE-107 «Qayta buyurtma»: saytda savat bo‘shatilgani takror yuborishni to‘xtatadi, bu yerda savat yo‘q — aynan shu
+     * tarkibli faol sayt lidi bo‘lsa (ikki marta bosish, javobsiz qolgan so‘rov) o‘sha qaytadi.
+     */
+    reuseActive?: boolean;
+  }): Promise<SiteOrderCreatedDto & { reused?: boolean }> {
     const dto = input.order;
     if (isHoneypotFilled(dto.website))
       return { leadId: HONEYPOT_LEAD_ID, confirmMode: SiteConfirmMode.CALL };
@@ -111,6 +121,8 @@ export class SiteOrderService {
         message: ['phone O‘zbekiston operator kodi bilan bo‘lishi kerak'],
       });
     const lines = this.normalize(input.lines);
+    // BE-108: ixtiyoriy reklama roziligi — noma’lum versiya buyurtma yozilishidan oldin 400
+    const marketingConsentVersion = formMarketingConsentVersion(dto);
 
     const offers = new Map(
       (
@@ -173,6 +185,11 @@ export class SiteOrderService {
           LOCK_SPACE_LEAD,
           `${dto.phone}:${productId}`,
         ]);
+      // Bitta tovarda takrorni 9-qoida ushlaydi; ko‘p tovarli savat esa birlashtirilmaydi (pastda)
+      if (input.reuseActive && priced.length > 1) {
+        const same = await this.sameActiveLead(manager, dto.phone, priced);
+        if (same) return { ...same, reused: true };
+      }
       const decisionOf = async (productId: string) => {
         const previous = await this.intake.previousLead(
           manager,
@@ -427,6 +444,15 @@ export class SiteOrderService {
       await this.intake.markBlacklisted(manager, dto.phone, target);
       // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
       await recordOrderReasked(manager, dto.phone, resultLead, now);
+      // BE-108: reklama roziligi buyurtma (lid) bilan bir tranzaksiyada; tekshiruvga tushgan arizadan yozilmaydi [taklif]
+      if (marketingConsentVersion && !heldForReview)
+        await grantMarketingConsent(manager, {
+          phone: dto.phone,
+          source: MarketingConsentSource.SITE,
+          textVersion: marketingConsentVersion,
+          leadId: resultLead.id,
+          now,
+        });
       return {
         leadId: resultLead.id,
         confirmMode: sms ? SiteConfirmMode.SMS : SiteConfirmMode.CALL,
@@ -490,6 +516,25 @@ export class SiteOrderService {
       });
       return { status: 'CONFIRMED' as const };
     });
+  }
+
+  /** Shu raqamning tovarlari va soni aynan bir xil faol sayt lidi (operator qo‘shgan tovar hisobga olinmaydi). */
+  private async sameActiveLead(
+    manager: EntityManager,
+    phone: string,
+    lines: SiteOrderLine[],
+  ): Promise<SiteOrderCreatedDto | null> {
+    const [same] = (await manager.query(
+      `SELECT l.id::text AS "leadId", l.confirm_mode AS "confirmMode" FROM lead.lead l
+        WHERE l.phone_e164 = $1 AND l.source = 'SITE' AND l.status IN ('NEW', 'BOOKED', 'CALLBACK')
+          AND l.merged_into_id IS NULL AND NOT l.is_deleted
+          AND (SELECT array_agg(i.line ORDER BY i.line COLLATE "C")
+                 FROM (SELECT product_id || ':' || quantity AS line FROM lead.lead_item
+                        WHERE lead_id = l.id AND NOT is_upsell) i) = $2::text[]
+        ORDER BY l.id DESC LIMIT 1`,
+      [phone, lines.map((line) => `${line.productId}:${line.quantity}`).sort()],
+    )) as SiteOrderCreatedDto[];
+    return same ?? null;
   }
 
   /** Savat qatorlari: bir xil mahsulot birlashadi; 1…SITE_ORDER_MAX_LINES qator, 1…1000 dona (BE-18 chegarasi). */

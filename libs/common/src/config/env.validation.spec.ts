@@ -27,6 +27,19 @@ describe('envValidationSchema — BE-08 kreativ fayl turlari', () => {
   });
 });
 
+describe('envValidationSchema — BE-73 log sozlamasi', () => {
+  const check = (key: string, value: string) =>
+    envValidationSchema.extract(key).validate(value).error;
+
+  it('daraja va shakl: katta-kichik harf farqsiz, bo‘sh — sukut; noma’lum qiymat — xato', () => {
+    for (const level of ['info', 'INFO', 'log', 'verbose', ''])
+      expect(check('LOG_LEVEL', level)).toBeUndefined();
+    expect(check('LOG_FORMAT', 'JSON')).toBeUndefined();
+    expect(check('LOG_LEVEL', 'baland')).toBeDefined();
+    expect(check('LOG_FORMAT', 'xml')).toBeDefined();
+  });
+});
+
 describe('envValidationSchema — BE-15 telefoniya', () => {
   const required = {
     NODE_ENV: 'test',
@@ -80,5 +93,51 @@ describe('envValidationSchema — BE-15 telefoniya', () => {
         TELEPHONY_CALLER_ID: '+79001234567',
       }),
     ).toContain('TELEPHONY_CALLER_ID');
+  });
+});
+
+describe('envValidationSchema — BE-86 captcha', () => {
+  const schema = envValidationSchema.fork(
+    Object.keys(envValidationSchema.describe().keys).filter(
+      (key) => !key.startsWith('CAPTCHA_') && key !== 'NODE_ENV',
+    ),
+    (field) => field.optional(),
+  );
+  const error = (over: Record<string, string>) =>
+    schema.validate({ NODE_ENV: 'test', ...over }, { allowUnknown: true }).error
+      ?.message;
+  const url = 'https://captcha.example.com/siteverify';
+
+  it('sozlanmagan, bo‘sh yoki off — manzil va kalit talab qilinmaydi (captcha o‘chiq)', () => {
+    expect(error({})).toBeUndefined();
+    for (const CAPTCHA_PROVIDER of ['', 'off'])
+      expect(
+        error({
+          CAPTCHA_PROVIDER,
+          CAPTCHA_VERIFY_URL: '',
+          CAPTCHA_SECRET_KEY: '',
+        }),
+      ).toBeUndefined();
+  });
+
+  it('siteverify — manzil va kalit majburiy; prod’da faqat https; noma’lum provayder — xato', () => {
+    const on = { CAPTCHA_PROVIDER: 'siteverify' };
+    expect(error({ ...on, CAPTCHA_SECRET_KEY: 'sinov' })).toContain(
+      'CAPTCHA_VERIFY_URL',
+    );
+    expect(error({ ...on, CAPTCHA_VERIFY_URL: url })).toContain(
+      'CAPTCHA_SECRET_KEY',
+    );
+    expect(
+      error({ ...on, CAPTCHA_VERIFY_URL: url, CAPTCHA_SECRET_KEY: '' }),
+    ).toContain('CAPTCHA_SECRET_KEY');
+    const full = { ...on, CAPTCHA_SECRET_KEY: 'sinov' };
+    expect(error({ ...full, CAPTCHA_VERIFY_URL: url })).toBeUndefined();
+    const http = { ...full, CAPTCHA_VERIFY_URL: 'http://localhost:9/verify' };
+    expect(error(http)).toBeUndefined();
+    expect(error({ ...http, NODE_ENV: 'production' })).toContain(
+      'CAPTCHA_VERIFY_URL',
+    );
+    expect(error({ CAPTCHA_PROVIDER: 'boshqa' })).toContain('CAPTCHA_PROVIDER');
   });
 });

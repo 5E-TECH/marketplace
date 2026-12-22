@@ -50,6 +50,12 @@ import { IdentityOutboxRelayService } from './identity-outbox-relay.service';
 import { UserSecurityController } from './user-security/user-security.controller';
 import { UserSecurityService } from './user-security/user-security.service';
 import { LoginAttemptRetentionService } from './user-security/login-attempts';
+// BE-85 (SOT-11): sotuvchilar akademiyasi
+import { AcademyController } from './academy/academy.controller';
+import { AcademyService } from './academy/academy.service';
+// BE-107 (SAYT-3): mijoz kabinetiga SMS kod bilan kirish
+import { CustomerAuthController } from './customer-auth/customer-auth.controller';
+import { CustomerAuthService } from './customer-auth/customer-auth.service';
 
 const entities = IDENTITY_DB.entities;
 
@@ -98,6 +104,8 @@ const entities = IDENTITY_DB.entities;
     OperatorTeamController,
     AffiliateAdminListController,
     UserSecurityController, // BE-25 (FE-15 §6, §7)
+    AcademyController, // BE-85
+    CustomerAuthController, // BE-107
   ],
   providers: [
     AuthService,
@@ -122,6 +130,8 @@ const entities = IDENTITY_DB.entities;
     // BE-25 (FE-15 §6, §7)
     UserSecurityService,
     LoginAttemptRetentionService,
+    AcademyService, // BE-85
+    CustomerAuthService, // BE-107
   ],
 })
 export class IdentityModule {}

@@ -26,7 +26,8 @@ export class WarehouseReturnsService {
       `SELECT o.id::text AS "orderId", o.status, p.id::text AS "parcelId",
               p.elchi_shipment_id::text AS "shipmentId", p.tracking_url AS "trackingUrl", o.updated_at AS "updatedAt"
          FROM checkout.sales_order o
-         JOIN checkout.parcel p ON p.sales_order_id = o.id
+         -- BE-95: bo‘lingan buyurtma bitta qator (1-posilka), tovarlar — butun buyurtma
+         JOIN checkout.parcel p ON p.sales_order_id = o.id AND p.parcel_seq = 1
         WHERE o.source IS NOT NULL AND o.status = $1
         ORDER BY o.updated_at, o.id
         LIMIT 200`,
@@ -42,7 +43,7 @@ export class WarehouseReturnsService {
       `SELECT o.id::text AS "orderId", o.status, p.id::text AS "parcelId",
               p.elchi_shipment_id::text AS "shipmentId", p.tracking_url AS "trackingUrl", o.updated_at AS "updatedAt"
          FROM checkout.sales_order o
-         JOIN checkout.parcel p ON p.sales_order_id = o.id
+         JOIN checkout.parcel p ON p.sales_order_id = o.id AND p.parcel_seq = 1
         WHERE o.id = $1 AND o.source IS NOT NULL`,
       [orderId],
     )) as Array<Omit<WarehouseReturnView, 'items'>>;

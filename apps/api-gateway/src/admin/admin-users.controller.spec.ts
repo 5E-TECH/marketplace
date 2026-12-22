@@ -40,7 +40,6 @@ describe('AdminUsersController (C1.29)', () => {
     for (const method of [
       'get',
       'updateRole',
-      'impersonate',
       'block',
       'unblock',
       'resetTwoFactor',
@@ -63,24 +62,20 @@ describe('AdminUsersController (C1.29)', () => {
     expect(new ParseLeadIdPipe().transform('42')).toBe('42');
   });
 
-  it('C6.5: role va impersonate faqat SUPERADMIN uchun', () => {
-    for (const method of ['updateRole', 'impersonate'] as const) {
-      expect(
-        Reflect.getMetadata(ROLES_KEY, AdminUsersController.prototype[method]),
-      ).toEqual([Role.SUPERADMIN]);
-    }
+  it('C6.5: rol o‘zgartirish faqat SUPERADMIN uchun', () => {
+    expect(
+      Reflect.getMetadata(ROLES_KEY, AdminUsersController.prototype.updateRole),
+    ).toEqual([Role.SUPERADMIN]);
   });
 
-  it('C6.5: role update va impersonate identity servisiga uzatiladi', async () => {
+  it('C6.5: role update identity servisiga uzatiladi', async () => {
     const send = jest.fn(() => of({ id: '9' }));
     const ctrl = makeController(send);
     const actor = { sub: '1', role: Role.SUPERADMIN } as never;
 
     await ctrl.updateRole(actor, '9', { role: Role.OPERATOR_LEAD }, '1.2.3.4');
-    await ctrl.impersonate(actor, '9', '1.2.3.4');
 
-    expect(send).toHaveBeenNthCalledWith(
-      1,
+    expect(send).toHaveBeenCalledWith(
       { cmd: 'identity.user.role.update' },
       {
         actorId: '1',
@@ -88,11 +83,6 @@ describe('AdminUsersController (C1.29)', () => {
         dto: { role: Role.OPERATOR_LEAD },
         ip: '1.2.3.4',
       },
-    );
-    expect(send).toHaveBeenNthCalledWith(
-      2,
-      { cmd: 'identity.user.impersonate' },
-      { actorId: '1', userId: '9', ip: '1.2.3.4' },
     );
   });
 

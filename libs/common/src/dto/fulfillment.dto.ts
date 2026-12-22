@@ -186,6 +186,9 @@ export interface PickListItem {
     error: string | null;
     /** BE-25: yorliqdagi QR — topshirishda har skanga darhol javob uchun. */
     qrCodeToken: string | null;
+    /** BE-95: bo‘lingan buyurtmada posilka tartib raqami va soni (yorliqdagi «1/2»); bo‘linmaganda 1 va 1. */
+    seq: number;
+    count: number;
   };
 }
 

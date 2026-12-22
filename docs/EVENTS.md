@@ -40,6 +40,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `elchi.status.conflict` | `ELCHI_STATUS_CONFLICT_EVENT` | checkout-service (outbox, BE-21 → BE-68) | notification-service |
 | `finance.cod.reconciliation.mismatch` | `COD_RECONCILIATION_MISMATCH_EVENT` | finance-service (outbox, BE-21 → BE-68) | notification-service |
 | `finance.elchi.check.mismatch` | `ELCHI_CHECK_MISMATCH_EVENT` | finance-service (outbox, BE-46 → BE-68) | notification-service |
+| `finance.balance-check.mismatch` | `BALANCE_CHECK_MISMATCH_EVENT` | finance-service (kechki, outbox, BE-74) | notification-service (moliya va superadmin paneli) |
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
@@ -64,8 +65,10 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `finance.wholesaler.paid` | `SETTLEMENT_PAID_EVENT` | finance-service (outbox, BE-47 → BE-68) | notification-service |
 | `lead.site.confirm-sms` | `LEAD_EVENTS.SITE_CONFIRM_SMS` | lead-service (outbox, BE-34) | notification-service |
 | `lead.no-answer.sms` | `LEAD_EVENTS.NO_ANSWER_SMS` | lead-service (outbox, BE-49) | notification-service (mijozga SMS) |
+| `lead.call-review.quota-shortfall` | `LEAD_EVENTS.CALL_REVIEW_QUOTA_SHORTFALL` | lead-service (haftalik, outbox, BE-89) | notification-service (nazoratchi va admin paneli) |
 | `call.status`, `call.completed`, `recording.ready` | `CALL_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri — istisno, BE-15) | lead-service |
 | `auth.verification-code.requested` | `VERIFICATION_CODE_EVENT` | identity-service (outbox + darhol yuborish, BE-06 → BE-68) | notification-service |
+| `telephony.number.alert` | `PHONE_NUMBER_ALERT_EVENT` | lead-service (kunlik, outbox, BE-93) | notification-service (admin va superadmin paneli) |
 
 Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER_EVENTS` —
 `libs/common/src/dto/order-events.dto.ts`, `LOT_BLOCKED_EVENT` va `LOT_EXPIRY_WARNING_EVENT` —
@@ -106,12 +109,12 @@ marta: hodisa takror kelishi mumkin.
 | Relay | Qachon ishlaydi | Qaysi hodisa → qaysi navbat |
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); `checkout.problem-orders.daily` → notification (BE-96); boshqa nom — `FAILED` |
-| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms`, `lead.no-answer.sms` (BE-49) → notification; `fraud.fee.hold|release|cancel` → finance |
+| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms`, `lead.no-answer.sms` (BE-49), `lead.call-review.quota-shortfall` (BE-89) → notification; `fraud.fee.hold|release|cancel` → finance |
 | inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98) → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
 | identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed` → notification; boshqa nom — `FAILED` |
-| finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch` → notification; boshqa nom — `FAILED` |
+| finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch`, `finance.balance-check.mismatch` (BE-74) → notification; boshqa nom — `FAILED` |
 
 - checkout, elchi, catalog, identity va finance relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat
   hodisalari tartib bilan ketadi (oldingisi `PENDING` bo‘lsa keyingisi kutadi), `emit` 5 s da tugamasa qayta urinish.
@@ -1107,6 +1110,26 @@ urinish 24 soatgacha), tur `lead_no_answer`. Bir hodisaga bir marta (`processOnc
 `notification.lead-no-answer-sms`), bir lidga bitta SMS (`dedupeKey` = `lead-no-answer:<leadId>`). 21:00–09:00
 (Toshkent) da yuborilmaydi — ertasi 09:00 ga suriladi (`sms-quiet-hours.ts`). Matn — `docs/BE-49-13-QOIDA-SMS.md`.
 
+### `lead.call-review.quota-shortfall`
+
+**Qachon:** Toshkent haftasi (dushanba–yakshanba) tugadi va ba’zi operatorlarga qo‘ng‘iroq baholari haftalik kvotadan
+(kamida 5, TZ TEL-12) kam yozilgan (BE-89). Haftada suhbat bo‘lgan qo‘ng‘irog‘i yoki bahosi bor operatorlar
+hisoblanadi [taklif]. Hamma bajargan bo‘lsa — hodisa yo‘q.
+
+**Yuboruvchi:** lead-service, `CallReviewScheduler` → `CallReviewService.runWeekly`
+(`apps/lead-service/src/call-review/`). Har soat :15 da (Toshkent), bitta nusxada (`runAsLeader`, qulf
+`lead-call-review-quota-weekly`, BE-03): o‘tgan hafta belgisi (`lead.call_review_quota_run`, hafta bir marta) va
+outbox hodisasi bitta tranzaksiyada, agregat `call_review_quota` / hafta dushanbasi.
+
+**Maydonlar** — `CallReviewQuotaShortfallEvent` (`libs/common/src/dto/call-review.dto.ts`): `eventId`
+(`call-review-quota:<dushanba>`), `weekStart`, `weekEnd` (`YYYY-MM-DD`), `required` (5), `operators`
+(`[{operatorId, reviews}]`), `at`.
+
+**Qabul qiluvchi:** notification-service, `CallReviewMessagesController.onShortfall`
+(`apps/notification-service/src/call-review-messages.controller.ts`) — har faol nazoratchi va adminga panel xabari
+(SMS yo‘q), shablon `call_review_quota_weekly`, operator ismlari identity dan (olinmasa `#ID`). Bir marta:
+`processOnce` (consumer `notification.call-review-quota`) va `dedupeKey` `call-review-quota:<hafta>:user:<userId>`.
+
 ### `auth.verification-code.requested`
 
 **Qachon:** SMS kod so‘raldi — sotuvchi va optovik ro‘yxati, kirish (BE-06), eski parolni tiklash va telefon kodi,
@@ -1157,6 +1180,24 @@ gatewayda baza yo‘q, provayder 503 da qayta yuboradi, takror `eventId` bo‘yi
 **Qabul qiluvchi:** lead-service, `CallController` → `CallService` (`apps/lead-service/src/telephony`). Noma’lum `callRef` —
 log va ack. Mijoz raqami hodisada yo‘q.
 
+### `telephony.number.alert`
+
+**Qachon:** kunlik tekshiruvda chiquvchi raqamning javob foizi chegaradan past chiqdi (BE-93, TEL-15): `SPAM` — spam
+deb belgilandi (almashtirish ulanmagan, EQ-02 gacha); `REPLACED` — provayder yangi raqam berdi; `REPLACE_FAILED` —
+provayder xatosi, raqam o‘zgarmadi (`newNumber` bor bo‘lsa — provayder raqam berdi, lekin saqlanmadi).
+
+**Yuboruvchi:** lead-service, `PhoneNumberCheckService` (`apps/lead-service/src/telephony/`) — holat o‘zgarishi bilan
+bitta tranzaksiyada `lead.outbox_event` ga, agregat `phone_number`. Yuborish — `PhoneNumberScheduler.relayAlerts`: har
+10 s, faqat `LEAD_OUTBOX_RELAY=on`.
+
+**Maydonlar** — `PhoneNumberAlertEvent` (`libs/common/src/dto/phone-number.dto.ts`): `eventId`, `kind`,
+`phoneNumberId`, `number`, `newNumber`, `reason`, `error`, `usable` (qolgan ishlatiladigan raqamlar), `at`. Mijoz
+ma’lumoti yo‘q.
+
+**Qabul qiluvchi:** notification-service, `PhoneNumberMessagesController.onAlert`
+(`apps/notification-service/src/phone-number-messages.controller.ts`) — har faol ADMIN va SUPERADMIN ga panel xabari, tur
+`phone_number_alert`. Bir marta: `processOnce` (consumer `notification.phone-number-alert`).
+
 ### `finance.cod.reconciliation.mismatch`
 
 **Qachon:** kunlik COD sverkasi (finance, 09:00 Toshkent [taklif], BE-21) Elchi o‘tkazgan pul bilan kutilgan summa
@@ -1195,6 +1236,23 @@ nazoratchilarga (shablon `elchi_check_mismatch`); bir hodisaga bir marta (`proce
 **RPC (bu tekshiruv uchun):** finance → checkout `checkout.elchi-check.parcels` (Elchi’ga topshirilgan lid
 posilkalari); finance → elchi-integration `integration.shipments.status` (100 tagacha, Elchi
 `POST /partner/shipments/status`).
+
+### `finance.balance-check.mismatch`
+
+**Qachon:** kechki balans tekshiruvi (finance, 03:00 Toshkent [taklif], BE-22) farq topdi: hisobdagi balans yozuvlar
+yig‘indisiga teng emas, jurnal yig‘indisi 0 emas yoki jurnal qatorlari sotuv summasiga mos emas (BE-74, T8 «Pul»).
+
+**Yuboruvchi:** finance-service, `BalanceCheckService` (`apps/finance-service/src/ledger/balance-check.service.ts`) —
+`finance.balance_check` qatori bilan bitta tranzaksiyada `finance.outbox_event` ga (agregat `balance_check`). **Outbox**.
+
+**Maydonlar** — `BalanceCheckMismatchEvent` (`libs/common/src/dto/balance-check.dto.ts`): `eventId`
+(`balance-check:<tekshiruv ID>`), `checkId`, `date`, `diffAbsTotal` (so‘m), `accountCount`, `unbalancedJournalCount`,
+`grossMismatchCount`.
+
+**Qabul qiluvchi:** notification-service, `NotificationEventsController.balanceCheckMismatch` — faol moliya xodimlari va
+superadminlarga (shablon `balance_check_mismatch`); `processOnce` (consumer `notification.balance-check-mismatch`) va
+kuniga bir marta (`dedupeKey` `balance-check:<kun>:<xodim>`). Navbatchiga xabar hodisadan emas — monitor
+`GET /health/ops` dan o‘qiydi (`docs/BE-74-METRIKALAR.md`).
 
 ## Elchi webhooki (BE-21, PR 128 — `dev` da)
 

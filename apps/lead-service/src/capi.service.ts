@@ -1,43 +1,28 @@
 import { createHash } from 'crypto';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { DataSource, EntityManager, In } from 'typeorm';
-import {
-  AffiliateCapiDeliveriesPageDto,
-  AffiliateCapiDeliveryDto,
-  AffiliateCapiEvent,
-  AffiliateDeliveryDetailDto,
-  decryptSecret,
-  LeadSource,
-} from '@app/common';
-import {
-  appendAttempt,
-  applyJournalFilters,
-  applyStatusFilter,
-  capBody,
-  DeliveryJournalQuery,
-  deliveryDetail,
-  deliveryStatus,
-  isDeliveryId,
-  journalPaging,
-  journalSummary,
-} from './delivery-journal';
-import { CapiDelivery, Click, Lead, Stream } from './entities';
+import { DataSource } from 'typeorm';
+import { AffiliateCapiEvent } from '@app/common';
+import { CapiDelivery, Stream } from './entities';
 import { DeliveryRequestLog } from './entities/delivery.entity';
-import { POSTBACK_RULES, postbackRetryAt } from './postback.service';
+import { POSTBACK_RULES } from './postback.service';
+import {
+  jsonResponse,
+  ServerEventChannel,
+  ServerEventContext,
+  ServerEventDelivery,
+  ServerEventOutcome,
+  ServerEventRequest,
+  ServerEventResponse,
+} from './server-event-delivery';
+import { TiktokEventsService } from './tiktok-events.service';
 
 /**
- * Meta Conversions API qoidalari (BE-31). Qayta urinish postback bilan bir xil (5 urinish, 2^(n-1) daqiqa — BE-14).
- * Meta 7 kundan eski hodisani rad etadi (server-event `event_time`) — undan eski qator FAILED.
+ * Meta Conversions API qoidalari (BE-31). Yosh chegarasi va Lead dedup oynasi — `SERVER_EVENT_RULES`
+ * (`server-event-delivery.ts`); qayta urinish postback bilan bir xil (5 urinish, 2^(n-1) daqiqa — BE-14).
  */
 export const CAPI_RULES = {
-  maxAgeMs: 7 * 24 * 3600 * 1000,
-  /**
-   * Lead: Meta brauzer va server hodisasini (event_name + event_id) faqat 48 soat ichida birlashtiradi
-   * (oqish-meta.md, dedup) — kechroq yuborilgan Lead ikki marta sanaladi, shuning uchun yuborilmaydi.
-   */
-  leadDedupWindowMs: 48 * 3600 * 1000,
   /** Graph API versiyasi sozlamada: `META_GRAPH_VERSION` (2026-11: v26.0 — oqish-meta.md). */
   defaultGraphVersion: 'v26.0',
   currency: 'UZS',
@@ -122,10 +107,7 @@ export function buildCapiEvent(input: CapiEventInput): Record<string, unknown> {
   };
 }
 
-export interface CapiResponse {
-  status: number;
-  body: unknown;
-}
+export type CapiResponse = ServerEventResponse;
 export type CapiSender = (
   url: string,
   body: Record<string, unknown>,
@@ -139,16 +121,8 @@ export const sendCapi: CapiSender = async (url, body) => {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(POSTBACK_RULES.timeoutMs),
   });
-  let parsed: unknown = null;
-  try {
-    parsed = await res.json();
-  } catch {
-    parsed = null;
-  }
-  return { status: res.status, body: parsed };
+  return jsonResponse(res);
 };
-
-const short = (s: string) => (s.length > 500 ? `${s.slice(0, 497)}...` : s);
 
 /**
  * Jurnalga yoziladigan so‘rov (FE-28 §2): `access_token` YO‘Q, telefon faqat xeshlangan (`ph`, sozlama yoqilganda),
@@ -176,209 +150,74 @@ export function capiRequestLog(
   };
 }
 
-/** Matndagi token (Meta xatosida qaytsa ham) — `***`. */
-const maskToken = (text: string, token: string) =>
-  token ? text.split(token).join('***') : text;
-
-/** Meta javobi (1 KB gacha), tokensiz. */
-function capiResponseText(body: unknown, token: string): string | null {
-  if (body === null || body === undefined) return null;
-  const text = typeof body === 'string' ? body : JSON.stringify(body);
-  return capBody(maskToken(text, token));
-}
+const GRAPH_CHANNEL: ServerEventChannel = {
+  flagEnv: 'LEAD_CAPI',
+  tokenLabel: 'CAPI tokeni',
+  pixelPattern: /^\d{1,32}$/,
+  tooOld: 'Hodisa 7 kundan eski — Meta qabul qilmaydi',
+};
 
 /**
  * Meta Conversions API (BE-31; SOT-5). Lead — yangi lid (postback LEAD bilan bir joyda), Purchase — buyurtma
- * birinchi marta yetkazilganda (BE-28 `order.status.changed` iste’molchisi). Faqat sotuvchi sahifasi lidlari:
- * API lidida IP va brauzer sotuvchi serveriniki [taklif]. Sahifada piksel ID va CAPI tokeni bo‘lishi kerak.
- * Yuborish `LEAD_CAPI=on` bilan yoqiladi; navbat va jurnal — `capi_delivery` (lead_id + event unikal).
+ * birinchi marta yetkazilganda (BE-28 `order.status.changed` iste’molchisi). Sahifada piksel ID va CAPI tokeni bo‘lishi
+ * kerak. Yuborish `LEAD_CAPI=on` bilan yoqiladi; navbat va jurnal — `capi_delivery` (`server-event-delivery.ts`).
+ *
+ * BE-111: `enqueueLead` va `enqueuePurchase` shu hodisani TikTok navbatiga ham qo‘yadi — chaqiruv joylari va shartlari
+ * (tekshiruvdagi ariza, qayta ochilgan spam, birinchi yetkazilish) ikkala tarmoqda doim bir xil qoladi.
  */
 @Injectable()
-export class CapiService {
-  private readonly logger = new Logger(CapiService.name);
+export class CapiService extends ServerEventDelivery {
+  protected readonly logger = new Logger(CapiService.name);
+  protected readonly channel = GRAPH_CHANNEL;
+  protected readonly entity = CapiDelivery;
   sender: CapiSender = sendCapi;
 
   constructor(
-    private readonly db: DataSource,
-    private readonly config: ConfigService,
-  ) {}
-
-  /** Yangi lid (tekshiruvdagi ariza va dublikat — yo‘q; chaqiruvchi tekshiradi). */
-  enqueueLead(
-    manager: EntityManager,
-    lead: Pick<Lead, 'id' | 'streamId' | 'source' | 'createdAt'>,
-  ): Promise<void> {
-    return this.enqueue(
-      manager,
-      lead,
-      AffiliateCapiEvent.LEAD,
-      lead.createdAt ?? new Date(),
-      null,
-    );
+    db: DataSource,
+    config: ConfigService,
+    @Optional() private readonly tiktok?: TiktokEventsService,
+  ) {
+    super(db, config);
   }
 
-  /** Yetkazildi: summa — mijoz to‘lagan jami (COD), so‘m [taklif; dizayn p-s6 «292 000»]. */
-  enqueuePurchase(
-    manager: EntityManager,
-    lead: Pick<Lead, 'id' | 'streamId' | 'source'>,
-    value: number,
-    at: Date,
+  override async enqueueLead(
+    ...args: Parameters<ServerEventDelivery['enqueueLead']>
   ): Promise<void> {
-    return this.enqueue(manager, lead, AffiliateCapiEvent.PURCHASE, at, value);
+    await super.enqueueLead(...args);
+    await this.tiktok?.enqueueLead(...args);
   }
 
-  private async enqueue(
-    manager: EntityManager,
-    lead: Pick<Lead, 'id' | 'streamId' | 'source'>,
-    event: AffiliateCapiEvent,
-    eventTime: Date,
-    value: number | null,
+  override async enqueuePurchase(
+    ...args: Parameters<ServerEventDelivery['enqueuePurchase']>
   ): Promise<void> {
-    if (lead.source !== LeadSource.LANDING || !lead.streamId) return;
-    const stream = await manager
-      .getRepository(Stream)
-      .findOne({ where: { id: lead.streamId } });
-    if (!stream?.metaPixelId || !stream.capiTokenEnc) return;
-    await manager
-      .createQueryBuilder()
-      .insert()
-      .into(CapiDelivery)
-      .values({
-        leadId: lead.id,
-        streamId: stream.id,
-        event,
-        attempts: 0,
-        nextAttemptAt: new Date(),
-        eventTime,
-        value:
-          value !== null && Number.isSafeInteger(value) && value >= 0
-            ? String(value)
-            : null,
-      })
-      .orIgnore()
-      .execute();
+    await super.enqueuePurchase(...args);
+    await this.tiktok?.enqueuePurchase(...args);
   }
 
   @Cron(CronExpression.EVERY_30_SECONDS, {
     name: 'lead-capi',
     waitForCompletion: true,
   })
-  async run(): Promise<void> {
-    if (this.config.get<string>('LEAD_CAPI') !== 'on') return;
-    try {
-      await this.sendDue();
-    } catch (error) {
-      this.logger.error(`CAPI yuborish xato: ${(error as Error).message}`);
-    }
+  run(): Promise<void> {
+    return this.runIfEnabled('CAPI');
   }
 
-  /** Vaqti kelganlarni qisqa tranzaksiyada band qiladi, HTTP ni tranzaksiyadan tashqarida yuboradi (BE-14 namunasi). */
-  async sendDue(now = new Date()): Promise<number> {
-    const claimed = await this.db.transaction(async (manager) => {
-      const rows = await manager
-        .getRepository(CapiDelivery)
-        .createQueryBuilder('d')
-        .where('d.delivered_at IS NULL AND d.next_attempt_at <= :now', { now })
-        .orderBy('d.next_attempt_at', 'ASC')
-        .take(POSTBACK_RULES.batch)
-        .setLock('pessimistic_write')
-        .setOnLocked('skip_locked')
-        .getMany();
-      if (rows.length)
-        await manager
-          .getRepository(CapiDelivery)
-          .update(
-            { id: In(rows.map((r) => r.id)) },
-            { nextAttemptAt: new Date(now.getTime() + POSTBACK_RULES.leaseMs) },
-          );
-      return rows;
-    });
-    let sent = 0;
-    for (const row of claimed) if (await this.deliver(row, now)) sent++;
-    return sent;
+  protected credentials(stream: Stream) {
+    return { pixelId: stream.metaPixelId, tokenEnc: stream.capiTokenEnc };
   }
 
-  private async fail(
-    row: CapiDelivery,
-    reason: string,
-    extra: Partial<CapiDelivery> = {},
-  ) {
-    await this.db.getRepository(CapiDelivery).update(row.id, {
-      nextAttemptAt: null,
-      lastError: short(reason),
-      ...extra,
-    });
-  }
-
-  private landingUrl(code: string): string {
-    const base = (
-      this.config.get<string>('LEAD_LANDING_BASE_URL') ?? ''
-    ).replace(/\/+$/, '');
-    return `${base}/${code}`;
-  }
-
-  private async deliver(row: CapiDelivery, now: Date): Promise<boolean> {
-    const repo = this.db.getRepository(CapiDelivery);
-    const [lead, stream] = await Promise.all([
-      this.db.getRepository(Lead).findOne({ where: { id: row.leadId } }),
-      this.db.getRepository(Stream).findOne({ where: { id: row.streamId } }),
-    ]);
-    if (!lead || !stream?.metaPixelId || !stream.capiTokenEnc) {
-      await this.fail(row, 'Sahifada piksel ID yoki CAPI tokeni yo‘q');
-      return false;
-    }
-    if (!/^\d{1,32}$/.test(stream.metaPixelId)) {
-      await this.fail(row, 'Piksel ID noto‘g‘ri');
-      return false;
-    }
-    const purchase = row.event === AffiliateCapiEvent.PURCHASE;
-    // Purchase: eng erta yetkazilgan vaqt (tartibsiz hodisada navbatdagi qatorda kechroq vaqt qolgan bo‘lishi mumkin)
-    const eventTime =
-      (purchase && lead.deliveredAt) || row.eventTime || row.createdAt;
-    const age = now.getTime() - eventTime.getTime();
-    if (age > CAPI_RULES.maxAgeMs) {
-      await this.fail(row, 'Hodisa 7 kundan eski — Meta qabul qilmaydi');
-      return false;
-    }
-    if (!purchase && age > CAPI_RULES.leadDedupWindowMs) {
-      await this.fail(
-        row,
-        'Lead 48 soatdan kech — brauzer pikseli bilan birlashtirib bo‘lmaydi, yuborilmadi',
-      );
-      return false;
-    }
-    if (purchase && row.value === null) {
-      await this.fail(row, 'Purchase summasi noma’lum — yuborilmadi');
-      return false;
-    }
-    let token: string;
-    try {
-      token = decryptSecret(
-        stream.capiTokenEnc,
-        this.config.getOrThrow<string>('INTEGRATION_CREDENTIAL_SECRET'),
-      );
-    } catch {
-      await this.fail(
-        row,
-        'CAPI tokenini ochib bo‘lmadi — tokenni qayta kiriting',
-      );
-      return false;
-    }
-    const click = lead.clickId
-      ? await this.db
-          .getRepository(Click)
-          .findOne({ where: { id: lead.clickId } })
-      : null;
+  protected buildRequest(ctx: ServerEventContext): ServerEventRequest {
+    const { lead, click } = ctx;
     const body: Record<string, unknown> = {
       data: [
         buildCapiEvent({
-          event: row.event as AffiliateCapiEvent,
+          event: ctx.event,
           leadId: lead.id,
           orderId: lead.orderId,
           productId: lead.productId,
           quantity: lead.quantity,
-          eventTime,
-          sourceUrl: this.landingUrl(stream.code),
+          eventTime: ctx.eventTime,
+          sourceUrl: ctx.sourceUrl,
           ip: lead.ip,
           userAgent: lead.userAgent,
           fbp: click?.fbp ?? null,
@@ -389,144 +228,42 @@ export class CapiService {
           ),
           phoneE164: lead.phoneE164,
           sendPhone: this.config.get<string>('LEAD_CAPI_SEND_PHONE') === 'on',
-          value: row.value === null ? null : Number(row.value),
+          value: ctx.value,
         }),
       ],
-      access_token: token,
+      access_token: ctx.token,
     };
     const testCode = this.config.get<string>('LEAD_CAPI_TEST_EVENT_CODE');
     if (testCode) body.test_event_code = testCode;
     const version =
       this.config.get<string>('META_GRAPH_VERSION') ||
       CAPI_RULES.defaultGraphVersion;
-    const url = `https://graph.facebook.com/${version}/${stream.metaPixelId}/events`;
-    const request = capiRequestLog(url, body);
-
-    const attempts = row.attempts + 1;
-    let res: CapiResponse | null = null;
-    let networkError: string | null = null;
-    try {
-      res = await this.sender(url, body);
-    } catch (err) {
-      networkError = (err as Error).message || 'tarmoq xatosi';
-    }
-    const received = (res?.body as { events_received?: number } | null)
-      ?.events_received;
-    const responseBody = capiResponseText(res?.body, token);
-    if (res && res.status >= 200 && res.status < 300 && (received ?? 0) >= 1) {
-      await repo.update(row.id, {
-        attempts,
-        responseCode: res.status,
-        deliveredAt: now,
-        nextAttemptAt: null,
-        lastError: null,
-        request,
-        responseBody,
-        attemptLog: appendAttempt(row.attemptLog, {
-          at: new Date().toISOString(),
-          responseCode: res.status,
-          error: null,
-        }),
-      });
-      return true;
-    }
-    const error = (
-      res?.body as { error?: { code?: number; message?: string } } | null
-    )?.error;
-    const reason = networkError
-      ? `Tarmoq: ${networkError}`
-      : error
-        ? `${error.code ?? res?.status}: ${error.message ?? 'Meta xatosi'}`
-        : `HTTP ${res?.status}`;
-    const permanent = !!error && isPermanentGraphError(error.code);
-    const lastError = short(maskToken(reason, token));
-    await repo.update(row.id, {
-      attempts,
-      responseCode: res?.status ?? null,
-      lastError,
-      request,
-      responseBody,
-      attemptLog: appendAttempt(row.attemptLog, {
-        at: new Date().toISOString(),
-        responseCode: res?.status ?? null,
-        error: lastError,
-      }),
-      nextAttemptAt:
-        permanent || attempts >= POSTBACK_RULES.maxAttempts
-          ? null
-          : postbackRetryAt(attempts, now),
-    });
-    return false;
+    const url = `https://graph.facebook.com/${version}/${ctx.pixelId}/events`;
+    return { url, body, log: capiRequestLog(url, body) };
   }
 
-  /** Sotuvchi jurnali (FE-28): hodisa, holat, urinishlar, javob kodi va xato sababi; filtrlar va sanoq (§5). */
-  async journal(
-    affiliateId: string,
-    query: DeliveryJournalQuery,
-  ): Promise<AffiliateCapiDeliveriesPageDto> {
-    const { page, limit } = journalPaging(query);
-    const filtered = applyJournalFilters(
-      this.db.getRepository(CapiDelivery).createQueryBuilder('d'),
-      affiliateId,
-      query,
-      Object.values(AffiliateCapiEvent),
-    );
-    const [[rows, total], summary] = await Promise.all([
-      applyStatusFilter(filtered.clone(), query.status)
-        .orderBy('d.id', 'DESC')
-        .skip((page - 1) * limit)
-        .take(limit)
-        .getManyAndCount(),
-      journalSummary(filtered),
-    ]);
-    const codes = new Map(
-      rows.length
-        ? (
-            await this.db.getRepository(Stream).find({
-              where: { id: In([...new Set(rows.map((r) => r.streamId))]) },
-            })
-          ).map((s) => [s.id, s.code])
-        : [],
-    );
+  protected send(request: ServerEventRequest): Promise<CapiResponse> {
+    return this.sender(request.url, request.body);
+  }
+
+  protected outcome(res: CapiResponse): ServerEventOutcome {
+    const body = res.body as {
+      events_received?: number;
+      error?: { code?: number; message?: string };
+    } | null;
+    if (
+      res.status >= 200 &&
+      res.status < 300 &&
+      (body?.events_received ?? 0) >= 1
+    )
+      return { ok: true };
+    const error = body?.error;
     return {
-      items: rows.map((r): AffiliateCapiDeliveryDto => ({
-        id: r.id,
-        leadId: r.leadId,
-        streamCode: codes.get(r.streamId) ?? '',
-        event: r.event as AffiliateCapiEvent,
-        status: deliveryStatus(r),
-        attempts: r.attempts,
-        responseCode: r.responseCode,
-        lastError: r.lastError,
-        value: r.value === null ? null : Number(r.value),
-        deliveredAt: r.deliveredAt?.toISOString() ?? null,
-        nextAttemptAt: r.nextAttemptAt?.toISOString() ?? null,
-        createdAt: r.createdAt,
-      })),
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-      summary,
+      ok: false,
+      reason: error
+        ? `${error.code ?? res.status}: ${error.message ?? 'Meta xatosi'}`
+        : `HTTP ${res.status}`,
+      permanent: !!error && isPermanentGraphError(error.code),
     };
-  }
-
-  /** Qator tafsiloti (FE-28 §2): urinishlar, so‘rov (tokensiz), Meta javobi. Faqat o‘z sahifasi, aks holda 404. */
-  async detail(
-    affiliateId: string,
-    id: string,
-  ): Promise<AffiliateDeliveryDetailDto> {
-    if (!isDeliveryId(id)) throw new NotFoundException('Yozuv topilmadi');
-    const row = await this.db
-      .getRepository(CapiDelivery)
-      .createQueryBuilder('d')
-      .innerJoin(Stream, 's', 's.id = d.stream_id')
-      .where('d.id = :id AND s.affiliate_id = :affiliateId', {
-        id,
-        affiliateId,
-      })
-      .getOne();
-    if (!row) throw new NotFoundException('Yozuv topilmadi');
-    return deliveryDetail(row);
   }
 }
