@@ -92,6 +92,7 @@ import { AdminOperatorBonusController } from './leads/admin-operator-bonus.contr
 import { OperatorCallsController } from './leads/operator-calls.controller';
 import { AdminOperatorPhoneController } from './calls/admin-operator-phone.controller';
 import { CallRecordingsController } from './calls/call-recordings.controller';
+import { CallRecordingCopyService } from './calls/call-recording-copy.service';
 import { CallsController } from './calls/calls.controller';
 import { ExportLinkService } from './exports/export-link.service';
 // BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
@@ -347,6 +348,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     SignedLinkService, // BE-30: yopiq hujjatlarga imzolangan havola
     ExportLinkService, // BE-25 (FE-26): CSV eksport chiptasi
     RecordingLinkService, // BE-15: qo‘ng‘iroq yozuviga imzolangan havola
+    CallRecordingCopyService, // BE-52: nizoli yozuvning o‘z shifrlangan nusxasi
     WholesalerAttentionService, // BE-25 (FE-25): optoviklar «Diqqat talab qiladi» va aktlar
     CreativeArchiveService, // BE-25 (FE-05): kreativlar ZIP — MinIO dan o‘qish
     LandingRevalidateService, // BE-55 (SF-03): sahifa holati o‘zgarsa landing keshini yangilash
