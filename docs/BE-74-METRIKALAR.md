@@ -35,7 +35,7 @@ RPC bilan birga — so‘rov gatewayga kelgandan javob yozilguncha; Cloudflare v
 
 | Nom | Ma’nosi | Birinchi qadam |
 |---|---|---|
-| `lead_p95` | Lid qabulining 5% dan ko‘pi 300 ms dan sekin va bu kamida 5 daqiqa davom etyapti (bir daqiqalik sekinlik yonmaydi; 2 daqiqada bittadan ham kam lid bo‘lsa o‘lchanmaydi) | `docker stats` (CPU, xotira) va `compose logs --since 10m api-gateway lead-service`; oxirgi 1 soatda deploy bo‘lganmi |
+| `lead_p95` | Lid qabulining 5% dan ko‘pi 300 ms dan sekin va bu kamida 5 daqiqa davom etyapti (bir daqiqalik sekinlik yonmaydi; 2 daqiqada bittadan ham kam lid bo‘lsa o‘lchanmaydi) | `docker stats` (CPU, xotira) va `compose logs --since 10m api-gateway lead-service`; oxirgi 1 soatda deploy bo‘lganmi; captcha yoqilgan bo‘lsa (BE-86) — provayderi sekin javob beryaptimi (3 s gacha kutiladi) |
 | `lead_errors` | 5 daqiqada 3 va undan ko‘p lid 5xx bilan qaytdi — **lidlar yo‘qolyapti**. `uptime_lead` jim turishi mumkin: u faqat o‘qiydi | Shoshilinch. `compose logs --since 10m lead-service postgres`; diskda joy bormi (`df -h`) |
 | `operator_p95` | Operator ekranining matndagi so‘rovi 1 s dan sekin | O‘sha; bitta marshrut bo‘lsa — lead-service dagi shu so‘rov, hammasi bo‘lsa — baza yoki RabbitMQ |
 | `gateway_metrics` | Prometheus gatewaydan metrika ololmayapti — p95 ogohlantirishlari ishlamaydi | Gateway tirikmi (`/api/v1/health`); tirik bo‘lsa — `MONITOR_TOKEN` o‘zgarganmi (ikkala konteynerni qayta yarating) |
