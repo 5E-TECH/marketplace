@@ -34,7 +34,9 @@ for path in ${OPS_DISK_PATHS:-/}; do
 done
 condition disk "${full:+Disk to‘lyapti:$full (chegara $disk_max%)}" 'Disk me’yorda'
 
-fresh=$(find "$backup_dir" -type f -name 'elchi-marketplace-*.dump' -size +0 -mmin "-$((backup_hours * 60))" 2>/dev/null | head -n 1)
+# zaxira serverida nusxa shifrlangan: `.dump.age` (BE-75); yarim yuklangan `.partial` hisobga olinmaydi
+fresh=$(find "$backup_dir" -type f \( -name 'elchi-marketplace-*.dump' -o -name 'elchi-marketplace-*.dump.age' \) \
+  -size +0 -mmin "-$((backup_hours * 60))" 2>/dev/null | head -n 1)
 stale=''
 if [ -z "$fresh" ]; then stale="Oxirgi $backup_hours soatda zaxira nusxa yo‘q: $backup_dir"; fi
 condition backup_stale "$stale" 'Yangi zaxira nusxa bor'

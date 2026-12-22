@@ -156,3 +156,23 @@ test('BE-74 TC4: zaxira umuman olinmagan va disk to‘lgan — soatlik tekshiruv
   assert.equal(broken.status, 0);
   assert.deepEqual(statuses().slice(5), ['disk_firing', 'backup_stale_firing']);
 });
+
+test('BE-74, BE-75: zaxira serveridagi shifrlangan nusxa (.dump.age) yangi sanaladi, yarim yuklangani — yo‘q', async (t) => {
+  const { env, sh, webhook } = await setup(t);
+  const statuses = () => webhook.sent.map((alert) => alert.status);
+  await mkdir(env.BACKUP_DIR);
+  const encrypted = join(env.BACKUP_DIR, 'elchi-marketplace-1.dump.age');
+
+  await writeFile(`${encrypted}.partial`, 'yarim');
+  await sh('ops-host-check.sh');
+  assert.deepEqual(statuses(), ['backup_stale_firing']);
+
+  await writeFile(encrypted, 'age');
+  await sh('ops-host-check.sh');
+  assert.deepEqual(statuses().slice(1), ['backup_stale_resolved']);
+
+  const old = new Date(Date.now() - 27 * 3_600_000);
+  await utimes(encrypted, old, old);
+  await sh('ops-host-check.sh');
+  assert.deepEqual(statuses().slice(2), ['backup_stale_firing']);
+});
