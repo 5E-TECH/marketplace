@@ -16,6 +16,10 @@ import { LeadDistributionSetting } from './lead-distribution-setting.entity'; //
 import { LeadHistory } from './lead-history.entity';
 import { LeadItem } from './lead-item.entity';
 import { Lead } from './lead.entity';
+import {
+  MarketingConsent,
+  MarketingConsentEvent,
+} from './marketing-consent.entity';
 import { OfferContent } from './offer-content.entity';
 import { OperatorState } from './operator-state.entity';
 import { OperatorShift } from './operator-shift.entity'; // BE-88
@@ -41,6 +45,8 @@ export {
   LeadDistributionSetting, // BE-82
   LeadHistory,
   LeadItem,
+  MarketingConsent,
+  MarketingConsentEvent,
   OfferContent,
   OperatorPhone,
   OperatorState,
@@ -77,6 +83,8 @@ export const LEAD_ENTITIES = [
   BlacklistRelease, // BE-64
   DeliveryTest, // BE-102
   DeliveryTestPage, // BE-102
+  MarketingConsent, // BE-108
+  MarketingConsentEvent, // BE-108
   OperatorShift, // BE-88
   OperatorStateLog, // BE-88
 ];
