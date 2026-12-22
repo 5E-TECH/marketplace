@@ -46,6 +46,7 @@ describe('NotificationTemplateService (C6.8)', () => {
       'cod_reconciliation_mismatch',
       'elchi_status_conflict',
       'elchi_check_mismatch', // BE-46
+      'balance_check_mismatch', // BE-74
       'withdrawal_payout_failed', // BE-32
       'withdrawal_payout_conflict', // BE-32
       'withdrawal_overdue', // BE-32

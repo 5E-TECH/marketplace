@@ -50,6 +50,7 @@ export * from './dto/payment.dto';
 export * from './dto/support.dto';
 export * from './dto/elchi-webhook.dto';
 export * from './dto/cod-daily-check.dto';
+export * from './dto/balance-check.dto';
 export * from './dto/elchi-webhook.normalize';
 export * from './dto/geo.dto';
 export * from './dto/order-tracking.dto';

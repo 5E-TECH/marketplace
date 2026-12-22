@@ -102,6 +102,9 @@ jobs:
       - name: Ops script sintaksisi
         run: |
           node --check scripts/health-monitor.mjs
+          node --check scripts/ops-notify.mjs
+          node --check scripts/uptime-check.mjs
+          node --check scripts/uptime-report.mjs
           node --check scripts/rmq-migrate-v2.mjs
           node --check scripts/rmq-dlq-replay.mjs
           node --check scripts/e2e-smoke.mjs
@@ -110,9 +113,21 @@ jobs:
           node --check scripts/ci-create-databases.mjs
           sh -n scripts/db-backup.sh
           sh -n scripts/db-restore-test.sh
+          sh -n scripts/ops-alert.sh
+          sh -n scripts/ops-host-check.sh
           sh -n scripts/setup-elchi-integration.sh
           sh -n scripts/verify-elchi-integration.sh
           sh -n scripts/apply-domain.sh
+
+      # BE-74 TC1: p95 qoidalari sintaksisi va yonishi (docker-compose.prod.yml dagi versiya bilan)
+      - name: Prometheus qoidalari (promtool)
+        run: |
+          promtool() {
+            docker run --rm --entrypoint promtool \
+              -v "$PWD/deploy/monitoring:/m:ro" prom/prometheus:v3.13.7 "$@"
+          }
+          promtool check config --syntax-only /m/prometheus.yml
+          promtool test rules /m/alert-rules.test.yml
 
       - name: Ops regression testlar
         run: npm run test:ops

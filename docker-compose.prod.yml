@@ -179,6 +179,34 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # ── Prometheus (BE-74): p95 tezlik qoidalari (T8) ───────────────────────────
+  # Sukutda O'CHIQ. Yoqish: `.env.production` ga `COMPOSE_PROFILES=monitoring`
+  # (boshqalar bilan: `tunnel,redis,monitoring`), `MONITOR_TOKEN` va
+  # `MONITOR_PROMETHEUS_URL=http://prometheus:9090` — yongan qoidalarni `monitor`
+  # o'qib, ALERT_WEBHOOK_URL ga yuboradi. Port tashqariga ochilmaydi.
+  # docs/BE-74-METRIKALAR.md
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    restart: unless-stopped
+    profiles:
+      - monitoring
+    environment:
+      # `:?` emas — cloudflared'dagi sabab bilan.
+      MONITOR_TOKEN: ${MONITOR_TOKEN:-}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        test -n "$$MONITOR_TOKEN" || { echo 'MONITOR_TOKEN kerak' >&2; exit 1; };
+        umask 077; printf %s "$$MONITOR_TOKEN" > /tmp/monitor-token;
+        exec prometheus --config.file=/etc/prometheus/elchi/prometheus.yml
+        --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=35d
+    volumes:
+      - ./deploy/monitoring:/etc/prometheus/elchi:ro
+      - prometheus_data:/prometheus
+    networks:
+      - backend
+
   caddy:
     image: caddy:2.10-alpine
     restart: unless-stopped
@@ -261,6 +289,7 @@ volumes:
   postgres_data:
   rabbitmq_data:
   minio_data:
+  prometheus_data:
   caddy_data:
   caddy_config:
 

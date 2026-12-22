@@ -122,6 +122,25 @@ function sections(guide) {
 }
 
 const code = monitorNames(read('scripts/health-monitor.mjs'));
+
+/** BE-74: monitordan tashqari skriptlar o'sha kanalga yuboradigan nomlar. */
+const scriptAlerts = (() => {
+  const all = (path, pattern) =>
+    [...read(`scripts/${path}`).matchAll(pattern)].map((m) => m[1]);
+  const conditions = [
+    ...all('uptime-check.mjs', /\bid: '(\w+)'/g).map((id) => `uptime_${id}`),
+    ...all('ops-host-check.sh', /^condition (\w+) /gm),
+  ];
+  const single = [
+    ...all('uptime-report.mjs', /'(uptime_report\w*)'/g),
+    ...all('db-backup.sh', /ops-alert\.sh" (\w+) /g),
+    ...all('db-restore-test.sh', /ops-alert\.sh" (\w+) /g),
+  ];
+  return [
+    ...conditions.flatMap((name) => [`${name}_firing`, `${name}_resolved`]),
+    ...single,
+  ];
+})();
 const guide = read(GUIDE_PATH);
 
 test('BE-76 TC1: monitordagi har ogohlantirish qo‘llanmada — ma’nosi, birinchi qadamlar, kim', () => {
@@ -147,7 +166,29 @@ test('BE-76 TC1: qo‘llanmada kodda yo‘q (eskirgan) ogohlantirish nomi yo‘q
   const mentioned = new Set(
     [...guide.matchAll(/`([a-z0-9_]*(?:firing|resolved))`/g)].map((m) => m[1]),
   );
-  assert.deepEqual([...mentioned].sort(), code.alerts);
+  const known = [...code.alerts, ...scriptAlerts].filter((name) =>
+    /(?:firing|resolved)$/.test(name),
+  );
+  assert.deepEqual([...mentioned].sort(), known.sort());
+});
+
+test('BE-74: uptime, zaxira va disk skriptlari yuboradigan har nom qo‘llanmada', () => {
+  // ajratgich har skriptdan nom topganining isboti
+  for (const known of [
+    'uptime_lead_firing',
+    'uptime_landing_resolved',
+    'disk_firing',
+    'backup_stale_firing',
+    'uptime_report_below_target',
+    'backup_failed',
+    'restore_test_failed',
+  ])
+    assert.ok(scriptAlerts.includes(known), `koddan topilmadi: ${known}`);
+  for (const name of scriptAlerts)
+    assert.ok(
+      guide.includes(`\`${name}\``),
+      `${GUIDE_PATH} da yo‘q ogohlantirish: ${name}`,
+    );
 });
 
 test('BE-76: monitor logidagi holatlar va kuzatiladigan navbatlar qo‘llanmada', () => {
