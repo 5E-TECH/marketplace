@@ -126,6 +126,7 @@ import { RecordingLinkService } from './calls/recording-link';
 import { TelephonyWebhookController } from './webhooks/telephony-webhook.controller';
 // BE-108
 import { SmsInboundWebhookController } from './webhooks/sms-inbound-webhook.controller';
+import { EskizSmsWebhookController } from './webhooks/eskiz-sms-webhook.controller'; // BE-71
 import { MarketingConsentController } from './leads/public-marketing-consent.controller';
 import { AdminMarketingConsentsController } from './leads/admin-marketing-consents.controller';
 import { PayoutWebhookController } from './webhooks/payout-webhook.controller';
@@ -407,6 +408,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     // BE-108
     MarketingConsentController,
     SmsInboundWebhookController,
+    EskizSmsWebhookController, // BE-71
     AdminMarketingConsentsController,
     // BE-127
     AdminPiiRetentionController,
