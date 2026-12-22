@@ -133,6 +133,7 @@ import { AdminFraudSettingsController } from './admin/admin-fraud-settings.contr
 import { AffiliateQualityController } from './leads/affiliate-quality.controller';
 // BE-51: oylik operator bonuslari hisoboti (moliya)
 import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
+import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -342,6 +343,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AffiliateQualityController,
     // BE-51
     AdminOperatorBonusReportController,
+    // BE-101
+    AdminElchiForecastController,
   ],
   providers: [
     AppService,
