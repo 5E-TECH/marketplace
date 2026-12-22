@@ -214,3 +214,4 @@ export * from './dto/elchi-forecast.dto';
 export * from './dto/warehouse-sku.dto';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 export * from './dto/operator-remote-access.dto';
+export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
