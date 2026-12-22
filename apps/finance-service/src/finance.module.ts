@@ -60,6 +60,9 @@ import { FinanceOutboxRelayService } from './finance-outbox-relay.service';
 import { BalanceMovementsController } from './ledger/balance-movements.controller';
 import { BalanceMovementsService } from './ledger/balance-movements.service';
 import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
+// BE-63: 1% soliq reestri va daromad ma’lumotnomasi
+import { TaxWithholdingController } from './ledger/tax-withholding.controller';
+import { TaxWithholdingService } from './ledger/tax-withholding.service';
 @Module({
   imports: [
     CommonConfigModule,
@@ -134,6 +137,7 @@ import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
     PayoutController,
     FinanceAccountsController, // BE-62
     BalanceMovementsController, // BE-25 / FE-07
+    TaxWithholdingController, // BE-63
   ],
   providers: [
     FinanceService,
@@ -166,6 +170,7 @@ import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
     // BE-25 / FE-07
     BalanceMovementsService,
     WithdrawalReceiptService,
+    TaxWithholdingService, // BE-63
   ],
 })
 export class FinanceModule {}
