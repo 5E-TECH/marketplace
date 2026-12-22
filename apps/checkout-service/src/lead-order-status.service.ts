@@ -23,6 +23,8 @@ import {
   OutboxService,
   RmqClient,
 } from '@app/common';
+import { orderParcelParts, splitPartlyHandedOver } from './parcel-split';
+import { repeatPurchaseOf } from './repeat-purchase';
 
 const ID = /^[1-9]\d{0,18}$/;
 const STATUSES = new Set<string>(Object.values(LeadOrderStatus));
@@ -137,6 +139,12 @@ export class LeadOrderStatusService {
     if (
       !isLeadOrderTransitionAllowed(from, to) &&
       !(input.returnDecision && LEAD_RETURN_TRANSITIONS[from]?.includes(to))
+    )
+      throw new TransitionRejected(orderId, from, to);
+    // BE-95: bo‘lingan buyurtmaning bir posilkasi Elchi’da — bekor qilinmaydi (band bo‘shasa Elchi’dagi tovar yo‘qoladi)
+    if (
+      to === LeadOrderStatus.CANCELLED &&
+      (await splitPartlyHandedOver(manager, orderId))
     )
       throw new TransitionRejected(orderId, from, to);
     const command = inventoryCommand(orderId, to, actor, reason);
@@ -355,20 +363,31 @@ export class LeadOrderStatusService {
       [orderId],
     )) as Array<Record<string, string | null>>;
     if (!order) throw new NotFoundException('Buyurtma topilmadi');
+    // BE-95: bo‘lingan tovar qatori (`split_of`) asl qator bilan bitta — moliya bo‘linmagan buyurtmadagidek ko‘radi
     const items = (await manager.query(
-      `SELECT i.product_id::text AS "productId", COALESCE(i.wholesaler_id, s.shop_id)::text AS "wholesalerId", i.sku,
-              i.product_name AS name, i.quantity, i.weight_grams AS "weightGrams",
-              i.approved_price::text AS "approvedPrice", i.base_price::text AS "basePrice",
-              i.unit_price::text AS "salePrice", i.affiliate_fee::text AS "affiliateFee",
-              i.call_center_fee::text AS "callCenterFee", i.hidden_delivery::text AS "hiddenDelivery",
-              i.platform_service::text AS "platformService", i.mxik_code AS "mxikCode",
-              i.package_code AS "packageCode", i.wholesaler_tin AS "wholesalerTin"
-         FROM checkout.sales_order_item i
+      `SELECT ${ITEM_COLUMNS}, g.quantity
+         FROM (SELECT COALESCE(x.split_of, x.id) AS head, SUM(x.quantity)::int AS quantity
+                 FROM checkout.sales_order_item x
+                 JOIN checkout.parcel xs ON xs.id = x.parcel_id
+                WHERE xs.sales_order_id = $1
+                GROUP BY 1) g
+         JOIN checkout.sales_order_item i ON i.id = g.head
          JOIN checkout.parcel s ON s.id = i.parcel_id
-        WHERE s.sales_order_id = $1
         ORDER BY i.id`,
       [orderId],
-    )) as Array<Record<string, string | number | null>>;
+    )) as ItemRow[];
+    const parcels = await orderParcelParts(manager, orderId, async (parcelId) =>
+      (
+        (await manager.query(
+          `SELECT ${ITEM_COLUMNS}, i.quantity
+             FROM checkout.sales_order_item i
+             JOIN checkout.parcel s ON s.id = i.parcel_id
+            WHERE i.parcel_id = $1
+            ORDER BY i.id`,
+          [parcelId],
+        )) as ItemRow[]
+      ).map(eventItemOf),
+    );
     const [parcel] = (await manager.query(
       `SELECT elchi_shipment_id::text AS "shipmentId", tracking_url AS "trackingUrl"
          FROM checkout.parcel
@@ -377,6 +396,11 @@ export class LeadOrderStatusService {
       [orderId],
     )) as Array<{ shipmentId: string; trackingUrl: string | null }>;
     const n = (v: unknown) => Number(v ?? 0);
+    // BE-110: takroriy xarid — faqat SITE buyurtmasida (oddiy buyurtma hodisasi o‘zgarmaydi)
+    const repeat =
+      order.source === 'SITE'
+        ? await repeatPurchaseOf(manager, String(order.id))
+        : null;
     return {
       eventId: randomUUID(),
       orderId: String(order.id),
@@ -396,33 +420,7 @@ export class LeadOrderStatusService {
         addressLine: String(order.addressLine ?? ''),
         whereDeliver: order.whereDeliver as CheckoutDeliveryDestination,
       },
-      items: items.map((item) => {
-        const quantity = n(item.quantity);
-        return {
-          productId: String(item.productId),
-          wholesalerId: item.wholesalerId ? String(item.wholesalerId) : null,
-          sku: (item.sku as string | null) ?? null,
-          name: String(item.name ?? ''),
-          quantity,
-          weightGrams: item.weightGrams == null ? null : n(item.weightGrams),
-          approvedPrice: n(item.approvedPrice),
-          basePrice: n(item.basePrice),
-          salePrice: n(item.salePrice),
-          // taqsimot — tovar qatori uchun JAMI (shartnoma, BE-22)
-          split: {
-            affiliateFee: n(item.affiliateFee) * quantity,
-            callCenterFee: n(item.callCenterFee) * quantity,
-            hiddenDelivery: n(item.hiddenDelivery) * quantity,
-            platformService: n(item.platformService) * quantity,
-          },
-          // BE-41: chek qatori (Elchi kuryeri chiqaradi)
-          fiscal: {
-            mxikCode: (item.mxikCode as string | null) ?? null,
-            packageCode: (item.packageCode as string | null) ?? null,
-            wholesalerTin: (item.wholesalerTin as string | null) ?? null,
-          },
-        };
-      }),
+      items: items.map(eventItemOf),
       delivery: {
         mode: order.deliveryMode as OrderStatusChangedEvent['delivery']['mode'],
         cost: n(order.deliveryShown),
@@ -435,6 +433,8 @@ export class LeadOrderStatusService {
             trackingUrl: parcel.trackingUrl ?? null,
           }
         : null,
+      ...(parcels ? { parcels } : {}),
+      ...(repeat ? { repeat } : {}),
       occurredAt: new Date().toISOString(),
     };
   }
@@ -455,6 +455,46 @@ export class LeadOrderStatusService {
       role: actor?.role ? String(actor.role).slice(0, 20) : null,
     };
   }
+}
+
+type ItemRow = Record<string, string | number | null>;
+
+/** `order.status.changed` tovar qatori ustunlari (soni — chaqiruvchida: butun qator yoki posilkadagi bo‘lak). */
+const ITEM_COLUMNS = `i.product_id::text AS "productId", COALESCE(i.wholesaler_id, s.shop_id)::text AS "wholesalerId",
+  i.sku, i.product_name AS name, i.weight_grams AS "weightGrams",
+  i.approved_price::text AS "approvedPrice", i.base_price::text AS "basePrice",
+  i.unit_price::text AS "salePrice", i.affiliate_fee::text AS "affiliateFee",
+  i.call_center_fee::text AS "callCenterFee", i.hidden_delivery::text AS "hiddenDelivery",
+  i.platform_service::text AS "platformService", i.mxik_code AS "mxikCode",
+  i.package_code AS "packageCode", i.wholesaler_tin AS "wholesalerTin"`;
+
+function eventItemOf(item: ItemRow): OrderStatusChangedEvent['items'][number] {
+  const n = (v: unknown) => Number(v ?? 0);
+  const quantity = n(item.quantity);
+  return {
+    productId: String(item.productId),
+    wholesalerId: item.wholesalerId ? String(item.wholesalerId) : null,
+    sku: (item.sku as string | null) ?? null,
+    name: String(item.name ?? ''),
+    quantity,
+    weightGrams: item.weightGrams == null ? null : n(item.weightGrams),
+    approvedPrice: n(item.approvedPrice),
+    basePrice: n(item.basePrice),
+    salePrice: n(item.salePrice),
+    // taqsimot — tovar qatori uchun JAMI (shartnoma, BE-22)
+    split: {
+      affiliateFee: n(item.affiliateFee) * quantity,
+      callCenterFee: n(item.callCenterFee) * quantity,
+      hiddenDelivery: n(item.hiddenDelivery) * quantity,
+      platformService: n(item.platformService) * quantity,
+    },
+    // BE-41: chek qatori (Elchi kuryeri chiqaradi)
+    fiscal: {
+      mxikCode: (item.mxikCode as string | null) ?? null,
+      packageCode: (item.packageCode as string | null) ?? null,
+      wholesalerTin: (item.wholesalerTin as string | null) ?? null,
+    },
+  };
 }
 
 export interface InventoryCommand {

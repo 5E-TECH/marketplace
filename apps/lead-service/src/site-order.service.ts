@@ -16,6 +16,7 @@ import {
   LeadErrorCode,
   LeadSource,
   LeadStatus,
+  MarketingConsentSource,
   OutboxEvent,
   SITE_ORDER_MAX_LINES,
   SiteConfirmMode,
@@ -28,6 +29,10 @@ import {
 import { CatalogOfferClient } from './catalog-offer.client';
 import { Lead, LeadHistory, LeadItem } from './entities';
 import { LeadAddressService } from './lead-address.service';
+import {
+  formMarketingConsentVersion,
+  grantMarketingConsent,
+} from './marketing-consent';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
 import { recordOrderReasked } from './order-reasked';
 import {
@@ -111,6 +116,8 @@ export class SiteOrderService {
         message: ['phone O‘zbekiston operator kodi bilan bo‘lishi kerak'],
       });
     const lines = this.normalize(input.lines);
+    // BE-108: ixtiyoriy reklama roziligi — noma’lum versiya buyurtma yozilishidan oldin 400
+    const marketingConsentVersion = formMarketingConsentVersion(dto);
 
     const offers = new Map(
       (
@@ -427,6 +434,15 @@ export class SiteOrderService {
       await this.intake.markBlacklisted(manager, dto.phone, target);
       // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
       await recordOrderReasked(manager, dto.phone, resultLead, now);
+      // BE-108: reklama roziligi buyurtma (lid) bilan bir tranzaksiyada; tekshiruvga tushgan arizadan yozilmaydi [taklif]
+      if (marketingConsentVersion && !heldForReview)
+        await grantMarketingConsent(manager, {
+          phone: dto.phone,
+          source: MarketingConsentSource.SITE,
+          textVersion: marketingConsentVersion,
+          leadId: resultLead.id,
+          now,
+        });
       return {
         leadId: resultLead.id,
         confirmMode: sms ? SiteConfirmMode.SMS : SiteConfirmMode.CALL,

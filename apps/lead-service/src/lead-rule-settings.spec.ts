@@ -72,6 +72,7 @@ describe('BE-48: lid qoidalari sozlamalari — sof qism', () => {
       [K.REMINDER_MINUTES, 8, 5],
       [K.FINISHED_ORDER_NEW_LEAD, 9, 1],
       [K.NO_ANSWER_SMS, 13, 0],
+      [K.LATE_THRESHOLD_MINUTES, 0, 10], // BE-88 (OPR-9)
     ]);
     // har kalit enumda bor va aksincha (10, 14–16-qoidalar — EQ-04 kutilmoqda, yo‘q; 9-qoidadan faqat BE-50 kaliti,
     // 13-qoida — BE-49 SMS bayrog‘i)

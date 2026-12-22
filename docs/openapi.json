@@ -12830,6 +12830,187 @@
         ]
       }
     },
+    "/api/v1/affiliate/streams/{id}/distribution": {
+      "get": {
+        "operationId": "AffiliateDistributionController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamDistributionDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sahifa lidlarini kim qo‘ng‘iroq qiladi: rejim va operatorlar",
+        "tags": [
+          "affiliate"
+        ]
+      },
+      "put": {
+        "description": "ALL — hamma operator; SELECTED — `operatorIds` (1–20 ta faol operator; tanlanganlar `fallbackMinutes` ichida olmasa lid umumiy navbatga o‘tadi); OWN — sotuvchining o‘z operatorlari (superadmin yoqqanda, EQ-23). Yangi rejim navbatdagi lidlarga darhol qo‘llanadi, bron qilingan lid o‘z operatorida qoladi. Qizil ro‘yxat va nazoratchi o‘tkazishi rejimdan qat’i nazar ishlaydi.",
+        "operationId": "AffiliateDistributionController_set",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStreamDistributionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamDistributionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Faol bo‘lmagan yoki boshqa sotuvchining operatori, operator soni noto‘g‘ri, OWN yoqilmagan yoki o‘z operatori yo‘q"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Taqsimlash rejimini o‘zgartirish",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/distribution-operators": {
+      "get": {
+        "description": "Faol platforma operatorlari va sotuvchining o‘z operatorlari (`own: true`). Boshqa sotuvchining o‘z operatori ko‘rinmaydi. Telefon qaytmaydi.",
+        "operationId": "AffiliateDistributionController_operators",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DistributionOperatorDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SELECTED uchun tanlanadigan faol operatorlar (ID va ism)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
     "/api/v1/affiliate/measures": {
       "get": {
         "description": "Ogohlantirish, sahifa to‘xtatildi yoki qayta ochildi, haq ushlandi yoki qo‘yib yuborildi, hisob bloklandi — sabab va sahifa kodi bilan. Dalil, admin va hodisa ID si yo‘q. Faqat o‘z choralari.",
@@ -13612,6 +13793,58 @@
           }
         ],
         "summary": "To‘langan so‘rov kvitansiyasi (PDF)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/stats/repeat-share": {
+      "get": {
+        "description": "Sotuvchi olib kelgan mijoz (birinchi yetkazilgan buyurtmasi shu sotuvchidan) asosiy saytdan qayta xarid qilganda yetkazilgan buyurtmadan ulush (EQ-29 foizi). HOLD — Elchi pulni o‘tkazmagan, AVAILABLE — yechishga tayyor, REVERSED — qaytarilgan (teskari yozuv). Ulush sozlamasi 0 (sukut) bo‘lsa yangi yozuv bo‘lmaydi.",
+        "operationId": "AffiliateRepeatShareController_stats",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi), yetkazilgan kun bo‘yicha",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi), yetkazilgan kun bo‘yicha",
+            "schema": {
+              "example": "2027-01-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatShareStatsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: sana noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Takroriy xarid ulushi (sotuvchi statistikasi)",
         "tags": [
           "affiliate"
         ]
@@ -22348,6 +22581,528 @@
         ]
       }
     },
+    "/api/v1/admin/call-review-template/versions": {
+      "get": {
+        "description": "Birinchisi — hozirgi (`current: true`). Hali kiritilmagan — bo‘sh ro‘yxat.",
+        "operationId": "AdminCallReviewTemplateController_versions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallReviewTemplateDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Varaqa versiyalari (yangisi birinchi)",
+        "tags": [
+          "call-reviews"
+        ]
+      }
+    },
+    "/api/v1/admin/call-review-template": {
+      "put": {
+        "description": "Mezonlar: kalit, nom, og‘irlik (1–100), eng yuqori ball (1–10); 1–20 ta, kalit takrorlanmaydi. Oldingi versiya va unga yozilgan baholar o‘zgarmaydi.",
+        "operationId": "AdminCallReviewTemplateController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCallReviewTemplateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallReviewTemplateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Mezonlar noto‘g‘ri yoki kalit takrorlangan"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Varaqani saqlash (yangi versiya)",
+        "tags": [
+          "call-reviews"
+        ]
+      }
+    },
+    "/api/v1/call-reviews/template": {
+      "get": {
+        "description": "`id` ni bahoga `templateId` qilib yuboring — varaqa o‘zgargan bo‘lsa 409.",
+        "operationId": "CallReviewsController_template",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallReviewTemplateDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CALL_REVIEW_TEMPLATE_MISSING — varaqa hali kiritilmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hozirgi baholash varaqasi",
+        "tags": [
+          "call-reviews"
+        ]
+      }
+    },
+    "/api/v1/call-reviews/quota": {
+      "get": {
+        "description": "Toshkent haftasi (dushanba–yakshanba). Shu haftada suhbat bo‘lgan qo‘ng‘irog‘i yoki bahosi bor operatorlar; hafta tugagan va kvota bajarilmagan — `warning: true` (hafta yakunida nazoratchi va adminga panel xabari ham).",
+        "operationId": "CallReviewsController_quota",
+        "parameters": [
+          {
+            "name": "week",
+            "required": false,
+            "in": "query",
+            "description": "Shu kun tushgan hafta; berilmasa — joriy hafta (Toshkent)",
+            "schema": {
+              "example": "2026-12-21",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "41",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallReviewQuotaDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "week — YYYY-MM-DD emas"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Haftalik kvota: har operatorga kamida 5 baho (TEL-12)",
+        "tags": [
+          "call-reviews"
+        ]
+      }
+    },
+    "/api/v1/call-reviews": {
+      "get": {
+        "description": "Operator va hafta (Toshkent) bo‘yicha.",
+        "operationId": "CallReviewsController_list",
+        "parameters": [
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "41",
+              "type": "string"
+            }
+          },
+          {
+            "name": "week",
+            "required": false,
+            "in": "query",
+            "description": "Shu kun tushgan hafta (Toshkent, dushanba–yakshanba) baholari",
+            "schema": {
+              "example": "2026-12-21",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 100000,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallReviewPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Baholar ro‘yxati (yangisi birinchi)",
+        "tags": [
+          "call-reviews"
+        ]
+      }
+    },
+    "/api/v1/call-reviews/{id}": {
+      "get": {
+        "description": "Operator — faqat o‘z bahosi.",
+        "operationId": "CallReviewsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallReviewDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Boshqa operatorning bahosi"
+          },
+          "404": {
+            "description": "Baho topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bitta baho (varaqa versiyasi va mezon ballari bilan)",
+        "tags": [
+          "call-reviews"
+        ]
+      }
+    },
+    "/api/v1/calls/{id}/review": {
+      "post": {
+        "description": "Hozirgi varaqaning har mezoniga ball (0–maxScore) va izoh. Faqat suhbat bo‘lgan, yozuvi saqlangan qo‘ng‘iroq; o‘z qo‘ng‘irog‘i baholanmaydi. Umumiy ball 0–100 — operator reytingiga (`GET /operator/stats` → `qualityScore`).",
+        "operationId": "CallReviewCreateController_create",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCallReviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallReviewDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Ball mezonlarga mos emas (yetishmaydi, ortiqcha yoki chegaradan tashqari)"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O‘z qo‘ng‘irog‘ini baholash"
+          },
+          "404": {
+            "description": "Qo‘ng‘iroq topilmadi"
+          },
+          "409": {
+            "description": "CALL_REVIEW_EXISTS — allaqachon baholangan; CALL_NOT_REVIEWABLE — suhbat yoki yozuv yo‘q; CALL_REVIEW_TEMPLATE_MISSING — varaqa yo‘q; CALL_REVIEW_TEMPLATE_CHANGED — varaqa o‘zgargan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qo‘ng‘iroqni baholash",
+        "tags": [
+          "call-reviews"
+        ]
+      }
+    },
+    "/api/v1/operator/call-reviews": {
+      "get": {
+        "description": "Faqat o‘z baholari; hafta (Toshkent) bo‘yicha filtr.",
+        "operationId": "OperatorCallReviewsController_list",
+        "parameters": [
+          {
+            "name": "week",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-12-21",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 100000,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallReviewPageDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening qo‘ng‘iroq baholarim (yangisi birinchi)",
+        "tags": [
+          "call-reviews"
+        ]
+      }
+    },
     "/api/v1/webhooks/telephony": {
       "post": {
         "description": "`status` — bosqich, `completed` — qo‘ng‘iroq tugadi, `recording` — yozuv tayyor. 503 bo‘lsa provayder qayta yuboradi; takror `eventId` xavfsiz.",
@@ -22921,7 +23676,9 @@
                           "shipmentId": null,
                           "labelReady": false,
                           "error": "DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266 (viloyat 1726)",
-                          "qrCodeToken": null
+                          "qrCodeToken": null,
+                          "seq": 1,
+                          "count": 1
                         }
                       },
                       {
@@ -22959,7 +23716,9 @@
                           "shipmentId": "987",
                           "labelReady": true,
                           "error": null,
-                          "qrCodeToken": "qr-8f2c1d"
+                          "qrCodeToken": "qr-8f2c1d",
+                          "seq": 1,
+                          "count": 2
                         }
                       }
                     ],
@@ -25392,6 +26151,484 @@
         ]
       }
     },
+    "/api/v1/supervisor/shifts": {
+      "get": {
+        "description": "Sana, keyin boshlanish bo‘yicha. Nazoratchida — faqat o‘z jamoasi.",
+        "operationId": "SupervisorShiftsController_list",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorShiftDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri yoki 62 kundan uzun"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "503": {
+            "description": "Jamoa ma’lumoti olinmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenalar jadvali (davr, ixtiyoriy operator)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      },
+      "post": {
+        "description": "Operator, kun, boshlanish/tugash (HH:mm, Toshkent). Tugash ≤ boshlanish — ertasi kuni (tungi smena); 1–16 soat. Bir operatorga bir kunda bitta smena; smenalar vaqti kesishmaydi (409). Auditda: `operator.shift.create`.",
+        "operationId": "SupervisorShiftsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOperatorShiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sana/vaqt noto‘g‘ri yoki davomiylik 1–16 soatdan tashqari"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "409": {
+            "description": "Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smena qo‘shish",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/{id}": {
+      "patch": {
+        "description": "Yuborilmagan maydon o‘zgarmaydi. Boshqa smenasi bilan vaqt kesishsa — 409. Auditda: `operator.shift.update` (oldin/keyin).",
+        "operationId": "SupervisorShiftsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOperatorShiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sana/vaqt noto‘g‘ri"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "404": {
+            "description": "Smena topilmadi"
+          },
+          "409": {
+            "description": "Bu operatorga shu kunga smena bor yoki boshqa smenasi bilan vaqt kesishadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenani o‘zgartirish (kun, vaqt, izoh)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      },
+      "delete": {
+        "description": "Auditda: `operator.shift.delete` (o‘chirilgan smena — operator, kun, vaqt).",
+        "operationId": "SupervisorShiftsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{ id, deleted: true }`"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "404": {
+            "description": "Smena topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Smenani o‘chirish",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/report": {
+      "get": {
+        "description": "Kelish — smena kunidagi birinchi «Ishda» holati; kechikish = kelish − smena boshi, faqat chegaradan oshsa (chegara — smena boshida amaldagi `late_threshold_minutes`, sukut 10). Tanaffus — smena ichidagi «Tanaffus» holatlari jami. Operator holati jurnalidan (`operator_state` o‘zgarishlari) hisoblanadi.",
+        "operationId": "SupervisorShiftsController_report",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri yoki 62 kundan uzun"
+          },
+          "403": {
+            "description": "Operator nazoratchi jamoasida emas"
+          },
+          "503": {
+            "description": "Jamoa ma’lumoti olinmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ish vaqti hisoboti: kechikishlar va tanaffuslar (operator, davr)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/supervisor/shifts/report/csv": {
+      "get": {
+        "description": "Har smena bir qator, har operator oxirida «Jami». Yuklab olish auditga yoziladi (`operator.shift.export`); audit yozilmasa fayl berilmaydi.",
+        "operationId": "SupervisorShiftsController_csv",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV fayl: `operator-shifts_<from>_<to>.csv`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Rol yoki jamoa mos emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Jamoa olinmadi yoki audit yozilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Xuddi shu hisobot CSV da (UTF-8 BOM, «;»)",
+        "tags": [
+          "supervisor-shifts"
+        ]
+      }
+    },
+    "/api/v1/operator/shifts": {
+      "get": {
+        "operationId": "OperatorShiftsController_list",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorShiftDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Boshqa operator so‘raldi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening smenalarim (davr)",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/shifts/report": {
+      "get": {
+        "description": "Faqat o‘zi (ID tokendan); `operatorId` boshqa operator — 403.",
+        "operationId": "OperatorShiftsController_report",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi); davr 62 kungacha",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu operator (berilmasa — hammasi; nazoratchida — o‘z jamoasi)",
+            "schema": {
+              "example": "61",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorShiftReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Davr noto‘g‘ri"
+          },
+          "403": {
+            "description": "Boshqa operator hisoboti so‘raldi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening ish vaqti hisobotim: kechikishlar va tanaffuslar",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
     "/api/v1/admin/fraud/incidents": {
       "get": {
         "operationId": "AdminFraudController_list",
@@ -26439,7 +27676,8 @@
                 "max_new_bookings",
                 "reminder_minutes",
                 "finished_order_new_lead",
-                "no_answer_sms"
+                "no_answer_sms",
+                "late_threshold_minutes"
               ],
               "type": "string"
             }
@@ -26527,7 +27765,8 @@
                 "max_new_bookings",
                 "reminder_minutes",
                 "finished_order_new_lead",
-                "no_answer_sms"
+                "no_answer_sms",
+                "late_threshold_minutes"
               ],
               "type": "string"
             }
@@ -26587,6 +27826,294 @@
           }
         ],
         "summary": "Hali kuchga kirmagan rejalashtirilgan qiymatni bekor qilish; izoh majburiy — auditga",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/lead-distribution": {
+      "get": {
+        "operationId": "AdminLeadDistributionController_getSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadDistributionSettingsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lid taqsimlash sozlamalari (16-qoida)",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "put": {
+        "description": "Berilgan maydon o‘zgaradi. Muddat navbatdagi lidlarga darhol qo‘llanadi. OWN o‘chirilsa OWN sahifa lidlari hamma operatorga beriladi.",
+        "operationId": "AdminLeadDistributionController_setSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLeadDistributionSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadDistributionSettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Muddat chegaradan tashqari"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "SELECTED muddati va OWN rejimini o‘zgartirish",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/lead-distribution/own-operators": {
+      "get": {
+        "operationId": "AdminLeadDistributionController_listOwn",
+        "parameters": [
+          {
+            "name": "affiliateId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SellerOwnOperatorDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvchilarning o‘z operatorlari (OWN, EQ-23)",
+        "tags": [
+          "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/lead-distribution/own-operators/{operatorId}": {
+      "put": {
+        "description": "Biriktirilgan operator faqat o‘z sotuvchisi sahifalaridan lid oladi; boshqa sotuvchilar tanlovidan chiqariladi.",
+        "operationId": "AdminLeadDistributionController_setOwn",
+        "parameters": [
+          {
+            "name": "operatorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSellerOwnOperatorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerOwnOperatorDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Faol operator yoki sotuvchi emas"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Boshqa sotuvchiga biriktirilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operatorni sotuvchiga biriktirish (BE-80 gacha)",
+        "tags": [
+          "admin-settings"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminLeadDistributionController_removeOwn",
+        "parameters": [
+          {
+            "name": "operatorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ operatorId }"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Operator biriktirilmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Biriktirishni olib tashlash",
         "tags": [
           "admin-settings"
         ]
@@ -29159,6 +30686,224 @@
           "admin"
         ]
       }
+    },
+    "/api/v1/marketing-consent": {
+      "get": {
+        "description": "Sotuvchi sahifasi va sayt formasidagi ixtiyoriy katakcha matni. Forma `marketingConsent: true` bilan shu `version` ni `marketingConsentVersion` da yuboradi. `provisional: true` — vaqtinchalik matn (yurist matni EQ-29 kelguncha) [taklif].",
+        "operationId": "MarketingConsentController_text",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingConsentTextDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reklama roziligi matni (joriy versiya)",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/marketing-consent/unsubscribe/{token}": {
+      "get": {
+        "description": "Niqoblangan raqam va hozirgi holat (SMS dagi havola).",
+        "operationId": "MarketingConsentController_unsubscribeInfo",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingUnsubscribeInfoDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Havola noto‘g‘ri yoki eskirgan"
+          }
+        },
+        "summary": "Obunadan chiqish havolasi — holat",
+        "tags": [
+          "storefront"
+        ]
+      },
+      "post": {
+        "description": "Raqam keyingi reklama kampaniyalariga kirmaydi (TC2). Takror bosish xavfsiz — `alreadyUnsubscribed: true`. Tranzaksion SMS (buyurtma holati, kod) bunga bog‘liq emas.",
+        "operationId": "MarketingConsentController_unsubscribe",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingUnsubscribeResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Havola noto‘g‘ri yoki eskirgan"
+          }
+        },
+        "summary": "Obunadan chiqish (reklama SMS dan)",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/webhooks/sms/inbound": {
+      "post": {
+        "description": "Matnning birinchi so‘zi STOP yoki СТОП bo‘lsa — reklama roziligi bekor qilinadi. Boshqa matn e’tiborsiz (`unsubscribed: false`). Takror yuborish xavfsiz.",
+        "operationId": "SmsInboundWebhookController_receive",
+        "parameters": [
+          {
+            "name": "X-Sms-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmsInboundWebhookDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmsInboundResultDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Imzo yo‘q yoki noto‘g‘ri"
+          }
+        },
+        "summary": "Kiruvchi SMS (mijoz javobi) — STOP obunadan chiqaradi (BE-108)",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
+    "/api/v1/admin/marketing-consents": {
+      "get": {
+        "description": "`status: null` — rozilik yozuvi yo‘q (reklama yuborilmaydi). Tarixda har berish/bekor qilish: manba, matn versiyasi, lid, vaqt (oxirgi 100 ta).",
+        "operationId": "AdminMarketingConsentsController_get",
+        "parameters": [
+          {
+            "name": "phone",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "+998901234567",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMarketingConsentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Telefon formati noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Raqamning reklama roziligi va tarixi",
+        "tags": [
+          "admin-marketing-consents"
+        ]
+      }
+    },
+    "/api/v1/admin/marketing-consents/revoke": {
+      "post": {
+        "description": "Raqam keyingi kampaniyalarga kirmaydi. Roziligi yo‘q yoki allaqachon bekor qilingan raqam — o‘zgarishsiz holat.",
+        "operationId": "AdminMarketingConsentsController_revoke",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminMarketingConsentRevokeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMarketingConsentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Telefon formati noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reklama roziligini bekor qilish (mijoz so‘rovi bilan)",
+        "tags": [
+          "admin-marketing-consents"
+        ]
+      }
     }
   },
   "info": {
@@ -30589,6 +32334,19 @@
             "type": "string",
             "example": "2026-11-16",
             "description": "Oferta va maxfiylik matni versiyasi"
+          },
+          "marketingConsent": {
+            "type": "boolean",
+            "example": true,
+            "description": "BE-108: mijoz reklama SMS olishga rozi (alohida, oldindan belgilanmagan katakcha). Yo‘q yoki false — rozilik yozilmaydi, ariza odatdagidek qabul qilinadi"
+          },
+          "marketingConsentVersion": {
+            "type": "string",
+            "enum": [
+              "marketing-2026-12-22-taklif"
+            ],
+            "example": "marketing-2026-12-22-taklif",
+            "description": "BE-108: mijozga ko‘rsatilgan reklama roziligi matni versiyasi (`GET /marketing-consent`). Berilmasa — joriy versiya yoziladi"
           },
           "deviceId": {
             "type": "string",
@@ -33789,7 +35547,7 @@
           "externalOrderId": {
             "type": "string",
             "example": "mp-order:55",
-            "description": "Lid buyurtmasi — `mp-order:<buyurtma>` (BE-20); eski do‘kon buyurtmasi — posilka raqami"
+            "description": "Lid buyurtmasi — `mp-order:<buyurtma>` (BE-20), bo‘lingan buyurtmaning 2-posilkasi — `mp-order:<buyurtma>-p2` (BE-95); eski do‘kon buyurtmasi — posilka raqami"
           },
           "status": {
             "type": "string",
@@ -41059,6 +42817,19 @@
             "example": "2026-11-16",
             "description": "Mijoz rozi bo‘lgan oferta va maxfiylik matni versiyasi (SF-07)"
           },
+          "marketingConsent": {
+            "type": "boolean",
+            "example": true,
+            "description": "BE-108: mijoz reklama SMS olishga rozi (alohida, oldindan belgilanmagan katakcha). Yo‘q yoki false — rozilik yozilmaydi, ariza odatdagidek qabul qilinadi"
+          },
+          "marketingConsentVersion": {
+            "type": "string",
+            "enum": [
+              "marketing-2026-12-22-taklif"
+            ],
+            "example": "marketing-2026-12-22-taklif",
+            "description": "BE-108: mijozga ko‘rsatilgan reklama roziligi matni versiyasi (`GET /marketing-consent`). Berilmasa — joriy versiya yoziladi"
+          },
           "confirmMode": {
             "type": "string",
             "enum": [
@@ -42607,6 +44378,99 @@
           "key"
         ]
       },
+      "DistributionOperatorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "41"
+          },
+          "name": {
+            "type": "string",
+            "example": "Operator Malika",
+            "nullable": true
+          },
+          "own": {
+            "type": "boolean",
+            "example": false,
+            "description": "Sotuvchining o‘z operatori (OWN rejimi uchun, EQ-23)"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "own"
+        ]
+      },
+      "StreamDistributionDto": {
+        "type": "object",
+        "properties": {
+          "streamId": {
+            "type": "string",
+            "example": "12"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "SELECTED",
+              "OWN"
+            ],
+            "example": "SELECTED"
+          },
+          "operators": {
+            "description": "SELECTED: tanlangan operatorlar; boshqa rejimda — bo‘sh",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DistributionOperatorDto"
+            }
+          },
+          "fallbackMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "SELECTED: tanlanganlar shuncha daqiqada olmasa lid umumiy navbatga o‘tadi (superadmin sozlamasi)"
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "OWN rejimi yoqilganmi (EQ-23 gacha o‘chiq). O‘chiq bo‘lsa OWN sahifa lidlari hamma operatorga beriladi"
+          }
+        },
+        "required": [
+          "streamId",
+          "mode",
+          "operators",
+          "fallbackMinutes",
+          "ownModeEnabled"
+        ]
+      },
+      "UpdateStreamDistributionDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "SELECTED",
+              "OWN"
+            ]
+          },
+          "operatorIds": {
+            "example": [
+              "41",
+              "42"
+            ],
+            "description": "SELECTED uchun majburiy: 1–20 ta faol operator. Boshqa sotuvchining o‘z operatori yoki faol bo‘lmagan operator — 400. ALL va OWN da berilmaydi",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
       "AffiliateMeasureDto": {
         "type": "object",
         "properties": {
@@ -43291,6 +45155,50 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "RepeatShareStatsDto": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "number",
+            "example": 4,
+            "description": "Takroriy buyurtmalar soni (yetkazilgan; qaytarilganlari ham)"
+          },
+          "total": {
+            "type": "number",
+            "example": 18000,
+            "description": "Ulush yig‘indisi, so‘m (asl yozuvlar; qaytarilganlari ham)"
+          },
+          "hold": {
+            "type": "number",
+            "example": 6000,
+            "description": "HOLD — Elchi pulni o‘tkazmagan (mavjud qoidalar bo‘yicha)"
+          },
+          "available": {
+            "type": "number",
+            "example": 6000,
+            "description": "AVAILABLE — yechishga tayyor"
+          },
+          "reversed": {
+            "type": "number",
+            "example": 6000,
+            "description": "Qaytarilgan buyurtmalar ulushi (teskari yozuv bilan bekor)"
+          },
+          "lastSharePercent": {
+            "type": "number",
+            "example": 3,
+            "nullable": true,
+            "description": "Joriy ulush foizi emas — oxirgi takroriy buyurtmadagi foiz; buyurtma yo‘q bo‘lsa null"
+          }
+        },
+        "required": [
+          "orders",
+          "total",
+          "hold",
+          "available",
+          "reversed",
+          "lastSharePercent"
         ]
       },
       "AffiliateAgreementDto": {
@@ -52208,6 +54116,17 @@
             "items": {
               "$ref": "#/components/schemas/OperatorBonusCancellationDto"
             }
+          },
+          "qualityScore": {
+            "type": "number",
+            "example": 86.5,
+            "nullable": true,
+            "description": "BE-89 (TEL-12): qo‘ng‘iroq sifati — shu davrda yozilgan baholarning o‘rtacha umumiy balli (0–100); baho yo‘q — bo‘sh. Reytingga shu qo‘shiladi [taklif]"
+          },
+          "qualityReviews": {
+            "type": "number",
+            "example": 5,
+            "description": "BE-89: shu davrda yozilgan qo‘ng‘iroq baholari soni"
           }
         },
         "required": [
@@ -52656,6 +54575,423 @@
         "required": [
           "kind",
           "value"
+        ]
+      },
+      "CallReviewCriterionDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "greeting",
+            "description": "Mezon kaliti: lotin kichik harf, raqam, `_` (1–40); versiyalar orasida bir xil mezon — bir xil kalit"
+          },
+          "title": {
+            "type": "string",
+            "example": "Salomlashish va o‘zini tanishtirish"
+          },
+          "weight": {
+            "type": "number",
+            "example": 20,
+            "description": "Og‘irlik (1–100): umumiy balldagi ulushi — og‘irlik / jami og‘irlik"
+          },
+          "maxScore": {
+            "type": "number",
+            "example": 5,
+            "description": "Eng yuqori ball (1–10): nazoratchi 0 dan shu songacha qo‘yadi"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "weight",
+          "maxScore"
+        ]
+      },
+      "CallReviewTemplateDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "version": {
+            "type": "number",
+            "example": 3,
+            "description": "Versiya raqami (1, 2, …)"
+          },
+          "criteria": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallReviewCriterionDto"
+            }
+          },
+          "totalWeight": {
+            "type": "number",
+            "example": 100,
+            "description": "Jami og‘irlik"
+          },
+          "current": {
+            "type": "boolean",
+            "example": true,
+            "description": "Hozirgi (eng yangi) versiya"
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "5",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-22T09:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "criteria",
+          "totalWeight",
+          "current",
+          "createdBy",
+          "createdAt"
+        ]
+      },
+      "CallReviewCriterionInputDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "greeting",
+            "description": "Mezon kaliti: lotin kichik harf, raqam, `_` (1–40); versiyalar orasida bir xil mezon — bir xil kalit"
+          },
+          "title": {
+            "type": "string",
+            "example": "Salomlashish va o‘zini tanishtirish"
+          },
+          "weight": {
+            "type": "number",
+            "example": 20,
+            "description": "Og‘irlik (1–100): umumiy balldagi ulushi — og‘irlik / jami og‘irlik"
+          },
+          "maxScore": {
+            "type": "number",
+            "example": 5,
+            "description": "Eng yuqori ball (1–10): nazoratchi 0 dan shu songacha qo‘yadi"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "weight",
+          "maxScore"
+        ]
+      },
+      "SetCallReviewTemplateDto": {
+        "type": "object",
+        "properties": {
+          "criteria": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallReviewCriterionInputDto"
+            }
+          }
+        },
+        "required": [
+          "criteria"
+        ]
+      },
+      "CallReviewQuotaRowDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "41"
+          },
+          "reviews": {
+            "type": "number",
+            "example": 4,
+            "description": "Shu haftada yozilgan baholar"
+          },
+          "required": {
+            "type": "number",
+            "example": 5
+          },
+          "done": {
+            "type": "boolean",
+            "example": false,
+            "description": "Kvota bajarildi (≥ required)"
+          },
+          "missing": {
+            "type": "number",
+            "example": 1,
+            "description": "Yetishmayotgan baholar"
+          },
+          "averageScore": {
+            "type": "number",
+            "example": 82.4,
+            "nullable": true,
+            "description": "Shu hafta baholarining o‘rtacha umumiy balli (0–100)"
+          },
+          "answeredCalls": {
+            "type": "number",
+            "example": 12,
+            "description": "Shu haftada suhbat bo‘lgan (ANSWERED) qo‘ng‘iroqlari"
+          },
+          "warning": {
+            "type": "boolean",
+            "example": true,
+            "description": "Hafta tugagan va kvota bajarilmagan — ogohlantirish"
+          }
+        },
+        "required": [
+          "operatorId",
+          "reviews",
+          "required",
+          "done",
+          "missing",
+          "averageScore",
+          "answeredCalls",
+          "warning"
+        ]
+      },
+      "CallReviewQuotaDto": {
+        "type": "object",
+        "properties": {
+          "weekStart": {
+            "type": "string",
+            "example": "2026-12-21"
+          },
+          "weekEnd": {
+            "type": "string",
+            "example": "2026-12-27"
+          },
+          "required": {
+            "type": "number",
+            "example": 5
+          },
+          "closed": {
+            "type": "boolean",
+            "example": false,
+            "description": "Hafta tugaganmi (Toshkent)"
+          },
+          "operators": {
+            "description": "Shu haftada suhbat bo‘lgan qo‘ng‘iroqi yoki bahosi bor operatorlar [taklif] (avval bajarilmaganlar)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallReviewQuotaRowDto"
+            }
+          },
+          "operatorsTotal": {
+            "type": "number",
+            "example": 6
+          },
+          "operatorsDone": {
+            "type": "number",
+            "example": 4
+          }
+        },
+        "required": [
+          "weekStart",
+          "weekEnd",
+          "required",
+          "closed",
+          "operators",
+          "operatorsTotal",
+          "operatorsDone"
+        ]
+      },
+      "CallReviewScoreDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "greeting",
+            "description": "Mezon kaliti: lotin kichik harf, raqam, `_` (1–40); versiyalar orasida bir xil mezon — bir xil kalit"
+          },
+          "title": {
+            "type": "string",
+            "example": "Salomlashish va o‘zini tanishtirish"
+          },
+          "weight": {
+            "type": "number",
+            "example": 20,
+            "description": "Og‘irlik (1–100): umumiy balldagi ulushi — og‘irlik / jami og‘irlik"
+          },
+          "maxScore": {
+            "type": "number",
+            "example": 5,
+            "description": "Eng yuqori ball (1–10): nazoratchi 0 dan shu songacha qo‘yadi"
+          },
+          "score": {
+            "type": "number",
+            "example": 4
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "weight",
+          "maxScore",
+          "score"
+        ]
+      },
+      "CallReviewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "callId": {
+            "type": "string",
+            "example": "901"
+          },
+          "leadId": {
+            "type": "string",
+            "example": "5501"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "41",
+            "description": "Baholangan operator"
+          },
+          "reviewerId": {
+            "type": "string",
+            "example": "7",
+            "description": "Baholagan nazoratchi (admin)"
+          },
+          "templateId": {
+            "type": "string",
+            "example": "3"
+          },
+          "templateVersion": {
+            "type": "number",
+            "example": 3
+          },
+          "scores": {
+            "description": "Baho yozilgan versiya mezonlari va qo‘yilgan ball",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallReviewScoreDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 86.5,
+            "description": "Umumiy ball, 0–100: Σ(ball / maxScore × og‘irlik) / Σ og‘irlik × 100, 2 xona [taklif]"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Mijozga narxni aniq aytmadi",
+            "nullable": true
+          },
+          "weekStart": {
+            "type": "string",
+            "example": "2026-12-21",
+            "description": "Baho hisoblangan hafta dushanbasi (Toshkent)"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-22T09:00:00.000Z"
+          },
+          "callAt": {
+            "type": "string",
+            "example": "2026-12-21T07:10:00.000Z",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "callId",
+          "leadId",
+          "operatorId",
+          "reviewerId",
+          "templateId",
+          "templateVersion",
+          "scores",
+          "total",
+          "comment",
+          "weekStart",
+          "createdAt",
+          "callAt"
+        ]
+      },
+      "CallReviewPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallReviewDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "CallReviewScoreInputDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "greeting"
+          },
+          "score": {
+            "type": "number",
+            "example": 4,
+            "description": "0 dan mezonning `maxScore` igacha"
+          }
+        },
+        "required": [
+          "key",
+          "score"
+        ]
+      },
+      "CreateCallReviewDto": {
+        "type": "object",
+        "properties": {
+          "templateId": {
+            "type": "string",
+            "example": "3",
+            "description": "Varaqa ochilgandagi shablon `id` si (majburiy). Shablon o‘zgargan bo‘lsa — 409 `CALL_REVIEW_TEMPLATE_CHANGED` (eski varaqa bilan baho yozilmaydi: ball boshqa maxScore/og‘irlik bilan hisoblanib ketmasin)"
+          },
+          "scores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallReviewScoreInputDto"
+            }
+          },
+          "comment": {
+            "type": "string",
+            "example": "Mijozga narxni aniq aytmadi",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "templateId",
+          "scores"
         ]
       },
       "TelephonyWebhookDto": {
@@ -55125,6 +57461,358 @@
           "reason"
         ]
       },
+      "OperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00"
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2026-12-23T04:00:00.000Z"
+          },
+          "endsAt": {
+            "type": "string",
+            "example": "2026-12-23T13:00:00.000Z"
+          },
+          "comment": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "operatorName",
+          "date",
+          "start",
+          "end",
+          "startsAt",
+          "endsAt",
+          "comment",
+          "createdBy",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "CreateOperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "61",
+            "description": "Operator (foydalanuvchi) ID"
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23",
+            "description": "Smena kuni (Toshkent)"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00",
+            "description": "Boshlanish, HH:mm (Toshkent)"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00",
+            "description": "Tugash, HH:mm (Toshkent). Boshlanishdan kichik yoki teng bo‘lsa — ertasi kuni (tungi smena). Davomiyligi 1–16 soat"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Bayram oldi qisqa kun"
+          }
+        },
+        "required": [
+          "operatorId",
+          "date",
+          "start",
+          "end"
+        ]
+      },
+      "UpdateOperatorShiftDto": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "10:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "19:00"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Operator so‘rovi",
+            "nullable": true
+          }
+        }
+      },
+      "OperatorShiftDayDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-23"
+          },
+          "start": {
+            "type": "string",
+            "example": "09:00"
+          },
+          "end": {
+            "type": "string",
+            "example": "18:00"
+          },
+          "startsAt": {
+            "type": "string",
+            "example": "2026-12-23T04:00:00.000Z"
+          },
+          "endsAt": {
+            "type": "string",
+            "example": "2026-12-23T13:00:00.000Z"
+          },
+          "comment": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "user:5",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PLANNED",
+              "ACTIVE",
+              "FINISHED"
+            ]
+          },
+          "arrivedAt": {
+            "type": "string",
+            "example": "2026-12-23T04:12:00.000Z",
+            "nullable": true,
+            "description": "Kelish — smena kunidagi birinchi «Ishda» (ONLINE) holati; yo‘q — null"
+          },
+          "lateThresholdMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "Shu smena boshlanishida amalda bo‘lgan kechikish chegarasi, daqiqa"
+          },
+          "lateMinutes": {
+            "type": "number",
+            "example": 12,
+            "description": "Kechikish = kelish − smena boshi (daqiqa, butun), faqat chegaradan oshsa; aks holda 0 (TC1: 09:00/09:12 → 12)"
+          },
+          "late": {
+            "type": "boolean",
+            "example": true
+          },
+          "absent": {
+            "type": "boolean",
+            "example": false,
+            "description": "Smena tugadi, operator «Ishda» bo‘lmadi"
+          },
+          "breakCount": {
+            "type": "number",
+            "example": 2,
+            "description": "Smena ichidagi tanaffuslar soni"
+          },
+          "breakMinutes": {
+            "type": "number",
+            "example": 35,
+            "description": "Smena ichidagi tanaffuslar jami, daqiqa (TC2: 15 + 20 → 35)"
+          },
+          "onlineMinutes": {
+            "type": "number",
+            "example": 420,
+            "description": "Smena ichida «Ishda» bo‘lgan vaqt, daqiqa"
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "operatorName",
+          "date",
+          "start",
+          "end",
+          "startsAt",
+          "endsAt",
+          "comment",
+          "createdBy",
+          "updatedBy",
+          "updatedAt",
+          "status",
+          "arrivedAt",
+          "lateThresholdMinutes",
+          "lateMinutes",
+          "late",
+          "absent",
+          "breakCount",
+          "breakMinutes",
+          "onlineMinutes"
+        ]
+      },
+      "OperatorShiftSummaryDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "61"
+          },
+          "operatorName": {
+            "type": "string",
+            "example": "Aziza Karimova",
+            "nullable": true
+          },
+          "shifts": {
+            "type": "number",
+            "example": 20,
+            "description": "Davrdagi smenalar"
+          },
+          "lateCount": {
+            "type": "number",
+            "example": 2,
+            "description": "Kechikkan smenalar"
+          },
+          "lateMinutes": {
+            "type": "number",
+            "example": 27,
+            "description": "Kechikishlar jami, daqiqa"
+          },
+          "absentCount": {
+            "type": "number",
+            "example": 1,
+            "description": "Kelmagan (tugagan) smenalar"
+          },
+          "breakCount": {
+            "type": "number",
+            "example": 14
+          },
+          "breakMinutes": {
+            "type": "number",
+            "example": 610,
+            "description": "Tanaffus jami, daqiqa"
+          },
+          "onlineMinutes": {
+            "type": "number",
+            "example": 8400
+          },
+          "items": {
+            "description": "Smenalar, sana bo‘yicha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorShiftDayDto"
+            }
+          }
+        },
+        "required": [
+          "operatorId",
+          "operatorName",
+          "shifts",
+          "lateCount",
+          "lateMinutes",
+          "absentCount",
+          "breakCount",
+          "breakMinutes",
+          "onlineMinutes",
+          "items"
+        ]
+      },
+      "OperatorShiftReportDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-31"
+          },
+          "lateThresholdMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "Hozir amaldagi kechikish chegarasi (sozlama `late_threshold_minutes`)"
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorShiftSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "lateThresholdMinutes",
+          "operators"
+        ]
+      },
       "FraudIncidentDto": {
         "type": "object",
         "properties": {
@@ -56038,14 +58726,15 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },
           "rule": {
             "type": "number",
             "example": 5,
-            "description": "TZ 5-bo‘lim qoidasi raqami"
+            "description": "TZ 5-bo‘lim qoidasi raqami; 0 — navbat qoidasi emas (BE-88 smena kechikish chegarasi)"
           },
           "unit": {
             "type": "string",
@@ -56159,7 +58848,8 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },
@@ -56256,7 +58946,8 @@
               "max_new_bookings",
               "reminder_minutes",
               "finished_order_new_lead",
-              "no_answer_sms"
+              "no_answer_sms",
+              "late_threshold_minutes"
             ],
             "example": "booking_minutes"
           },
@@ -56275,6 +58966,91 @@
           "createdAt",
           "key",
           "restoredValue"
+        ]
+      },
+      "LeadDistributionSettingsDto": {
+        "type": "object",
+        "properties": {
+          "selectedFallbackMinutes": {
+            "type": "number",
+            "example": 10,
+            "description": "SELECTED → umumiy navbat muddati, daqiqa (1–1440) [taklif]"
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "OWN rejimi (sotuvchining o‘z operatori) — EQ-23 gacha o‘chiq"
+          },
+          "updatedBy": {
+            "type": "string",
+            "example": "1",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z",
+            "nullable": true
+          }
+        },
+        "required": [
+          "selectedFallbackMinutes",
+          "ownModeEnabled",
+          "updatedBy",
+          "updatedAt"
+        ]
+      },
+      "UpdateLeadDistributionSettingsDto": {
+        "type": "object",
+        "properties": {
+          "selectedFallbackMinutes": {
+            "type": "number",
+            "example": 15
+          },
+          "ownModeEnabled": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      },
+      "SellerOwnOperatorDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "41"
+          },
+          "name": {
+            "type": "string",
+            "example": "Operator Malika",
+            "nullable": true
+          },
+          "affiliateId": {
+            "type": "string",
+            "example": "42"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-22T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "operatorId",
+          "name",
+          "affiliateId",
+          "createdAt"
+        ]
+      },
+      "SetSellerOwnOperatorDto": {
+        "type": "object",
+        "properties": {
+          "affiliateId": {
+            "type": "string",
+            "example": "42",
+            "description": "Sotuvchi (AFFILIATE) ID si"
+          }
+        },
+        "required": [
+          "affiliateId"
         ]
       },
       "CreateComplaintDto": {
@@ -59416,6 +62192,227 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "MarketingConsentTextDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "marketing-2026-12-22-taklif"
+          },
+          "text": {
+            "type": "string",
+            "description": "Formada katakcha yonida ko‘rsatiladigan matn"
+          },
+          "provisional": {
+            "type": "boolean",
+            "description": "true — vaqtinchalik matn (yurist matni EQ-29 kelguncha) [taklif]"
+          }
+        },
+        "required": [
+          "version",
+          "text",
+          "provisional"
+        ]
+      },
+      "MarketingUnsubscribeInfoDto": {
+        "type": "object",
+        "properties": {
+          "phoneMasked": {
+            "type": "string",
+            "example": "****4567",
+            "description": "Niqoblangan raqam — mijoz o‘z raqamini taniydi"
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "Hozir reklama SMS olishga roziligi bormi"
+          }
+        },
+        "required": [
+          "phoneMasked",
+          "subscribed"
+        ]
+      },
+      "MarketingUnsubscribeResultDto": {
+        "type": "object",
+        "properties": {
+          "phoneMasked": {
+            "type": "string",
+            "example": "****4567",
+            "description": "Niqoblangan raqam — mijoz o‘z raqamini taniydi"
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "Hozir reklama SMS olishga roziligi bormi"
+          },
+          "alreadyUnsubscribed": {
+            "type": "boolean",
+            "description": "true — avval chiqqan edi (takror bosish xavfsiz)"
+          }
+        },
+        "required": [
+          "phoneMasked",
+          "subscribed",
+          "alreadyUnsubscribed"
+        ]
+      },
+      "SmsInboundWebhookDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "+998901234567",
+            "description": "Mijoz raqami"
+          },
+          "text": {
+            "type": "string",
+            "example": "STOP",
+            "description": "Mijoz yozgan matn"
+          }
+        },
+        "required": [
+          "from",
+          "text"
+        ]
+      },
+      "SmsInboundResultDto": {
+        "type": "object",
+        "properties": {
+          "unsubscribed": {
+            "type": "boolean",
+            "description": "STOP so‘zi tanildi va rozilik bekor qilindi"
+          }
+        },
+        "required": [
+          "unsubscribed"
+        ]
+      },
+      "MarketingConsentEventDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "GRANTED",
+              "REVOKED"
+            ],
+            "description": "Amal natijasi"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "LANDING",
+              "SITE",
+              "CABINET",
+              "UNSUBSCRIBE_LINK",
+              "SMS_STOP",
+              "ADMIN"
+            ]
+          },
+          "textVersion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Rozilik matni versiyasi (berishda)"
+          },
+          "leadId": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "source",
+          "textVersion",
+          "leadId",
+          "actorId",
+          "note",
+          "at"
+        ]
+      },
+      "AdminMarketingConsentDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "GRANTED",
+              "REVOKED"
+            ],
+            "nullable": true,
+            "description": "null — bu raqamda rozilik yozuvi yo‘q (reklama yuborilmaydi)"
+          },
+          "textVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "LANDING",
+              "SITE",
+              "CABINET",
+              "UNSUBSCRIBE_LINK",
+              "SMS_STOP",
+              "ADMIN"
+            ],
+            "nullable": true
+          },
+          "grantedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketingConsentEventDto"
+            }
+          }
+        },
+        "required": [
+          "phone",
+          "status",
+          "textVersion",
+          "source",
+          "grantedAt",
+          "revokedAt",
+          "history"
+        ]
+      },
+      "AdminMarketingConsentRevokeDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          },
+          "note": {
+            "type": "string",
+            "example": "Mijoz qo‘ng‘iroq qilib so‘radi",
+            "description": "Izoh (tarixga yoziladi)"
+          }
+        },
+        "required": [
+          "phone"
         ]
       }
     }

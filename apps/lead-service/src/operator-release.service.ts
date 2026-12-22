@@ -8,6 +8,7 @@ import {
 import { Lead, LeadHistory, OperatorState } from './entities';
 import { dropUpsellLines } from './lead-upsell.service';
 import { ACTIVE_CALL } from './telephony/call.service';
+import { logOperatorState } from './operator-state-log'; // BE-88
 
 /**
  * BE-78 (DZ-11; TC7): operatordan masofadan ishlash ruxsati olindi — sessiyasi tugadi, shuning uchun uning ochiq
@@ -76,6 +77,13 @@ export class OperatorReleaseService {
         state.state = OperatorWorkState.OFFLINE;
         state.stateSince = new Date();
         await states.save(state);
+        // BE-88: holat jurnali (smena hisobi)
+        await logOperatorState(
+          manager,
+          operatorId,
+          OperatorWorkState.OFFLINE,
+          state.stateSince,
+        );
       }
       return { released: booked.length };
     });

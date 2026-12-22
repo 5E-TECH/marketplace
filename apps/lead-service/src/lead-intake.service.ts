@@ -27,6 +27,7 @@ import {
   LeadSource,
   LeadStatus,
   LeadVariant,
+  MarketingConsentSource,
   PartnerLeadDto,
 } from '@app/common';
 import { countRejections } from './blacklist';
@@ -64,6 +65,10 @@ import {
 } from './lead-rules';
 import { recordOrderReasked } from './order-reasked';
 import { DeliveryTestService, PageDeliveryMode } from './delivery-test.service';
+import {
+  formMarketingConsentVersion,
+  grantMarketingConsent,
+} from './marketing-consent';
 import { salePriceInMode } from './page-delivery-mode';
 
 /** Lid yozish uchun umumiy kirish: sotuvchi sahifasi formasi (BE-12) yoki sotuvchi API si (BE-43). */
@@ -171,6 +176,8 @@ export class LeadIntakeService {
         errorCode: LeadErrorCode.LANDING_NOT_OPEN,
       });
 
+    // BE-108: ixtiyoriy reklama roziligi — noma’lum versiya lid yozilishidan oldin 400
+    const marketingConsentVersion = formMarketingConsentVersion(dto);
     // Geo tekshiruv tranzaksiyadan oldin (RPC paytida qulf ushlanmaydi).
     const address = await this.address.resolve(dto);
     const now = new Date();
@@ -195,6 +202,7 @@ export class LeadIntakeService {
           pageMode?.mode,
         ),
         pageMode,
+        marketingConsentVersion,
         ...input,
       }),
     );
@@ -333,6 +341,8 @@ export class LeadIntakeService {
       salePrice: number;
       /** BE-102: sahifa sinov rejimi (sinovsiz — null). */
       pageMode?: PageDeliveryMode | null;
+      /** BE-108: mijoz reklama roziligi matni versiyasi (belgilanmagan yoki API lidi — null/yo‘q). */
+      marketingConsentVersion?: string | null;
       now: Date;
       /** 2-qoida aloqa oynasi, kun — ariza paytidagi sozlama (BE-48). */
       contactDays: number;
@@ -571,6 +581,15 @@ export class LeadIntakeService {
     await this.markBlacklisted(manager, dto.phone, target);
     // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
     await recordOrderReasked(manager, dto.phone, resultLead, now);
+    // BE-108: reklama roziligi lid bilan bir tranzaksiyada; tekshiruvga tushgan (bot gumoni) arizadan yozilmaydi [taklif]
+    if (ctx.marketingConsentVersion && !heldForReview)
+      await grantMarketingConsent(manager, {
+        phone: dto.phone,
+        source: MarketingConsentSource.LANDING,
+        textVersion: ctx.marketingConsentVersion,
+        leadId: resultLead.id,
+        now,
+      });
     return { leadId: resultLead.id, duplicate: decision.kind !== 'NEW' };
   }
 
