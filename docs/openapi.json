@@ -13617,6 +13617,58 @@
         ]
       }
     },
+    "/api/v1/affiliate/stats/repeat-share": {
+      "get": {
+        "description": "Sotuvchi olib kelgan mijoz (birinchi yetkazilgan buyurtmasi shu sotuvchidan) asosiy saytdan qayta xarid qilganda yetkazilgan buyurtmadan ulush (EQ-29 foizi). HOLD — Elchi pulni o‘tkazmagan, AVAILABLE — yechishga tayyor, REVERSED — qaytarilgan (teskari yozuv). Ulush sozlamasi 0 (sukut) bo‘lsa yangi yozuv bo‘lmaydi.",
+        "operationId": "AffiliateRepeatShareController_stats",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi), yetkazilgan kun bo‘yicha",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi), yetkazilgan kun bo‘yicha",
+            "schema": {
+              "example": "2027-01-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatShareStatsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: sana noto‘g‘ri"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Takroriy xarid ulushi (sotuvchi statistikasi)",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
     "/api/v1/affiliate/profile": {
       "get": {
         "operationId": "AffiliateProfileController_profile",
@@ -22927,7 +22979,9 @@
                           "shipmentId": null,
                           "labelReady": false,
                           "error": "DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266 (viloyat 1726)",
-                          "qrCodeToken": null
+                          "qrCodeToken": null,
+                          "seq": 1,
+                          "count": 1
                         }
                       },
                       {
@@ -22965,7 +23019,9 @@
                           "shipmentId": "987",
                           "labelReady": true,
                           "error": null,
-                          "qrCodeToken": "qr-8f2c1d"
+                          "qrCodeToken": "qr-8f2c1d",
+                          "seq": 1,
+                          "count": 2
                         }
                       }
                     ],
@@ -33795,7 +33851,7 @@
           "externalOrderId": {
             "type": "string",
             "example": "mp-order:55",
-            "description": "Lid buyurtmasi — `mp-order:<buyurtma>` (BE-20); eski do‘kon buyurtmasi — posilka raqami"
+            "description": "Lid buyurtmasi — `mp-order:<buyurtma>` (BE-20), bo‘lingan buyurtmaning 2-posilkasi — `mp-order:<buyurtma>-p2` (BE-95); eski do‘kon buyurtmasi — posilka raqami"
           },
           "status": {
             "type": "string",
@@ -43297,6 +43353,50 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "RepeatShareStatsDto": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "number",
+            "example": 4,
+            "description": "Takroriy buyurtmalar soni (yetkazilgan; qaytarilganlari ham)"
+          },
+          "total": {
+            "type": "number",
+            "example": 18000,
+            "description": "Ulush yig‘indisi, so‘m (asl yozuvlar; qaytarilganlari ham)"
+          },
+          "hold": {
+            "type": "number",
+            "example": 6000,
+            "description": "HOLD — Elchi pulni o‘tkazmagan (mavjud qoidalar bo‘yicha)"
+          },
+          "available": {
+            "type": "number",
+            "example": 6000,
+            "description": "AVAILABLE — yechishga tayyor"
+          },
+          "reversed": {
+            "type": "number",
+            "example": 6000,
+            "description": "Qaytarilgan buyurtmalar ulushi (teskari yozuv bilan bekor)"
+          },
+          "lastSharePercent": {
+            "type": "number",
+            "example": 3,
+            "nullable": true,
+            "description": "Joriy ulush foizi emas — oxirgi takroriy buyurtmadagi foiz; buyurtma yo‘q bo‘lsa null"
+          }
+        },
+        "required": [
+          "orders",
+          "total",
+          "hold",
+          "available",
+          "reversed",
+          "lastSharePercent"
         ]
       },
       "AffiliateAgreementDto": {

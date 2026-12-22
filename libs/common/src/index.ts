@@ -76,6 +76,7 @@ export * from './dto/lead-telephony.dto';
 export * from './dto/phone-number.dto'; // BE-93
 export * from './dto/call-recording-retention.dto'; // BE-52
 export * from './dto/affiliate-income.dto';
+export * from './dto/repeat-purchase.dto'; // BE-110
 export * from './dto/withdrawal.dto';
 export * from './dto/payout-card.dto';
 // BE-25 / FE-07: sotuvchi balans harakatlari va kvitansiya (finance)

@@ -17,6 +17,9 @@ export interface ShippingLabelData {
   deliveryAddress: string;
   codAmount: number;
   items: Array<{ productName: string; quantity: number }>;
+  /** BE-95: bo‘lingan buyurtmada posilka tartib raqami va soni — yorliqda «1/2»; bo‘linmaganda yo‘q. */
+  parcelSeq?: number;
+  parcelCount?: number;
 }
 
 /** BE-19: topshirish akti PDF ma’lumoti. */
@@ -330,6 +333,15 @@ export class ShippingLabelService {
     doc.font(PDF_FONT.bold).fontSize(6).text('QABUL QILUVCHI', rightX, 7, {
       lineBreak: false,
     });
+    // BE-95: bo‘lingan buyurtma — «POSILKA 1/2» (buyurtma raqami ikkala yorliqda bir xil)
+    if ((data.parcelCount ?? 1) > 1)
+      doc
+        .fontSize(9)
+        .text(`POSILKA ${data.parcelSeq ?? 1}/${data.parcelCount}`, rightX, 5, {
+          width: rightWidth,
+          align: 'right',
+          lineBreak: false,
+        });
     doc.fontSize(10).text(data.buyerName || 'Mijoz', rightX, 16, {
       width: rightWidth,
       height: 13,

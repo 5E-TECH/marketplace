@@ -5,6 +5,7 @@ import { AddProvisionTariffs1725375600000 } from './migrations/1725375600000-add
 import { MoneyToBigint1795219200000 } from './migrations/1795219200000-money-to-bigint';
 import { CreateParcelQueue1795392000000 } from './migrations/1795392000000-create-parcel-queue';
 import { ElchiApiError1797638400000 } from './migrations/1797638400000-elchi-api-error';
+import { Be95ParcelRequestSeq1800000095101 } from './migrations/1800000095101-be95-parcel-request-seq';
 import { ElchiMarketProvision } from './entities/elchi-market-provision.entity';
 import { GeoCache } from './entities/geo-cache.entity';
 import { OutboxEvent } from '@app/common';
@@ -23,5 +24,6 @@ export const INTEGRATION_DB: DatabaseDefinition = {
     MoneyToBigint1795219200000,
     CreateParcelQueue1795392000000,
     ElchiApiError1797638400000,
+    Be95ParcelRequestSeq1800000095101,
   ],
 };
