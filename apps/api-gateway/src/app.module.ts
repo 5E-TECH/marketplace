@@ -97,6 +97,12 @@ import { AdminGatesController } from './metrics/admin-gates.controller'; // BE-1
 import { OperatorLeadsController } from './leads/operator-leads.controller';
 import { AdminOperatorBonusController } from './leads/admin-operator-bonus.controller';
 import { OperatorCallsController } from './leads/operator-calls.controller';
+// BE-93 (TEL-15): chiquvchi raqamlar to‘plami va telefoniya hisoboti
+import {
+  AdminPhoneNumbersController,
+  AdminPhoneNumberSettingsController,
+  CallReportController,
+} from './calls/phone-numbers.controller';
 import { AdminOperatorPhoneController } from './calls/admin-operator-phone.controller';
 import { CallRecordingsController } from './calls/call-recordings.controller';
 import { CallRecordingCopyService } from './calls/call-recording-copy.service';
@@ -329,6 +335,9 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     OperatorLeadsController,
     AdminOperatorBonusController,
     // BE-15: telefoniya
+    CallReportController, // BE-93
+    AdminPhoneNumbersController, // BE-93
+    AdminPhoneNumberSettingsController, // BE-93
     OperatorCallsController,
     CallsController,
     CallRecordingsController,
