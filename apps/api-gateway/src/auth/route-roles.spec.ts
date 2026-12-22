@@ -170,6 +170,7 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
   [Role.SUPERVISOR]: [
     // BE-15 (TZ 3: «Qo‘ng‘iroq yozuvini tinglash» — nazoratchi hammasini; yuklab olish yo‘q)
     'GET /calls',
+    'GET /calls/report', // BE-93 (TEL-15)
     'GET /operator/calls',
     'GET /operator/calls/:id',
     'POST /operator/calls/:id/hangup',

@@ -10,6 +10,7 @@ import { AddFraudCenter1795824000000 } from './migrations/1795824000000-add-frau
 import { SiteOrder1798070400000 } from './migrations/1798070400000-site-order';
 import { OperatorStateSince1798416000000 } from './migrations/1798416000000-operator-state-since';
 import { Telephony1798675200000 } from './migrations/1798675200000-telephony';
+import { PhoneNumberPool1800000010930 } from './migrations/1800000010930-phone-number-pool';
 import { LeadUpsell1799366400000 } from './migrations/1799366400000-lead-upsell';
 import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-bonus';
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
@@ -51,6 +52,7 @@ export const LEAD_DB: DatabaseDefinition = {
     SiteOrder1798070400000,
     OperatorStateSince1798416000000,
     Telephony1798675200000,
+    PhoneNumberPool1800000010930, // BE-93
     LeadUpsell1799366400000,
     OperatorBonus1799452800000,
     AdminStreamStop1799539200000,
