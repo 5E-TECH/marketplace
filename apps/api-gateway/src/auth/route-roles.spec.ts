@@ -340,6 +340,12 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/finance/elchi-account',
     'GET /admin/finance/elchi-account/parcels',
     'GET /admin/finance/elchi-account/tariff-gaps',
+    // BE-125: yuridik va soliq hujjatlari — faqat FINANCE va SUPERADMIN
+    'GET /admin/finance/legal/commission-report',
+    'GET /admin/finance/legal/commission-report/pdf',
+    'GET /admin/finance/legal/elchi-act',
+    'GET /admin/finance/legal/elchi-act/pdf',
+    'GET /admin/finance/legal/esf-export',
     // BE-51: oylik operator bonuslari hisoboti (ish haqi uchun) — faqat FINANCE va SUPERADMIN (TC6: operator — 403)
     'GET /admin/finance/operator-bonuses',
     'GET /admin/finance/operator-bonuses/csv',
@@ -609,6 +615,14 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
         (await reachable(role)).filter((k) => finance.includes(k)),
       ).toEqual(
         role === Role.FINANCE || role === Role.SUPERADMIN ? finance : [],
+      );
+  });
+
+  it('BE-125: yuridik va soliq hujjatlari — faqat FINANCE va SUPERADMIN (ADMIN, WHOLESALER — yo‘q)', async () => {
+    const isLegal = (k: string) => k.startsWith('GET /admin/finance/legal/');
+    for (const role of Object.values(Role))
+      expect((await reachable(role)).filter(isLegal)).toHaveLength(
+        role === Role.FINANCE || role === Role.SUPERADMIN ? 5 : 0,
       );
   });
 
