@@ -54,6 +54,7 @@ describe('NotificationTemplateService (C6.8)', () => {
       'lot_expiry_warning', // BE-58
       'lot_stale_weekly', // BE-98
       'problem_orders_daily', // BE-96
+      'call_review_quota_weekly', // BE-89
       'elchi_forecast_failed', // BE-101
       'price_orange', // BE-09
     ]);

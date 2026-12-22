@@ -38,8 +38,12 @@ import { LeadQueueService } from './lead-queue.service';
 import { OperatorReleaseController } from './operator-release.controller';
 import { OperatorReleaseService } from './operator-release.service';
 import { LeadIntakeController } from './lead-intake.controller';
+import { MarketingConsentController } from './marketing-consent.controller'; // BE-108
+import { MarketingConsentService } from './marketing-consent.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
+import { CaptchaGateService } from './captcha/captcha-gate.service'; // BE-86
+import { captchaVerifierProvider } from './captcha/captcha.provider';
 import { LeadOfferController } from './lead-offer.controller';
 import { CapiService } from './capi.service';
 import { LeadOrderService } from './lead-order.service';
@@ -58,6 +62,10 @@ import { AffiliateMeasuresService } from './affiliate-measures.service';
 import { OfferService } from './offer.service';
 import { PostbackService } from './postback.service';
 import { StreamService } from './stream.service';
+// BE-82: lid taqsimlash rejimlari (16-qoida)
+import { DistributionIdentityClient } from './distribution-identity.client';
+import { LeadDistributionController } from './lead-distribution.controller';
+import { LeadDistributionService } from './lead-distribution.service';
 import { AdminStreamController } from './admin-stream.controller';
 import { AdminStreamListService } from './admin-stream-list.service';
 import { AdminStreamService } from './admin-stream.service';
@@ -99,6 +107,13 @@ import { WholesalerAnalyticsController } from './wholesaler-analytics.controller
 import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
 import { DeliveryTestController } from './delivery-test.controller';
 import { DeliveryTestService } from './delivery-test.service';
+import { CallReviewModule } from './call-review/call-review.module'; // BE-89
+import { OperatorShiftController } from './operator-shift.controller'; // BE-88
+import { OperatorShiftService } from './operator-shift.service'; // BE-88
+import { LeadPiiMaskScheduler } from './pii/lead-pii-mask.scheduler'; // BE-127
+import { LeadPiiMaskService } from './pii/lead-pii-mask.service';
+import { PiiRetentionController } from './pii/pii-retention.controller';
+import { PiiRetentionSettingService } from './pii/pii-retention-setting.service';
 
 /** Lid xizmati (BE-10). Manzil — BE-38; offer va sahifalar — BE-11; lid qabul qilish — BE-12; operator navbati — BE-13; admin lidlari — BE-42; statistika — BE-28; nazoratchi va firibgarlik — BE-35. */
 @Module({
@@ -175,6 +190,7 @@ import { DeliveryTestService } from './delivery-test.service';
       },
     }),
     TypeOrmModule.forFeature(LEAD_ENTITIES),
+    CallReviewModule, // BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash va haftalik kvota
   ],
   controllers: [
     PlatformStatsController,
@@ -188,8 +204,10 @@ import { DeliveryTestService } from './delivery-test.service';
     LeadOfferController,
     AdminStreamController,
     LeadIntakeController,
+    MarketingConsentController, // BE-108
     VariantReportController,
     LeadQueueController,
+    LeadDistributionController, // BE-82
     LeadUpsellController,
     LeadAdminController,
     LeadStatsController,
@@ -204,6 +222,8 @@ import { DeliveryTestService } from './delivery-test.service';
     DeliveryTestController, // BE-102
     OperatorReleaseController, // BE-78
     CallRecordingController, // BE-52
+    OperatorShiftController, // BE-88
+    PiiRetentionController, // BE-127
   ],
   providers: [
     TelephonyProvider,
@@ -216,9 +236,14 @@ import { DeliveryTestService } from './delivery-test.service';
     AdminStreamService,
     AdminStreamListService,
     LandingService,
+    captchaVerifierProvider, // BE-86
+    CaptchaGateService,
     LeadIntakeService,
     SiteOrderService,
+    MarketingConsentService, // BE-108
     LeadQueueService,
+    LeadDistributionService, // BE-82
+    DistributionIdentityClient, // BE-82
     OperatorReleaseService, // BE-78
     LeadCardService,
     LeadUpsellService,
@@ -261,6 +286,11 @@ import { DeliveryTestService } from './delivery-test.service';
     WholesalerAnalyticsService, // BE-99
     FraudSettingsService, // BE-65
     DeliveryTestService, // BE-102
+    OperatorShiftService, // BE-88
+    // BE-127: muddati o‘tgan shaxsiy ma’lumotni niqoblash (sukut: o‘chiq)
+    PiiRetentionSettingService,
+    LeadPiiMaskService,
+    LeadPiiMaskScheduler,
     // BE-52: yozuv muddati, nizoli yozuv nusxasi (yopiq MinIO)
     CallRecordingRetentionService,
     CallRecordingScheduler,

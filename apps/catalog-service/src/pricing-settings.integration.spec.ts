@@ -126,7 +126,6 @@ describeWithPostgres('BE-25 / FE-14: narx sozlamalari (PostgreSQL)', () => {
       ds.getRepository(Category),
       ds.getRepository(ProductVariant),
       quiet,
-      quiet,
       new ModerationRulesService(
         ds.getRepository(BannedItem),
         ds.getRepository(ModerationCheckItem),

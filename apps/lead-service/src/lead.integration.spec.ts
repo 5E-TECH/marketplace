@@ -83,7 +83,10 @@ import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-post
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
+import { Be108MarketingConsent1800000010808 } from './migrations/1800000010808-be108-marketing-consent';
+import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-shift';
 import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
+import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -153,7 +156,10 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         OperatorSaleBonus1800000010651, // BE-51: operator statistikasi sotuv bonusini o‘qiydi
         LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
         DeliveryTest1800000010760, // BE-102: Lead entity’dagi sinov va `platform_income` ustunlari
+        Be108MarketingConsent1800000010808, // BE-108: TRUNCATE LEAD_ENTITIES va lid qabulidagi rozilik jadvali
+        OperatorShift1800000010880, // BE-88: smena va holat jurnali (LEAD_ENTITIES da)
         CallRecordingRetention1800000005210, // BE-52: Call entity’dagi muddat/nizo ustunlari va call_recording
+        StreamDistribution1800000010915, // BE-82: stream.distribution_mode, stream_operator, seller_operator
       ],
       synchronize: false,
       logging: false,

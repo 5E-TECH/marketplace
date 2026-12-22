@@ -22,9 +22,11 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
  * Authorization: Bearer <jwt> ni, u bo'lmasa HttpOnly `accessToken` cookie'ni
- * tekshiradi. Header ustuvor — impersonation tokeni va Swagger shu orqali.
+ * tekshiradi. Header ustuvor (Swagger shu orqali).
  * - @Public() bo'lsa — o'tkazadi.
  * - token yo'q/yaroqsiz/muddati tugagan → 401 (UNAUTHENTICATED).
+ * - `impersonatedBy` li (nomidan kirish) token → 401: impersonatsiya olib tashlangan (BE-138, EQ-40), deploydan
+ *   oldin berilgan 15 daqiqalik token ham ishlamaydi.
  * - cookie bilan o'zgartiruvchi so'rovda CSRF sarlavhasi yo'q → 403
  *   (@Public() route'da esa cookie e'tiborsiz qoldiriladi — anonim).
  * - to'g'ri bo'lsa → payload'ni req.user ga qo'yadi.
@@ -81,7 +83,9 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     try {
-      req.user = this.jwt.verify(token);
+      const payload = this.jwt.verify<object>(token);
+      if ('impersonatedBy' in payload) throw new UnauthorizedException();
+      req.user = payload;
       return true;
     } catch {
       throw new UnauthorizedException('Token yaroqsiz yoki muddati tugagan');

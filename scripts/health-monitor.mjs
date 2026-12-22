@@ -20,7 +20,6 @@ const requiredQueues = [
   'finance_queue_v2',
   'integration_queue_v2',
   'notification_queue_v2',
-  'search_queue_v2',
   'file_queue_v2',
   'lead_queue_v2',
 ];

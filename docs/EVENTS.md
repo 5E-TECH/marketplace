@@ -64,6 +64,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `finance.wholesaler.paid` | `SETTLEMENT_PAID_EVENT` | finance-service (outbox, BE-47 → BE-68) | notification-service |
 | `lead.site.confirm-sms` | `LEAD_EVENTS.SITE_CONFIRM_SMS` | lead-service (outbox, BE-34) | notification-service |
 | `lead.no-answer.sms` | `LEAD_EVENTS.NO_ANSWER_SMS` | lead-service (outbox, BE-49) | notification-service (mijozga SMS) |
+| `lead.call-review.quota-shortfall` | `LEAD_EVENTS.CALL_REVIEW_QUOTA_SHORTFALL` | lead-service (haftalik, outbox, BE-89) | notification-service (nazoratchi va admin paneli) |
 | `call.status`, `call.completed`, `recording.ready` | `CALL_EVENTS` | api-gateway (provayder webhooki, to‘g‘ridan-to‘g‘ri — istisno, BE-15) | lead-service |
 | `auth.verification-code.requested` | `VERIFICATION_CODE_EVENT` | identity-service (outbox + darhol yuborish, BE-06 → BE-68) | notification-service |
 | `telephony.number.alert` | `PHONE_NUMBER_ALERT_EVENT` | lead-service (kunlik, outbox, BE-93) | notification-service (admin va superadmin paneli) |
@@ -107,7 +108,7 @@ marta: hodisa takror kelishi mumkin.
 | Relay | Qachon ishlaydi | Qaysi hodisa → qaysi navbat |
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); `checkout.problem-orders.daily` → notification (BE-96); boshqa nom — `FAILED` |
-| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms`, `lead.no-answer.sms` (BE-49) → notification; `fraud.fee.hold|release|cancel` → finance |
+| lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms`, `lead.no-answer.sms` (BE-49), `lead.call-review.quota-shortfall` (BE-89) → notification; `fraud.fee.hold|release|cancel` → finance |
 | inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98) → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
@@ -1107,6 +1108,26 @@ keyin relay darhol chaqiriladi (cron 10 s — zaxira).
 urinish 24 soatgacha), tur `lead_no_answer`. Bir hodisaga bir marta (`processOnce`, consumer
 `notification.lead-no-answer-sms`), bir lidga bitta SMS (`dedupeKey` = `lead-no-answer:<leadId>`). 21:00–09:00
 (Toshkent) da yuborilmaydi — ertasi 09:00 ga suriladi (`sms-quiet-hours.ts`). Matn — `docs/BE-49-13-QOIDA-SMS.md`.
+
+### `lead.call-review.quota-shortfall`
+
+**Qachon:** Toshkent haftasi (dushanba–yakshanba) tugadi va ba’zi operatorlarga qo‘ng‘iroq baholari haftalik kvotadan
+(kamida 5, TZ TEL-12) kam yozilgan (BE-89). Haftada suhbat bo‘lgan qo‘ng‘irog‘i yoki bahosi bor operatorlar
+hisoblanadi [taklif]. Hamma bajargan bo‘lsa — hodisa yo‘q.
+
+**Yuboruvchi:** lead-service, `CallReviewScheduler` → `CallReviewService.runWeekly`
+(`apps/lead-service/src/call-review/`). Har soat :15 da (Toshkent), bitta nusxada (`runAsLeader`, qulf
+`lead-call-review-quota-weekly`, BE-03): o‘tgan hafta belgisi (`lead.call_review_quota_run`, hafta bir marta) va
+outbox hodisasi bitta tranzaksiyada, agregat `call_review_quota` / hafta dushanbasi.
+
+**Maydonlar** — `CallReviewQuotaShortfallEvent` (`libs/common/src/dto/call-review.dto.ts`): `eventId`
+(`call-review-quota:<dushanba>`), `weekStart`, `weekEnd` (`YYYY-MM-DD`), `required` (5), `operators`
+(`[{operatorId, reviews}]`), `at`.
+
+**Qabul qiluvchi:** notification-service, `CallReviewMessagesController.onShortfall`
+(`apps/notification-service/src/call-review-messages.controller.ts`) — har faol nazoratchi va adminga panel xabari
+(SMS yo‘q), shablon `call_review_quota_weekly`, operator ismlari identity dan (olinmasa `#ID`). Bir marta:
+`processOnce` (consumer `notification.call-review-quota`) va `dedupeKey` `call-review-quota:<hafta>:user:<userId>`.
 
 ### `auth.verification-code.requested`
 

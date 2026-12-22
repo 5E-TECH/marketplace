@@ -134,11 +134,6 @@ export class AuthController {
     return this.authService.userNames(data?.ids ?? []);
   }
 
-  @MessagePattern({ cmd: 'identity.user.count-by-role' })
-  countUsersByRole() {
-    return this.authService.countUsersByRole();
-  }
-
   @MessagePattern({ cmd: 'identity.user.admin-list' })
   adminListUsers(
     @Payload()

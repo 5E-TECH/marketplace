@@ -26,6 +26,7 @@ import { LeadMessagesController } from './lead-messages.controller';
 import { BasePriceMessagesController } from './base-price-messages.controller';
 // BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga
 import { ProblemOrdersMessagesController } from './problem-orders-messages.controller';
+import { CallReviewMessagesController } from './call-review-messages.controller'; // BE-89
 // BE-101: Elchi prognozi yuborilmadi — admin va superadminga
 import { ElchiForecastMessagesController } from './elchi-forecast-messages.controller';
 import { OtpSmsController } from './otp-sms.controller';
@@ -43,6 +44,10 @@ import { SellerSegmentService } from './seller-segment.service';
 import { NotificationEventsController } from './notification-events.controller';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
+import {
+  LeadMarketingConsentGate,
+  MARKETING_CONSENT_GATE,
+} from './marketing-consent.gate';
 
 const entities = NOTIFICATION_DB.entities;
 
@@ -117,6 +122,7 @@ const entities = NOTIFICATION_DB.entities;
     BasePriceMessagesController,
     // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi paneli, kuniga bir marta
     ProblemOrdersMessagesController,
+    CallReviewMessagesController, // BE-89 (TEL-12): haftalik baho kvotasi
     // BE-101 (ELC-7): Elchi prognozi kanal xatosi — admin paneli
     ElchiForecastMessagesController,
     OtpSmsController,
@@ -137,6 +143,8 @@ const entities = NOTIFICATION_DB.entities;
     EmailAdapter,
     TelegramAdapter,
     SmsAdapter,
+    // BE-108: reklama SMS i yuborilishidan oldin rozilik (lead-service)
+    { provide: MARKETING_CONSENT_GATE, useClass: LeadMarketingConsentGate },
     {
       provide: NOTIFICATION_ADAPTERS,
       inject: [EmailAdapter, TelegramAdapter, SmsAdapter],

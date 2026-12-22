@@ -231,7 +231,6 @@ describeWithPostgres(
         catalogDs.getRepository(Category),
         catalogDs.getRepository(ProductVariant),
         quiet,
-        quiet,
         new ModerationRulesService(
           catalogDs.getRepository(BannedItem),
           catalogDs.getRepository(ModerationCheckItem),
