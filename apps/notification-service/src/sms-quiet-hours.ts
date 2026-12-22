@@ -5,30 +5,45 @@
  */
 export const SMS_QUIET_HOURS = { from: 18, to: 9 } as const;
 
+/** Tinch oyna: `from` soatidan (kiradi) ertasi `to` soatigacha (kirmaydi), Toshkent vaqti. */
+export interface SmsQuietHours {
+  from: number;
+  to: number;
+}
+
+/** BE-49 (13-qoida): javob bermagan mijozga SMS faqat 09:00–21:00 da — 3-qoidaning qo‘ng‘iroq oynasi [taklif]. */
+export const NO_ANSWER_SMS_QUIET_HOURS: SmsQuietHours = { from: 21, to: 9 };
+
 /**
- * Tinch oyna qo‘llanadigan xabar turlari. Tranzaksion SMS (kirish kodi, buyurtma holati, to‘lov) kechasi ham ketadi —
- * ular bu ro‘yxatda yo‘q.
+ * Tinch oyna qo‘llanadigan xabar turlari va har birining oynasi. Tranzaksion SMS (kirish kodi, buyurtma holati, to‘lov)
+ * kechasi ham ketadi — ular bu ro‘yxatda yo‘q.
  */
-export const SMS_QUIET_TYPES: ReadonlySet<string> = new Set(['broadcast']);
+export const SMS_QUIET_WINDOWS: ReadonlyMap<string, SmsQuietHours> = new Map([
+  ['broadcast', SMS_QUIET_HOURS],
+  ['lead_no_answer', NO_ANSWER_SMS_QUIET_HOURS],
+]);
 
 /** Asia/Tashkent — UTC+5, yozgi vaqt yo‘q. */
 const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
 
 /**
- * Hozir tinch oynami: ha — SMS yuborilishi mumkin bo‘lgan eng yaqin 09:00 (Toshkent) lahzasi; yo‘q — null.
- * 18:00 ning o‘zi oynaga kiradi, 09:00 ning o‘zi kirmaydi.
+ * Hozir tinch oynami: ha — SMS yuborilishi mumkin bo‘lgan eng yaqin `quiet.to` (sukutda 09:00, Toshkent) lahzasi;
+ * yo‘q — null. `quiet.from` (sukutda 18:00) ning o‘zi oynaga kiradi, `quiet.to` ning o‘zi kirmaydi.
  */
-export function smsQuietUntil(now: Date): Date | null {
+export function smsQuietUntil(
+  now: Date,
+  quiet: SmsQuietHours = SMS_QUIET_HOURS,
+): Date | null {
   const local = new Date(now.getTime() + TASHKENT_OFFSET_MS);
   const hour = local.getUTCHours();
-  if (hour >= SMS_QUIET_HOURS.to && hour < SMS_QUIET_HOURS.from) return null;
-  const nextDay = hour >= SMS_QUIET_HOURS.from ? 1 : 0;
+  if (hour >= quiet.to && hour < quiet.from) return null;
+  const nextDay = hour >= quiet.from ? 1 : 0;
   return new Date(
     Date.UTC(
       local.getUTCFullYear(),
       local.getUTCMonth(),
       local.getUTCDate() + nextDay,
-      SMS_QUIET_HOURS.to,
+      quiet.to,
     ) - TASHKENT_OFFSET_MS,
   );
 }
