@@ -1,0 +1,271 @@
+# ============================================================================
+# BE-129: test (staging) muhiti. Prod bilan bitta serverda tursa ham to'qnashmaydi:
+#   - loyiha nomi `elchi-staging`: konteyner, volume va tarmoqlar alohida. Nom ataylab `marketplace-…` emas — prod
+#     deploy uzilgan konteynerlarni `_marketplace-` bo'yicha tozalaydi (.github/workflows/ci.yml);
+#   - image alohida (`elchi-marketplace-staging`): staging build prod image tegini almashtirib qo'ymaydi;
+#   - tashqi tarmoq `elchi_staging_edge` (prod — `marketplace_edge`): aks holda prod Caddy `api-gateway` nomi bilan
+#     staging'ga ham so'rov yuborardi;
+#   - host portlari faqat Caddy'da, sukut bo'yicha loopback 8180/8543.
+#
+# Ishga tushirish: `sh scripts/staging/deploy.sh` (tekshiruvlar bilan). Qo'llanma: docs/BE-129-STAGING.md
+# App servislari prod compose bilan bir xil bo'lishini scripts/tests/staging-compose.test.mjs tekshiradi.
+# Ataylab yo'q: monitor (ogohlantirishlar prod kanaliga aralashmasin) va redis (bitta gateway).
+# ============================================================================
+name: elchi-staging
+
+x-app: &app
+  image: elchi-marketplace-staging:latest
+  restart: unless-stopped
+  env_file:
+    - .env.staging
+  environment: &app-env
+    NODE_ENV: production
+    # Stub himoyasi: libs/common/src/config/staging-guard.ts
+    APP_ENV: staging
+  depends_on:
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+  networks:
+    - backend
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    # Doimiy nom: konteyner qayta yaratilsa ham navbatlar o'z joyida qoladi
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    networks:
+      - backend
+
+  minio:
+    image: ${STAGING_MINIO_IMAGE:-minio/minio:latest}
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    networks:
+      - backend
+
+  api-gateway:
+    <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      labels:
+        uz.elchi.env: staging
+    command: node dist/apps/api-gateway/apps/api-gateway/src/main.js
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - backend
+      - edge
+
+  identity-service:
+    <<: *app
+    command: node dist/apps/identity-service/apps/identity-service/src/main.js
+
+  catalog-service:
+    <<: *app
+    command: node dist/apps/catalog-service/apps/catalog-service/src/main.js
+
+  inventory-service:
+    <<: *app
+    command: node dist/apps/inventory-service/apps/inventory-service/src/main.js
+
+  checkout-service:
+    <<: *app
+    command: node dist/apps/checkout-service/apps/checkout-service/src/main.js
+
+  payment-service:
+    <<: *app
+    command: node dist/apps/payment-service/apps/payment-service/src/main.js
+
+  finance-service:
+    <<: *app
+    command: node dist/apps/finance-service/apps/finance-service/src/main.js
+
+  file-service:
+    <<: *app
+    command: node dist/apps/file-service/apps/file-service/src/main.js
+
+  notification-service:
+    <<: *app
+    command: node dist/apps/notification-service/apps/notification-service/src/main.js
+
+  search-service:
+    <<: *app
+    command: node dist/apps/search-service/apps/search-service/src/main.js
+
+  elchi-integration:
+    <<: *app
+    command: node dist/apps/elchi-integration/apps/elchi-integration/src/main.js
+
+  lead-service:
+    <<: *app
+    command: node dist/apps/lead-service/apps/lead-service/src/main.js
+
+  # ── Provayder stublari: Elchi, SMS, telefoniya, kartaga to'lov ──────────────
+  # Kod image ichida emas (Dockerfile ko'chirmaydi), faqat shu yerda ulanadi — prod image'da stub yo'q.
+  provider-stub:
+    image: elchi-marketplace-staging:latest
+    restart: unless-stopped
+    command: node scripts/staging/provider-stub.mjs
+    environment:
+      APP_ENV: staging
+      STUB_CALLBACK_URL: http://api-gateway:3000/api/v1
+      STUB_PUBLIC_URL: ${STUB_PUBLIC_URL:-}
+      STUB_STATE_FILE: /home/node/provider-stub.json
+      ELCHI_PARTNER_API_KEY: ${ELCHI_PARTNER_API_KEY}
+      ELCHI_WEBHOOK_SECRET: ${ELCHI_WEBHOOK_SECRET}
+      TELEPHONY_WEBHOOK_SECRET: ${TELEPHONY_WEBHOOK_SECRET:-}
+      PAYOUT_WEBHOOK_SECRET: ${PAYOUT_WEBHOOK_SECRET:-}
+    volumes:
+      - ./scripts/staging:/app/scripts/staging:ro
+      # `node` foydalanuvchisiniki: yangi volume shu katalogning egasini oladi
+      - stub_data:/home/node
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4010/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+
+  # ── Bir martalik vositalar: seed, QA-01 zanjiri, darvoza tekshiruvi ─────────
+  # `up` da ko'tarilmaydi: docker compose … run --rm tools node scripts/staging/seed.mjs
+  tools:
+    <<: *app
+    restart: "no"
+    profiles:
+      - tools
+    command: node scripts/staging/seed.mjs
+    environment:
+      <<: *app-env
+      STAGING_API_URL: http://api-gateway:3000/api/v1
+      STAGING_STUB_URL: http://provider-stub:4010
+      STAGING_MEDIA_URL: http://minio:9000
+    volumes:
+      - ./scripts/staging:/app/scripts/staging:ro
+
+  # ── Kirish darvozasi: hamma host parol yoki IP ro'yxati bilan ───────────────
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    entrypoint: ["sh", "/etc/caddy/entrypoint.sh"]
+    command: ["run"]
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "${STAGING_HTTP_BIND:-127.0.0.1:8180}:80"
+      - "${STAGING_HTTPS_BIND:-127.0.0.1:8543}:443"
+    environment:
+      STAGING_BASIC_AUTH_USER: ${STAGING_BASIC_AUTH_USER:-}
+      STAGING_BASIC_AUTH_PASSWORD: ${STAGING_BASIC_AUTH_PASSWORD:-}
+      STAGING_ALLOWED_IPS: ${STAGING_ALLOWED_IPS:-}
+      # Tunnel bormi: mijoz IP si qayerdan olinishini belgilaydi (caddy-entrypoint.sh)
+      STAGING_TUNNEL: ${TUNNEL_TOKEN:+on}
+      STAGING_COOKIE_DOMAIN: ${STAGING_COOKIE_DOMAIN:-}
+      DOMAIN: ${DOMAIN:-http://api.staging.localhost}
+      APP_DOMAIN: ${APP_DOMAIN:-http://kabinet.staging.localhost}
+      SITE_DOMAIN: ${SITE_DOMAIN:-http://site.staging.localhost}
+      LANDING_DOMAIN: ${LANDING_DOMAIN:-http://sahifa.staging.localhost}
+      STUB_DOMAIN: ${STUB_DOMAIN:-http://stub.staging.localhost}
+      LANDING_UPSTREAM: ${LANDING_UPSTREAM:-landing:3002}
+      API_ORIGIN: ${API_ORIGIN:-}
+      TLS_EMAIL: ${TLS_EMAIL:-admin@localhost}
+    volumes:
+      - ./deploy/staging/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/staging/caddy-entrypoint.sh:/etc/caddy/entrypoint.sh:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+      - backend
+
+  # Staging uchun ALOHIDA Cloudflare tunnel (`COMPOSE_PROFILES=tunnel`). Prod tunnel tokeni bu yerga qo'yilmaydi:
+  # Cloudflare prod so'rovlarining bir qismini staging'ga yuborardi (validate-env.sh tekshiradi). Hamma public
+  # hostname `http://caddy:80` ga qaraydi — storefront ham, aks holda parolsiz ochiladi.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    profiles:
+      - tunnel
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - caddy
+    networks:
+      - edge
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  minio_data:
+  stub_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  # FrontEnd, Storefront va landing staging konteynerlari shu tarmoqqa `external` sifatida ulanadi
+  edge:
+    name: elchi_staging_edge
+  backend:
