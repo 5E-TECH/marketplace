@@ -20,6 +20,7 @@ import {
   orderTotals,
   splitDelivered,
 } from './split';
+import { recordRepeatShare } from './repeat-share';
 
 /** Hisob qulfi kalit sinfi [taklif]: 2101/2102 (lead), 2201 (cron), 6303 (payment) band. */
 const ACCOUNT_LOCK_CLASS = 2301;
@@ -316,6 +317,8 @@ export class LedgerService {
       'HOLD',
     );
     if (!journalId) return; // takroriy fakt (TC5)
+    // BE-110 (SAYT-5): takroriy xarid ulushi — statistika belgisi (pul yozuvi yuqorida, AFFILIATE HOLD)
+    await recordRepeatShare(manager, event, journalId, lines);
     // Elchi o'tkazmasi «yetkazildi» dan oldin kelgan bo'lishi mumkin.
     await this.applyRemittance(manager, String(event.orderId));
   }
