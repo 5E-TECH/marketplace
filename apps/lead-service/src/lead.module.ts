@@ -40,6 +40,8 @@ import { OperatorReleaseService } from './operator-release.service';
 import { LeadIntakeController } from './lead-intake.controller';
 import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
+import { CaptchaGateService } from './captcha/captcha-gate.service'; // BE-86
+import { captchaVerifierProvider } from './captcha/captcha.provider';
 import { LeadOfferController } from './lead-offer.controller';
 import { CapiService } from './capi.service';
 import { LeadOrderService } from './lead-order.service';
@@ -205,6 +207,8 @@ import { DeliveryTestService } from './delivery-test.service';
     AdminStreamService,
     AdminStreamListService,
     LandingService,
+    captchaVerifierProvider, // BE-86
+    CaptchaGateService,
     LeadIntakeService,
     SiteOrderService,
     LeadQueueService,

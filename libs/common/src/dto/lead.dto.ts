@@ -14,6 +14,10 @@ import {
   ValidationOptions,
 } from 'class-validator';
 import { CheckoutDeliveryDestination } from './cart.dto';
+import {
+  LeadCaptchaTokenField,
+  LeadCaptchaUnavailableField,
+} from './lead-captcha-fields';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
 
 // Lid-sotuv: sotuvchi sahifasi (oqim), klik va lid qabul qilish (BE-25 shartnomasi).
@@ -475,6 +479,12 @@ export class CreateLeadDto extends LeadTrackingDto {
 
   @LeadDeviceIdField()
   deviceId?: string;
+
+  @LeadCaptchaTokenField()
+  captchaToken?: string;
+
+  @LeadCaptchaUnavailableField()
+  captchaUnavailable?: boolean;
 
   @ApiPropertyOptional({
     type: String,
