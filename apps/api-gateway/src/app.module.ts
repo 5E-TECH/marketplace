@@ -133,6 +133,8 @@ import { AdminFraudSettingsController } from './admin/admin-fraud-settings.contr
 import { AffiliateQualityController } from './leads/affiliate-quality.controller';
 // BE-51: oylik operator bonuslari hisoboti (moliya)
 import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
+// BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
+import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 
@@ -342,6 +344,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AffiliateQualityController,
     // BE-51
     AdminOperatorBonusReportController,
+    // BE-78
+    AdminOperatorRemoteAccessController,
   ],
   providers: [
     AppService,

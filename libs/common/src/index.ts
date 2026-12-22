@@ -207,3 +207,5 @@ export * from './dto/complaint.dto';
 export * from './dto/problem-orders.dto';
 // BE-59: ombor SKU va yacheykalari — skan, ko‘chirish, yorliq (OMB-2)
 export * from './dto/warehouse-sku.dto';
+// BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
+export * from './dto/operator-remote-access.dto';

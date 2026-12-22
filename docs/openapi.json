@@ -20485,7 +20485,7 @@
             "description": "Navbat bo‘sh: errorCode LEAD_QUEUE_EMPTY"
           },
           "409": {
-            "description": "errorCode OPERATOR_ON_BREAK — operator tanaffusda; OPERATOR_OFFLINE — «ishda» holati tanlanmagan; BOOKING_LIMIT_REACHED — 5 ta bron to‘lgan"
+            "description": "errorCode OPERATOR_ON_BREAK — operator tanaffusda; OPERATOR_OFFLINE — «ishda» holati tanlanmagan; BOOKING_LIMIT_REACHED — 5 ta bron to‘lgan; OPERATOR_MOBILE_MISSING — telefon yoki planshetdan ishlayotgan operatorga mobil raqam biriktirilmagan (BE-78)"
           }
         },
         "security": [
@@ -21250,7 +21250,7 @@
             "description": "Lid topilmadi yoki bu operatorda emas"
           },
           "409": {
-            "description": "OPERATOR_PHONE_MISSING — telefon biriktirilmagan; CALL_ACTIVE — operatorda yoki shu lidda tugamagan qo‘ng‘iroq bor; CALL_REQUEST_EXPIRED — so‘rov eskirdi"
+            "description": "OPERATOR_PHONE_MISSING — telefon biriktirilmagan; OPERATOR_MOBILE_MISSING — telefon yoki planshetdan ishlayotgan operatorga mobil raqam biriktirilmagan (BE-78); CALL_ACTIVE — operatorda yoki shu lidda tugamagan qo‘ng‘iroq bor; CALL_REQUEST_EXPIRED — so‘rov eskirdi"
           },
           "502": {
             "description": "TELEPHONY_FAILED — provayder qo‘ng‘iroqni boshlamadi"
@@ -27582,6 +27582,100 @@
         "summary": "Xuddi shu hisobot CSV da (UTF-8 BOM, «;») — ish haqi uchun",
         "tags": [
           "admin-finance-operator-bonuses"
+        ]
+      }
+    },
+    "/api/v1/admin/operators/{id}/remote-access": {
+      "get": {
+        "description": "`mobileReady` — operatorga MOBILE telefon biriktirilgan (masofadan lid olish uchun shart, BE-15 telefon yo‘li).",
+        "operationId": "AdminOperatorRemoteAccessController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRemoteAccessDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Foydalanuvchi operator emas"
+          },
+          "404": {
+            "description": "Foydalanuvchi topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Masofadan ishlash ruxsati",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Faqat operatorga (OPERATOR_LEAD). `false` — ochiq sessiyalar darhol tugaydi (keyingi so‘rov 401), bronlar navbatga qaytadi, holat «chiqdi». Har o‘zgarish auditda.",
+        "operationId": "AdminOperatorRemoteAccessController_set",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOperatorRemoteAccessDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRemoteAccessDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`allowed` boolean emas yoki foydalanuvchi operator emas"
+          },
+          "404": {
+            "description": "Foydalanuvchi topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Masofadan ishlashga ruxsat berish yoki olish",
+        "tags": [
+          "admin"
         ]
       }
     }
@@ -55871,6 +55965,49 @@
           "upsellBonusSetting",
           "items",
           "totals"
+        ]
+      },
+      "OperatorRemoteAccessDto": {
+        "type": "object",
+        "properties": {
+          "operatorId": {
+            "type": "string",
+            "example": "41"
+          },
+          "allowed": {
+            "type": "boolean",
+            "example": false,
+            "description": "Sukut — `false`"
+          },
+          "mobileReady": {
+            "type": "boolean",
+            "example": false,
+            "description": "Operatorga MOBILE telefon biriktirilgan (`PUT /admin/operators/{id}/phone`). `false` bo‘lsa masofaviy operatorga lid berilmaydi (409 OPERATOR_MOBILE_MISSING)"
+          },
+          "releasedBookings": {
+            "type": "number",
+            "example": 0,
+            "description": "Ruxsat olinganda navbatga qaytgan bronlar soni (boshqa holatda 0)"
+          }
+        },
+        "required": [
+          "operatorId",
+          "allowed",
+          "mobileReady",
+          "releasedBookings"
+        ]
+      },
+      "SetOperatorRemoteAccessDto": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "example": true,
+            "description": "`true` — telefon yoki planshetdan ishlashi mumkin"
+          }
+        },
+        "required": [
+          "allowed"
         ]
       }
     }

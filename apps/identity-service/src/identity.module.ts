@@ -33,6 +33,8 @@ import { PlatformSettingsController } from './settings/platform-settings.control
 import { PlatformSettingsService } from './settings/platform-settings.service';
 import { AdminUserAccessController } from './admin-user-access/admin-user-access.controller';
 import { AdminUserAccessService } from './admin-user-access/admin-user-access.service';
+import { RemoteAccessController } from './remote-access/remote-access.controller';
+import { RemoteAccessService } from './remote-access/remote-access.service';
 import { BroadcastRecipientsController } from './broadcast/broadcast-recipients.controller';
 import { BroadcastRecipientsService } from './broadcast/broadcast-recipients.service';
 import { AccountChangeController } from './account-change/account-change.controller';
@@ -90,6 +92,7 @@ const entities = IDENTITY_DB.entities;
     AdminTeamController,
     PlatformSettingsController,
     AdminUserAccessController,
+    RemoteAccessController, // BE-78
     BroadcastRecipientsController,
     AccountChangeController,
     OperatorTeamController,
@@ -107,6 +110,7 @@ const entities = IDENTITY_DB.entities;
     AdminTeamService,
     PlatformSettingsService,
     AdminUserAccessService,
+    RemoteAccessService, // BE-78
     BroadcastRecipientsService,
     AccountChangeService,
     OperatorTeamService,

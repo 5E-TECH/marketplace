@@ -11,6 +11,7 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
@@ -49,6 +50,7 @@ import {
   UpdateOperatorStateDto,
 } from '@app/common';
 import { ParseLeadIdPipe } from './lead-id.pipe';
+import { RemoteMobileGuard } from '../remote-access/remote-mobile.guard';
 
 /**
  * Operator ish joyi API si (BE-25 shartnomasi).
@@ -65,6 +67,7 @@ export class OperatorLeadsController {
 
   @Post('leads/next')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RemoteMobileGuard) // BE-78: masofaviy operatorga mobil raqamsiz lid berilmaydi
   @ApiOperation({
     summary: 'Keyingi lidni olish va bron qilish (10 daqiqa)',
     description:
@@ -76,7 +79,8 @@ export class OperatorLeadsController {
   })
   @ApiConflictResponse({
     description:
-      'errorCode OPERATOR_ON_BREAK — operator tanaffusda; OPERATOR_OFFLINE — «ishda» holati tanlanmagan; BOOKING_LIMIT_REACHED — 5 ta bron to‘lgan',
+      'errorCode OPERATOR_ON_BREAK — operator tanaffusda; OPERATOR_OFFLINE — «ishda» holati tanlanmagan; BOOKING_LIMIT_REACHED — 5 ta bron to‘lgan; ' +
+      'OPERATOR_MOBILE_MISSING — telefon yoki planshetdan ishlayotgan operatorga mobil raqam biriktirilmagan (BE-78)',
   })
   takeNext(@CurrentUser('sub') operatorId: string): Promise<LeadCardDto> {
     return sendRpc(this.lead, { cmd: 'lead.queue.next' }, { operatorId });
