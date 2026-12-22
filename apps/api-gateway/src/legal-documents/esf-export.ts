@@ -86,6 +86,7 @@ export function esfJson(
         currency: 'UZS',
         from: s.from,
         to: s.to,
+        wholesalerId: s.wholesalerId,
         provisional: s.provisional,
         commissioner: { name: s.payerName, tin: s.payerTin },
         wholesalers: s.wholesalerIds.map(
@@ -116,7 +117,7 @@ export function esfJson(
   );
 }
 
-/** Fayl to‘liq emasligi nomidan ko‘rinsin: buxgalter uni yakuniy deb yuklamasin. */
+/** Optovik filtri va to‘liq emasligi nomidan ko‘rinsin: buxgalter uni to‘liq va yakuniy deb yuklamasin. */
 export function esfFileName(s: EsfSummary, extension: string): string {
-  return `esf-malumot_${s.from}_${s.to}${s.provisional.length ? '_yakuniy-emas' : ''}.${extension}`;
+  return `esf-malumot_${s.from}_${s.to}${s.wholesalerId ? `_optovik-${s.wholesalerId}` : ''}${s.provisional.length ? '_yakuniy-emas' : ''}.${extension}`;
 }

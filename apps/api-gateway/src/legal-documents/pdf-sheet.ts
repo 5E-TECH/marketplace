@@ -74,7 +74,8 @@ export class PdfSheet {
   }
 
   section(text: string): this {
-    this.room(ROW * 3);
+    // sarlavha jadvalning birinchi qatorlari bilan bir sahifada qolsin
+    this.room(ROW * 5);
     this.doc
       .moveDown(0.5)
       .font(PDF_FONT.bold)
@@ -156,14 +157,18 @@ export class PdfSheet {
     };
     this.room(ROW * 3);
     header();
-    for (const row of rows) {
+    /** Joy yetmasa — yangi sahifa, ustun sarlavhasi bilan. */
+    const roomWithHeader = (height: number) => {
       const page = this.doc.page;
-      this.room(ROW);
+      this.room(height);
       if (this.doc.page !== page) header();
+    };
+    for (const row of rows) {
+      roomWithHeader(ROW);
       line(row, false);
     }
     if (total) {
-      this.room(ROW * 2);
+      roomWithHeader(ROW * 2);
       rule();
       line(total, true);
     }

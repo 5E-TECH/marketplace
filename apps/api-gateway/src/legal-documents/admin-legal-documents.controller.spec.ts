@@ -136,6 +136,8 @@ const REPORT = {
     returnedQuantity: 1,
     returnedBase: 140000,
     returnedSale: 251000,
+    readyReturnedBase: 0,
+    readyReturnedSale: 0,
     netBase: 280000,
     netSale: 502000,
     debtDeducted: 0,
@@ -435,6 +437,7 @@ describe('BE-125 AdminLegalDocumentsController', () => {
         '280 000 so‘m',
         'komissiya shartnomasi № K-12, 01.12.2026',
         '1 ta qator, 140 000 so‘m',
+        '(ID 501), STIR 301234567',
       ])
         expect(text).toContain(part);
       // sotuv narxi va farq optovikka ochilmaydi
@@ -449,6 +452,41 @@ describe('BE-125 AdminLegalDocumentsController', () => {
           ledgerOk: true,
         },
       });
+    });
+
+    it('PDF imzolanadi: katalog jim bo‘lsa komitentsiz chiqmaydi — 503, audit yo‘q', async () => {
+      catalogDown = true;
+      await expect(
+        controller.commissionReportPdf(
+          { ...period, wholesalerId: '501' },
+          user,
+          '',
+          req(),
+          res(),
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(identity.send).not.toHaveBeenCalled();
+    });
+
+    it('«Jami» yangi sahifaga tushsa ham ustun sarlavhasi bilan', async () => {
+      for (let n = 20; n <= 45; n++) {
+        answers[LEGAL_DOCUMENTS_RPC.COMMISSION_REPORT] = {
+          ...REPORT,
+          returns: [],
+          products: Array.from({ length: n }, () => REPORT.products[0]),
+        };
+        const file = await controller.commissionReportPdf(
+          { ...period, wholesalerId: '501' },
+          user,
+          '',
+          req(),
+          res(),
+        );
+        const { pages } = inspectPdf(await read(file));
+        for (const page of pages.slice(1))
+          if (page.includes('\nJami') || page.startsWith('Jami'))
+            expect(page).toContain('Summa, so‘m');
+      }
     });
 
     it('ko‘p tovar — sahifalarga bo‘linadi, sarlavha har sahifada; chegaradan oshsa 400', async () => {
@@ -564,6 +602,41 @@ describe('BE-125 AdminLegalDocumentsController', () => {
       expect(identity.send).not.toHaveBeenCalled();
       const file = await esf();
       await expect(read(file)).rejects.toThrow(ESF_CHANGED_MESSAGE);
+    });
+
+    it('optovik filtri: fayl nomida ID; noma’lum optovik — 404 (bo‘sh «yakuniy» fayl emas), sotuvi yo‘q optovik — bo‘sh fayl', async () => {
+      const empty = { rows: 0, base: 0, sale: 0 };
+      const none = {
+        ...SUMMARY,
+        totals: empty,
+        sales: empty,
+        returns: empty,
+        wholesalerIds: [],
+      };
+      finance.send.mockImplementation(({ cmd }: { cmd: string }) =>
+        cmd === LEGAL_DOCUMENTS_RPC.ESF_CHUNK
+          ? of({ rows: [], nextAfter: null })
+          : of(answers[cmd]),
+      );
+      answers[LEGAL_DOCUMENTS_RPC.ESF_SUMMARY] = {
+        ...none,
+        wholesalerId: '999',
+      };
+      await expect(esf({ wholesalerId: '999' })).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(identity.send).not.toHaveBeenCalled();
+      answers[LEGAL_DOCUMENTS_RPC.ESF_SUMMARY] = {
+        ...none,
+        wholesalerId: '501',
+      };
+      const file = await esf({ wholesalerId: '501' });
+      expect(file.getHeaders().disposition).toBe(
+        'attachment; filename="esf-malumot_2027-01-01_2027-01-31_optovik-501.csv"',
+      );
+      expect((await read(file)).toString('utf8')).toBe(
+        `\uFEFF${ESF_CSV_HEADER}\r\n`,
+      );
     });
 
     it('JSON qator chegarasi — 400; katalog jim — 503, audit yo‘q', async () => {

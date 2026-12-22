@@ -18,7 +18,7 @@ Hammasi faqat FINANCE va SUPERADMIN (ADMIN ham, WHOLESALER ham 403 — `route-ro
 | `GET /admin/finance/legal/elchi-act/pdf?month=YYYY-MM` | PDF, `elchi-akt_<oy>.pdf` |
 | `GET /admin/finance/legal/commission-report?wholesalerId=&from=&to=` | `CommissionReportDto` (JSON) |
 | `GET /admin/finance/legal/commission-report/pdf?wholesalerId=&from=&to=` | PDF, `komissioner-hisoboti_<optovik>_<from>_<to>.pdf` |
-| `GET /admin/finance/legal/esf-export?from=&to=&wholesalerId=&format=csv\|json` | Fayl, `esf-malumot_<from>_<to>[_yakuniy-emas].<csv\|json>` |
+| `GET /admin/finance/legal/esf-export?from=&to=&wholesalerId=&format=csv\|json` | Fayl, `esf-malumot_<from>_<to>[_optovik-<id>][_yakuniy-emas].<csv\|json>` |
 
 Fayllar (BE-124 qoidasi): audit fayldan **avval**, yozilmasa — 503; cookie bilan kelgan GET da `Authorization` ham,
 `X-Requested-With` ham bo‘lmasa — 403; `Cache-Control: private, no-store`. Audit harakatlari: `finance.elchi-act.export`,
@@ -52,16 +52,24 @@ akt aynan bitta oyda. Bu sotuv sanasi emas; yetkazilgan kunlar oralig‘i `deliv
 - `totals.base` — akt qatorlariga mos ledger yozuvlari yig‘indisi = optovik akt-sverkalari jami (TC2). `ledger.ok` har
   aktni alohida solishtiradi.
 - **Akt muzlatilgandan keyin qaytgan tovar** aktda qoladi (BE-33), shuning uchun alohida `returns` da — qaytarish
-  yozilgan kun davrida; `netBase = base − returnedBase`. `outstandingDebt` — hali ushlanmagan qarz (hozirgi holat).
+  yozilgan kun davrida. `outstandingDebt` — hali ushlanmagan qarz (hozirgi holat).
+- READY aktda turgan, lekin allaqachon qaytgan tovar — `readyReturnedBase` (bank faylida aktdan chiqadi); u ham
+  `netBase` dan ayiriladi: `netBase = base − returnedBase − readyReturnedBase`.
 - READY aktda qarz va o‘tkaziladigan summa hali noma’lum — `null` (PDF da «—»), 0 emas.
-- `provisional` — hisobot nega yakuniy emas: `PERIOD_NOT_ENDED`, `LAST_WEEK_NOT_RUN` (yakshanba akti dushanba 09:00 da
-  tuziladi), `READY_ACTS`, `RETURN_WINDOW_NOT_SET` (EQ-10 muddati yo‘q — aktlar umuman tuzilmaydi).
+- `provisional` — hisobot nega yakuniy emas (hisobot va ESF da bir xil qoida):
+  - `PERIOD_NOT_ENDED` — davr tugamagan;
+  - `LAST_WEEK_OPEN` — davrdagi oxirgi haftaga hali akt qo‘shilishi mumkin: dushanba 09:00 kelmagan yoki hisob-kitob
+    o‘tkazib yuborilgan, yoki muddati o‘tgan sotuvning Elchi puli kutilmoqda va shu hafta bank fayli hali olinmagan.
+    Keyingi dushanbadan bunday sotuv yangi haftaga o‘tadi — belgi yo‘qoladi;
+  - `READY_ACTS` — muzlatilmagan akt bor;
+  - `RETURN_WINDOW_NOT_SET` — EQ-10 muddati yo‘q, aktlar umuman tuzilmaydi.
 - `notInAct` — davr oxirigacha yetkazilgan, hech bir aktda yo‘q sotuv: akt tuzilmagan davrda hisobot «hammasi 0» bo‘lib
   yakuniy ko‘rinmasin.
 - `saleMinusBase` — sotuv va bazaviy narx farqi; **platforma daromadi emas**, tarkibi `split` da (sotuvchi, qo‘ng‘iroq
   markazi, Elchi, platforma).
 - PDF da faqat bazaviy narx: sotuv narxi va farqni optovikka ko‘rsatish-ko‘rsatmaslik — ochiq savol.
-- Nom va rekvizitlar katalogdan (joriy qiymat, tarix yo‘q); katalog jim bo‘lsa `null`, summalar baribir chiqadi. Bank
+- Nom va rekvizitlar katalogdan (joriy qiymat, tarix yo‘q). Katalog jim bo‘lsa: JSON — `null`, summalar baribir
+  chiqadi; PDF — 503 (imzolanadigan hujjat komitentsiz chiqmaydi). Katalogda ham, ledgerda ham yo‘q ID — 404. Bank
   hisobi va MFO javobga chiqmaydi. Platforma rekvizitlari — davr oxiridagi sozlamadan (EQ-05).
 
 ## ESF ma’lumoti
@@ -76,7 +84,7 @@ akt aynan bitta oyda. Bu sotuv sanasi emas; yetkazilgan kunlar oralig‘i `deliv
 - Fayl jami oldindan ledgerda hisoblanadi va qatorlar yig‘indisi bilan solishtiriladi. Tayyorlash paytida ledger
   o‘zgargan bo‘lsa — JSON 503, CSV oqimi uziladi (chala fayl to‘liq bo‘lib ko‘rinmaydi).
 - Katalog javob bermasa — 503 (rekvizitsiz ESF ma’lumoti berilmaydi). STIR yoki shartnomasi yo‘q optovik — bo‘sh katak,
-  JSON `requisitesMissing`, audit `requisitesMissing` soni.
+  JSON `requisitesMissing`, audit `requisitesMissing` soni. Filtrda noma’lum optovik — 404.
 
 ## [taklif]lar
 
@@ -115,7 +123,8 @@ Kod joylari: gateway shablonlari — `apps/api-gateway/src/legal-documents/`, ma
 ## Testlar
 
 - `apps/finance-service/src/ledger/legal-documents.integration.spec.ts` (Postgres) — TC1, TC2, qabul mezoni, qaytarish,
-  NETTED, READY, ESF jami, bo‘laklar, oy va davr chegaralari.
+  NETTED, READY, aralash buyurtma (ikki optovik), kech yozilgan hodisa, ochiq hafta, ESF jami va bo‘laklar, oy va davr
+  chegaralari.
 - `apps/api-gateway/src/legal-documents/admin-legal-documents.controller.spec.ts` — PDF tarkibi, CSV/JSON, audit, 403,
   404, 503, MOL-1 tekshiruvi.
 - `apps/api-gateway/src/auth/route-roles.spec.ts` — rollar.

@@ -86,6 +86,7 @@ export const ESF_CHANGED_MESSAGE =
   'ESF ma’lumoti tayyorlanayotganda ledger o‘zgardi — faylni qayta yuklang';
 const FORBIDDEN =
   'FINANCE yoki SUPERADMIN emas; faylda — cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q';
+const TIMEOUT_503 = 'Ledger so‘rovi muddatdan oshdi (`RECONCILIATION_TIMEOUT`)';
 const PDF_CONTENT = {
   'application/pdf': { schema: { type: 'string', format: 'binary' } },
 };
@@ -124,6 +125,7 @@ export class AdminLegalDocumentsController {
     description: '`month` — YYYY-MM emas yoki kelajak oy',
   })
   @ApiForbiddenResponse({ description: FORBIDDEN })
+  @ApiServiceUnavailableResponse({ description: TIMEOUT_503 })
   elchiAct(@Query() query: ElchiActQueryDto): Promise<ElchiActDto> {
     return this.loadElchiAct(query.month);
   }
@@ -146,7 +148,7 @@ export class AdminLegalDocumentsController {
   })
   @ApiForbiddenResponse({ description: FORBIDDEN })
   @ApiServiceUnavailableResponse({
-    description: 'Audit yozilmadi (fayl berilmaydi)',
+    description: `Audit yozilmadi (fayl berilmaydi). ${TIMEOUT_503}`,
   })
   async elchiActPdf(
     @Query() query: ElchiActQueryDto,
@@ -197,6 +199,7 @@ export class AdminLegalDocumentsController {
   })
   @ApiNotFoundResponse({ description: 'Optovik topilmadi' })
   @ApiForbiddenResponse({ description: FORBIDDEN })
+  @ApiServiceUnavailableResponse({ description: TIMEOUT_503 })
   commissionReport(
     @Query() query: CommissionReportQueryDto,
   ): Promise<CommissionReportDto> {
@@ -208,7 +211,7 @@ export class AdminLegalDocumentsController {
     summary: 'Komissioner hisoboti (PDF, vaqtinchalik shakl)',
     description:
       'Raqamlar — `GET /admin/finance/legal/commission-report` javobidan, komitentning bazaviy narxida; sotuv narxi va ' +
-      `farq PDF da yo‘q. Tovar va qaytarish qatorlari ${REPORT_PDF_MAX_ROWS} dan oshsa — 400. ` +
+      `farq PDF da yo‘q. Akt, tovar va qaytarish qatorlari jami ${REPORT_PDF_MAX_ROWS} dan oshsa — 400. ` +
       'Yuklash auditda: `finance.commission-report.export`.',
   })
   @ApiProduces('application/pdf')
@@ -224,7 +227,7 @@ export class AdminLegalDocumentsController {
   @ApiNotFoundResponse({ description: 'Optovik topilmadi' })
   @ApiForbiddenResponse({ description: FORBIDDEN })
   @ApiServiceUnavailableResponse({
-    description: 'Audit yozilmadi (fayl berilmaydi)',
+    description: `Audit yozilmadi yoki optovik rekvizitlari olinmadi — katalog jim (fayl berilmaydi). ${TIMEOUT_503}`,
   })
   async commissionReportPdf(
     @Query() query: CommissionReportQueryDto,
@@ -234,7 +237,8 @@ export class AdminLegalDocumentsController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
     this.assertApiClient(req);
-    const report = await this.loadCommissionReport(query);
+    // imzolanadigan hujjat: komitentsiz chiqmaydi (JSON dan farqli) — katalog jim bo‘lsa 503
+    const report = await this.loadCommissionReport(query, true);
     const rows =
       report.acts.length + report.products.length + report.returns.length;
     if (rows > REPORT_PDF_MAX_ROWS)
@@ -279,13 +283,13 @@ export class AdminLegalDocumentsController {
     description:
       'Har qator — aktga kirgan bitta tovar qatori (`Sotuv`) yoki akt muzlatilgandan keyingi qaytarish (`Qaytarish`, ' +
       'manfiy, qaytarish yozilgan kun davrida). Faqat bank fayli olingan (muzlatilgan) aktlar: qolganlari hali o‘zgarishi ' +
-      'mumkin. Davr yakuniy bo‘lmasa fayl nomida `_yakuniy-emas`. CSV — UTF-8 BOM, «;», oqim bilan; JSON — ko‘pi bilan ' +
+      'mumkin. Davr yakuniy bo‘lmasa fayl nomida `_yakuniy-emas`, optovik filtri bilan — `_optovik-<id>`. CSV — UTF-8 BOM, «;», oqim bilan; JSON — ko‘pi bilan ' +
       `${ESF_JSON_MAX_ROWS} qator (oshsa 400). Yuklash auditda: \`finance.esf-data.export\`.`,
   })
   @ApiProduces('text/csv', 'application/json')
   @ApiOkResponse({
     description:
-      'Fayl: `Content-Disposition: attachment; filename="esf-malumot_<from>_<to>[_yakuniy-emas].<csv|json>"`',
+      'Fayl: `Content-Disposition: attachment; filename="esf-malumot_<from>_<to>[_optovik-<id>][_yakuniy-emas].<csv|json>"`',
     content: {
       'text/csv': { schema: { type: 'string', format: 'binary' } },
       'application/json': { schema: { type: 'string', format: 'binary' } },
@@ -295,10 +299,12 @@ export class AdminLegalDocumentsController {
     description:
       'Davr, `wholesalerId` yoki `format` noto‘g‘ri; JSON uchun qatorlar ko‘p',
   })
+  @ApiNotFoundResponse({ description: 'Berilgan optovik topilmadi' })
   @ApiForbiddenResponse({ description: FORBIDDEN })
   @ApiServiceUnavailableResponse({
     description:
-      'Katalog javob bermadi, audit yozilmadi yoki tayyorlash paytida ledger o‘zgardi',
+      `Katalog javob bermadi yoki audit yozilmadi. ${TIMEOUT_503}. Tayyorlash paytida ledger o‘zgarsa: JSON — 503, CSV — ` +
+      'yuklash uziladi (sarlavha allaqachon ketgan)',
   })
   async esfExport(
     @Query() query: EsfExportQueryDto,
@@ -324,7 +330,19 @@ export class AdminLegalDocumentsController {
       throw new BadRequestException(
         `JSON uchun qatorlar ko‘p (${summary.totals.rows} > ${ESF_JSON_MAX_ROWS}) — CSV ni tanlang, davrni qisqartiring yoki optovikni bering`,
       );
-    const parties = await legalParties(this.catalog, summary.wholesalerIds);
+    const parties = await legalParties(
+      this.catalog,
+      // bo‘sh natijada ham filtrdagi optovik tekshiriladi: xato ID «sotuv bo‘lmagan» fayl bo‘lib ko‘rinmasin
+      summary.wholesalerIds.length || !period.wholesalerId
+        ? summary.wholesalerIds
+        : [period.wholesalerId],
+    );
+    if (
+      period.wholesalerId &&
+      !summary.wholesalerIds.length &&
+      !parties.has(period.wholesalerId)
+    )
+      throw new NotFoundException('Optovik topilmadi');
     const names = new Map<string, string | null>();
     const seen: EsfTotals = { rows: 0, base: 0, sale: 0 };
     const next = async (after: string | null): Promise<EsfChunk> => {
@@ -433,9 +451,13 @@ export class AdminLegalDocumentsController {
     );
   }
 
-  /** Ledger summalari, ustiga katalogdan nom va rekvizit. Katalog jim — `null` (summalar baribir chiqadi). */
+  /**
+   * Ledger summalari, ustiga katalogdan nom va rekvizit. Katalog jim — `null` (summalar baribir chiqadi);
+   * `partyRequired` — komitent majburiy (503). Tovar nomi doim ixtiyoriy (PDF da «Tovar #ID»).
+   */
   private async loadCommissionReport(
     query: CommissionReportQueryDto,
+    partyRequired = false,
   ): Promise<CommissionReportDto> {
     const id = query.wholesalerId;
     const report = await this.fromFinance<CommissionReportDto>(
@@ -443,8 +465,9 @@ export class AdminLegalDocumentsController {
       { ...wholesalerSalesPeriod(query.from, query.to), wholesalerId: id },
     );
     const names = new Map<string, string | null>();
+    const partyLookup = legalParties(this.catalog, [id], NAMES_TIMEOUT_MS);
     const [parties] = await Promise.all([
-      this.optional(legalParties(this.catalog, [id], NAMES_TIMEOUT_MS)),
+      partyRequired ? partyLookup : this.optional(partyLookup),
       this.optional(
         loadProductNames(
           this.catalog,

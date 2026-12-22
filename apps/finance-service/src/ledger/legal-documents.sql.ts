@@ -104,7 +104,12 @@ export const COMMISSION_ACTS = `
 export const COMMISSION_PRODUCTS = `
   SELECT e.product_id AS "productId", SUM(e.quantity)::text AS quantity, SUM(e.amount)::text AS base,
          SUM(x.sale)::text AS sale, SUM(x.affiliate)::text AS affiliate, SUM(x."callCenter")::text AS "callCenter",
-         SUM(x.elchi)::text AS elchi, SUM(x.platform)::text AS platform
+         SUM(x.elchi)::text AS elchi, SUM(x.platform)::text AS platform,
+         -- READY aktdagi, lekin qaytgan qator: freeze uni bank faylida chiqaradi
+         COALESCE(SUM(e.amount) FILTER (WHERE s.status = 'READY' AND e.state = 'REVERSED'), 0)::text
+           AS "readyReturnedBase",
+         COALESCE(SUM(x.sale) FILTER (WHERE s.status = 'READY' AND e.state = 'REVERSED'), 0)::text
+           AS "readyReturnedSale"
     FROM finance.wholesaler_settlement s
     JOIN finance.wholesaler_settlement_item i ON i.settlement_id = s.id
     JOIN finance.ledger_entry e ON e.id = i.entry_id
@@ -137,10 +142,29 @@ export const NOT_IN_ACT = `
      AND j.occurred_at < ($2::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'
      AND NOT EXISTS (SELECT 1 FROM finance.wholesaler_settlement_item i WHERE i.entry_id = e.id)`;
 
-/** $1 — hozir: haftalik aktlar umuman tuziladimi (EQ-10 sozlamasi bormi). */
-export const RETURN_WINDOW_SET = `
-  SELECT EXISTS (SELECT 1 FROM finance.setting
-                  WHERE key = 'return_window_days' AND effective_from <= $1::timestamptz) AS set`;
+/** $1 — hozir: qaytarish muddati (EQ-10); qator yo‘q — haftalik aktlar umuman tuzilmaydi. */
+export const RETURN_WINDOW_DAYS = `
+  SELECT value::int AS days FROM finance.setting
+   WHERE key = 'return_window_days' AND effective_from <= $1::timestamptz
+   ORDER BY effective_from DESC LIMIT 1`;
+
+/**
+ * Haftaga hali akt qo‘shiladimi (SettlementService.run qoidasi): bironta akti READY dan chiqmagan va muddati shu
+ * haftada o‘tgan, qaytarilmagan, aktsiz sotuv bor. HOLD ham — Elchi puli kelsa, qayta ishga tushirish uni shu haftaga
+ * oladi. $1 — hafta oxiri (yakshanba), $2 — optovik yoki NULL, $3 — qaytarish muddati (kun).
+ */
+export const WEEK_OPEN = `
+  SELECT NOT EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
+                      WHERE s.period_end = $1::date AND s.status <> 'READY')
+     AND EXISTS (
+       SELECT 1 FROM finance.ledger_entry e
+         JOIN finance.account a ON a.id = e.account_id AND a.type = 'WHOLESALER'
+         JOIN finance.journal j ON j.id = e.journal_id AND j.kind = 'ORDER_DELIVERED'
+        WHERE e.line_kind = 'WHOLESALER_BASE' AND e.reverses_entry_id IS NULL AND e.state IN ('HOLD','AVAILABLE')
+          AND ($2::text IS NULL OR a.owner_id = $2::text)
+          AND j.occurred_at + make_interval(days => $3::int)
+              <= ($1::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'
+          AND NOT EXISTS (SELECT 1 FROM finance.wholesaler_settlement_item i WHERE i.entry_id = e.id)) AS open`;
 
 /** Muzlatilgan aktlardagi sotuv qatorlari ($1–$3 — `ACT_SCOPE`). */
 const SALES = `finance.wholesaler_settlement s

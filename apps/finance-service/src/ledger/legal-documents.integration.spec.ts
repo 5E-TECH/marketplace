@@ -11,13 +11,15 @@ import {
 import { FINANCE_DB } from '../database';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerService } from './ledger.service';
-import * as sql from './legal-documents.sql';
 import {
   ELCHI_ACT_FUTURE_MONTH,
   LegalDocumentsService,
 } from './legal-documents.service';
 import { orderEvent } from './order-events.samples';
-import { SettlementService } from './settlement.service';
+import {
+  SettlementService,
+  SKIPPED_PERIOD_EXPORTED,
+} from './settlement.service';
 
 const url = process.env.FINANCE_TEST_DATABASE_URL;
 const describePostgres = url ? describe : describe.skip;
@@ -68,7 +70,13 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
   /** Yetkazilgan buyurtma: bazaviy 140 000, sotuv 251 000 + yashirin yetkazish. */
   const deliver = async (
     at: string,
-    options: { wholesalerId?: string; hidden?: number; quantity?: number } = {},
+    options: {
+      wholesalerId?: string;
+      hidden?: number;
+      quantity?: number;
+      /** Ledgerga yozilgan vaqt (hodisa kechiksa). */
+      posted?: string;
+    } = {},
   ) => {
     const { wholesalerId = '501', hidden = 0, quantity = 1 } = options;
     const orderId = String(700 + ++seq);
@@ -98,7 +106,7 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
         },
       ),
     );
-    await postedAt(orderId, 'ORDER_DELIVERED', at);
+    await postedAt(orderId, 'ORDER_DELIVERED', options.posted ?? at);
     return orderId;
   };
 
@@ -132,7 +140,12 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
     return orderId;
   };
 
-  const giveBack = async (orderId: string, at: string, quantity = 1) => {
+  const giveBack = async (
+    orderId: string,
+    at: string,
+    quantity = 1,
+    posted = at,
+  ) => {
     await ledger.onOrderReturned({
       eventId: `ret-${orderId}`,
       orderId,
@@ -140,7 +153,7 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
       items: [{ productId: '88', quantity }],
       occurredAt: at,
     } as never);
-    await postedAt(orderId, 'ORDER_REVERSAL', at);
+    await postedAt(orderId, 'ORDER_REVERSAL', posted);
   };
 
   /** Yetkazilgan va puli kelgan. */
@@ -161,6 +174,9 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
     for (const s of items)
       await settlements.markPaid({ id: s.id, paidBy: '7' });
   };
+
+  /** Haftalik hisob-kitob testdagi «hozir» bilan (`run({})` real soatni oladi). */
+  const runNow = () => settlements.run({ asOf: new Date(now).toISOString() });
 
   const window = () =>
     ds.query(
@@ -375,6 +391,24 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
         entries: 3,
         credit: jan.creditTurnover,
         debit: jan.debitTurnover,
+      });
+    });
+
+    it('kech kelgan hodisa: yopilgan oy akti o‘zgarmaydi, summa yozilgan oyga tushadi', async () => {
+      await deliver('2026-11-20T10:00:00Z', { hidden: 11000 });
+      const before = await docs.elchiAct({ month: '2026-11' });
+      await deliver('2026-11-25T10:00:00Z', {
+        hidden: 7000,
+        posted: '2026-12-01T10:00:00Z',
+      });
+      expect(await docs.elchiAct({ month: '2026-11' })).toEqual({
+        ...before,
+        ledger: { accountBalance: 18000, entriesSum: 18000, ok: true },
+      });
+      expect(await docs.elchiAct({ month: '2026-12' })).toMatchObject({
+        opening: 11000,
+        accrued: 7000,
+        closing: 18000,
       });
     });
 
@@ -614,11 +648,12 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
 
     it('ESF: qatorlar jami = komissioner hisobotlari (sotuv − qaytarish); bo‘laklar bilan ham bir xil', async () => {
       await window();
-      await sell('2026-12-28T10:00:00Z', { quantity: 2 });
+      const double = await sell('2026-12-28T10:00:00Z', { quantity: 2 });
       const back = await sell('2026-12-29T10:00:00Z');
       await sell('2026-12-29T10:00:00Z', { wholesalerId: '502' });
       await settlements.run({ asOf: MONDAY });
       await pay('2027-01-10');
+      await giveBack(double, '2027-01-12T10:00:00Z', 2);
       await giveBack(back, '2027-01-13T10:00:00Z');
 
       const summary = await docs.esfSummary({ ...JANUARY, wholesalerId: null });
@@ -627,6 +662,7 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
         EsfRowKind.SALE,
         EsfRowKind.SALE,
         EsfRowKind.SALE,
+        EsfRowKind.RETURN,
         EsfRowKind.RETURN,
       ]);
       expect(rows.at(-1)).toMatchObject({
@@ -663,26 +699,14 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
             r.split.elchi +
             r.split.platform,
         ).toBe(r.sale - r.base);
-      // kichik bo‘lak: SQL kursor bilan bir marta, tartibda
-      const ids: string[] = [];
-      let after = '0';
-      for (;;) {
-        const part = (await ds.query(sql.ESF_SALES_CHUNK, [
-          JANUARY.from,
-          JANUARY.to,
-          null,
-          after,
-          2,
-        ])) as Array<{ rowId: string; orderNumber: string }>;
-        ids.push(...part.map((p) => p.orderNumber));
-        if (part.length < 2) break;
-        after = part[part.length - 1].rowId;
-      }
-      expect(ids).toEqual(
-        rows
-          .filter((r) => r.kind === EsfRowKind.SALE)
-          .map((r) => r.orderNumber),
-      );
+      // servis bo‘laklari (hajmi 1): sotuv va qaytarish kursori — o‘sha qatorlar, bir marta, tartibda
+      const small = jest
+        .spyOn(LegalDocumentsService.prototype as never, 'chunkRows' as never)
+        .mockReturnValue(1 as never);
+      expect(await esfAll({ ...JANUARY })).toEqual(rows);
+      small.mockReturnValue(2 as never);
+      expect(await esfAll({ ...JANUARY })).toEqual(rows);
+      small.mockRestore();
       // optovik filtri
       const own = await esfAll({ ...JANUARY, wholesalerId: '502' });
       expect(own.map((r) => r.wholesalerId)).toEqual(['502']);
@@ -705,26 +729,242 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
         availableItems: 1,
         availableAmount: 140000,
       });
-      // 31-yanvar 2027 — yakshanba: akti 1-fevral 09:00 da tuziladi
+    });
+
+    it('oxirgi hafta: soat emas, ma’lumot — hisob-kitob o‘tkazib yuborilsa yoki puli keyin kelsa davr yakuniy emas', async () => {
       await window();
-      now = Date.parse('2027-02-01T03:59:00Z');
-      expect(
-        (await docs.commissionReport({ wholesalerId: '501', ...JANUARY }))
-          .provisional,
-      ).toEqual([LegalProvisionalReason.LAST_WEEK_NOT_RUN]);
-      now = Date.parse('2027-02-01T04:00:00Z');
-      expect(
-        (await docs.commissionReport({ wholesalerId: '501', ...JANUARY }))
-          .provisional,
-      ).toEqual([]);
+      await sell('2027-01-05T10:00:00Z'); // muddati 15-yanvarda o‘tgan
+      const late = await deliver('2027-01-10T10:00:00Z', {
+        wholesalerId: '502', // Elchi puli hali kelmagan
+      });
+      const reasons = async (wholesalerId: string) => {
+        const { provisional } = await docs.commissionReport({
+          wholesalerId,
+          ...JANUARY,
+        });
+        const esf = await docs.esfSummary({ ...JANUARY, wholesalerId });
+        expect(esf.provisional).toEqual(provisional);
+        return provisional;
+      };
+      const { LAST_WEEK_OPEN, PERIOD_NOT_ENDED, READY_ACTS } =
+        LegalProvisionalReason;
       now = Date.parse('2027-01-20T04:00:00Z');
-      expect(
-        (await docs.commissionReport({ wholesalerId: '501', ...JANUARY }))
-          .provisional,
-      ).toEqual([
-        LegalProvisionalReason.PERIOD_NOT_ENDED,
-        LegalProvisionalReason.LAST_WEEK_NOT_RUN,
+      expect(await reasons('501')).toEqual([PERIOD_NOT_ENDED, LAST_WEEK_OPEN]);
+      // 31-yanvar 2027 — yakshanba: akti 1-fevral 09:00 (Toshkent) da
+      now = Date.parse('2027-02-01T03:59:00Z');
+      expect(await reasons('501')).toEqual([LAST_WEEK_OPEN]);
+      // 09:00 o‘tdi, lekin hisob-kitob ishlamagan (servis o‘chiq edi)
+      now = Date.parse('2027-02-01T06:00:00Z');
+      expect(await reasons('501')).toEqual([LAST_WEEK_OPEN]);
+      expect(await reasons('503')).toEqual([]); // sotuvi yo‘q optovik
+      await runNow();
+      expect(await reasons('501')).toEqual([READY_ACTS]);
+      // 502 da akt yo‘q, puli kelsa shu haftaga qo‘shiladi — haqiqatan ham qo‘shiladi
+      expect(await reasons('502')).toEqual([LAST_WEEK_OPEN]);
+      await remit(late, '2027-02-01T07:00:00Z');
+      await runNow();
+      expect(await reasons('502')).toEqual([READY_ACTS]);
+      // bank fayli olindi — hafta yopiq
+      const next = await deliver('2027-01-11T10:00:00Z', {
+        wholesalerId: '504',
+      });
+      expect(await reasons('504')).toEqual([LAST_WEEK_OPEN]);
+      await pay('2027-01-31');
+      for (const id of ['501', '502', '504'])
+        expect(await reasons(id)).toEqual([]);
+      await remit(next, '2027-02-01T08:00:00Z');
+      expect((await runNow()).skipped).toBe(SKIPPED_PERIOD_EXPORTED);
+    });
+
+    it('o‘tkazib yuborilgan hafta: keyingi dushanbadan sotuv yangi haftaga o‘tadi — eski davr yakuniy', async () => {
+      await window();
+      await sell('2027-01-05T10:00:00Z');
+      now = Date.parse('2027-02-08T04:00:00Z');
+      await runNow();
+      const january = await docs.commissionReport({
+        wholesalerId: '501',
+        ...JANUARY,
+      });
+      expect(january.provisional).toEqual([]);
+      expect(january.totals.base).toBe(0);
+      expect((await actsTotal('501'))[0].periodEnd).toBe('2027-02-07');
+    });
+
+    it('READY aktda turgan, lekin qaytgan tovar: jami akt bilan teng, sof summa esa kamayadi', async () => {
+      await window();
+      const back = await sell('2026-12-28T10:00:00Z');
+      await sell('2026-12-29T10:00:00Z');
+      await settlements.run({ asOf: MONDAY });
+      await giveBack(back, '2027-01-11T10:00:00Z');
+      const r = await docs.commissionReport({
+        wholesalerId: '501',
+        ...JANUARY,
+      });
+      expect(r.totals).toMatchObject({
+        base: 280000,
+        returnedBase: 0,
+        readyReturnedBase: 140000,
+        readyReturnedSale: 251000,
+        netBase: 140000,
+        netSale: 251000,
+      });
+      expect(r.ledger.ok).toBe(true);
+    });
+
+    it('aralash buyurtma (ikki optovik, ikki tovar, har xil narx): sotuv va tarkib har qatorning o‘ziniki', async () => {
+      await window();
+      const at = '2026-12-28T10:00:00Z';
+      const item = (
+        productId: string,
+        wholesalerId: string,
+        basePrice: number,
+        salePrice: number,
+        quantity: number,
+        hiddenDelivery: number,
+      ) => ({
+        productId,
+        wholesalerId,
+        sku: `S-${productId}`,
+        name: `Tovar ${productId}`,
+        quantity,
+        weightGrams: 100,
+        basePrice,
+        approvedPrice: salePrice,
+        salePrice,
+        split: { affiliateFee: 10000, callCenterFee: 2000, hiddenDelivery },
+      });
+      await ledger.onOrderStatusChanged(
+        orderEvent({
+          eventId: 'd-mix',
+          orderId: '9900',
+          orderNumber: 'L-9900',
+          leadId: '99001',
+          affiliateId: '42',
+          wholesalerId: '501',
+          occurredAt: at,
+          codAmount: 540000,
+          items: [
+            item('88', '501', 100000, 150000, 2, 5000), // sotuv 300 000
+            item('89', '502', 60000, 90000, 1, 3000), // sotuv 90 000
+            item('90', '501', 70000, 110000, 1, 0), // sotuv 110 000
+          ] as never,
+        }),
+      );
+      await postedAt('9900', 'ORDER_DELIVERED', at);
+      await remit('9900', at, 492000); // 500 000 − 8 000 yashirin yetkazish
+      await settlements.run({ asOf: MONDAY });
+      await pay('2027-01-10');
+
+      const first = await docs.commissionReport({
+        wholesalerId: '501',
+        ...JANUARY,
+      });
+      expect(first.products).toEqual([
+        {
+          productId: '88',
+          productName: null,
+          quantity: 2,
+          base: 200000,
+          sale: 300000,
+        },
+        {
+          productId: '90',
+          productName: null,
+          quantity: 1,
+          base: 70000,
+          sale: 110000,
+        },
       ]);
+      expect(first.totals).toMatchObject({
+        base: 270000,
+        sale: 410000,
+        split: {
+          affiliate: 20000,
+          callCenter: 4000,
+          elchi: 5000,
+          platform: 111000,
+        },
+      });
+      const second = await docs.commissionReport({
+        wholesalerId: '502',
+        ...JANUARY,
+      });
+      expect(second.totals).toMatchObject({
+        base: 60000,
+        sale: 90000,
+        split: {
+          affiliate: 10000,
+          callCenter: 2000,
+          elchi: 3000,
+          platform: 15000,
+        },
+      });
+      // ikki optovik sotuvi = jurnal summasi (buyurtma to‘liq va bir marta)
+      const [{ gross }] = (await ds.query(
+        `SELECT gross_amount::text AS gross FROM finance.journal WHERE order_id = '9900' AND kind = 'ORDER_DELIVERED'`,
+      )) as Array<{ gross: string }>;
+      expect(first.totals.sale + second.totals.sale).toBe(Number(gross));
+
+      await ledger.onOrderReturned({
+        eventId: 'ret-mix',
+        orderId: '9900',
+        returnRequestId: 'rr-mix',
+        items: [
+          { productId: '88', quantity: 2 },
+          { productId: '89', quantity: 1 },
+          { productId: '90', quantity: 1 },
+        ],
+        occurredAt: '2027-01-13T10:00:00Z',
+      } as never);
+      await postedAt('9900', 'ORDER_REVERSAL', '2027-01-13T10:00:00Z');
+      const rows = await esfAll({ ...JANUARY });
+      expect(
+        rows.map((r) => [
+          r.kind,
+          r.wholesalerId,
+          r.productId,
+          r.quantity,
+          r.sale,
+        ]),
+      ).toEqual([
+        ['SALE', '501', '88', 2, 300000],
+        ['SALE', '501', '90', 1, 110000],
+        ['SALE', '502', '89', 1, 90000],
+        ['RETURN', '501', '88', -2, -300000],
+        ['RETURN', '502', '89', -1, -90000],
+        ['RETURN', '501', '90', -1, -110000],
+      ]);
+      expect(
+        (await docs.esfSummary({ ...JANUARY, wholesalerId: null })).totals,
+      ).toEqual({ rows: 6, base: 0, sale: 0 });
+    });
+
+    it('yanvarda qaytgan, fevralda yozilgan: yanvar hisoboti o‘zgarmaydi, fevralga tushadi', async () => {
+      await window();
+      const back = await sell('2026-12-28T10:00:00Z');
+      await settlements.run({ asOf: MONDAY });
+      await pay('2027-01-10');
+      await giveBack(
+        back,
+        '2027-01-31T10:00:00Z',
+        1,
+        '2027-01-31T19:00:00Z', // 1-fevral 00:00 Toshkent
+      );
+      const FEBRUARY = { from: '2027-02-01', to: '2027-02-28' };
+      const january = await docs.commissionReport({
+        wholesalerId: '501',
+        ...JANUARY,
+      });
+      expect(january.returns).toEqual([]);
+      expect(january.totals.netBase).toBe(140000);
+      const february = await docs.commissionReport({
+        wholesalerId: '501',
+        ...FEBRUARY,
+      });
+      expect(february.returns).toHaveLength(1);
+      expect(february.totals.netBase).toBe(-140000);
+      expect((await esfAll(JANUARY)).map((r) => r.kind)).toEqual(['SALE']);
+      expect((await esfAll(FEBRUARY)).map((r) => r.kind)).toEqual(['RETURN']);
     });
 
     it('akt summasi ledgerdan farq qilsa — ok: false', async () => {

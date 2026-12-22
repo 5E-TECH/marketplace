@@ -33,7 +33,8 @@ import {
   NOT_IN_ACT,
   OUTSTANDING_DEBT,
   RETURN_ROWS,
-  RETURN_WINDOW_SET,
+  RETURN_WINDOW_DAYS,
+  WEEK_OPEN,
 } from './legal-documents.sql';
 import { ReadQuery, readWithTimeout } from './remittance.service';
 import { monthRange, PAYER } from './tax-withholding.service';
@@ -87,6 +88,11 @@ export class LegalDocumentsService {
   /** Hozirgi vaqt (testda almashtiriladi). */
   protected nowMs(): number {
     return Date.now();
+  }
+
+  /** ESF bo‘lagi hajmi (testda kichraytiriladi). */
+  protected chunkRows(): number {
+    return ESF_CHUNK_ROWS;
   }
 
   // ---------------------------------------------------------------- Elchi
@@ -220,7 +226,11 @@ export class LegalDocumentsService {
             | 'callCenter'
             | 'elchi'
             | 'platform'
-          > & { quantity: string }
+          > & {
+            quantity: string;
+            readyReturnedBase: string;
+            readyReturnedSale: string;
+          }
         >
       >(COMMISSION_PRODUCTS, scope);
       const returnRows = (await q<Row[]>(RETURN_ROWS, scope)).map((r) =>
@@ -271,6 +281,12 @@ export class LegalDocumentsService {
       // qaytarish qatorlari manfiy — hisobotda musbat
       const returnedBase = 0 - sum(returnRows, (r) => r.base);
       const returnedSale = 0 - sum(returnRows, (r) => r.sale);
+      const readyReturnedBase = sum(productRows, (p) =>
+        moneyFromDb(p.readyReturnedBase),
+      );
+      const readyReturnedSale = sum(productRows, (p) =>
+        moneyFromDb(p.readyReturnedSale),
+      );
       const actsSum = sum(acts, (a) => a.totalAmount);
       const days = (key: 'deliveredFrom' | 'deliveredTo') =>
         actRows
@@ -291,8 +307,7 @@ export class LegalDocumentsService {
         deliveredTo: days('deliveredTo').at(-1) ?? null,
         provisional: await this.provisional(
           q,
-          from,
-          to,
+          { from, to, wholesalerId },
           acts.some((a) => a.status === WholesalerSettlementStatus.READY),
         ),
         acts,
@@ -321,8 +336,10 @@ export class LegalDocumentsService {
           returnedQuantity: 0 - sum(returnRows, (r) => r.quantity),
           returnedBase,
           returnedSale,
-          netBase: base - returnedBase,
-          netSale: sale - returnedSale,
+          readyReturnedBase,
+          readyReturnedSale,
+          netBase: base - returnedBase - readyReturnedBase,
+          netSale: sale - returnedSale - readyReturnedSale,
           debtDeducted: sum(acts, (a) => a.debtDeducted ?? 0),
           paid: payableOf(WholesalerSettlementStatus.PAID),
           awaitingPayment: payableOf(WholesalerSettlementStatus.EXPORTED),
@@ -386,7 +403,11 @@ export class LegalDocumentsService {
         from,
         to,
         wholesalerId,
-        provisional: await this.provisional(q, from, to, ready.acts > 0),
+        provisional: await this.provisional(
+          q,
+          { from, to, wholesalerId },
+          ready.acts > 0,
+        ),
         totals: {
           rows: sales.totals.rows + returns.totals.rows,
           base: sales.totals.base + returns.totals.base,
@@ -411,15 +432,16 @@ export class LegalDocumentsService {
     );
     if (!cursor) throw new BadRequestException('after noto‘g‘ri');
     const kind = cursor[1] as EsfRowKind;
+    const limit = this.chunkRows();
     return readWithTimeout(this.db, async (q: ReadQuery) => {
       const rows = await q<Row[]>(
         kind === EsfRowKind.SALE ? ESF_SALES_CHUNK : ESF_RETURNS_CHUNK,
-        [from, to, wholesalerId, cursor[2], ESF_CHUNK_ROWS],
+        [from, to, wholesalerId, cursor[2], limit],
       );
       return {
         rows: rows.map((r) => toRow(r, kind)),
         nextAfter:
-          rows.length === ESF_CHUNK_ROWS
+          rows.length === limit
             ? `${kind}:${rows[rows.length - 1].rowId}`
             : kind === EsfRowKind.SALE
               ? `${EsfRowKind.RETURN}:0`
@@ -458,29 +480,41 @@ export class LegalDocumentsService {
     };
   }
 
+  /**
+   * Hujjat nega yakuniy emas. Hafta (dushanba–yakshanba) akti dushanba 09:00 (Toshkent) da tuziladi
+   * (`SettlementService.weekly`), lekin `run` keyingi dushanbagacha shu haftaga akt qo‘shishi mumkin — soatning o‘zi
+   * yetarli emas, `WEEK_OPEN` ma’lumotdan tekshiradi. Keyingi dushanbadan sotuv yangi haftaga o‘tadi.
+   */
   private async provisional(
     q: ReadQuery,
-    from: string,
-    to: string,
+    scope: EsfPeriodInput,
     hasReady: boolean,
   ): Promise<LegalProvisionalReason[]> {
+    const { from, to, wholesalerId } = scope;
     const now = this.nowMs();
-    const [window] = await q<Array<{ set: boolean }>>(RETURN_WINDOW_SET, [
+    const [window] = await q<Array<{ days: number }>>(RETURN_WINDOW_DAYS, [
       new Date(now).toISOString(),
     ]);
     const reasons: LegalProvisionalReason[] = [];
     if (dayStartMs(to) + DAY_MS > now)
       reasons.push(LegalProvisionalReason.PERIOD_NOT_ENDED);
-    // Davrdagi oxirgi yakshanba akti dushanba 09:00 (Toshkent) da tuziladi — `SettlementService.weekly`
+    // davrdagi oxirgi yakshanba va undan keyingi dushanba boshi
     const weekday = new Date(`${to}T00:00:00Z`).getUTCDay();
-    const lastSunday = dayStartMs(to) - weekday * DAY_MS;
-    if (
-      lastSunday >= dayStartMs(from) &&
-      lastSunday + DAY_MS + 9 * HOUR_MS > now
-    )
-      reasons.push(LegalProvisionalReason.LAST_WEEK_NOT_RUN);
+    const sunday = dayStartMs(to) - weekday * DAY_MS;
+    const monday = sunday + DAY_MS;
+    if (sunday >= dayStartMs(from) && window) {
+      const [week] =
+        now >= monday + 9 * HOUR_MS && now < monday + 7 * DAY_MS
+          ? await q<Array<{ open: boolean }>>(WEEK_OPEN, [
+              tashkentDate(new Date(sunday)),
+              wholesalerId,
+              window.days,
+            ])
+          : [{ open: now < monday + 9 * HOUR_MS }];
+      if (week.open) reasons.push(LegalProvisionalReason.LAST_WEEK_OPEN);
+    }
     if (hasReady) reasons.push(LegalProvisionalReason.READY_ACTS);
-    if (!window.set) reasons.push(LegalProvisionalReason.RETURN_WINDOW_NOT_SET);
+    if (!window) reasons.push(LegalProvisionalReason.RETURN_WINDOW_NOT_SET);
     return reasons;
   }
 }

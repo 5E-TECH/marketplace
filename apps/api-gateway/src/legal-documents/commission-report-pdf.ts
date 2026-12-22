@@ -7,8 +7,8 @@ import { pdfCell, pdfDay, pdfMoney, PdfSheet } from './pdf-sheet';
 
 export const PROVISIONAL_TEXT: Record<LegalProvisionalReason, string> = {
   [LegalProvisionalReason.PERIOD_NOT_ENDED]: 'davr hali tugamagan',
-  [LegalProvisionalReason.LAST_WEEK_NOT_RUN]:
-    'davrdagi oxirgi hafta akti hali tuzilmagan (dushanba 09:00)',
+  [LegalProvisionalReason.LAST_WEEK_OPEN]:
+    'davrdagi oxirgi haftaga hali akt qo‘shilishi mumkin',
   [LegalProvisionalReason.READY_ACTS]:
     'bank fayli olinmagan akt bor — summasi va qarzi o‘zgarishi mumkin',
   [LegalProvisionalReason.RETURN_WINDOW_NOT_SET]:
@@ -57,7 +57,7 @@ export function commissionReportPdf(
     )
     .field(
       'Komitent (optovik)',
-      `${pdfCell(w.name)}, STIR ${pdfCell(w.tin, 20)}`,
+      `${pdfCell(w.name)} (ID ${w.id}), STIR ${pdfCell(w.tin, 20)}`,
     )
     .field(
       'Asos',
@@ -148,6 +148,10 @@ export function commissionReportPdf(
     .section('Yakun')
     .field('Akt-sverkalar jami (komitentga tegishli)', som(t.base))
     .field('Shu davrdagi qaytarishlar', som(t.returnedBase))
+    .field(
+      'Muzlatilmagan aktda, lekin qaytgan (bank faylida chiqadi)',
+      som(t.readyReturnedBase),
+    )
     .field('Qaytarishlardan keyin', som(t.netBase))
     .field('Oldingi qaytarishlar qarzi ushlandi', som(t.debtDeducted))
     .field('To‘landi', som(t.paid))

@@ -37,8 +37,11 @@ export enum EsfRowKind {
 export enum LegalProvisionalReason {
   /** Davr (yoki oy) hali tugamagan. */
   PERIOD_NOT_ENDED = 'PERIOD_NOT_ENDED',
-  /** Davrdagi oxirgi hafta akti tuziladigan vaqt (dushanba 09:00) hali kelmagan. */
-  LAST_WEEK_NOT_RUN = 'LAST_WEEK_NOT_RUN',
+  /**
+   * Davrdagi oxirgi hafta hali ochiq: akti tuzilmagan yoki unga hali akt qo‘shilishi mumkin (dushanbalik hisob-kitob
+   * o‘tkazib yuborilgan yoki puli keyin kelgan sotuv bor, bank fayli esa olinmagan).
+   */
+  LAST_WEEK_OPEN = 'LAST_WEEK_OPEN',
   /** Bank fayli olinmagan (READY) akt bor: qatorlari va qarzi hali o‘zgarishi mumkin. */
   READY_ACTS = 'READY_ACTS',
   /** Qaytarish muddati (EQ-10) sozlanmagan — haftalik aktlar umuman tuzilmaydi. */
@@ -308,8 +311,18 @@ export class CommissionReportTotalsDto {
 
   @ApiProperty() returnedBase!: number;
   @ApiProperty() returnedSale!: number;
-  @ApiProperty({ description: 'base − returnedBase' }) netBase!: number;
-  @ApiProperty({ description: 'sale − returnedSale' }) netSale!: number;
+  @ApiProperty({
+    description:
+      'READY aktda turgan, lekin allaqachon qaytgan tovar (bazaviy) — bank faylida aktdan chiqadi',
+  })
+  readyReturnedBase!: number;
+
+  @ApiProperty() readyReturnedSale!: number;
+  @ApiProperty({ description: 'base − returnedBase − readyReturnedBase' })
+  netBase!: number;
+
+  @ApiProperty({ description: 'sale − returnedSale − readyReturnedSale' })
+  netSale!: number;
   @ApiProperty({ description: 'Muzlatilgan aktlarda ushlangan qarz' })
   debtDeducted!: number;
 
