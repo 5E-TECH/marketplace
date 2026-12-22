@@ -34,11 +34,14 @@ describeWithPostgres('BE-108 reklama SMS yuborish oynasi (PostgreSQL)', () => {
   };
   let notifications: NotificationService;
   let now: Date;
+  /** BE-108: lead-service rozilik filtri o‘rnida — raqam rozimi (sukutda ha). */
+  let consent: { allows: jest.Mock };
 
   const deliveries = () =>
     ds.getRepository(NotificationDelivery).find({ order: { id: 'ASC' } });
-  const runRetry = async (at: Date) => {
-    now = at;
+  /** `at` gacha vaqti kelgan yetkazishlar; `clock` — sinov soati (sukutda `at`). */
+  const runRetry = async (at: Date, clock: Date = at) => {
+    now = clock;
     await ds.query(
       `UPDATE notification.notification_delivery SET next_retry_at = now() - interval '1 second'
         WHERE status IN ('PENDING', 'RETRY') AND next_retry_at <= $1`,
@@ -103,10 +106,12 @@ describeWithPostgres('BE-108 reklama SMS yuborish oynasi (PostgreSQL)', () => {
       isConfigured: () => true,
       send: jest.fn(async () => undefined),
     };
+    consent = { allows: jest.fn(async () => true) };
     notifications = new NotificationService(
       ds.getRepository(Notification),
       ds.getRepository(NotificationDelivery),
       [sms as never],
+      consent,
     );
     notifications.clock = () => now;
   });
@@ -143,5 +148,65 @@ describeWithPostgres('BE-108 reklama SMS yuborish oynasi (PostgreSQL)', () => {
     now = tashkent('2026-12-22T18:30:00');
     await send('order_status');
     expect(sms.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('TC2: 18:30 da navbatga tushdi, 20:00 da obunadan chiqdi — 09:00 da reklama ketmaydi (SKIPPED)', async () => {
+    now = tashkent('2026-12-22T18:30:00');
+    await send();
+    expect(consent.allows).not.toHaveBeenCalled(); // tinch oynada rozilik so‘ralmaydi
+    consent.allows.mockResolvedValue(false); // mijoz obunadan chiqdi
+    await runRetry(tashkent('2026-12-23T09:00:00'));
+    expect(consent.allows).toHaveBeenCalledWith(PHONE);
+    expect(sms.send).not.toHaveBeenCalled();
+    expect((await deliveries())[0]).toMatchObject({
+      status: DeliveryStatus.SKIPPED,
+      lastError: 'Reklama roziligi yo‘q yoki bekor qilingan',
+    });
+  });
+
+  it('TC1 / qabul mezoni: roziligi yo‘q raqamga kunduzi ham reklama ketmaydi', async () => {
+    now = tashkent('2026-12-22T11:00:00');
+    consent.allows.mockResolvedValue(false);
+    await send();
+    expect(sms.send).not.toHaveBeenCalled();
+    expect((await deliveries())[0].status).toBe(DeliveryStatus.SKIPPED);
+    // tranzaksion SMS rozilikka bog‘liq emas
+    await send('order_status');
+    expect(sms.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('lead-service javob bermadi — yuborilmaydi, keyin qayta tekshiriladi; tekshiruvchisiz — SKIPPED', async () => {
+    now = tashkent('2026-12-22T11:00:00');
+    consent.allows.mockRejectedValueOnce(new Error('RPC timeout'));
+    await send();
+    expect(sms.send).not.toHaveBeenCalled();
+    expect((await deliveries())[0]).toMatchObject({
+      status: DeliveryStatus.RETRY,
+      attempts: 1,
+    });
+    await runRetry(new Date(Date.now() + 10 * 60_000), now);
+    expect(sms.send).toHaveBeenCalledTimes(1);
+
+    const ungated = new NotificationService(
+      ds.getRepository(Notification),
+      ds.getRepository(NotificationDelivery),
+      [sms as never],
+    );
+    ungated.clock = () => now;
+    await ungated.create({
+      recipient: {
+        userId: null,
+        phone: PHONE,
+        channels: [NotificationChannel.SMS],
+      },
+      type: CUSTOMER_MARKETING_NOTIFICATION_TYPE,
+      title: 'Aksiya',
+      body: 'Elchi Market: chegirma!',
+    });
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    expect((await deliveries())[1]).toMatchObject({
+      status: DeliveryStatus.SKIPPED,
+      lastError: 'Reklama roziligi tekshiruvi sozlanmagan',
+    });
   });
 });

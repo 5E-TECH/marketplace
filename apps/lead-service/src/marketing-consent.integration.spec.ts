@@ -197,6 +197,16 @@ describeWithPostgres('BE-108 mijoz reklama roziligi (PostgreSQL)', () => {
     expect(await db.getRepository(MarketingConsentEvent).count()).toBe(0);
   });
 
+  it('yashirin maydon (bot) to‘ldirilgan — lid ham, rozilik ham yozilmaydi', async () => {
+    expect(
+      await submit(AGREED, { marketingConsent: true, website: 'spam' }),
+    ).toMatchObject({ leadId: '0' });
+    expect(
+      await siteOrder(AGREED, { marketingConsent: true, website: 'spam' }),
+    ).toMatchObject({ leadId: '0' });
+    expect(await consent(AGREED)).toBeNull();
+  });
+
   it('noma’lum matn versiyasi — 400, lid ham yozilmaydi', async () => {
     await expect(
       submit(AGREED, {

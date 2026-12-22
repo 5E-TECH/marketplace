@@ -1,7 +1,3 @@
-import {
-  MarketingConsentFlagField,
-  MarketingConsentVersionField,
-} from './marketing-consent-fields';
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
@@ -19,6 +15,10 @@ import {
 } from 'class-validator';
 import { CheckoutDeliveryDestination } from './cart.dto';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
+import {
+  MarketingConsentFlagField,
+  MarketingConsentVersionField,
+} from './marketing-consent-fields';
 
 // Lid-sotuv: sotuvchi sahifasi (oqim), klik va lid qabul qilish (BE-25 shartnomasi).
 // Real kod: BE-10 (lead-service), BE-11 (sahifa va klik), BE-12 (POST /leads), BE-38 (manzil).

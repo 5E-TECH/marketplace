@@ -17,6 +17,7 @@ qarorga bog‘liq bo‘lmagan qism hozir; rozilik matni yuristdan (EQ-29) keyin.
 | Kabinet [taklif] | RPC `lead.marketing-consent.set` (mijoz kabineti hali yo‘q — gateway yo‘li kabinet bilan) |
 | Admin: holat, tarix, bekor qilish | `GET /admin/marketing-consents?phone=`, `POST /admin/marketing-consents/revoke` |
 | Server darajasidagi filtr | RPC `lead.marketing-consent.recipients` — faqat `GRANTED` raqamlar |
+| Yuborish paytidagi tekshiruv | notification-service: `customer_marketing` SMS har yuborishdan oldin lead-service filtridan so‘raladi (`marketing-consent.gate.ts`) — rozilik yo‘q → `SKIPPED`, lead-service javob bermasa → yuborilmaydi, `RETRY` |
 | Yuborish oynasi 09:00–18:00 (Toshkent) | notification-service: `customer_marketing` turi `SMS_QUIET_WINDOWS` da — oynadan tashqarida keyingi 09:00 ga suriladi |
 
 ### Qoidalar
@@ -32,7 +33,7 @@ qarorga bog‘liq bo‘lmagan qism hozir; rozilik matni yuristdan (EQ-29) keyin.
 ### Token
 
 `<rozilik id>.<HMAC-SHA256(MARKETING_UNSUBSCRIBE_SECRET, "be108-unsubscribe:<id>"), base64url, 32 belgi>`. Bazada
-saqlanmaydi, raqam tokenga kirmaydi. Taqqoslash `timingSafeEqual`. Noto‘g‘ri imzo, sozlanmagan kalit va yo‘q rozilik —
+saqlanmaydi, raqam tokenga kirmaydi, gateway logida yashiriladi (`redactUrl`). Taqqoslash `timingSafeEqual`. Noto‘g‘ri imzo, sozlanmagan kalit va yo‘q rozilik —
 bir xil 404. Havola sahifasi avval `GET` (niqoblangan raqam `****4567`, holat), mijoz tugmani bossa `POST` — messenjer yoki
 antivirus havolani oldindan ochsa obunadan chiqib ketmaydi.
 
@@ -45,6 +46,11 @@ uchun filtr servisi tayyorlandi [taklif]:
 RPC { cmd: 'lead.marketing-consent.recipients' }  { phones: string[] }   (≤ 5000 bir so‘rovda)
 → { recipients: [{ phone, unsubscribeUrl }], excluded: number }
 ```
+
+**Ikki qatlam:** (1) kampaniya qabul qiluvchilarni filtrdan oladi; (2) notification-service `customer_marketing` turidagi
+har SMS ni **yuborish paytida** (shu jumladan 09:00 ga surilganlarni ham) filtrdan qayta tekshiradi. Kampaniya 1-qadamni
+unutsa ham, yoki mijoz SMS navbatda turganda (masalan 18:30 → 09:00) obunadan chiqsa ham reklama ketmaydi (TC1, TC2).
+Tekshiruvchi sozlanmagan yoki faqat SMS bo‘lmagan kanal — yuborilmaydi (xavfsiz tomonga).
 
 Mijozga reklama yuboradigan har qanday kelajak yo‘l (kampaniya):
 1. qabul qiluvchilarni **faqat** shu RPC dan oladi (roziliksiz/obunadan chiqqan raqam qaytmaydi — TC1, TC2);
@@ -85,6 +91,11 @@ Katakcha **oldindan belgilanmagan** va oferta/maxfiylik roziligidan (`consentVer
 5. **Kabinet manbai** — RPC tayyor, gateway yo‘li mijoz kabineti (login) bilan qo‘shiladi.
 6. **Yuborish oynasi** — ommaviy xabar oynasi bilan bir xil (`SMS_QUIET_HOURS` 18:00–09:00); 18:00 ning o‘zi oynaga kiradi.
 7. **Kampaniya yo‘li** — yo‘q; filtr servisi va oyna tayyor (yuqoridagi 3 qadam).
+8. **Ochiq formadan qayta rozilik**: STOP/admin orqali chiqqan raqam ochiq formada (boshqa odam ham yuborishi mumkin) yana
+   belgilasa — rozilik qayta beriladi. Muqobil: `SMS_STOP`/`ADMIN` bekor qilishini faqat tasdiqlangan yo‘l (SMS tasdiq,
+   kabinet) qaytarsin — ega/yurist qarori kerak.
+9. **Roziligi yo‘q raqamdan STOP** — hech narsa yozilmaydi (bu raqamga reklama baribir ketmaydi).
+10. Tekshiruvga tushgan lid nazoratchi tomonidan chiqarilsa rozilikni tiklash (versiyani lidda saqlash) — keyingi ish.
 
 ## EQ-29 (yurist matni) kelgach qoladigan ish
 
@@ -99,8 +110,8 @@ Katakcha **oldindan belgilanmagan** va oferta/maxfiylik roziligidan (`consentVer
 
 | TC | Test |
 |---|---|
-| TC1 Rozilik yo‘q → kampaniya qabul qiluvchilarida yo‘q | `apps/lead-service/src/marketing-consent.integration.spec.ts` — «TC1 / qabul mezoni» |
-| TC2 Obunadan chiqdi → keyingi kampaniyada yo‘q | o‘sha fayl — «TC2», STOP, admin bekor qilish |
+| TC1 Rozilik yo‘q → kampaniya qabul qiluvchilarida yo‘q | `apps/lead-service/src/marketing-consent.integration.spec.ts` — «TC1 / qabul mezoni»; `customer-marketing-sms.integration.spec.ts` — yuborish paytida |
+| TC2 Obunadan chiqdi → keyingi kampaniyada yo‘q | o‘sha fayl — «TC2», STOP, admin bekor qilish; `customer-marketing-sms.integration.spec.ts` — navbatdagi SMS 09:00 da ketmaydi |
 | TC3 18:30 da yuborish → ertasi 09:00 | `apps/notification-service/src/customer-marketing-sms.integration.spec.ts`, `sms-quiet-hours.spec.ts` |
 | TC4 Versiya va vaqt saqlangan | `marketing-consent.integration.spec.ts` — «TC4» |
 

@@ -1,7 +1,3 @@
-import {
-  MarketingConsentFlagField,
-  MarketingConsentVersionField,
-} from './marketing-consent-fields';
 import { Transform, Type } from 'class-transformer';
 import {
   Allow,
@@ -21,6 +17,10 @@ import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import { CheckoutDeliveryDestination } from './cart.dto';
 import { LeadDeviceIdField, PHONE_UZ_PATTERN, trimLeadText } from './lead.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  MarketingConsentFlagField,
+  MarketingConsentVersionField,
+} from './marketing-consent-fields';
 
 /** BE-34: sayt mahsulotining kategoriyasi. */
 export class StorefrontCategoryRefDto {

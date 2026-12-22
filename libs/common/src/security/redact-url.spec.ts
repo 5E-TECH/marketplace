@@ -18,6 +18,13 @@ describe('redactUrl (BE-15, BE-30)', () => {
     expect(redactUrl('/api/v1/admin/leads/export')).toBe(
       '/api/v1/admin/leads/export',
     );
+    // BE-108: obunadan chiqish tokeni (raqamni obunadan chiqaradi)
+    expect(
+      redactUrl('/api/v1/marketing-consent/unsubscribe/42.abcDEF_-0123?x=1'),
+    ).toBe('/api/v1/marketing-consent/unsubscribe/[havola]?x=1');
+    expect(redactUrl('/api/v1/marketing-consent')).toBe(
+      '/api/v1/marketing-consent',
+    );
     expect(redactUrl(undefined)).toBeUndefined();
   });
 });

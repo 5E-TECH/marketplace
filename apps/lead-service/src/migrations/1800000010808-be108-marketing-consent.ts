@@ -23,6 +23,9 @@ export class Be108MarketingConsent1800000010808 implements MigrationInterface {
         "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
         "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
         CONSTRAINT "chk_lead_marketing_consent_status" CHECK ("status" IN ('GRANTED', 'REVOKED')),
+        CONSTRAINT "chk_lead_marketing_consent_source" CHECK ("source" IN ('LANDING', 'SITE', 'CABINET')),
+        CONSTRAINT "chk_lead_marketing_consent_revoke_source"
+          CHECK ("revoke_source" IS NULL OR "revoke_source" IN ('LANDING', 'SITE', 'CABINET', 'UNSUBSCRIBE_LINK', 'SMS_STOP', 'ADMIN')),
         CONSTRAINT "chk_lead_marketing_consent_revoked"
           CHECK (("status" = 'REVOKED') = ("revoked_at" IS NOT NULL AND "revoke_source" IS NOT NULL))
       )
@@ -41,7 +44,8 @@ export class Be108MarketingConsent1800000010808 implements MigrationInterface {
         "actor_id" BIGINT,
         "note" VARCHAR(500),
         "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
-        CONSTRAINT "chk_lead_marketing_consent_event_status" CHECK ("status" IN ('GRANTED', 'REVOKED'))
+        CONSTRAINT "chk_lead_marketing_consent_event_status" CHECK ("status" IN ('GRANTED', 'REVOKED')),
+        CONSTRAINT "chk_lead_marketing_consent_event_source" CHECK ("source" IN ('LANDING', 'SITE', 'CABINET', 'UNSUBSCRIBE_LINK', 'SMS_STOP', 'ADMIN'))
       )
     `);
     await q.query(
