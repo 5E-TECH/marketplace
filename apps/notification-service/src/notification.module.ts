@@ -37,6 +37,8 @@ import { SiteOrderSmsController } from './site-order-sms.controller';
 import { NoAnswerSmsController } from './no-answer-sms.controller';
 import { TelegramAdapter } from './adapters/telegram.adapter';
 import { TelegramModule } from './telegram/telegram.module'; // BE-84
+import { SmsDeliveryController } from './sms/sms-delivery.controller'; // BE-71
+import { SmsJournalService } from './sms/sms-journal.service'; // BE-71
 import { DeliveryRetryService } from './delivery-retry.service';
 import { NotificationAdminController } from './notification-admin.controller';
 import { NotificationTemplateService } from './notification-template.service';
@@ -133,6 +135,7 @@ const entities = NOTIFICATION_DB.entities;
     // BE-49: 13-qoida — javob bermagan mijozga bir martalik SMS
     NoAnswerSmsController,
     PhoneNumberMessagesController, // BE-93 (TEL-15): raqam spam yoki almashtirildi — admin paneli
+    SmsDeliveryController, // BE-71: SMS yetkazish holati (provayder callback’i)
   ],
   providers: [
     NotificationService,
@@ -145,6 +148,7 @@ const entities = NOTIFICATION_DB.entities;
     EmailAdapter,
     TelegramAdapter,
     SmsAdapter,
+    SmsJournalService, // BE-71
     // BE-108: reklama SMS i yuborilishidan oldin rozilik (lead-service)
     { provide: MARKETING_CONSENT_GATE, useClass: LeadMarketingConsentGate },
     {

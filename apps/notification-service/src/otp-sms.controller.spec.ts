@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { OtpSmsController, otpText } from './otp-sms.controller';
+import { SmsProviderError } from './sms/sms-provider';
 
 describe('BE-06 TC4: SMS kod hodisasi notification-service ga yetadi', () => {
   const event = { phone: '+998901234567', code: '305918', purpose: 'REGISTER' };
@@ -115,6 +116,63 @@ describe('BE-06 TC4: SMS kod hodisasi notification-service ga yetadi', () => {
       expect(sms.send.mock.calls.map((c) => c[0].body.slice(0, 6))).toEqual([
         '305918',
         '777111',
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('BE-71: yo‘ldagi eski kod yangisidan keyin xato bersa — eski kod qayta yuborilmaydi', async () => {
+    jest.useFakeTimers();
+    try {
+      let failOld: (error: Error) => void = () => undefined;
+      const sms = {
+        isConfigured: () => true,
+        send: jest
+          .fn()
+          .mockImplementationOnce(
+            () => new Promise((_, reject) => (failOld = reject)),
+          )
+          .mockResolvedValue(undefined),
+      };
+      const ctrl = new OtpSmsController(sms as never, config({}));
+      const old = ctrl.onCode(event);
+      await ctrl.onCode({ ...event, code: '777111' });
+      failOld(new Error('HTTP 503'));
+      await old;
+      await jest.advanceTimersByTimeAsync(120_000);
+      expect(sms.send).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('BE-71: provayder raqamni rad etdi — qayta urinilmaydi; qabul qildi — jurnalda kod va ichki maqsad yo‘q', async () => {
+    jest.useFakeTimers();
+    try {
+      const receipt = { provider: 'eskiz', messageId: 'a-1' };
+      const sms = {
+        isConfigured: () => true,
+        send: jest
+          .fn()
+          .mockRejectedValueOnce(new SmsProviderError('eskiz HTTP 400', false))
+          .mockResolvedValue(receipt),
+      };
+      const journal = { sent: jest.fn(async () => undefined) };
+      const ctrl = new OtpSmsController(
+        sms as never,
+        config({}),
+        undefined,
+        journal as never,
+      );
+      await ctrl.onCode(event);
+      await jest.advanceTimersByTimeAsync(120_000);
+      expect(sms.send).toHaveBeenCalledTimes(1);
+      await ctrl.onCode({ ...event, purpose: 'LOGIN' });
+      await ctrl.onCode({ ...event, purpose: 'PC:501' });
+      expect(journal.sent.mock.calls).toEqual([
+        [receipt, { kind: 'otp:LOGIN', phone: event.phone }],
+        [receipt, { kind: 'otp:OTHER', phone: event.phone }],
       ]);
     } finally {
       jest.useRealTimers();

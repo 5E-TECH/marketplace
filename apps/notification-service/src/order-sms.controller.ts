@@ -36,7 +36,7 @@ export { WITHDRAWAL_PAID_EVENT };
 /**
  * BE-24 (BUY-6, TZ 6.12): mijozga buyurtma SMS lari (tasdiqlandi, yo‘lga chiqdi + trek, yetkazildi) va sotuvchiga
  * «pul o‘tkazildi». Yetkazish va qayta urinish — `NotificationService` (provayder javob bermasa 24 soatgacha).
- * Bir hodisaga bir SMS (`dedupeKey`). Hamma SMS bitta adapter orqali (`SMS_WEBHOOK_URL`; EQ-03 dan keyin provayder).
+ * Bir hodisaga bir SMS (`dedupeKey`). Hamma SMS bitta adapter orqali (`SmsAdapter`, provayder — `SMS_PROVIDER`, BE-71).
  */
 @Controller()
 export class OrderSmsController {

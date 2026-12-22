@@ -17,6 +17,7 @@ import {
   NotificationChannel,
 } from './entities/notification-delivery.entity';
 import { Notification } from './entities/notification.entity';
+import { SmsMessageStatus } from './entities/sms-message.entity';
 import { NotificationService } from './notification.service';
 
 const ID = /^[1-9]\d{0,18}$/;
@@ -37,6 +38,9 @@ interface SmsRow {
   sentAt: Date | null;
   updatedAt: Date | null;
   phone: string | null;
+  /** BE-71: provayderdan kelgan yetkazish holati; jurnal qatori yo‘q (webhook yo‘li, eski SMS) — null. */
+  smsStatus?: SmsMessageStatus | null;
+  providerStatus?: string | null;
 }
 
 /**
@@ -99,6 +103,7 @@ export class OrderSmsJournalService {
         status: DeliveryStatus.PENDING,
         sentAt: null,
         updatedAt: queued.createdAt,
+        smsStatus: null,
       },
     ])[count];
   }
@@ -114,10 +119,14 @@ export class OrderSmsJournalService {
   private rows(orderId: string): Promise<SmsRow[]> {
     return this.repository.query(
       `SELECT n.type, n.title, n.body, n.data, n.created_at AS "createdAt",
-              d.status, d.sent_at AS "sentAt", d.updated_at AS "updatedAt", d.recipient AS phone
+              d.status, d.sent_at AS "sentAt", d.updated_at AS "updatedAt", d.recipient AS phone,
+              m.status AS "smsStatus", m.provider_status AS "providerStatus"
          FROM notification.notification n
          LEFT JOIN notification.notification_delivery d
            ON d.notification_id = n.id AND d.channel = 'sms'
+         LEFT JOIN LATERAL (
+           SELECT status, provider_status FROM notification.sms_message
+            WHERE delivery_id = d.id ORDER BY id DESC LIMIT 1) m ON true
         WHERE n.user_id IS NULL AND n.data->>'orderId' = $1 AND n.type = ANY($2)
         ORDER BY n.id`,
       [orderId, [...ORDER_SMS_TYPES]],
@@ -139,12 +148,7 @@ export class OrderSmsJournalService {
             ? row.title
             : `${row.title} — qayta yuborildi${n > 1 ? ` (${n})` : ''}`,
         at: at ? new Date(at).toISOString() : null,
-        detail:
-          state === 'PENDING'
-            ? 'yuborish navbatida'
-            : state === 'FAILED'
-              ? 'yuborilmadi'
-              : null,
+        detail: detailOf(row, state),
         state,
       };
     });
@@ -160,8 +164,12 @@ export class OrderSmsJournalService {
 /** Yetkazish shu vaqtdan ko‘p PROCESSING da — jarayon o‘rtada to‘xtagan (SMS so‘rovi 10 s bilan cheklangan). */
 const STUCK_MS = 10 * 60_000;
 
-function stateOf(row: Pick<SmsRow, 'status' | 'updatedAt'>): OrderSmsState {
-  if (row.status === DeliveryStatus.SENT) return 'SENT';
+function stateOf(
+  row: Pick<SmsRow, 'status' | 'updatedAt' | 'smsStatus'>,
+): OrderSmsState {
+  // BE-71 (TC4): provayder oldi, lekin mijoz telefoniga yetmadi — «yuborildi» emas
+  if (row.status === DeliveryStatus.SENT)
+    return row.smsStatus === SmsMessageStatus.UNDELIVERED ? 'FAILED' : 'SENT';
   if (
     row.status === DeliveryStatus.PENDING ||
     row.status === DeliveryStatus.RETRY
@@ -173,4 +181,16 @@ function stateOf(row: Pick<SmsRow, 'status' | 'updatedAt'>): OrderSmsState {
       ? 'FAILED'
       : 'PENDING';
   return 'FAILED';
+}
+
+function detailOf(row: SmsRow, state: OrderSmsState): string | null {
+  if (state === 'PENDING') return 'yuborish navbatida';
+  if (row.status === DeliveryStatus.SENT) {
+    if (row.smsStatus === SmsMessageStatus.UNDELIVERED)
+      return `mijozga yetkazilmadi (${row.providerStatus})`;
+    return row.smsStatus === SmsMessageStatus.DELIVERED
+      ? 'mijozga yetkazildi'
+      : null;
+  }
+  return 'yuborilmadi';
 }
