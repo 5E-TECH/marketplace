@@ -146,7 +146,7 @@ export async function writeOffLots(
 
 /**
  * Postavka qatori partiyasidan hisobdan chiqarish (BE-57 topshirish): bo‘lingan bo‘lsa (BE-59) — hamma bo‘laklaridan,
- * asl bo‘lakdan boshlab (ID tartibi, FEFO bilan bir xil). Bo‘lak asosiydan boshqa yacheykada bo‘lsa, olingan dona
+ * asl bo‘lakdan boshlab (ID tartibi). Bo‘lak asosiydan boshqa yacheykada bo‘lsa, olingan dona
  * `stock_cell` dan ham chiqadi — joylashuv partiyalar bilan mos qoladi. Bo‘linmagan partiyada joy avvalgidek: o‘zgarish
  * asosiy yacheykaga tushadi. Qoldiq (`quantityOnHand`) kamaytirilgandan KEYIN, qulf ostida chaqiriladi.
  */
@@ -156,10 +156,11 @@ export async function writeOffShipmentLot(
   shipmentItemId: string,
   quantity: number,
 ): Promise<void> {
+  // `l.id` — son: yalang‘och `ORDER BY id` chiqish ustunini (matn) oladi va 10 ni 9 dan oldin qo‘yadi
   const parts = (await manager.query(
-    `SELECT id::text, quantity, cell_id::text AS "cellId" FROM inventory.stock_lot
-      WHERE shipment_item_id = $1 AND variant_id = $2 AND warehouse_id = $3
-      ORDER BY id FOR UPDATE`,
+    `SELECT l.id::text, l.quantity, l.cell_id::text AS "cellId" FROM inventory.stock_lot l
+      WHERE l.shipment_item_id = $1 AND l.variant_id = $2 AND l.warehouse_id = $3
+      ORDER BY l.id FOR UPDATE`,
     [shipmentItemId, stock.variantId, stock.warehouseId],
   )) as Array<{ id: string; quantity: number; cellId: string | null }>;
   if (!parts.length) throw new LotNotFoundError();

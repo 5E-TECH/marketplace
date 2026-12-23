@@ -377,6 +377,44 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
     ]);
   });
 
+  it('bo‘laklar ID si 9 va 10: tartib son bo‘yicha — avval asl bo‘lak (9)', async () => {
+    await ds.query(`SELECT setval('inventory.stock_lot_id_seq', 8)`);
+    const itemId = await receive('11', 10, { expiryInDays: 200 });
+    await split('11', itemId, { 'B-02': 4 });
+    expect((await parts(itemId)).map((part) => part.id)).toEqual(['9', '10']);
+    expect((await lots('11'))[0].stockLotId).toBe('9');
+    const act = await createAct([(await request(itemId, 5)).id]);
+    await handover(act.id, '11', 5);
+    expect(await partQty(itemId)).toEqual([
+      ['A-01', 1],
+      ['B-02', 4],
+    ]);
+    expect(await placement('11')).toEqual({ 'A-01': 1, 'B-02': 4 });
+  });
+
+  it('bitta aktda bir SKU ning ikki bo‘lingan partiyasi, asosiy yacheyka bo‘linishdan keyin o‘zgargan', async () => {
+    const first = await receive('11', 10, { expiryInDays: 200 });
+    await split('11', first, { 'B-02': 4 });
+    const second = await receive('11', 8, { expiryInDays: 100, cell: 'C-03' }); // asosiy — endi C-03
+    await split('11', second, { 'B-02': 3 });
+    expect(await placement('11')).toEqual({ 'A-01': 6, 'B-02': 7, 'C-03': 5 });
+    const act = await createAct([
+      (await request(first, 7)).id,
+      (await request(second, 6)).id,
+    ]);
+    await handover(act.id, '11', 13);
+    expect(await partQty(first)).toEqual([
+      ['A-01', 0],
+      ['B-02', 3],
+    ]);
+    expect(await partQty(second)).toEqual([
+      ['C-03', 0],
+      ['B-02', 2],
+    ]);
+    expect(await stockOf('11')).toEqual({ onHand: 5, reserved: 0 });
+    expect(await placement('11')).toEqual({ 'B-02': 5 });
+  });
+
   it('bo‘laklardan biri 0 (sotilgan): partiya bo‘sh emas — qolgani so‘raladi va topshiriladi; hammasi 0 — bitta `EMPTY` qator', async () => {
     const itemId = await receive('11', 10, { expiryInDays: 200 });
     await split('11', itemId, { 'B-02': 4 });
@@ -490,11 +528,16 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
     await split('11', itemId, { 'B-02': 8 });
     const act = await createAct([(await request(itemId, 9)).id]);
     const [first] = await parts(itemId);
-    await Promise.allSettled([
+    const results = await Promise.allSettled([
       move('11', 5, 'A-01', 'C-03', first.id),
       handover(act.id, '11', 9),
       move('11', 3, 'A-01', 'B-02', first.id),
     ]);
+    // ko‘chirish faqat «yacheykada yetarli emas» bilan rad bo‘lishi mumkin
+    expect(results[1].status).toBe('fulfilled');
+    for (const result of results)
+      if (result.status === 'rejected')
+        expect(result.reason).toMatchObject({ status: 409 });
     expect((await requests.list({})).items[0].status).toBe(
       LotReturnRequestStatus.DONE,
     );

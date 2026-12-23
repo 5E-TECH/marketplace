@@ -91,8 +91,8 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
 7. Mahsulotda shtrix-kod bo‘lsa ham yorliq chiqadi — Code128 da o‘sha shtrix-kod (aks holda yig‘ish skaneri SKU ni
    tanimaydi: BE-19 shtrix-kod bo‘lsa faqat uni qabul qiladi).
 8. Band qilish yacheyka bo‘yicha emas (SKU bo‘yicha) — ko‘chirishda band dona ham ko‘chishi mumkin.
-9. Bo‘lingan partiya topshirilganda dona asl (eng eski) bo‘lakdan boshlab olinadi — sotuvdagi FEFO tartibi bilan bir xil.
-   Omborchi amalda boshqa yacheykadan olsa, keyin ko‘chirish bilan to‘g‘rilaydi.
+9. Bo‘lingan partiya topshirilganda dona asl (eng eski) bo‘lakdan boshlab olinadi. Omborchi amalda boshqa
+   yacheykadan olsa, keyin ko‘chirish bilan to‘g‘rilaydi.
 10. Bo‘lingan partiyada `stockLotId` — qoldig‘i bor eng eski bo‘lak, `cell` — qabuldagi yacheyka.
 
 ## Qolgan ishlar va xavflar
@@ -110,6 +110,12 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
 - Bo‘lingan partiyaga muddat xabari har bo‘lak uchun alohida boradi: bo‘linishda `expiry_warned_at` ko‘chirilmaydi
   (BE-58 — ogohlantirish berilgan partiya bo‘linsa, ertasi kuni yangi bo‘lak uchun yana xabar), «sotuvdan chiqdi»
   xabarida ham bo‘laklar alohida qator.
+- Partiyani qisman ko‘chirish bir vaqtda shu partiyaga qaytarib olish so‘rovi yoki (qabuldagi braki ham bor aktda)
+  topshirish bilan to‘qnashsa, PostgreSQL bittasini `40P01` (deadlock) bilan bekor qilishi mumkin: dona yo‘qolmaydi,
+  amalni takrorlash kerak. Sabab — postavka qatori va partiya qulflari teskari tartibda (BE-59 dan beri). Taklif —
+  `LotReturnRequestService.create` va `lockSourceRows` da `FOR NO KEY UPDATE`.
+- Sotuv (`consumeLots`) va kesish (`trimLots`) muddati bir xil partiyalarni ID ning matn tartibida oladi (10 — 9 dan
+  oldin): faqat qaysi biri avval kamayishiga ta’sir qiladi, jami to‘g‘ri.
 
 ## Testlar
 
