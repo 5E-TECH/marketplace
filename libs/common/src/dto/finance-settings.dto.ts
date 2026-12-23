@@ -22,7 +22,21 @@ export enum FinanceSettingKey {
   REFUSAL_FEE = 'refusal_fee',
   /** Minimal pul yechish, so‘m (seed 50 000 — BE-23). */
   WITHDRAWAL_MIN = 'withdrawal_min',
+  /** Aylanma solig‘i stavkasi, % (seed 4 — BE-104). */
+  TURNOVER_TAX_PERCENT = 'turnover_tax_percent',
+  /** QQS chegarasi: yillik platforma ulushi, so‘m (seed 5 mlrd — BE-104). */
+  VAT_TURNOVER_LIMIT = 'vat_turnover_limit',
+  /** Chegaraning necha foizida ogohlantiriladi (seed 80 — BE-104). */
+  VAT_WARNING_PERCENT = 'vat_warning_percent',
 }
+
+/** Foizdagi sozlamalar; qolganlari — butun so‘m. */
+export const FINANCE_PERCENT_SETTINGS: ReadonlySet<FinanceSettingKey> = new Set(
+  [
+    FinanceSettingKey.TURNOVER_TAX_PERCENT,
+    FinanceSettingKey.VAT_WARNING_PERCENT,
+  ],
+);
 
 export const FINANCE_SETTINGS_RPC = {
   LIST: 'finance.settings.list',
@@ -31,7 +45,10 @@ export const FINANCE_SETTINGS_RPC = {
 } as const;
 
 export class FinanceSettingValueDto {
-  @ApiProperty({ example: 20000, description: 'Butun so‘m' })
+  @ApiProperty({
+    example: 20000,
+    description: 'Butun so‘m; `*_percent` kalitlarida — butun foiz',
+  })
   value: number;
   @ApiProperty({ example: '2026-12-01T00:00:00.000Z' })
   effectiveFrom: string;
@@ -66,7 +83,11 @@ export class FinanceSettingStateDto {
 
 /** `PUT /admin/finance/settings/{key}` — yangi qiymat; izoh — kim so‘radi va nega (audit). */
 export class UpdateFinanceSettingDto {
-  @ApiProperty({ example: 20000, minimum: 0, description: 'Butun so‘m' })
+  @ApiProperty({
+    example: 20000,
+    minimum: 0,
+    description: 'Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100)',
+  })
   @IsInt()
   @Min(0)
   @Max(MAX_MONEY)

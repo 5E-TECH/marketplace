@@ -42,6 +42,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `finance.cod.reconciliation.mismatch` | `COD_RECONCILIATION_MISMATCH_EVENT` | finance-service (outbox, BE-21 → BE-68) | notification-service |
 | `finance.elchi.check.mismatch` | `ELCHI_CHECK_MISMATCH_EVENT` | finance-service (outbox, BE-46 → BE-68) | notification-service |
 | `finance.balance-check.mismatch` | `BALANCE_CHECK_MISMATCH_EVENT` | finance-service (kechki, outbox, BE-74) | notification-service (moliya va superadmin paneli) |
+| `finance.tax.turnover-threshold` | `TURNOVER_THRESHOLD_EVENT` | finance-service (kunlik, outbox, BE-104) | notification-service (moliya va superadmin paneli) |
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.restocked` | `STOCK_RESTOCKED_EVENT` | inventory-service (outbox, BE-136) | notification-service (mijozga SMS) |
@@ -120,7 +121,7 @@ marta: hodisa takror kelishi mumkin.
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
 | identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed`, `identity.back-in-stock.confirmed` (BE-136) → notification; boshqa nom — `FAILED` |
-| finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch`, `finance.balance-check.mismatch` (BE-74) → notification; boshqa nom — `FAILED` |
+| finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch`, `finance.balance-check.mismatch` (BE-74), `finance.tax.turnover-threshold` (BE-104) → notification; boshqa nom — `FAILED` |
 
 - checkout, elchi, catalog, identity va finance relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat
   hodisalari tartib bilan ketadi (oldingisi `PENDING` bo‘lsa keyingisi kutadi), `emit` 5 s da tugamasa qayta urinish.
@@ -1307,6 +1308,21 @@ yig‘indisiga teng emas, jurnal yig‘indisi 0 emas yoki jurnal qatorlari sotuv
 superadminlarga (shablon `balance_check_mismatch`); `processOnce` (consumer `notification.balance-check-mismatch`) va
 kuniga bir marta (`dedupeKey` `balance-check:<kun>:<xodim>`). Navbatchiga xabar hodisadan emas — monitor
 `GET /health/ops` dan o‘qiydi (`docs/BE-74-METRIKALAR.md`).
+
+### `finance.tax.turnover-threshold`
+
+**Qachon:** kunlik tekshiruvda (finance, 08:30 Toshkent [taklif]) yil boshidan platforma ulushi QQS chegarasining
+ogohlantirish foiziga yetdi (sukut: 5 mlrd ning 80% i). Bitta yilda bir marta (BE-104, MOL-8).
+
+**Yuboruvchi:** finance-service, `TurnoverTaxService` (`apps/finance-service/src/ledger/turnover-tax.service.ts`) —
+`finance.turnover_alert` qatori (yil — kalit) bilan bitta tranzaksiyada `finance.outbox_event` ga. **Outbox**.
+
+**Maydonlar** — `TurnoverThresholdEvent` (`libs/common/src/dto/turnover-tax.dto.ts`): `eventId`
+(`turnover-threshold:<yil>`), `year`, `revenue` (so‘m), `limit` (so‘m), `warningPercent`.
+
+**Qabul qiluvchi:** notification-service, `TurnoverThresholdMessagesController` — faol moliya xodimlari va superadminlarga
+(shablon `turnover_threshold`); `processOnce` (consumer `notification.turnover-threshold`) va `dedupeKey`
+`turnover-threshold:<yil>:user:<xodim>`.
 
 ## Elchi webhooki (BE-21, PR 128 — `dev` da)
 

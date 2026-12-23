@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+  FINANCE_PERCENT_SETTINGS,
   FinanceSettingCancelInput,
   FinanceSettingKey,
   FinanceSettingSetInput,
@@ -76,6 +77,15 @@ export class FinanceSettingsService {
       throw new BadRequestException(
         'Minimal yechish 0 dan katta bo‘lishi kerak',
       );
+    // BE-104: soliq sozlamalari. Foizga so‘m kiritilsa — 400
+    if (FINANCE_PERCENT_SETTINGS.has(key as FinanceSettingKey) && value > 100)
+      throw new BadRequestException('Foiz 0–100 oralig‘ida bo‘lishi kerak');
+    if (
+      (key === FinanceSettingKey.VAT_TURNOVER_LIMIT ||
+        key === FinanceSettingKey.VAT_WARNING_PERCENT) &&
+      value < 1
+    )
+      throw new BadRequestException('Chegara 0 dan katta bo‘lishi kerak');
     const requested = effectiveTime(input?.effectiveFrom);
     if (requested.getTime() < Date.now() - PAST_TOLERANCE_MS)
       throw new BadRequestException(

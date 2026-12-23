@@ -75,6 +75,7 @@ import { AffiliateSelfEmployedController } from './affiliate-account/affiliate-s
 import { AdminSelfEmployedController } from './withdrawals/admin-self-employed.controller';
 // BE-63: 1% soliq reestri va sotuvchi daromad ma’lumotnomasi
 import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholding.controller';
+import { AdminTurnoverTaxController } from './withdrawals/admin-turnover-tax.controller'; // BE-104
 import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
@@ -329,6 +330,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
+    AdminTurnoverTaxController, // BE-104: aylanma solig‘i hisoboti
     AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
     AffiliateIncomeStatementController,
     WholesalerSettlementsController,

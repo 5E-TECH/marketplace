@@ -97,6 +97,7 @@ export * from './dto/finance-reconciliation.dto';
 export * from './dto/finance-accounts.dto';
 // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
 export * from './dto/tax-withholding.dto';
+export * from './dto/turnover-tax.dto'; // BE-104
 export * from './dto/legal-documents.dto'; // BE-125: Elchi oylik akti, komissioner hisoboti, ESF ma’lumoti
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
