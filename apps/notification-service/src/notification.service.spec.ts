@@ -165,15 +165,18 @@ describe('NotificationService', () => {
 
     await expect(service.retryDue()).resolves.toBe(0);
 
+    const after = Date.now();
     // 0 — osilib qolgan PROCESSING (BE-71): undan keyin, eskisi shu yerda FAILED bo‘lsin
     const [where, patch] = deliveries.update.mock.calls[1];
     expect(where.status.value).toEqual([
       DeliveryStatus.PENDING,
       DeliveryStatus.RETRY,
     ]);
+    // servis vaqtni `before` va `after` orasida oladi — chegara aynan 24 soat oldin
+    const day = 24 * 60 * 60 * 1000;
     const cutoff = (where.createdAt.value as Date).getTime();
-    expect(before - cutoff).toBeGreaterThanOrEqual(24 * 60 * 60 * 1000);
-    expect(before - cutoff).toBeLessThan(24 * 60 * 60 * 1000 + 5_000);
+    expect(cutoff).toBeGreaterThanOrEqual(before - day);
+    expect(cutoff).toBeLessThanOrEqual(after - day);
     expect(patch).toMatchObject({
       status: DeliveryStatus.FAILED,
       nextRetryAt: null,
