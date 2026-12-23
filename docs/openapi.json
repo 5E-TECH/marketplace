@@ -14899,7 +14899,8 @@
                 "withdrawal_min",
                 "turnover_tax_percent",
                 "vat_turnover_limit",
-                "vat_warning_percent"
+                "vat_warning_percent",
+                "storage_fee_per_unit_day"
               ],
               "type": "string"
             }
@@ -14983,7 +14984,8 @@
                 "withdrawal_min",
                 "turnover_tax_percent",
                 "vat_turnover_limit",
-                "vat_warning_percent"
+                "vat_warning_percent",
+                "storage_fee_per_unit_day"
               ],
               "type": "string"
             }
@@ -16493,7 +16495,8 @@
                 "ORDER_REVERSAL",
                 "ELCHI_SETTLEMENT",
                 "WITHDRAWAL_PAID",
-                "WHOLESALER_PAID"
+                "WHOLESALER_PAID",
+                "STORAGE_FEE"
               ]
             }
           },
@@ -29668,6 +29671,92 @@
         "summary": "Rad etish — sabab majburiy (optovik kabinetida ko‘rinadi)",
         "tags": [
           "admin-products"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/services": {
+      "get": {
+        "description": "90 kundan beri sotilmagan tovar (`GET /wholesaler/stock/stale-lots`) uchun bir dona, kuniga olingan haq. Summalar akt-sverka bilan bir manbadan: `settlementId` bilan so‘ralsa `amount` = aktdagi `storageAmount`. `unitPrice` null — pullik saqlash o‘chiq. Faqat o‘ziniki: boshqa optovik akti so‘ralsa ro‘yxat bo‘sh.",
+        "operationId": "WholesalerServicesController_list",
+        "parameters": [
+          {
+            "name": "settlementId",
+            "required": false,
+            "in": "query",
+            "description": "Faqat shu aktga kirganlari (akt `id` si); `amount` — aktdagi `storageAmount` ga teng",
+            "schema": {
+              "example": "12",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Shu kundan (Toshkent)",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Shu kungacha, o‘zi ham kiradi",
+            "schema": {
+              "example": "2027-01-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerServicesDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sana, sahifa yoki akt ID si xato"
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Xizmatlar ro‘yxati: pullik saqlash, kun va partiya bo‘yicha",
+        "tags": [
+          "wholesaler"
         ]
       }
     },
@@ -47834,7 +47923,8 @@
               "withdrawal_min",
               "turnover_tax_percent",
               "vat_turnover_limit",
-              "vat_warning_percent"
+              "vat_warning_percent",
+              "storage_fee_per_unit_day"
             ],
             "example": "refusal_fee"
           },
@@ -47876,7 +47966,7 @@
             "type": "number",
             "example": 20000,
             "minimum": 0,
-            "description": "Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100)"
+            "description": "Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100); `storage_fee_per_unit_day` — 0–100 000 so‘m (bir dona, kuniga; 0 — o‘chirish)"
           },
           "effectiveFrom": {
             "type": "string",
@@ -48038,6 +48128,76 @@
           "total"
         ]
       },
+      "SettlementStorageLineDto": {
+        "type": "object",
+        "properties": {
+          "lotId": {
+            "type": "string",
+            "example": "348",
+            "description": "Partiya — `GET /wholesaler/stock/stale-lots` dagi `id`"
+          },
+          "lotNumber": {
+            "type": "string",
+            "example": "PS-000120",
+            "description": "Postavka raqami"
+          },
+          "productId": {
+            "type": "string",
+            "example": "511"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Termos 1 l"
+          },
+          "sku": {
+            "type": "string",
+            "example": "TRM-1L"
+          },
+          "from": {
+            "type": "string",
+            "example": "2027-01-04",
+            "description": "Birinchi kun"
+          },
+          "to": {
+            "type": "string",
+            "example": "2027-01-10",
+            "description": "Oxirgi kun"
+          },
+          "days": {
+            "type": "number",
+            "example": 7,
+            "description": "Haq olingan kunlar soni (oraliqda bo‘sh kun bo‘lishi mumkin)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 100,
+            "description": "Kuniga dona"
+          },
+          "unitPrice": {
+            "type": "number",
+            "example": 50,
+            "description": "Bir dona, kuniga — so‘m"
+          },
+          "amount": {
+            "type": "number",
+            "example": 35000,
+            "description": "quantity × days × unitPrice, so‘m"
+          }
+        },
+        "required": [
+          "lotId",
+          "lotNumber",
+          "productId",
+          "productName",
+          "sku",
+          "from",
+          "to",
+          "days",
+          "quantity",
+          "unitPrice",
+          "amount"
+        ]
+      },
       "WholesalerSettlementItemDto": {
         "type": "object",
         "properties": {
@@ -48121,7 +48281,24 @@
           "totalAmount": {
             "type": "number",
             "example": 280000,
-            "description": "O‘tkaziladigan summa, so‘m"
+            "description": "Tovarlar jami, so‘m (ushlanmalarsiz). O‘tkaziladigani — `payoutAmount`"
+          },
+          "storageAmount": {
+            "type": "number",
+            "example": 35000,
+            "description": "BE-118: saqlash xizmati — shu aktga kirgan kunlar jami, so‘m (`storage` qatorlari yig‘indisi); yo‘q — 0"
+          },
+          "storage": {
+            "description": "BE-118: saqlash xizmati qatorlari; yo‘q — bo‘sh",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementStorageLineDto"
+            }
+          },
+          "payoutAmount": {
+            "type": "number",
+            "example": 245000,
+            "description": "O‘tkaziladigan summa: `exportedTotal`, u bo‘lmasa `totalAmount` − `storageAmount` − `debtDeducted` (0 dan kam emas)"
           },
           "exportedTotal": {
             "type": "number",
@@ -48132,7 +48309,12 @@
           "debtDeducted": {
             "type": "number",
             "example": 0,
-            "description": "Oldingi qaytarishlardan qolgan qarzga ushlangan summa"
+            "description": "Oldingi qarzga ushlangan summa: aktdan keyin qaytgan tovar va oldingi aktlarda yopilmagan saqlash haqi (BE-118)"
+          },
+          "carriedDebt": {
+            "type": "number",
+            "example": 0,
+            "description": "BE-118: shu aktda yopilmagan, keyingi aktdan ushlanadigan qarz (bank faylida hisoblanadi)"
           },
           "exportedAt": {
             "format": "date-time",
@@ -48176,8 +48358,12 @@
           "returnWindowDays",
           "status",
           "totalAmount",
+          "storageAmount",
+          "storage",
+          "payoutAmount",
           "exportedTotal",
           "debtDeducted",
+          "carriedDebt",
           "exportedAt",
           "itemsCount",
           "items",
@@ -49885,7 +50071,8 @@
               "ORDER_REVERSAL",
               "ELCHI_SETTLEMENT",
               "WITHDRAWAL_PAID",
-              "WHOLESALER_PAID"
+              "WHOLESALER_PAID",
+              "STORAGE_FEE"
             ],
             "example": "ORDER_DELIVERED"
           },
@@ -49906,7 +50093,8 @@
               "WITHDRAWAL",
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
-              "WHOLESALER_PAYOUT"
+              "WHOLESALER_PAYOUT",
+              "STORAGE_FEE"
             ],
             "example": "AFFILIATE_FEE"
           },
@@ -50308,7 +50496,8 @@
               "WITHDRAWAL",
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
-              "WHOLESALER_PAYOUT"
+              "WHOLESALER_PAYOUT",
+              "STORAGE_FEE"
             ],
             "example": "HIDDEN_DELIVERY",
             "description": "HIDDEN_DELIVERY, REFUSAL_FEE yoki ELCHI_KEPT"
@@ -50860,7 +51049,8 @@
               "ORDER_REVERSAL",
               "ELCHI_SETTLEMENT",
               "WITHDRAWAL_PAID",
-              "WHOLESALER_PAID"
+              "WHOLESALER_PAID",
+              "STORAGE_FEE"
             ]
           },
           "lineKind": {
@@ -50880,7 +51070,8 @@
               "WITHDRAWAL",
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
-              "WHOLESALER_PAYOUT"
+              "WHOLESALER_PAYOUT",
+              "STORAGE_FEE"
             ]
           },
           "orders": {
@@ -51144,10 +51335,15 @@
             "example": 420000,
             "description": "Akt-sverka «Tovarlar jami»"
           },
+          "storageAmount": {
+            "type": "number",
+            "example": 0,
+            "description": "BE-118: aktdan ushlanadigan saqlash xizmati"
+          },
           "debtDeducted": {
             "type": "number",
             "nullable": true,
-            "description": "Oldingi qaytarishlar qarzi; READY aktda hali noma’lum — `null`"
+            "description": "Oldingi qarz (qaytarishlar, yopilmagan saqlash haqi); READY aktda hali noma’lum — `null`"
           },
           "payable": {
             "type": "number",
@@ -51168,6 +51364,7 @@
           "status",
           "items",
           "totalAmount",
+          "storageAmount",
           "debtDeducted",
           "payable",
           "paidOn"
@@ -51330,6 +51527,10 @@
             "type": "number",
             "description": "sale − returnedSale − readyReturnedSale"
           },
+          "storageAmount": {
+            "type": "number",
+            "description": "BE-118: aktlardagi saqlash xizmati jami"
+          },
           "debtDeducted": {
             "type": "number",
             "description": "Muzlatilgan aktlarda ushlangan qarz"
@@ -51360,6 +51561,7 @@
           "readyReturnedSale",
           "netBase",
           "netSale",
+          "storageAmount",
           "debtDeducted",
           "paid",
           "awaitingPayment",
@@ -51472,7 +51674,7 @@
           },
           "outstandingDebt": {
             "type": "number",
-            "description": "Komitentning hali ushlanmagan qaytarish qarzi — hisobot tuzilgan paytda (davr oxirida emas)"
+            "description": "Komitentning hali ushlanmagan qarzi (qaytarishlar va saqlash xizmati) — hisobot tuzilgan paytda (davr oxirida emas)"
           },
           "notInAct": {
             "description": "Davr oxirigacha yetkazilgan, hech bir aktga kirmagan sotuv",
@@ -51717,7 +51919,8 @@
               "WITHDRAWAL",
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
-              "WHOLESALER_PAYOUT"
+              "WHOLESALER_PAYOUT",
+              "STORAGE_FEE"
             ],
             "example": "PLATFORM_SERVICE",
             "description": "Ledger qator turi (`PLATFORM_SERVICE` hisobi)"
@@ -52464,18 +52667,24 @@
           "payable": {
             "type": "number",
             "example": 980000,
-            "description": "To‘lanadigan"
+            "description": "To‘lanadigan (saqlash xizmati ayirilgan); manfiy — optovik qarzi"
           },
           "paid": {
             "type": "number",
             "example": 4300000,
             "description": "To‘langan"
+          },
+          "storageFees": {
+            "type": "number",
+            "example": 35000,
+            "description": "BE-118: saqlash xizmati uchun jami yechilgan (`GET /wholesaler/services`)"
           }
         },
         "required": [
           "held",
           "payable",
-          "paid"
+          "paid",
+          "storageFees"
         ]
       },
       "WholesalerDashboardDto": {
@@ -62717,6 +62926,182 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "WholesalerServiceSettlementDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "number": {
+            "type": "string",
+            "example": "AS-000012"
+          }
+        },
+        "required": [
+          "id",
+          "number"
+        ]
+      },
+      "WholesalerServiceLotDto": {
+        "type": "object",
+        "properties": {
+          "lotId": {
+            "type": "string",
+            "example": "348"
+          },
+          "lotNumber": {
+            "type": "string",
+            "example": "PS-000120"
+          },
+          "productId": {
+            "type": "string",
+            "example": "511"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Termos 1 l"
+          },
+          "sku": {
+            "type": "string",
+            "example": "TRM-1L"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 100
+          },
+          "amount": {
+            "type": "number",
+            "example": 5000
+          }
+        },
+        "required": [
+          "lotId",
+          "lotNumber",
+          "productId",
+          "productName",
+          "sku",
+          "quantity",
+          "amount"
+        ]
+      },
+      "WholesalerServiceDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "STORAGE"
+            ]
+          },
+          "day": {
+            "type": "string",
+            "example": "2027-01-04",
+            "description": "Kun (Toshkent)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 100,
+            "description": "Shu kuni haq olingan dona"
+          },
+          "unitPrice": {
+            "type": "number",
+            "example": 50,
+            "description": "Bir dona, kuniga — so‘m"
+          },
+          "amount": {
+            "type": "number",
+            "example": 5000,
+            "description": "quantity × unitPrice, so‘m"
+          },
+          "settlement": {
+            "nullable": true,
+            "description": "Kirgan akti; hali aktga kirmagan — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerServiceSettlementDto"
+              }
+            ]
+          },
+          "lots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerServiceLotDto"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "day",
+          "quantity",
+          "unitPrice",
+          "amount",
+          "settlement",
+          "lots"
+        ]
+      },
+      "WholesalerServicesDto": {
+        "type": "object",
+        "properties": {
+          "unitPrice": {
+            "type": "number",
+            "example": 50,
+            "nullable": true,
+            "description": "Bugun amaldagi narx: bir dona, kuniga — so‘m; null — pullik saqlash o‘chiq"
+          },
+          "staleDays": {
+            "type": "number",
+            "example": 90,
+            "description": "Necha kun sotuvsiz tovar uchun olinadi (BE-98 ro‘yxati)"
+          },
+          "amount": {
+            "type": "number",
+            "example": 35000,
+            "description": "Filtrdagi hamma kunlar jami (sahifa emas), so‘m"
+          },
+          "notInActAmount": {
+            "type": "number",
+            "example": 5000,
+            "description": "Shundan hali aktga kirmagani, so‘m"
+          },
+          "items": {
+            "description": "Yangi kun tepada",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerServiceDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 7,
+            "description": "Kunlar soni"
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "unitPrice",
+          "staleDays",
+          "amount",
+          "notInActAmount",
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
         ]
       },
       "ProblemOrderSignalDto": {
