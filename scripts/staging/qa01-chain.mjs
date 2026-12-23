@@ -153,10 +153,8 @@ async function main(env) {
   step('operator tasdiqladi');
 
   const task = await waitFor('Buyurtma va Elchi posilkasi', async () => {
-    const tomorrow = new Date(Date.now() + 29 * 3_600_000)
-      .toISOString()
-      .slice(0, 10);
-    const list = await admin('GET', `/warehouse/pick-list?date=${tomorrow}`);
+    // BE-60: istalgan soatda tasdiqlangan buyurtma — darhol bugungi ro‘yxatda
+    const list = await admin('GET', '/warehouse/pick-list');
     const shipments = await stub('GET', '/control/shipments');
     const parcel = shipments.find((item) => item.customer?.phone === customer);
     return (

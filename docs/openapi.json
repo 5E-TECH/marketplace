@@ -3987,7 +3987,7 @@
                         "streamCode": "k7m2qa",
                         "affiliateName": "Jasur T.",
                         "statusAt": "2026-12-01T09:14:00.000Z",
-                        "statusDetail": "ertangi to‘lqin",
+                        "statusDetail": "bugungi yig‘ish",
                         "trackNumber": "880113",
                         "elchiState": "CREATED",
                         "confirmedBy": {
@@ -4222,8 +4222,8 @@
                     },
                     "phoneMasked": "****4567",
                     "statusAt": "2026-12-01T09:14:00.000Z",
-                    "statusDetail": "ertangi to‘lqin",
-                    "shipDate": "2026-12-02",
+                    "statusDetail": "bugungi yig‘ish",
+                    "shipDate": "2026-12-01",
                     "customer": {
                       "regionName": "Toshkent shahri",
                       "districtName": "Yunusobod tumani",
@@ -4270,7 +4270,7 @@
                     "elchiEvents": [],
                     "picking": {
                       "by": null,
-                      "wave": "2026-12-02",
+                      "wave": "2026-12-01",
                       "from": null,
                       "to": null,
                       "scanned": 0,
@@ -23912,7 +23912,7 @@
                         "streamCode": null,
                         "affiliateName": null,
                         "statusAt": "2026-12-01T09:14:00.000Z",
-                        "statusDetail": "ertangi to‘lqin",
+                        "statusDetail": "bugungi yig‘ish",
                         "trackNumber": "880113",
                         "elchiState": "CREATED",
                         "confirmedBy": {
@@ -24043,8 +24043,8 @@
                     },
                     "phoneMasked": "****4567",
                     "statusAt": "2026-12-01T09:14:00.000Z",
-                    "statusDetail": "ertangi to‘lqin",
-                    "shipDate": "2026-12-02",
+                    "statusDetail": "bugungi yig‘ish",
+                    "shipDate": "2026-12-01",
                     "customer": {
                       "regionName": "Toshkent shahri",
                       "districtName": "Yunusobod tumani",
@@ -24085,7 +24085,7 @@
                     "elchiEvents": [],
                     "picking": {
                       "by": null,
-                      "wave": "2026-12-02",
+                      "wave": "2026-12-01",
                       "from": null,
                       "to": null,
                       "scanned": 0,
@@ -24177,7 +24177,7 @@
     },
     "/api/v1/warehouse/pick-list": {
       "get": {
-        "description": "14:00 gacha (Toshkent) tasdiqlangan buyurtma — o‘sha kuni, keyin — ertasi kuni (OMB-4). Oldingi kunlardan qolganlar `overdue` bilan.",
+        "description": "Istalgan soatda tasdiqlangan buyurtma darhol o‘sha kungi (Toshkent) ro‘yxatda — soat chegarasi yo‘q (OMB-4). Oldingi kunlardan qolganlar `overdue` bilan.",
         "operationId": "WarehouseController_pickList",
         "parameters": [
           {

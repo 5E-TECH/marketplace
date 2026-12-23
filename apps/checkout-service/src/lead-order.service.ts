@@ -492,7 +492,7 @@ export class LeadOrderService {
           head ??= item.id;
         }
       }
-      // BE-19: yig‘ish vazifasi (har posilkaga); kun — operator tasdiqlagan vaqtdan (14:00 chegarasi, OMB-4)
+      // BE-19: yig‘ish vazifasi (har posilkaga); kun — operator tasdiqlagan Toshkent kuni (OMB-4, BE-60)
       for (const [k, group] of plan.entries())
         await manager.query(
           `INSERT INTO checkout.fulfillment_task
