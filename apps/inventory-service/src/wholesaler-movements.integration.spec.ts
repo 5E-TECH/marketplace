@@ -568,8 +568,9 @@ describeWithPostgres(
         productName: 'Mahsulot 42',
         at: expect.any(Date),
       });
-      // tuzatish sababi, xodim, boshqa optovik varianti — javobda yo‘q
-      const json = JSON.stringify(items);
+      // tuzatish sababi, xodim, boshqa optovik varianti — javobda yo‘q. Vaqt (`at`) tekshirilmaydi: millisekundi ham
+      // tasodifan 899 bo‘lishi mumkin (…37.899Z)
+      const json = JSON.stringify(items.map((item) => ({ ...item, at: null })));
       expect(json).not.toMatch(
         /Inventarizatsiya|Singan|Qo‘lda|899|Mahsulot 99/,
       );
