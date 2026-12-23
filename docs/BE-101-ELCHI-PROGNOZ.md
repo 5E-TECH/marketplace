@@ -41,7 +41,7 @@ prognoz(D, viloyat) = kutilayotgan(viloyat) [faqat ertangi kunga]
 - Ehtiyotkorlik: ertangi kun uchun ozgina ortiqcha baho bo‘lishi mumkin (bugun tasdiqlanib ertaga ketadiganlar
   o‘rtachada ham bor). Quvvat rejasi uchun ortiqcha baho kam bahodan xavfsizroq deb tanlandi. Muqobillar: `max(kutilayotgan,
   o‘rtacha)` yoki yig‘ish kuni (`fulfillment_task.pick_date`) bo‘yicha taqsimlash (BE-60 dan keyin bu
-  tasdiqlangan kunning o‘zi — `created_at` bilan bir xil, alohida ma’lumot bermaydi).
+  operator tasdiqlagan kun — buyurtma kechikib yaratilgan holatlardan tashqari `created_at` kuni bilan bir xil).
 - Usul nomi yuborilgan nusxada: `method = PENDING_PLUS_WEEKDAY_AVG_4W` (usul o‘zgarsa tarixda ko‘rinadi).
 
 ### 2. Necha kun

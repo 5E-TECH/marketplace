@@ -1122,6 +1122,13 @@ describeWithPostgres(
         taskIds.set(leadId, (await orderOf(leadId)).taskId);
 
       const migration = new Be60PickDateToday1800000060000();
+      // ro‘yxatda (`database.ts`) bor va servis bazasida o‘zi yurgan
+      await expect(
+        checkoutDs.query(
+          `SELECT name FROM checkout.migrations WHERE name = $1`,
+          [migration.name],
+        ),
+      ).resolves.toEqual([{ name: migration.name }]);
       const q = checkoutDs.createQueryRunner();
       // sanalar va migratsiya bitta tranzaksiyada: `now()` bir xil (test yarim tunda ham yiqilmaydi)
       await q.startTransaction();
@@ -1138,19 +1145,23 @@ describeWithPostgres(
             rows.find((row) => row.id === taskIds.get(leadId))!.shift,
           ]);
         };
-        for (const [leadId, taskStatus, shift] of cases)
-          await q.query(
-            `UPDATE checkout.fulfillment_task
-                SET status = $2::varchar,
-                    picked_qty = CASE WHEN $2::varchar IN ('PICKED', 'PACKED', 'HANDED_OVER') THEN required_qty ELSE 0 END,
-                    pick_date = (now() AT TIME ZONE 'Asia/Tashkent')::date + $3::int
-              WHERE id = $1`,
-            [taskIds.get(leadId), taskStatus, shift],
-          );
         const expected = cases.map(([leadId, , , after]) => [leadId, after]);
-
-        await migration.up(q);
-        await expect(shifts()).resolves.toEqual(expected);
+        // kun — Toshkent bo‘yicha, sessiya vaqt zonasidan qat’i nazar: UTC−12 va UTC+14 dan kamida bittasida sana
+        // Toshkentnikidan doim farq qiladi (test istalgan soatda shuni tekshiradi)
+        for (const zone of ['Etc/GMT+12', 'Pacific/Kiritimati']) {
+          await q.query(`SET LOCAL TIME ZONE '${zone}'`);
+          for (const [leadId, taskStatus, shift] of cases)
+            await q.query(
+              `UPDATE checkout.fulfillment_task
+                  SET status = $2::varchar,
+                      picked_qty = CASE WHEN $2::varchar IN ('PICKED', 'PACKED', 'HANDED_OVER') THEN required_qty ELSE 0 END,
+                      pick_date = (now() AT TIME ZONE 'Asia/Tashkent')::date + $3::int
+                WHERE id = $1`,
+              [taskIds.get(leadId), taskStatus, shift],
+            );
+          await migration.up(q);
+          await expect(shifts()).resolves.toEqual(expected);
+        }
 
         // takror: bironta qator yangilanmaydi
         await q.query(

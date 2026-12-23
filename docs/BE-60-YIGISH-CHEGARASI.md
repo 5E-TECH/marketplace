@@ -25,15 +25,28 @@ tasdiqlangan buyurtmani yig‘ib qabul qilib qo‘yishi mumkin bo‘lsin!». Oli
 qilingan (`CANCELLED`) vazifalar, bugungi va kechikkanlar o‘zgarmaydi. Takror ishga tushsa hech narsa o‘zgarmaydi. `down` —
 bo‘sh: eski sana kerak emas, eski kod bugungi sanali vazifani ham ko‘rsatadi.
 
-Migratsiya servisdan oldin alohida yurgizilsa (`DB_AUTO_MIGRATE=false`): u bilan yangi servis ko‘tarilishi orasida 14:00 dan
-keyin tasdiqlangan buyurtma eski kod bilan ertangi sana oladi va ertasi kuni ro‘yxatga chiqadi (yo‘qolmaydi).
+**Deploy oralig‘i.** Migratsiya yurgandan keyin eski checkout-service hali ishlab tursa (migratsiya alohida qadam bo‘lsa —
+`DB_AUTO_MIGRATE=false` yoki servis rollari yoqilgan, BE-36; yoki eski nusxa hali to‘xtamagan bo‘lsa), 14:00 dan keyin
+tasdiqlangan buyurtma yana ertangi sana oladi. U yo‘qolmaydi — ertasi kuni ro‘yxatga chiqadi, lekin bugun ko‘rinmaydi;
+migratsiya esa ikkinchi marta o‘zi yurmaydi. Shuning uchun: deployni 14:00 dan oldin qiling yoki eski nusxalar to‘xtagach
+pastdagi tekshiruvni (4-qadam) bajaring; son 0 bo‘lmasa — o‘sha amalni qo‘lda takrorlang (takror xavfsiz):
+
+```sql
+UPDATE checkout.fulfillment_task
+   SET pick_date = (now() AT TIME ZONE 'Asia/Tashkent')::date, updated_at = now()
+ WHERE status IN ('TO_PICK', 'PICKED', 'PACKED')
+   AND pick_date > (now() AT TIME ZONE 'Asia/Tashkent')::date;
+```
+
+**O‘tish kuni.** Deploydan bir kun oldin 14:00 dan keyin tasdiqlangan ochiq vazifalar allaqachon bugungi sanali — ular shu
+kuni `overdue: false` bo‘lib turadi (eski qoida bo‘yicha), ertasidan boshlab hamma vazifa yangi qoidada.
 
 ## 14:00 ga tayangan boshqa joylar
 
 | Joy | Holat |
 | --- | --- |
 | Admin buyurtmalari: `statusDetail` («Tasdiqlandi» ostidagi izoh) | «bugungi to‘lqin» / «ertangi to‘lqin» / «16.01 to‘lqini» → «bugungi yig‘ish» / «16.01 yig‘ishi» |
-| Admin buyurtma kartasi: `shipDate`, `picking.wave` | nom va shakl o‘zgarmadi; qiymat — yig‘ish kuni, endi doim tasdiqlangan kun |
+| Admin buyurtma kartasi: `shipDate`, `picking.wave` | nom va shakl o‘zgarmadi; qiymat — yig‘ish kuni: yangi buyurtmalarda tasdiqlangan kun, BE-60 dan oldin 14:00 dan keyin tasdiqlangan va migratsiya tegmaganlarida — ertasi kun |
 | OpenAPI: `GET /warehouse/pick-list` tavsifi, admin buyurtma misollari | yangilandi |
 | `scripts/staging/qa01-chain.mjs` | ertangi sana o‘rniga bugungi ro‘yxatni so‘raydi |
 | BE-101 (Elchi prognozi) | hisobi `pick_date` ga tayanmaydi — kod o‘zgarmadi; hujjatdagi 14:00 izohlari yangilandi |
@@ -63,5 +76,5 @@ OMB-4 dagi 14:00 qoidasini TZ da yangilash — EQ-16.
    `pickDate` — bugun, `overdue: false`.
 2. **TC2** — 14:00 gacha tasdiqlangan buyurtma — avvalgidek bugungi ro‘yxatda.
 3. **TC3** — kecha tasdiqlanib yig‘ilmagan buyurtma — ro‘yxat boshida, `overdue: true`.
-4. Migratsiyadan keyin (0 bo‘lishi kerak):
+4. Migratsiya o‘tib, eski nusxalar to‘xtagach (0 bo‘lishi kerak; bo‘lmasa — «Deploy oralig‘i» dagi amal):
    `SELECT count(*) FROM checkout.fulfillment_task WHERE status IN ('TO_PICK','PICKED','PACKED') AND pick_date > (now() AT TIME ZONE 'Asia/Tashkent')::date;`
