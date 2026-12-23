@@ -28776,6 +28776,19 @@
             }
           },
           {
+            "name": "verified",
+            "required": false,
+            "in": "query",
+            "description": "`true` — xodim yozgan yoki havola tokeni bilan kelgan; `false` — saytdan tokensiz (ochiq forma, BE-137)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
             "name": "from",
             "required": false,
             "in": "query",
@@ -28813,7 +28826,7 @@
             "bearer": []
           }
         ],
-        "summary": "Shikoyatlar ro‘yxati: holat, sotuvchi va sana bo‘yicha",
+        "summary": "Shikoyatlar ro‘yxati: holat, sotuvchi, tasdiqlangani va sana bo‘yicha",
         "tags": [
           "admin-complaints"
         ]
@@ -32415,7 +32428,7 @@
     },
     "/api/v1/storefront/complaints": {
       "post": {
-        "description": "Admin shikoyatlar ro‘yxatiga tushadi (`source: SITE_FORM`). Holat sahifasidan — `orderToken` bilan, boshqa joydan — `phone` bilan. Javob har doim bir xil: raqam yoki buyurtma topilgani aytilmaydi. Bitta IP dan soatiga 5 ta so‘rov.",
+        "description": "Admin shikoyatlar ro‘yxatiga tushadi (`source: SITE_FORM`). Holat sahifasidan — `orderToken` bilan, boshqa joydan — `phone` bilan. Javob har doim bir xil: raqam yoki buyurtma topilgani aytilmaydi. Bitta IP dan 10 daqiqada 5 ta so‘rov.",
         "operationId": "OrderSupportController_complain",
         "parameters": [],
         "requestBody": {

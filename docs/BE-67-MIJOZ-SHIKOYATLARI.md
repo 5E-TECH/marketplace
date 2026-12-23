@@ -32,7 +32,7 @@ nazoratchi shikoyatni yozadi; admin uni sotuvchi sahifasi va kreativga bog‘lab
 | Yo‘l | Rollar | Nima |
 |---|---|---|
 | `POST /admin/complaints` | OPERATOR_LEAD, SUPERVISOR, ADMIN, SUPERADMIN | Yozish: `leadId` yoki `orderId`, `text`, `creativeId?`, `source?` |
-| `GET /admin/complaints` | ADMIN, SUPERADMIN | Ro‘yxat: `status`, `affiliateId`, `from`/`to` (Toshkent kuni), sahifa |
+| `GET /admin/complaints` | ADMIN, SUPERADMIN | Ro‘yxat: `status`, `affiliateId`, `verified` (BE-137), `from`/`to` (Toshkent kuni), sahifa |
 | `GET /admin/complaints/:id` | ADMIN, SUPERADMIN | Bitta shikoyat |
 | `POST /admin/complaints/:id/review` | ADMIN, SUPERADMIN | «Ko‘rilmoqda» (faqat `NEW` dan; aks holda 409) |
 | `POST /admin/complaints/:id/close` | ADMIN, SUPERADMIN | `comment` majburiy, `measures[]` |

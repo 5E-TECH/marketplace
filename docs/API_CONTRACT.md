@@ -728,7 +728,7 @@ Batafsil — `docs/BE-137-BUYURTMA-HOLATI.md`.
   itemsAmount, deliveryFee, totalAmount, parcels }`. Begona, buzilgan yoki eskirgan token — bir xil `404`.
 - **`POST /storefront/complaints`** — `{ text, orderToken }` yoki `{ text, phone, name?, orderNumber?, captchaToken? }` → `201
   { accepted: true }`, har doim bir xil. Admin ro‘yxatida `source: SITE_FORM`. Xatolar: `400`, `404` (`orderToken`),
-  `428 CAPTCHA_REQUIRED`, `429 RATE_LIMITED` (IP dan soatiga 5).
+  `428 CAPTCHA_REQUIRED`, `429 RATE_LIMITED` (IP dan 10 daqiqada 5).
 
 ### 8.13 Platforma sozlamalari ✅ C6.2
 **`GET /admin/settings` · ADMIN, SUPERADMIN** — joriy `{ commissionPercent, minimumOrderAmount, supportPhone, updatedBy, updatedAt }`.

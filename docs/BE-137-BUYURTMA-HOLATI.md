@@ -62,18 +62,23 @@ qilindi» deyiladi.
 | 400 | maydon noto‘g‘ri (`details[].field`); `CAPTCHA_INVALID` — captcha qaytadan |
 | 404 | `orderToken` noto‘g‘ri yoki eskirgan — forma tokensiz (`phone` bilan) ko‘rsatilsin |
 | 428 `CAPTCHA_REQUIRED` | captcha yoqilgan, token yo‘q |
-| 429 `RATE_LIMITED` | bitta IP dan soatiga 5 tadan ko‘p so‘rov; `Retry-After` |
+| 429 `RATE_LIMITED` | bitta IP dan (IPv6 da — bitta /64 dan) 10 daqiqada 5 tadan ko‘p so‘rov, 400 va 428 ham sanaladi; `Retry-After` |
+
+Limit mijoz IP si bo‘yicha: so‘rov sayt serveri orqali ketsa, u `X-Forwarded-For` ni uzatsin — aks holda butun sayt bitta IP
+bo‘lib sanaladi ([C4.8](C4.8-TRUST-PROXY.md)).
 
 ### Admin ro‘yxati (`/admin/complaints`, BE-67) — o‘zgargan maydonlar
 
 `source: SITE_FORM` da `leadId`, `affiliateId`, `productId`, `customerName`, `createdBy` endi `null` bo‘lishi mumkin. Yangi:
-`verified` (`false` — «Tasdiqlanmagan: saytdan havolasiz yuborilgan») va `claimedOrderNumber` (mijoz yozgan raqam, tekshirilmagan).
+`verified` (`false` — «Tasdiqlanmagan: saytdan havolasiz yuborilgan») va `claimedOrderNumber` (mijoz yozgan raqam, tekshirilmagan);
+filtr `?verified=true|false` — ochiq formadan ko‘p shikoyat kelsa, xodim va havola shikoyatlarini alohida ko‘rish uchun.
 Xodim yozgan shikoyat javobi va qoidalari o‘zgarmagan.
 
 ## Token
 
 `<ariza raqami>.<HMAC-SHA256(ORDER_STATUS_SECRET, "be137-order-status:<ariza>"), base64url, 22 belgi>` — 132 bit, taxmin qilib
-bo‘lmaydi. Bazada saqlanmaydi, telefon ichida yo‘q, solishtirish `timingSafeEqual`.
+bo‘lmaydi. Telefon ichida yo‘q, solishtirish `timingSafeEqual`. Alohida saqlanmaydi, lekin SMS matni bilan birga
+`notification.notification` da turadi (API uni qaytarmaydi).
 
 - **Faqat o‘sha ariza.** Dublikat arizadan asosiysiga o‘tilmaydi; o‘chirilgan, yaroqsiz va niqoblangan (BE-127) ariza — 404.
   checkout buyurtmani ariza telefoni bilan yana tekshiradi.
@@ -91,6 +96,8 @@ bo‘lmaydi. Bazada saqlanmaydi, telefon ichida yo‘q, solishtirish `timingSafe
 | `ORDER_STATUS_URL` | notification | sayt sahifasi, `https://…/holat` |
 | `ORDER_STATUS_SECRET` | notification va lead (bir xil) | kamida 32 belgi, masalan `openssl rand -hex 32` |
 
+**Narxi:** havola ~70 belgi. Qisqa matn 2 bo‘lakka sig‘adi, uzun tovar va tuman nomi bilan 3 bo‘lak bo‘lishi mumkin (havolasiz — 2).
+
 **Sukutda o‘chiq**: biri bo‘sh yoki yaroqsiz bo‘lsa SMS avvalgidek, havolasiz ketadi va hech narsa to‘xtamaydi. Chala sozlama —
 `validate-production-env.sh` da ogohlantirish. Kalit almashtirilsa yuborilgan havolalar 404 bo‘ladi.
 
@@ -101,25 +108,28 @@ EQ-36), oxirida ikkala env va `up -d lead-service notification-service`.
 
 | Forma | Lidga bog‘lanishi | `verified` | Firibgarlik signali (30 kunda 3 ta) |
 | --- | --- | --- | --- |
-| Havola tokeni bilan | aynan o‘sha ariza | `true` | sanaladi, bitta ariza — bir marta |
+| Havola tokeni bilan | aynan o‘sha ariza | `true` | sanaladi, bitta telefon — bir marta |
 | Tokensiz, `orderNumber` shu telefonniki | o‘sha ariza | `false` | sanalmaydi |
-| Tokensiz, telefonning yagona arizasi bor | o‘sha ariza | `false` | sanalmaydi |
+| Tokensiz, raqam yozilmagan, telefonning yagona arizasi bor | o‘sha ariza | `false` | sanalmaydi |
 | Tokensiz, boshqa hollarda | lidsiz; ism va raqam shikoyatning o‘zida | `false` | sanalmaydi |
 
+- Tokensiz faqat oxirgi 90 kundagi arizalar qidiriladi: eski raqam boshqa odamga o‘tgan bo‘lishi mumkin. Lid topilsa
+  ro‘yxatda liddagi ism ko‘rinadi, formadagi ism saqlanmaydi.
 - **Sotuvchisiz buyurtma** (asosiy sayt) ham qabul qilinadi — 409 `COMPLAINT_NO_AFFILIATE` faqat xodim yo‘lida qoldi. Bunday
   shikoyat izoh bilan yopiladi; choralar sotuvchiga qarshi, shuning uchun 400 `COMPLAINT_MEASURE_NOT_APPLICABLE`.
 - **Takror**: 24 soat ichida o‘sha ariza yoki raqamdan aynan bir xil matn — ikkinchi qator yozilmaydi, javob o‘sha.
 - **Captcha** (BE-86 provayderi): yoqilgan bo‘lsa tokensiz forma har safar so‘raydi — `POST /leads` dagidek faqat shubhalisida
   emas. Provayder javob bermasa shikoyat qabul qilinadi. `captchaUnavailable` yo‘q: bot ham uni yubora olardi.
-- **BE-127**: lidsiz shikoyatdagi ism va raqam yopilganidan muddat o‘tgach niqoblanadi (niqoblash yoqilgan bo‘lsa).
+- **BE-127** (niqoblash yoqilgan bo‘lsa): lidsiz shikoyatdagi ism va raqam yopilganidan (qaralmagan bo‘lsa, yozilganidan) muddat
+  o‘tgach niqoblanadi. Tokensiz shikoyat lidni niqoblashdan ko‘pi bilan bitta muddat ushlaydi.
 
 ## [taklif]lar (ega tasdiqlashi kerak)
 
 1. **Shikoyat ikki yo‘l bilan**: token bilan (aniq buyurtma) va tokensiz (telefon bilan). Faqat token yetmaydi: MVP da SMS o‘chiq,
    havola hech kimda yo‘q.
 2. **Tokensiz shikoyat sotuvchiga qarshi signalga kirmaydi** — raqobatchi begona raqamlar bilan signal yasay olmasin.
-3. **Bir nechta arizada taxmin qilinmaydi** — shikoyat begona sotuvchiga yozilgandan ko‘ra lidsiz qolgani yaxshi.
-4. **Limitlar**: shikoyat — IP dan soatiga 5, holat — daqiqasiga 60; havola 90 kun; takror oynasi 24 soat.
+3. **Bir nechta arizada yoki raqam mos kelmasa taxmin qilinmaydi** — shikoyat begona sotuvchiga yozilgandan ko‘ra lidsiz qolgani yaxshi.
+4. **Limitlar**: shikoyat — IP dan 10 daqiqada 5 (mobil operatorda ko‘p mijoz bitta IP da, uzoqroq blok ularni to‘sardi), holat — daqiqasiga 60; havola 90 kun; takror oynasi 24 soat.
 5. **Havola faqat ikki SMS da** («tasdiqlandi», «yo‘lda») — oxirgi holat SMS lari qisqa qoladi.
 6. **Holat sahifasida ism va manzil yo‘q**, kabinetdagidek: havola boshqa odamga o‘tishi mumkin.
 7. **Holat matnlari** — `CUSTOMER_ORDER_STATUS_TEXT`.
@@ -128,8 +138,18 @@ EQ-36), oxirida ikkala env va `up -d lead-service notification-service`.
 
 - **Lidsiz shikoyat egasiga qanday qo‘ng‘iroq qilinadi?** Raqam BE-67 dagidek niqoblangan (DZ-11), lid kartasi esa yo‘q — admin
   mijoz bilan bog‘lana olmaydi. Variant: shu holatda to‘liq raqamni adminga audit bilan ochish. Ega qarori kerak.
-- **Captcha yoqilguncha** (EQ-17) himoya — IP chegarasi, yashirin maydon va takror tekshiruvi. Ko‘p IP dan keladigan spamni ular
-  to‘xtatmaydi.
+- **Captcha yoqilguncha** (EQ-17) himoya — IP chegarasi, yashirin maydon va takror tekshiruvi. Bitta IP baribir sutkasiga 720 tagacha
+  tokensiz shikoyat yozishi mumkin, ko‘p IP dan — undan ham ko‘p; ular `verified=false` filtri bilan ajraladi.
+
+## Eslatma
+
+- **Redis’siz limit (oldindan bor xato).** `REDIS_URL` yo‘q bo‘lsa gateway `@nestjs/throttler` xotira saqlagichini ishlatadi: istalgan
+  kalit blokdan chiqqanda u **hamma** kalitlarning kutayotgan muddatini bekor qiladi, shuning uchun boshqa IP hisobi vaqtida
+  kamaymay, 429 keragidan oldin kelishi mumkin. Hamma `@Throttle` yo‘liga tegishli, bu kartada tuzatilmadi. Yechim — zaxirani ham
+  `SharedRateLimiter` ga o‘tkazish (alohida ish).
+- **Kodni orqaga qaytarish.** Saytdan shikoyat kelgan bo‘lsa migratsiya qaytmaydi — eski kod yangi sxemada ishlaydi. Unda lidsiz
+  shikoyatlar ro‘yxatda ko‘rinmaydi (jami sonda bor), tokensizlari esa firibgarlik signaliga qo‘shiladi: hodisani ko‘rishdan oldin
+  dalildagi shikoyat manbasini tekshiring.
 
 ## Testlar
 
