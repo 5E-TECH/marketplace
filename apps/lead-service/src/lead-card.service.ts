@@ -26,6 +26,7 @@ import {
   LeadRegionGroupDto,
   LeadStatus,
   OperatorLeadListItemDto,
+  parcelSnapshotItems,
   RmqClient,
   sendRpc,
   UserNameRow,
@@ -247,7 +248,7 @@ export class LeadCardService {
       price: !lead.whereDeliver
         ? null
         : items.length > 1
-          ? await this.parcelPrice(items, lead.whereDeliver)
+          ? await this.parcelPrice(items, lead.whereDeliver, lead)
           : await this.price(lead, offer, lead.quantity, lead.whereDeliver),
       rejectReason: lead.rejectReason,
       callScript: script.text,
@@ -420,17 +421,29 @@ export class LeadCardService {
     };
   }
 
-  /** BE-34: ko‘p tovarli sayt lidi — butun posilka (buyurtma bilan bir xil hisob, `catalog.order.snapshot-many`). */
+  /**
+   * BE-34: ko‘p tovarli lid — butun posilka (buyurtma bilan bir xil hisob, `catalog.order.snapshot-many`).
+   * BE-102: `lead` — sinov rejimi faqat lidning o‘z tovariga (`parcelSnapshotItems`).
+   */
   async parcelPrice(
-    items: Array<{ productId: string; quantity: number; unitPrice: number }>,
+    items: Array<{
+      productId: string;
+      quantity: number;
+      unitPrice: number;
+      upsell?: boolean;
+    }>,
     whereDeliver: CheckoutDeliveryDestination,
+    lead: Pick<Lead, 'productId' | 'deliveryTestMode'>,
   ): Promise<LeadPriceDto | null> {
     let deliveryFee: number | null = null;
     let deliveryMode: DeliveryDisplayMode | null = null;
     let weightGrams: number | null = null;
     try {
       const snapshot = await this.catalog.orderSnapshotMany(
-        items.map(({ productId, quantity }) => ({ productId, quantity })),
+        parcelSnapshotItems(items, {
+          productId: lead.productId,
+          deliveryMode: lead.deliveryTestMode,
+        }),
         whereDeliver,
       );
       deliveryFee = snapshot?.delivery?.shown ?? null;

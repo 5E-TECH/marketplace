@@ -3,6 +3,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import {
   CatalogOfferListQuery,
   CatalogOfferSnapshot,
+  CatalogOrderSnapshotItem,
   CatalogOrderSnapshotMany,
   LEAD_CATALOG_RPC,
   LEAD_ORDER_RPC,
@@ -31,7 +32,7 @@ export class CatalogOfferClient {
 
   /** BE-34: saytdan buyurtma SMS matni uchun posilka yetkazishi — buyurtma bilan bir xil hisob. */
   orderSnapshotMany(
-    items: Array<{ productId: string; quantity: number }>,
+    items: CatalogOrderSnapshotItem[],
     whereDeliver: string,
   ): Promise<CatalogOrderSnapshotMany> {
     return sendRpc(
