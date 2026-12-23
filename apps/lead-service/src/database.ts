@@ -32,6 +32,7 @@ import { CallReview1800000010890 } from './migrations/1800000010890-call-review'
 import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
 import { Be111TiktokEvents1800000011100 } from './migrations/1800000011100-be111-tiktok-events';
 import { Be127PiiMask1800000127000 } from './migrations/1800000127000-be127-pii-mask';
+import { Be137SiteComplaint1800000137000 } from './migrations/1800000137000-be137-site-complaint';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -75,5 +76,6 @@ export const LEAD_DB: DatabaseDefinition = {
     StreamDistribution1800000010915, // BE-82
     Be111TiktokEvents1800000011100, // BE-111
     Be127PiiMask1800000127000, // BE-127
+    Be137SiteComplaint1800000137000, // BE-137
   ],
 };

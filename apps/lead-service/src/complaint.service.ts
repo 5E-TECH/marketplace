@@ -55,16 +55,19 @@ interface Row {
   status: ComplaintStatus;
   source: ComplaintSource;
   text: string;
-  leadId: string;
+  /** BE-137: lid, sotuvchi, mahsulot va yozuvchi faqat sayt formasidan kelgan shikoyatda bo‘sh bo‘lishi mumkin. */
+  leadId: string | null;
   orderId: string | null;
-  affiliateId: string;
+  affiliateId: string | null;
   streamId: string | null;
   streamCode: string | null;
-  productId: string;
+  productId: string | null;
   creativeId: string | null;
-  customerName: string;
+  verified: boolean;
+  claimedOrder: string | null;
+  customerName: string | null;
   phone: string;
-  createdBy: string;
+  createdBy: string | null;
   createdAt: Date;
   reviewedBy: string | null;
   reviewedAt: Date | null;
@@ -79,21 +82,22 @@ const SELECT = `
   SELECT c.id::text AS id, c.status, c.source, c.text, c.lead_id::text AS "leadId", c.order_id::text AS "orderId",
          c.affiliate_id::text AS "affiliateId", c.stream_id::text AS "streamId", s.code AS "streamCode",
          c.product_id::text AS "productId", c.creative_id::text AS "creativeId",
-         l.name AS "customerName", l.phone_e164 AS phone,
+         c.verified, c.claimed_order AS "claimedOrder",
+         COALESCE(l.name, c.contact_name) AS "customerName", COALESCE(l.phone_e164, c.contact_phone) AS phone,
          c.created_by::text AS "createdBy", c.created_at AS "createdAt",
          c.reviewed_by::text AS "reviewedBy", c.reviewed_at AS "reviewedAt",
          c.closed_by::text AS "closedBy", c.closed_at AS "closedAt", c.close_comment AS "closeComment",
          c.measures::text[] AS measures, c.fraud_incident_id::text AS "fraudIncidentId"
     FROM lead.complaint c
-    JOIN lead.lead l ON l.id = c.lead_id
+    LEFT JOIN lead.lead l ON l.id = c.lead_id
     LEFT JOIN lead.stream s ON s.id = c.stream_id`;
 
 /**
  * BE-67: mijoz shikoyatlari (TZ 7 «Aldovli reklama»). Shikoyat lidga bog‘lanadi — sotuvchi, sahifa va mahsulot liddan
- * olinadi (har shikoyat sotuvchiga bog‘langan). Admin ko‘rib chiqadi va izoh bilan yopadi; chora firibgarlik markazi
- * orqali: MISLEADING_AD hodisasi (`complaint:<id>`), choralar tarixida REMOVE_CREATIVE va BLOCK_AFFILIATE
- * (`FraudService.blockAffiliate` — admin qarori bilan bir yo‘l). Kreativni katalogdan o‘chirish (katalog) va akkauntni
- * bloklash (identity) — gateway da. Mijoz raqami har javobda niqoblangan.
+ * olinadi (xodim yozgani doim sotuvchiga bog‘langan; sayt formasi — `SiteComplaintService`, BE-137). Admin ko‘rib
+ * chiqadi va izoh bilan yopadi; chora firibgarlik markazi orqali: MISLEADING_AD hodisasi (`complaint:<id>`), choralar
+ * tarixida REMOVE_CREATIVE va BLOCK_AFFILIATE (`FraudService.blockAffiliate` — admin qarori bilan bir yo‘l). Kreativni
+ * katalogdan o‘chirish (katalog) va akkauntni bloklash (identity) — gateway da. Mijoz raqami har javobda niqoblangan.
  */
 @Injectable()
 export class ComplaintService {
@@ -247,6 +251,14 @@ export class ComplaintService {
         });
       let incidentId: string | null = null;
       if (c.measures.length) {
+        const { affiliateId } = row;
+        // BE-137: asosiy sayt buyurtmasi yoki lidsiz shikoyat — choralar sotuvchiga qarshi, qo‘llaydigan odam yo‘q
+        if (!affiliateId)
+          throw new BadRequestException({
+            message:
+              'Shikoyat sotuvchiga bog‘lanmagan — chora qo‘llanmaydi, faqat izoh bilan yoping',
+            errorCode: ComplaintErrorCode.COMPLAINT_MEASURE_NOT_APPLICABLE,
+          });
         incidentId = await this.incident(m, row, c);
         const reason = `Mijoz shikoyati #${row.id}: ${c.comment}`;
         if (has(ComplaintMeasure.REMOVE_CREATIVE))
@@ -256,7 +268,7 @@ export class ComplaintService {
             rule: FraudRule.MISLEADING_AD,
             targetType: 'CREATIVE',
             targetId: row.creativeId!,
-            affiliateId: row.affiliateId,
+            affiliateId,
             actorId: c.actorId,
             reason,
             evidence: {
@@ -272,7 +284,7 @@ export class ComplaintService {
             {
               incidentId,
               rule: FraudRule.MISLEADING_AD,
-              affiliateId: row.affiliateId,
+              affiliateId,
               actorId: c.actorId,
               reason,
             },
@@ -378,12 +390,16 @@ export class ComplaintService {
       });
   }
 
-  /** [taklif] signal: sotuvchi bo‘yicha 30 kunda ≥ 3 shikoyat — firibgarlik markazida bitta ochiq hodisa. */
-  private async signal(m: EntityManager, affiliateId: string): Promise<void> {
+  /**
+   * [taklif] signal: sotuvchi bo‘yicha 30 kunda ≥ 3 shikoyat — firibgarlik markazida bitta ochiq hodisa. BE-137: formadan
+   * kelgani bitta lid bo‘yicha bir marta sanaladi, tokensizi (`verified` emas) — umuman: signalni bir odam yasay olmasin.
+   */
+  async signal(m: EntityManager, affiliateId: string): Promise<void> {
     const [stat] = (await m.query(
-      `SELECT count(*)::int AS n, (array_agg(id::text ORDER BY id DESC))[1:20] AS ids
+      `SELECT count(DISTINCT CASE WHEN created_by IS NULL THEN 'lead:' || lead_id ELSE 'id:' || id END)::int AS n,
+              (array_agg(id::text ORDER BY id DESC))[1:20] AS ids
          FROM lead.complaint
-        WHERE affiliate_id = $1 AND created_at >= now() - make_interval(days => $2)`,
+        WHERE affiliate_id = $1 AND verified AND created_at >= now() - make_interval(days => $2)`,
       [affiliateId, COMPLAINT_SIGNAL.windowDays],
     )) as Array<{ n: number; ids: string[] }>;
     if (stat.n < COMPLAINT_SIGNAL.minComplaints) return;
@@ -463,7 +479,9 @@ export class ComplaintService {
             rows.flatMap((r) => [r.affiliateId, r.createdBy, r.closedBy]),
           )
         : Promise.resolve(new Map<string, { name: string }>()),
-      this.productNames([...new Set(rows.map((r) => r.productId))]),
+      this.productNames([
+        ...new Set(rows.flatMap((r) => (r.productId ? [r.productId] : []))),
+      ]),
     ]);
     const nameOf = (id: string | null) =>
       id ? (names.get(String(id))?.name ?? null) : null;
@@ -474,10 +492,12 @@ export class ComplaintService {
       text: r.text,
       leadId: r.leadId,
       orderId: r.orderId,
+      verified: r.verified,
+      claimedOrderNumber: r.claimedOrder,
       customerName: r.customerName,
       customerPhone: maskPhone(r.phone),
       productId: r.productId,
-      productName: products.get(r.productId) ?? null,
+      productName: (r.productId && products.get(r.productId)) || null,
       affiliateId: r.affiliateId,
       affiliateName: nameOf(r.affiliateId),
       stream:

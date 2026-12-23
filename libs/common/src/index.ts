@@ -244,3 +244,7 @@ export * from './dto/telegram-bot.dto';
 export * from './dto/collection.dto';
 export * from './dto/back-in-stock.dto';
 export * from './config/back-in-stock';
+// BE-137 (SF-18, SF-19): tokenli buyurtma holati va saytdan shikoyat
+export * from './dto/order-status.dto';
+export * from './dto/site-complaint.dto';
+export * from './security/order-status-token.util';

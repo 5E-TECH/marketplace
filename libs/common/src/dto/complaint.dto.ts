@@ -28,6 +28,8 @@ export const LEAD_COMPLAINT_RPC = {
   GET: 'lead.complaint.get',
   REVIEW: 'lead.complaint.review',
   CLOSE: 'lead.complaint.close',
+  /** BE-137: saytdagi ochiq forma (aktorsiz). */
+  SITE_CREATE: 'lead.complaint.site-create',
 } as const;
 
 /** Shikoyat matni va yopish izohi chegaralari. */
@@ -39,7 +41,7 @@ export enum ComplaintSource {
   OPERATOR_CALL = 'OPERATOR_CALL',
   /** Nazoratchi (yoki admin) yozdi. */
   SUPERVISOR = 'SUPERVISOR',
-  /** [taklif] Sayt aloqa formasi: hozircha admin qo‘lda kiritadi (ochiq forma yo‘li yo‘q). */
+  /** [taklif] Sayt aloqa formasi: `POST /storefront/complaints` (BE-137) yoki admin qo‘lda kiritgani. */
   SITE_FORM = 'SITE_FORM',
 }
 
@@ -67,7 +69,7 @@ export enum ComplaintErrorCode {
   COMPLAINT_NO_AFFILIATE = 'COMPLAINT_NO_AFFILIATE',
   /** Holat bu amalga mos emas (yopilgan shikoyatni yopish, «ko‘rilmoqda»ni qayta olish) — 409. */
   COMPLAINT_STATUS_CONFLICT = 'COMPLAINT_STATUS_CONFLICT',
-  /** Chora shikoyatga mos emas (kreativsiz shikoyatda «Kreativni o‘chirish») — 400. */
+  /** Chora shikoyatga mos emas (kreativsiz yoki sotuvchisiz shikoyatda) — 400. */
   COMPLAINT_MEASURE_NOT_APPLICABLE = 'COMPLAINT_MEASURE_NOT_APPLICABLE',
 }
 
@@ -205,23 +207,66 @@ export class ComplaintDto {
   })
   text: string;
 
-  @ApiProperty({ example: '1242' }) leadId: string;
+  @ApiProperty({
+    example: '1242',
+    nullable: true,
+    type: String,
+    description:
+      'null — faqat saytdan (SITE_FORM): forma ma’lumoti bo‘yicha lid topilmadi yoki bir nechta',
+  })
+  leadId: string | null;
   @ApiProperty({ example: '8801', nullable: true, type: String })
   orderId: string | null;
 
-  @ApiProperty({ example: 'Aziza' }) customerName: string;
+  @ApiProperty({
+    example: true,
+    description:
+      'false — saytdan havola tokenisiz yuborilgan: kim yozgani tasdiqlanmagan, lid telefon bo‘yicha topilgan. Bunday ' +
+      'shikoyat firibgarlik signaliga kirmaydi (BE-137)',
+  })
+  verified: boolean;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'Mijoz sayt formasida yozgan buyurtma raqami (tekshirilmagan)',
+  })
+  claimedOrderNumber: string | null;
+
+  @ApiProperty({
+    example: 'Aziza',
+    nullable: true,
+    type: String,
+    description:
+      'Liddagi ism; lidsiz shikoyatda — formadagi (yozilmagan — null)',
+  })
+  customerName: string | null;
   @ApiProperty({
     example: '****4567',
     description: 'Mijoz raqami — niqoblangan (oxirgi 4 raqam)',
   })
   customerPhone: string;
 
-  @ApiProperty({ example: '501' }) productId: string;
+  @ApiProperty({
+    example: '501',
+    nullable: true,
+    type: String,
+    description: 'null — lidsiz shikoyat',
+  })
+  productId: string | null;
   @ApiProperty({ example: 'Simsiz quloqchinlar', nullable: true, type: String })
   productName: string | null;
 
-  @ApiProperty({ example: '42', description: 'Sotuvchi — har shikoyatda bor' })
-  affiliateId: string;
+  @ApiProperty({
+    example: '42',
+    nullable: true,
+    type: String,
+    description:
+      'Sotuvchi. null — faqat saytdan (SITE_FORM): asosiy sayt buyurtmasi yoki lidsiz shikoyat; sotuvchiga choralar ' +
+      'qo‘llanmaydi (400 COMPLAINT_MEASURE_NOT_APPLICABLE)',
+  })
+  affiliateId: string | null;
 
   @ApiProperty({ example: 'Jasur Tursunov', nullable: true, type: String })
   affiliateName: string | null;
@@ -236,7 +281,13 @@ export class ComplaintDto {
   @ApiProperty({ example: '31', nullable: true, type: String })
   creativeId: string | null;
 
-  @ApiProperty({ example: '41', description: 'Kim yozdi' }) createdBy: string;
+  @ApiProperty({
+    example: '41',
+    nullable: true,
+    type: String,
+    description: 'Kim yozdi; null — mijozning o‘zi, sayt formasidan',
+  })
+  createdBy: string | null;
   @ApiProperty({ example: 'Dilnoza', nullable: true, type: String })
   createdByName: string | null;
 

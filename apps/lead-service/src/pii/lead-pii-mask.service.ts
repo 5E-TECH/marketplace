@@ -24,6 +24,7 @@ import {
   sendRpc,
 } from '@app/common';
 import {
+  COMPLAINT_CONTACT_SQL,
   FRAUD_COPIES_SQL,
   LEAD_PII_HELD_SQL,
   LeadPiiKind,
@@ -210,7 +211,7 @@ export class LeadPiiMaskService {
               [phones, tokens],
             ),
           );
-      for (const sql of FRAUD_COPIES_SQL)
+      for (const sql of [...FRAUD_COPIES_SQL, COMPLAINT_CONTACT_SQL])
         copies += affectedRows(await m.query(sql, [cutoff]));
       if (!copies) return;
       await this.journal(m, run, terms, 0, copies);

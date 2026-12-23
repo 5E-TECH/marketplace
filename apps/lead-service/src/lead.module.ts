@@ -119,6 +119,10 @@ import { PiiRetentionController } from './pii/pii-retention.controller';
 import { PiiRetentionSettingService } from './pii/pii-retention-setting.service';
 import { CustomerOrderController } from './customer-order.controller'; // BE-107
 import { CustomerOrderService } from './customer-order.service'; // BE-107
+// BE-137: tokenli buyurtma holati va saytdan shikoyat
+import { OrderStatusService } from './order-status.service';
+import { SiteComplaintService } from './site-complaint.service';
+import { SiteSupportController } from './site-support.controller';
 
 /** Lid xizmati (BE-10). Manzil — BE-38; offer va sahifalar — BE-11; lid qabul qilish — BE-12; operator navbati — BE-13; admin lidlari — BE-42; statistika — BE-28; nazoratchi va firibgarlik — BE-35. */
 @Module({
@@ -231,6 +235,7 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
     OperatorShiftController, // BE-88
     PiiRetentionController, // BE-127
     CustomerOrderController, // BE-107
+    SiteSupportController, // BE-137
   ],
   providers: [
     TelephonyProvider,
@@ -301,6 +306,8 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
     LeadPiiMaskService,
     LeadPiiMaskScheduler,
     CustomerOrderService, // BE-107
+    OrderStatusService, // BE-137
+    SiteComplaintService, // BE-137
     // BE-52: yozuv muddati, nizoli yozuv nusxasi (yopiq MinIO)
     CallRecordingRetentionService,
     CallRecordingScheduler,

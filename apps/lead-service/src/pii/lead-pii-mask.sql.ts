@@ -153,3 +153,13 @@ export const FRAUD_COPIES_SQL: readonly string[] = [
     WHERE (lead.pii_scrub_text(f.summary) <> f.summary OR lead.pii_scrub_evidence(f.evidence) <> f.evidence)
       AND ${incidentDone}`,
 ];
+
+/**
+ * BE-137: saytdan kelgan lidsiz shikoyat — aloqa ma’lumoti faqat o‘zida, shuning uchun muddat yopilgan kundan (`$1` —
+ * chegara). Ochiq shikoyat kutadi. Niqob ko‘rinadigan raqam bilan bir xil (`****4567`).
+ */
+export const COMPLAINT_CONTACT_SQL = `UPDATE lead.complaint
+    SET contact_name = CASE WHEN contact_name IS NOT NULL THEN '${PII_TEXT_MASK}' END,
+        contact_phone = '****' || right(contact_phone, 4),
+        text = lead.pii_scrub_text(text), close_comment = lead.pii_scrub_text(close_comment)
+  WHERE contact_phone LIKE '+%' AND status = 'CLOSED' AND closed_at <= $1`;
