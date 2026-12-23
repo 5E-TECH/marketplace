@@ -112,6 +112,7 @@ export class LeadQueueController {
     },
   ) {
     const card = await this.cards.forOperator(input.operatorId, input.leadId);
+    const deliveryTestMode = await this.cards.testModeOf(input.leadId);
     // BE-34: saytdan ko‘p tovarli lid — butun posilka; operator o‘zgartiradigan son — birinchi tovarniki
     if (card.items.length > 1)
       return this.cards.parcelPrice(
@@ -119,13 +120,14 @@ export class LeadQueueController {
           index === 0 ? { ...item, quantity: input.quantity } : item,
         ),
         input.whereDeliver,
+        { productId: card.product.id, deliveryTestMode },
       );
     return this.cards.priceFor(
       card.product.id,
       card.product.salePrice,
       input.quantity,
       input.whereDeliver,
-      await this.cards.testModeOf(input.leadId),
+      deliveryTestMode,
     );
   }
 

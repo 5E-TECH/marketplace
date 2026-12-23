@@ -74,7 +74,7 @@ loki.process "docker" {
 	}
 
 	stage.replace {
-		expression = "(?i)/(?:call-recordings|signed-files|exports|marketing-consent/unsubscribe|tasdiq|webhooks/sms/eskiz)/([^/?#\\s\"\\\\]+)"
+		expression = "(?i)/(?:call-recordings|signed-files|exports|marketing-consent/unsubscribe|repeat-offers|taklif|tasdiq|webhooks/sms/eskiz)/([^/?#\\s\"\\\\]+)"
 		replace    = "[yashirildi]"
 	}
 

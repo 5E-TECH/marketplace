@@ -26,7 +26,7 @@ chiqqanda, 3.4 tartibi bilan. Shifrlangan nusxasi ikki odamda turadi (4-bo‘lim
 | `INTEGRATION_CREDENTIAL_SECRET` | payment, lead, checkout | Payme/Click siri, sotuvchining postback siri, Meta CAPI va TikTok tokeni; niqoblangan telefon (BE-127) va qo‘ng‘iroqdagi raqam xeshi | To‘lov callback i ishlamaydi; postback, CAPI va TikTok `FAILED` («qayta saqlang») — hammasi qayta kiritiladi. Eski va yangi telefon niqobi mos kelmaydi (takroriy xarid statistikasi), tuzatib bo‘lmaydi | Prod egasi | faqat sizganda |
 | `PAYOUT_SECRET_KEY` | api-gateway, finance | Sotuvchi kartasining provayder tokeni (BE-32) | Kartaga to‘lov to‘xtaydi; sotuvchilar kartani qayta ulaydi | Prod egasi | faqat sizganda |
 | `CALL_RECORDING_ENCRYPTION_KEY` | lead, api-gateway | Nizoli qo‘ng‘iroq yozuvi nusxasi, MinIO da (BE-52) | Eski nusxalar tinglanmaydi — provayderda ham o‘chgan bo‘lsa, dalil butunlay yo‘qoladi | Prod egasi | faqat sizganda |
-| `MARKETING_UNSUBSCRIBE_SECRET` | lead | Reklama SMS idagi obunadan chiqish havolasi imzosi (BE-108) | Yuborilgan SMS lardagi havolalar ishlamaydi — mijoz obunadan chiqa olmaydi (roziligi bazada qoladi) | Prod egasi | faqat sizganda |
+| `MARKETING_UNSUBSCRIBE_SECRET` | lead | Reklama SMS idagi obunadan chiqish (BE-108) va shaxsiy taklif (BE-109) havolasi imzosi | Yuborilgan SMS lardagi havolalar ishlamaydi — mijoz obunadan chiqa olmaydi (roziligi bazada qoladi) | Prod egasi | faqat sizganda |
 
 ### 1.2 Kirish va imzo
 

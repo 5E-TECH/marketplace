@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { ErrorCode } from '../constants/error-codes';
 import { BusinessException } from '../exceptions/business.exception';
+import { envFlagOn } from './env-flag';
 
 /**
  * BE-136: «Qaytganda xabar bering» sozlamasi (`on|off|true|false`); berilmasa — o‘chiq, chunki MVP da SMS yo‘q (ega
@@ -12,10 +13,7 @@ export const BACK_IN_STOCK_ENABLED_ENV = 'BACK_IN_STOCK_SMS_ENABLED';
 export function backInStockEnabled(
   config: Pick<ConfigService, 'get'>,
 ): boolean {
-  const flag = String(config.get<string>(BACK_IN_STOCK_ENABLED_ENV) ?? '')
-    .trim()
-    .toLowerCase();
-  return flag === 'on' || flag === 'true';
+  return envFlagOn(config, BACK_IN_STOCK_ENABLED_ENV);
 }
 
 /** O‘chiq — 503 `BACK_IN_STOCK_DISABLED`: kod yuborilmaydi va obuna yozilmaydi. */
