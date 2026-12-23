@@ -21413,7 +21413,7 @@
     },
     "/api/v1/operator/leads/{id}": {
       "get": {
-        "description": "Mahsulot, narx, suhbat skripti, «formadan» manzil, urinishlar, tarix va shu telefondagi oldingi lidlar (OPR-2, BE-42).",
+        "description": "Mahsulot, narx, suhbat skripti, «formadan» manzil, urinishlar, tarix va shu telefondagi oldingi lidlar (OPR-2, BE-42). `phone` — telefoniyasiz vaqtincha rejimda, faqat bron davomida; har so‘rov auditda, shuning uchun kartani takror-takror so‘ramang (BE-139).",
         "operationId": "OperatorLeadsController_getCard",
         "parameters": [
           {
@@ -26360,7 +26360,7 @@
     },
     "/api/v1/admin/leads/{id}": {
       "get": {
-        "description": "Operator kartasi + admin bloklari. IP, qurilma va sub faqat adminga. Qo‘ng‘iroq yozuvi: `attempts[].call` va `POST /calls/{id}/recording-link` (BE-15).",
+        "description": "Operator kartasi + admin bloklari. IP, qurilma va sub faqat adminga. Qo‘ng‘iroq yozuvi: `attempts[].call` va `POST /calls/{id}/recording-link` (BE-15). `phone` — telefoniyasiz vaqtincha rejimda faqat nazoratchiga, lid o‘z jamoasi operatorining yoki o‘zining bronida bo‘lsa (BE-139).",
         "operationId": "AdminLeadsController_getCard",
         "parameters": [
           {
@@ -54563,7 +54563,13 @@
           "phoneMasked": {
             "type": "string",
             "example": "****4567",
-            "description": "Operatorga to‘liq raqam ko‘rsatilishi EQ-02 qaroriga bog‘liq"
+            "description": "Yashirin raqam — har doim bor"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901234567",
+            "nullable": true,
+            "description": "BE-139 (telefoniyasiz MVP, vaqtincha): mijozning to‘liq raqami (E.164). Faqat bron davomida, lidni bron qilgan operatorga (yoki nazoratchiga) va shu operator jamoasining nazoratchisiga; har berilish auditda. Qolgan hollarda — sozlama o‘chiq, telefoniya ulangan, bron tugagan, boshqa rol, audit yozilmadi — null"
           },
           "product": {
             "$ref": "#/components/schemas/LeadProductRefDto"
@@ -54706,6 +54712,7 @@
           "source",
           "customerName",
           "phoneMasked",
+          "phone",
           "product",
           "quantity",
           "items",
@@ -58821,7 +58828,13 @@
           "phoneMasked": {
             "type": "string",
             "example": "****4567",
-            "description": "Operatorga to‘liq raqam ko‘rsatilishi EQ-02 qaroriga bog‘liq"
+            "description": "Yashirin raqam — har doim bor"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901234567",
+            "nullable": true,
+            "description": "BE-139 (telefoniyasiz MVP, vaqtincha): mijozning to‘liq raqami (E.164). Faqat bron davomida, lidni bron qilgan operatorga (yoki nazoratchiga) va shu operator jamoasining nazoratchisiga; har berilish auditda. Qolgan hollarda — sozlama o‘chiq, telefoniya ulangan, bron tugagan, boshqa rol, audit yozilmadi — null"
           },
           "product": {
             "$ref": "#/components/schemas/LeadProductRefDto"
@@ -59076,6 +59089,7 @@
           "source",
           "customerName",
           "phoneMasked",
+          "phone",
           "product",
           "quantity",
           "items",

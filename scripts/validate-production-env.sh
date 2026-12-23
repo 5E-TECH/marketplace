@@ -339,6 +339,23 @@ case "$(env_value BACK_IN_STOCK_SMS_ENABLED)" in
     ;;
 esac
 
+# BE-139: telefoniyasiz vaqtincha rejim. Telefoniya ulangach qolib ketsa, uzilishda (TELEPHONY_API_URL bo'shatilganda)
+# raqamlar bilinmasdan yana ochiladi — shuning uchun aytamiz
+case "$(env_value OPERATOR_PHONE_REVEAL)" in
+  '' | off | false) ;;
+  on | true)
+    if [ -n "$(env_value TELEPHONY_API_URL)" ]; then
+      printf 'OGOHLANTIRISH: OPERATOR_PHONE_REVEAL telefoniya ulanganda ishlamaydi — off qiling, aks holda qo‘lda rejimda raqamlar yana ochiladi (docs/BE-15-TELEFONIYA.md)\n' >&2
+    else
+      printf 'OGOHLANTIRISH: OPERATOR_PHONE_REVEAL yoqilgan — operator bron qilgan lidida mijozning to‘liq raqamini ko‘radi (docs/BE-15-TELEFONIYA.md)\n' >&2
+    fi
+    ;;
+  *)
+    printf 'OPERATOR_PHONE_REVEAL — on yoki off, aks holda servislar ishga tushmaydi\n' >&2
+    exit 1
+    ;;
+esac
+
 domain=$(sed -n 's/^DOMAIN=//p' "$env_file" | tail -n 1)
 if [ -z "${domain:-}" ] || [ "${domain#:}" != "$domain" ]; then
   printf 'OGOHLANTIRISH: DOMAIN yo‘q yoki HTTP rejimi — API sertifikatsiz, IP orqali ochiladi.\n' >&2

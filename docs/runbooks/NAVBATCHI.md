@@ -531,10 +531,16 @@ nazoratchi beradi, server bajaradi.
    Operator panelida «Qo‘ng‘iroq» tugmasi o‘chiq (`GET /operator/state` → `callEnabled: false`), «Javob bermadi» esa
    qabul qilinadi.
 
-> **⚠️ Mijoz raqami.** Qo‘lda rejim faqat **natija kiritishni** ochadi. Mijozning to‘liq raqami operatorda ham, nazoratchi
-> va adminda ham ko‘rinmaydi (`****4567`). Raqamsiz o‘z telefonidan qo‘ng‘iroq qilib bo‘lmaydi. Raqam kimga va qanday
-> berilishini **ega hal qilishi kerak**. Qaror bo‘lmaguncha: uzilish qisqa bo‘lsa lidlar navbatda kutadi (yo‘qolmaydi), uzoq
-> bo‘lsa — egaga qo‘ng‘iroq. O‘zboshimchalik bilan bazadan raqam olib tarqatmang.
+> **⚠️ Mijoz raqami.** Qo‘lda rejimning o‘zi faqat **natija kiritishni** ochadi. To‘liq raqam `OPERATOR_PHONE_REVEAL` ga
+> bog‘liq ([BE-15](../BE-15-TELEFONIYA.md#vaqtincha-rejim-telefoniyasiz-toliq-raqam-be-139)):
+>
+> - `on` — operator o‘zi bron qilgan lidning raqamini kartada ko‘radi va o‘z telefonidan qo‘ng‘iroq qiladi; nazoratchi — o‘z
+>   jamoasi bronlarinikini. MVP da (provayder ulanguncha) shunday ishlaydi — ega qarori, 2026-12-23. Har ko‘rish auditda.
+> - `off` (sukut) — hammada `****4567`, o‘z telefonidan qo‘ng‘iroq qilib bo‘lmaydi. Lidlar navbatda kutadi, yo‘qolmaydi.
+>
+> Provayder ulangandan keyingi uzilishda yoqishni **ega tasdiqlaydi** [taklif]: `.env.production` da `OPERATOR_PHONE_REVEAL=on`,
+> `compose up -d lead-service`; qaytishda yana `off`. Tekshirish:
+> `compose exec -T lead-service sh -c 'echo "${OPERATOR_PHONE_REVEAL:-off}"'`. Bazadan raqam olib tarqatmang.
 
 **Qilmang:** qo‘lda rejim uchun operator telefonini olib tashlamang ([BE-15](../BE-15-TELEFONIYA.md) dagi ikkinchi yo‘l).
 Telefon yoki planshetdan ishlaydigan operator mobil raqamsiz yangi lid ololmaydi (409 `OPERATOR_MOBILE_MISSING`).
@@ -543,7 +549,7 @@ Telefon yoki planshetdan ishlaydigan operator mobil raqamsiz yangi lid ololmaydi
 raqamlar to‘plamini ko‘radi (`GET /admin/phone-numbers`): har raqamning javob foizi va holati shu yerda. Ishlatiladigan raqam
 qolmasa ham qo‘ng‘iroq to‘xtamaydi — zaxira raqam yoki provayder tanlagani bilan ketadi ([BE-93](../BE-93-RAQAMLAR-TOPLAMI.md)).
 
-**Qaytish:** `TELEPHONY_API_URL` ni tiklang, `compose up -d lead-service api-gateway`, bitta sinov qo‘ng‘irog‘i qiling.
+**Qaytish:** `TELEPHONY_API_URL` ni tiklang, `OPERATOR_PHONE_REVEAL=off` qiling, `compose up -d lead-service api-gateway`, bitta sinov qo‘ng‘irog‘i qiling.
 Qo‘lda rejimdagi qo‘ng‘iroqlar hisobotda ham, yozuvlarda ham bo‘lmaydi. Uzilish boshida boshlangan, yozuvi kelmaganlarini
 nazoratchi `GET /calls?recording=MISSING` da ko‘radi.
 
@@ -859,6 +865,7 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `ELCHI_FISCAL_RECEIPT` | elchi-integration | Chek ma’lumoti yuborilmaydi. `on` paytida Elchi chekni rad etsa, posilka chek ma’lumotisiz ketadi |
 | `ELCHI_FORECAST_CHANNEL` | checkout-service | Prognoz saqlanadi, yuborilmaydi (sukut) |
 | `TELEPHONY_API_URL` | lead-service, api-gateway | Qo‘lda rejim ([4.3](#43-telefoniya-ishlamaydi--qolda-rejim)) |
+| `OPERATOR_PHONE_REVEAL` | lead-service | Operator to‘liq raqamni ko‘rmaydi (sukut). Telefoniyasiz MVP da `on`; `TELEPHONY_API_URL` berilgan bo‘lsa e’tiborsiz ([4.3](#43-telefoniya-ishlamaydi--qolda-rejim)) |
 | `CALL_RECORDING_ENCRYPTION_KEY` | lead-service, api-gateway | Nizoli yozuv nusxasi olinmaydi. Almashtirilsa eski nusxalar ochilmaydi |
 | `PAYOUT_API_URL` | finance-service, api-gateway | Kartaga avtomatik to‘lov yo‘q, moliya qo‘lda ([4.5](#45-kartaga-tolov-ishlamaydi)) |
 | `SMS_PROVIDER` (`eskiz`, `webhook`, `stub`) | notification-service | `stub` — SMS ketmaydi, kirish kodi ham ([4.2](#42-sms-ishlamaydi)). Noma’lum qiymat yoki chala kalit bilan notification-service ko‘tarilmaydi ([BE-71](../BE-71-SMS-ESKIZ.md)) |
@@ -920,7 +927,6 @@ sinov lidida «Javob bermadi» kiriting, qayting. Sana, kim va natija kartaga yo
 | Kamchilik | Oqibati | Hozircha |
 |---|---|---|
 | `readiness` javobida yiqilgan servis nomi yo‘q | Qaysi servis ekanini `queues` bilan topish kerak | `firing` bo‘limi |
-| Qo‘lda rejimda mijoz raqami yo‘q | Telefoniya uzilsa qo‘ng‘iroq qilib bo‘lmaydi | Ega qarori kerak, 4.3 |
 | Deploy `rollback-previous` tegini qo‘ymaydi | Muvaffaqiyatli deploydan keyin eski image yo‘qoladi, tez qaytarib bo‘lmaydi | Deploydan oldin qo‘lda, 4.8 |
 | `firing` ochiq paytda DLQ tekshirilmaydi | DLQ ogohlantirishi kechikadi | `resolved` dan keyin qo‘lda |
 | SMS, telefoniya, outbox va monitorning o‘zi kuzatilmaydi | Mijoz yoki operator birinchi bo‘lib biladi | 3-bo‘lim. Lid qabuli va landing zaxira serveridan tekshiriladi (`uptime_lead_firing`), o‘rnatilgan bo‘lsa |
