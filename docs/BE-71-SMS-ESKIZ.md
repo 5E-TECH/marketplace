@@ -156,7 +156,9 @@ moderatsiyadan o‘tadi. Kabinetga shu shakldagi (oddiy belgilarga keltirilgan) 
 
 - `{kod} - kabinetga kirish kodi. 5 daqiqa amal qiladi. Kodni hech kimga aytmang.`
   Shu shaklda yana: `ro'yxatdan o'tish kodi`, `parolni tiklash kodi`, `yangi raqamni tasdiqlash kodi`,
-  `bank hisobini o'zgartirish kodi`, `kirish raqamini almashtirish kodi`, `tasdiqlash kodi`.
+  `bank hisobini o'zgartirish kodi`, `kirish raqamini almashtirish kodi`, `tovar qaytganda xabar olish kodi`
+  (`BACK_IN_STOCK_SMS_ENABLED` yoqilsa), `tasdiqlash kodi`.
+- `Elchi Market: "{tovar}" yana sotuvda. Saytdan buyurtma berishingiz mumkin.` (`BACK_IN_STOCK_SMS_ENABLED` yoqilsa)
 - `Buyurtmangiz tasdiqlandi: {tovar}, jami {summa} so'm (tovar {summa} + yetkazish {summa}). {joy} yetkaziladi. To'lov tovarni olganingizda. Buyurtma {raqam}.`
   va bepul yetkazishda `…, jami {summa} so'm, yetkazish bepul. …`
 - `Posilka yo'lga chiqdi. Trek raqami: {trek}. Buyurtma {raqam}, {tovar}. Elchi Pochta {joy} yetkazadi. To'lov olganingizda: {summa} so'm.`

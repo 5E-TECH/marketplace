@@ -218,6 +218,7 @@ describeWithPostgres(
             offers,
             catalogDs.getRepository(ProductVariant),
           ),
+          undefined as never, // BE-136: to‘plam filtri bu testga kerak emas
         ),
       );
       const quiet = {

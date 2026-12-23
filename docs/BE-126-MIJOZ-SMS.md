@@ -17,7 +17,7 @@ Ega qarori (2026-12-22, 13-savol): **QISMAN** — qarorga bog‘liq bo‘lmagan 
 | **Bekor qilindi** (BUY-3) | **BE-126, qilindi** | `→ CANCELLED` (oldingi holati bor) | `order_cancelled` |
 | **Qaytarish qabul qilindi** (MOL-4) | **BE-126, qilindi** | `→ RETURN_REQUESTED` | `order_return_requested` |
 | Olish punktida | ochiq — Elchi hodisasi yo‘q | — | (`order_at_pickup_point` [taklif]) |
-| Tovar yana sotuvda | ochiq — savol 60 | — | — |
+| Tovar yana sotuvda | **BE-136, qilindi** (sukutda o‘chiq) — [hujjat](BE-136-TOPLAM-VA-QAYTGANDA-XABAR.md) | `inventory.offer.restocked` | `back_in_stock` |
 | Yetkazish pulini oldindan to‘lash havolasi | ochiq — savol 6, 45 | — | — |
 | Chek (№297) | ochiq — EQ-36 / EQ-09 | — | — |
 
@@ -101,7 +101,7 @@ Matnlar kodda: `apps/notification-service/src/customer-order-sms.ts`.
      (`eventId, orderId, orderNumber, recipient.phone, items, codAmount, at`).
    - notification-service: shu hodisaga SMS, `dedupeKey = order:<id>:AT_PICKUP_POINT`, `processOnce` (`eventId`).
    Faqat «olish punktigacha» (`whereDeliver = CENTER`) buyurtmalarga; eshikkacha yetkazishda SMS yo‘q [taklif].
-2. **«Tovar yana sotuvda»** — reklama roziligi va 18:00–09:00 cheklovi (savol 60). Reklama SMS i: tinch oyna
+2. ~~«Tovar yana sotuvda»~~ — BE-136 da qilindi (mijoz SMS kod bilan o‘zi so‘raydi, 09:00–18:00). Avvalgi izoh: reklama roziligi va 18:00–09:00 cheklovi (savol 60). Reklama SMS i: tinch oyna
    (`SMS_QUIET_WINDOWS`, `broadcast` mexanizmi) va mijoz roziligi bayrog‘i kerak — javobdan keyin.
 3. **«Yetkazish pulini oldindan to‘lash» havolasi** — qora ro‘yxat qarori (savol 6, 45).
 4. **«Chek» SMS (№297)** — EQ-36 / EQ-09 (fiskal chek havolasi).

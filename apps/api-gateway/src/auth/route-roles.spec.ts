@@ -555,11 +555,16 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       [
         'DELETE /storefront/cart',
         'DELETE /storefront/cart/items/:id',
+        'GET /storefront/back-in-stock', // BE-136
         'GET /storefront/banners',
         'GET /storefront/cart',
+        'GET /storefront/collections', // BE-136
         'GET /storefront/products',
         'GET /storefront/products/:id',
         'PATCH /storefront/cart/items/:id',
+        'POST /storefront/back-in-stock', // BE-136
+        'POST /storefront/back-in-stock/code',
+        'POST /storefront/back-in-stock/unsubscribe',
         'POST /storefront/cart/items',
         'POST /storefront/orders',
         'POST /storefront/orders/confirm',

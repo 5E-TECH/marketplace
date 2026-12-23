@@ -118,6 +118,29 @@ test('BE-71: SMS o‘chiq yoki holat so‘ralmaydi — deploy to‘xtamaydi, ogo
   assert.doesNotMatch(webhook.stderr, /SMS o‘chiq/);
 });
 
+test('BE-136: «Qaytganda xabar bering» SMS siz yoqilmaydi, qiymati on yoki off', (t) => {
+  for (const [values, status] of [
+    [{}, 0],
+    [{ BACK_IN_STOCK_SMS_ENABLED: 'off' }, 0],
+    [{ BACK_IN_STOCK_SMS_ENABLED: 'on' }, 1],
+    [{ BACK_IN_STOCK_SMS_ENABLED: 'on', SMS_PROVIDER: 'stub' }, 1],
+    [{ BACK_IN_STOCK_SMS_ENABLED: 'yes', ...eskiz }, 1],
+    [{ BACK_IN_STOCK_SMS_ENABLED: 'on', ...eskiz }, 0],
+    [
+      { BACK_IN_STOCK_SMS_ENABLED: 'on', SMS_WEBHOOK_URL: 'https://a.uz/sms' },
+      0,
+    ],
+  ]) {
+    const result = audit(t, values);
+    assert.equal(
+      result.status,
+      status,
+      `${JSON.stringify(Object.keys(values))}: ${result.stderr}`,
+    );
+    if (status) assert.match(result.stderr, /BACK_IN_STOCK_SMS_ENABLED/);
+  }
+});
+
 test('BE-71: namuna env dagi callback manzili gateway yo‘liga mos, kalitlar bo‘sh', () => {
   const example = readFileSync('.env.production.example', 'utf8');
   assert.match(example, /^# ESKIZ_PASSWORD=$/m);

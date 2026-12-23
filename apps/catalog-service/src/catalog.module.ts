@@ -53,6 +53,9 @@ import { CatalogOutboxRelayService } from './catalog-outbox-relay.service';
 import { BasePriceRequestController } from './base-price-request.controller';
 import { BasePriceRequestService } from './base-price-request.service';
 import { OfferScriptsGate } from './offer-scripts.gate';
+// BE-136 (SAYT-1): asosiy sayt to‘plamlari
+import { CollectionController } from './collection.controller';
+import { CollectionService } from './collection.service';
 
 const entities = CATALOG_DB.entities;
 
@@ -132,6 +135,7 @@ const entities = CATALOG_DB.entities;
     PricingController,
     ModerationRulesController, // BE-64
     BasePriceRequestController, // BE-100
+    CollectionController, // BE-136
   ],
   providers: [
     SellerShopService,
@@ -157,6 +161,7 @@ const entities = CATALOG_DB.entities;
     CatalogOutboxRelayService,
     BasePriceRequestService, // BE-100
     OfferScriptsGate, // BE-90
+    CollectionService, // BE-136
   ],
 })
 export class CatalogModule {}

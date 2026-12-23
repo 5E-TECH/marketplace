@@ -45,6 +45,7 @@ import {
   lockStock,
   recordInboundReceived,
   recordOfferOutOfStock,
+  recordOfferRestocked,
   saveMovement,
 } from './inventory.helpers';
 import {
@@ -596,6 +597,7 @@ export class InboundService {
         );
       const warehouseId = await this.hqWarehouseId(manager);
       let discrepancy = false;
+      const added = new Map<string, number>(); // BE-136: variant bo‘yicha qoldiqqa qo‘shilgani
       // qulf tartibi band qilish bilan bir xil (variant bo‘yicha) — parallel qabulda deadlock bo‘lmasin
       const ordered = [...lines].sort(
         (a, b) =>
@@ -641,6 +643,8 @@ export class InboundService {
         stock.quantityOnHand += good;
         stock = await stocks.save(stock);
         if (good > 0) {
+          const variantId = String(item.variantId);
+          added.set(variantId, (added.get(variantId) ?? 0) + good);
           await saveMovement(
             manager,
             stock,
@@ -701,6 +705,8 @@ export class InboundService {
         receivedQty: lines.reduce((sum, line) => sum + line.receivedQty, 0),
         defectiveQty: lines.reduce((sum, line) => sum + line.defectiveQty, 0),
       });
+      // BE-136: tugagan mahsulot qaytdi — «Qaytganda xabar bering» obunalariga
+      await recordOfferRestocked(manager, added, warehouseId, blockedByVariant);
       // BE-58: qabuldayoq sotuvdan chiqishiga ≤ 14 kun — optovikka ogohlantirish shu tranzaksiyada (kunlik ishni kutmaydi)
       if (newLots.length) await recordLotExpiryWarnings(manager, { newLots });
     });

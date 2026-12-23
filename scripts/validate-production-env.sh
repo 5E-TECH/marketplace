@@ -324,6 +324,20 @@ case "$sms_provider" in
     ;;
   *) sms_fail 'SMS_PROVIDER — eskiz, webhook yoki stub' ;;
 esac
+# BE-136: yoqilgan, lekin SMS yo'q — mijoz kelmaydigan kodni kutadi
+case "$(env_value BACK_IN_STOCK_SMS_ENABLED)" in
+  '' | off | false) ;;
+  on | true)
+    if [ "$sms_provider" = stub ] || [ -z "$sms_provider$(env_value SMS_WEBHOOK_URL)" ]; then
+      printf 'BACK_IN_STOCK_SMS_ENABLED yoqilgan, lekin SMS o‘chiq (SMS_PROVIDER) — docs/BE-136-TOPLAM-VA-QAYTGANDA-XABAR.md\n' >&2
+      exit 1
+    fi
+    ;;
+  *)
+    printf 'BACK_IN_STOCK_SMS_ENABLED — on yoki off, aks holda servislar ishga tushmaydi\n' >&2
+    exit 1
+    ;;
+esac
 
 domain=$(sed -n 's/^DOMAIN=//p' "$env_file" | tail -n 1)
 if [ -z "${domain:-}" ] || [ "${domain#:}" != "$domain" ]; then

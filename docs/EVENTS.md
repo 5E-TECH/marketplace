@@ -8,6 +8,7 @@ va har birida `eventId` — «Outbox» bo‘limi va «Istisnolar». BE-58 (2026-
 bazaviy narx so‘rovi qarori — `catalog.base-price.reviewed` (outbox). BE-98 (2026-12-19): 90 kun sotilmagan
 partiyalar — `inventory.lot.stale-weekly` (outbox, haftalik). BE-96 (2026-12-19): muammoli buyurtmalar —
 `lead.order.reasked` (lead → checkout) va `checkout.problem-orders.daily` (checkout → notification), ikkalasi outbox.
+BE-136 (2026-12-24): «Qaytganda xabar bering» — `inventory.offer.restocked` va `identity.back-in-stock.confirmed`, ikkalasi outbox.
 Yo‘llar repo ildizidan.
 
 Bu yerda faqat **hodisalar** bor: yuboruvchi `emit` qiladi, qabul qiluvchida `@EventPattern` turadi, javob kutilmaydi.
@@ -43,6 +44,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `finance.balance-check.mismatch` | `BALANCE_CHECK_MISMATCH_EVENT` | finance-service (kechki, outbox, BE-74) | notification-service (moliya va superadmin paneli) |
 | `inventory.inbound.received` | `INBOUND_RECEIVED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
 | `inventory.offer.out-of-stock` | `STOCK_DEPLETED_EVENT` | inventory-service (outbox, BE-47) | notification-service |
+| `inventory.offer.restocked` | `STOCK_RESTOCKED_EVENT` | inventory-service (outbox, BE-136) | notification-service (mijozga SMS) |
 | `inventory.lot.return-requested` | `LOT_RETURN_REQUESTED_EVENT` | inventory-service (outbox, BE-25) | notification-service |
 | `inventory.lot.return-scheduled` | `LOT_RETURN_SCHEDULED_EVENT` | inventory-service (outbox, BE-57) | notification-service |
 | `inventory.lot.return-rejected` | `LOT_RETURN_REJECTED_EVENT` | inventory-service (outbox, BE-57) | notification-service |
@@ -57,6 +59,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `lead.order.reasked` | `LEAD_EVENTS.ORDER_REASKED` | lead-service (outbox, BE-96) | checkout-service (muammoli buyurtma signali) |
 | `checkout.problem-orders.daily` | `PROBLEM_ORDERS_DAILY_EVENT` | checkout-service (kunlik, outbox, BE-96) | notification-service (nazoratchilar paneli) |
 | `identity.phone.changed` | `ACCOUNT_PHONE_CHANGED_EVENT` | identity-service (outbox + darhol yuborish, BE-25 13-tur → BE-68) | notification-service |
+| `identity.back-in-stock.confirmed` | `BACK_IN_STOCK_CONFIRMED_EVENT` | identity-service (outbox + darhol yuborish, BE-136) | notification-service (obuna) |
 | `finance.withdrawal.paid` | `WITHDRAWAL_PAID_EVENT` | finance-service (outbox, BE-68: qo‘lda «To‘landi» va kartaga avtomatik — ikkalasi ham `WithdrawalService.writePaid`) | notification-service |
 | `finance.withdrawal.failed` | `WITHDRAWAL_FAILED_EVENT` | finance-service (outbox, BE-32 → BE-68) | notification-service (sotuvchiga SMS va kabinet, moliyaga kabinet) |
 | `finance.withdrawal.overdue` | `WITHDRAWAL_OVERDUE_EVENT` | finance-service (soatlik, outbox, BE-32 → BE-68) | notification-service (moliya) |
@@ -79,7 +82,8 @@ Konstantalar: `LEAD_EVENTS` — `libs/common/src/dto/lead-events.dto.ts`, `ORDER
 `PROBLEM_ORDERS_DAILY_EVENT` — `libs/common/src/dto/problem-orders.dto.ts`,
 `PRICE_ORANGE_EVENT` — `apps/catalog-service/src/pricing.service.ts`, `VERIFICATION_CODE_EVENT` —
 `apps/identity-service/src/verification-code-outbox.ts`, `WITHDRAWAL_*_EVENT` — `libs/common/src/dto/payout-card.dto.ts`,
-`SMS_DELIVERY_STATUS_EVENT` — `libs/common/src/dto/sms-delivery.dto.ts`.
+`SMS_DELIVERY_STATUS_EVENT` — `libs/common/src/dto/sms-delivery.dto.ts`, `STOCK_RESTOCKED_EVENT` —
+`libs/common/src/dto/warehouse-inbound.dto.ts`, `BACK_IN_STOCK_CONFIRMED_EVENT` — `libs/common/src/dto/back-in-stock.dto.ts`.
 
 ## Yetkazish qoidalari
 
@@ -112,10 +116,10 @@ marta: hodisa takror kelishi mumkin.
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); `checkout.problem-orders.daily` → notification (BE-96); boshqa nom — `FAILED` |
 | lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms`, `lead.no-answer.sms` (BE-49), `lead.call-review.quota-shortfall` (BE-89) → notification; `fraud.fee.hold|release|cancel` → finance |
-| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98) → notification; boshqalari → catalog |
+| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98), `inventory.offer.restocked` (BE-136) → notification; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
-| identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed` → notification; boshqa nom — `FAILED` |
+| identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed`, `identity.back-in-stock.confirmed` (BE-136) → notification; boshqa nom — `FAILED` |
 | finance `FinanceOutboxRelayService` (`apps/finance-service/src/finance-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `finance.withdrawal.paid`, `.failed`, `.conflict`, `.overdue`, `finance.wholesaler.paid`, `finance.elchi.check.mismatch`, `finance.cod.reconciliation.mismatch`, `finance.balance-check.mismatch` (BE-74) → notification; boshqa nom — `FAILED` |
 
 - checkout, elchi, catalog, identity va finance relaylari `OutboxService.relayPending` dan foydalanadi: bitta agregat
@@ -682,6 +686,20 @@ qoldiqni kamaytirgan amal bilan bitta tranzaksiyada, agregat `offer_stock_notice
 sahifasi bor sotuvchilarga (RPC `lead.offer.affiliates`); bir kunda bir variantga har qabul qiluvchiga bitta [taklif]
 (`dedupeKey` = `stock:<variantId>:<kun>:user:<userId>`).
 
+### `inventory.offer.restocked`
+
+**Qachon:** HQ dagi sotuvga yaroqli bo‘sh qoldiq 0 dan ko‘tarildi — postavka qabuli, qaytgan tovar, musbat tuzatish yoki
+bandning bekor bo‘lishi (BE-136). `inventory.offer.out-of-stock` ning aksi.
+
+**Yuboruvchi:** inventory-service, `recordOfferRestocked` (`apps/inventory-service/src/inventory.helpers.ts`). Outbox,
+qoldiqni oshirgan amal bilan bitta tranzaksiyada, agregat `offer_stock_notice`; relay `notification_queue_v2` ga.
+
+**Maydonlar** — `StockRestockedEvent` (`libs/common/src/dto/warehouse-inbound.dto.ts`): `variantIds[]`, `at` (ISO 8601).
+
+**Qabul qiluvchi:** notification-service, `BackInStockController.onRestocked` — shu mahsulotni kutayotgan mijozlarga SMS.
+Hodisa faqat turtki: hozirgi holat katalogdan olinadi. Takrorni obuna kaliti ushlaydi (`back-in-stock:<obuna ID>`), ya’ni
+`eventId` kerak emas. Ishlanmay qolsa — 5 daqiqalik tekshiruv oladi. Batafsil — `docs/BE-136-TOPLAM-VA-QAYTGANDA-XABAR.md`.
+
 ### `inventory.lot.return-requested`
 
 **Qachon:** optovik kabinetdan partiyani qaytarib olishni so‘radi (`POST /wholesaler/stock/lots/{id}/return-request`,
@@ -922,6 +940,21 @@ foydalanuvchiga kabinet xabari [taklif, 99-savol]: «Elchi: kirish raqamingiz �
 darhol qo‘llab-quvvatlashga yozing.» (hisob o‘g‘irlangan bo‘lsa egasi darhol bilsin). `dedupeKey` =
 `phone-change:<requestId>:user:<userId>` (identity so‘rov ID si), `data` — `{requestId, kind: 'PHONE'}`. Eski raqam
 yaroqsiz — faqat kabinet xabari.
+
+### `identity.back-in-stock.confirmed`
+
+**Qachon:** mijoz tugagan mahsulotga obuna bo‘lishda SMS kodni to‘g‘ri kiritdi (`POST /storefront/back-in-stock`, BE-136).
+Kodsiz bu hodisa yozilmaydi.
+
+**Yuboruvchi:** identity-service, `BackInStockOtpService.confirm`
+(`apps/identity-service/src/back-in-stock/back-in-stock-otp.service.ts`). Outbox, kodni ishlatish bilan bitta tranzaksiyada
+(agregat `back_in_stock`), commitdan keyin darhol yuboriladi; navbat javob bermasa — `IdentityOutboxRelayService`.
+
+**Maydonlar** — `BackInStockConfirmedEvent` (`libs/common/src/dto/back-in-stock.dto.ts`): `eventId`, `productId`, `phone`,
+`tokenHash` (bekor qilish tokenining SHA-256 si).
+
+**Qabul qiluvchi:** notification-service, `BackInStockController.onConfirmed` → `notification.back_in_stock_subscription`.
+`processOnce` (`notification.back-in-stock.subscribe`): SMS ketgandan keyin takror kelsa yangi obuna ochilmaydi.
 
 ### `finance.withdrawal.paid`
 

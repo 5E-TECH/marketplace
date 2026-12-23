@@ -52,6 +52,9 @@ export enum ErrorCode {
   /** BE-84: Telegram bot serverda sozlanmagan (503); Telegram javob bermadi (503). */
   TELEGRAM_NOT_CONFIGURED = 'TELEGRAM_NOT_CONFIGURED',
   TELEGRAM_UNAVAILABLE = 'TELEGRAM_UNAVAILABLE',
+  /** BE-136: «Qaytganda xabar bering» o‘chiq (503); mahsulot hozir omborda bor — obuna kerak emas (409). */
+  BACK_IN_STOCK_DISABLED = 'BACK_IN_STOCK_DISABLED',
+  PRODUCT_IN_STOCK = 'PRODUCT_IN_STOCK',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 

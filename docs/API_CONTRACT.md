@@ -700,6 +700,28 @@ hali boshlanmagan va muddati tugagan banner javobga tushmaydi — filtr SQL'da.
 Storefront bu endpointni keshsiz (`no-store`) chaqiradi, shuning uchun muddati
 tugagan yoki o'chirilgan banner keyingi sahifa ochilishidayoq yo'qoladi.
 
+#### Sayt to‘plamlari (BE-136)
+Bosh sahifadagi mavzuli to‘plamlar: nomi, mahsulotlari, tartibi. Batafsil — `docs/BE-136-TOPLAM-VA-QAYTGANDA-XABAR.md`.
+**`GET /admin/content/collections` · ADMIN, SUPERADMIN** — hammasi, `sortOrder`, keyin `id` bo‘yicha: `[{ id, title, sortOrder,
+isActive, isVisible, products: [{ id, name, imageUrl, onSite }], createdAt, updatedAt }]`.
+**`POST /admin/content/collections`** — `{ title, productIds?, sortOrder?, isActive? }`, `201`. `productIds` — ko‘rsatish
+tartibida, 50 tagacha, takrorsiz; topilmagan mahsulot — `400`. Jami to‘plam 50 tagacha.
+**`PATCH /admin/content/collections/:id`** — faqat yuborilgan maydonlar; `productIds` — yangi to‘liq ro‘yxat.
+**`PATCH /admin/content/collections/order`** — `{ items: [{ id, sortOrder }] }`, biri topilmasa hech biri saqlanmaydi (`404`).
+**`DELETE /admin/content/collections/:id`** — `{ id, deleted }`. Har o‘zgarish auditda (`entityType: "Collection"`).
+
+**`GET /storefront/collections` · public** — faol to‘plamlar, 10 tagacha: `[{ id, title, products, total }]`. `products` — faqat
+sotuvdagilar (`GET /storefront/products` elementi bilan bir xil), 12 tagacha; `total` — jami. Bo‘sh to‘plam chiqmaydi. Serverda
+30 s kesh. «Hammasini ko‘rish» — `GET /storefront/products?collectionId=<id>`.
+
+#### «Qaytganda xabar bering» (BE-136) · public
+SMS o‘chiq (sukut) — `{ enabled: false }`, obuna yo‘llari `503 BACK_IN_STOCK_DISABLED`.
+- **`GET /storefront/back-in-stock`** — `{ enabled }`.
+- **`POST /storefront/back-in-stock/code`** — `{ productId, phone }` → `{ expiresIn, delivery }`.
+- **`POST /storefront/back-in-stock`** — `{ productId, phone, code }` → `{ subscribed: true, unsubscribeToken }`.
+- **`POST /storefront/back-in-stock/unsubscribe`** — `{ token }` → `{ subscribed: false }`, har doim bir xil javob.
+- Xatolar: `409 PRODUCT_IN_STOCK`, `404`, `400 OTP_INVALID`, `410 OTP_EXPIRED`, `423 OTP_BLOCKED`, `429 RATE_LIMITED`.
+
 ### 8.13 Platforma sozlamalari ✅ C6.2
 **`GET /admin/settings` · ADMIN, SUPERADMIN** — joriy `{ commissionPercent, minimumOrderAmount, supportPhone, updatedBy, updatedAt }`.
 **`PUT /admin/settings` · SUPERADMIN** — to'liq `{ commissionPercent, minimumOrderAmount, supportPhone }`; komissiya `0..100`, summa manfiy emas, telefon bo'sh yoki `+998XXXXXXXXX`. O'zgarish eski/yangi qiymatlar va IP bilan auditga atomar yoziladi. Oddiy ADMIN uchun `403`.
@@ -742,7 +764,7 @@ Rol o'zgartirish va o'chirish faol refresh sessiyalarni bekor qiladi. Har o'zgar
 | Route guruhi | public | SELLER | ADMIN | SUPERADMIN |
 |---|:--:|:--:|:--:|:--:|
 | `/auth/*` (register,login,refresh) | ✅ | — | — | — |
-| `/categories` GET, `/storefront/banners` GET | ✅ | ✅ | ✅ | ✅ |
+| `/categories` GET, `/storefront/banners` GET, `/storefront/collections` GET, `/storefront/back-in-stock*` | ✅ | ✅ | ✅ | ✅ |
 | `/sellers/me`, `/products/*`, `/inventory/*`, `/seller/*`, `/files/upload` | — | ✅ | — | — |
 | `/admin/*` (shops, users, orders ko'rish, kategoriya, `/admin/content/banners*` shu jumladan rasm yuklash) | — | — | ✅ | ✅ |
 | `/admin/finance/*`, `/admin/settings` PUT, `/admin/team/*`, `/admin/payments/providers`, `/admin/returns/:id/refund`, rol | — | — | ❌ | ✅ |

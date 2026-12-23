@@ -1180,6 +1180,16 @@
             }
           },
           {
+            "name": "collectionId",
+            "required": false,
+            "in": "query",
+            "description": "BE-136: sayt to‘plami («Hammasini ko‘rish»); boshqa filtrlar bilan birga ishlaydi. Nofaol yoki yo‘q to‘plam — bo‘sh ro‘yxat",
+            "schema": {
+              "example": "3",
+              "type": "string"
+            }
+          },
+          {
             "name": "minPrice",
             "required": false,
             "in": "query",
@@ -31868,6 +31878,503 @@
         "summary": "Niqoblashni yoqish/o‘chirish va muddatlar (superadmin)",
         "tags": [
           "admin-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/content/collections": {
+      "get": {
+        "description": "`products[].onSite: false` — mahsulot hozir sotuvda emas va saytda chiqmaydi. Mahsulot tanlash — `GET /admin/products`.",
+        "operationId": "AdminCollectionsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hamma to‘plamlar (nofaollari ham), tartibda",
+        "tags": [
+          "admin-content"
+        ]
+      },
+      "post": {
+        "operationId": "AdminCollectionsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCollectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Maydon noto‘g‘ri, mahsulot topilmadi yoki to‘plamlar 50 ta"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "To‘plam qo‘shish",
+        "tags": [
+          "admin-content"
+        ]
+      }
+    },
+    "/api/v1/admin/content/collections/order": {
+      "patch": {
+        "description": "Biri topilmasa hech biri saqlanmaydi.",
+        "operationId": "AdminCollectionsController_reorder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderCollectionsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Takroriy id yoki bo‘sh ro‘yxat"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "To‘plamlardan biri topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "To‘plamlar tartibi",
+        "tags": [
+          "admin-content"
+        ]
+      }
+    },
+    "/api/v1/admin/content/collections/{id}": {
+      "patch": {
+        "description": "Faqat yuborilgan maydonlar; `productIds` — yangi to‘liq ro‘yxat.",
+        "operationId": "AdminCollectionsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCollectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Maydon noto‘g‘ri yoki mahsulot topilmadi"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "To‘plam topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "To‘plamni tahrirlash",
+        "tags": [
+          "admin-content"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminCollectionsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteCollectionResultDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "To‘plam topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "To‘plamni o‘chirish (mahsulotlar qoladi)",
+        "tags": [
+          "admin-content"
+        ]
+      }
+    },
+    "/api/v1/storefront/collections": {
+      "get": {
+        "description": "Faol to‘plamlar tartibda, 10 tagacha; har birida faqat sotuvdagi mahsulotlar. Mahsuloti qolmagan to‘plam chiqmaydi. Javob serverda 30 soniya keshlanadi. «Hammasini ko‘rish» — `GET /storefront/products?collectionId=`.",
+        "operationId": "StorefrontCollectionsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StorefrontCollectionDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Bosh sahifa to‘plamlari (admin «Sayt kontenti»)",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/storefront/back-in-stock": {
+      "get": {
+        "description": "`enabled: false` — sayt tugmani ko‘rsatmaydi.",
+        "operationId": "BackInStockController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackInStockStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "«Qaytganda xabar bering» yoqilganmi",
+        "tags": [
+          "storefront"
+        ]
+      },
+      "post": {
+        "description": "Qoldiq qaytganda bitta SMS (09:00–18:00) ketadi va obuna tugaydi; 90 kunda qaytmasa — o‘zi bekor bo‘ladi. Takror obuna ikkinchi SMS bermaydi.",
+        "operationId": "BackInStockController_subscribe",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackInStockSubscribeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackInStockSubscribedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "OTP_INVALID — kod noto‘g‘ri; `attemptsLeft`"
+          },
+          "404": {
+            "description": "Mahsulot topilmadi yoki sotuvda emas"
+          },
+          "409": {
+            "description": "PRODUCT_IN_STOCK — mahsulot hozir omborda bor, obuna kerak emas"
+          },
+          "410": {
+            "description": "OTP_EXPIRED — kod muddati o‘tgan yoki so‘ralmagan"
+          },
+          "423": {
+            "description": "OTP_BLOCKED — 3 xatodan keyin 15 daqiqa; `retryAfterSeconds`, `Retry-After`"
+          },
+          "429": {
+            "description": "RATE_LIMITED — IP chegarasi"
+          },
+          "503": {
+            "description": "BACK_IN_STOCK_DISABLED — SMS o‘chiq (`enabled: false`)"
+          }
+        },
+        "summary": "SMS kod bilan obuna",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/storefront/back-in-stock/code": {
+      "post": {
+        "description": "Bitta raqamga daqiqasiga 1 ta, sutkasiga 10 ta. Raqam avval obuna bo‘lgan bo‘lsa ham javob bir xil.",
+        "operationId": "BackInStockController_sendCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackInStockCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtpSendResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Maydon noto‘g‘ri yoki raqam O‘zbekiston mobil operatoriniki emas (PHONE_OPERATOR_INVALID)"
+          },
+          "404": {
+            "description": "Mahsulot topilmadi yoki sotuvda emas"
+          },
+          "409": {
+            "description": "PRODUCT_IN_STOCK — mahsulot hozir omborda bor, obuna kerak emas"
+          },
+          "423": {
+            "description": "OTP_BLOCKED — 3 xatodan keyin 15 daqiqa; `retryAfterSeconds`, `Retry-After`"
+          },
+          "429": {
+            "description": "RATE_LIMITED — raqam yoki IP chegarasi; raqam chegarasida `retryAfterSeconds`, `Retry-After`"
+          },
+          "503": {
+            "description": "BACK_IN_STOCK_DISABLED — SMS o‘chiq (`enabled: false`)"
+          }
+        },
+        "summary": "Obuna uchun SMS kod (5 daqiqa)",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/storefront/back-in-stock/unsubscribe": {
+      "post": {
+        "description": "Takror yoki noma’lum token — o‘sha javob. SMS o‘chiq bo‘lsa ham ishlaydi.",
+        "operationId": "BackInStockController_unsubscribe",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackInStockUnsubscribeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackInStockUnsubscribedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Token shakli noto‘g‘ri"
+          },
+          "429": {
+            "description": "RATE_LIMITED — IP chegarasi"
+          }
+        },
+        "summary": "Obunani bekor qilish",
+        "tags": [
+          "storefront"
         ]
       }
     }
@@ -64328,6 +64835,316 @@
           "leadRetentionDays",
           "orderRetentionDays",
           "comment"
+        ]
+      },
+      "CollectionProductDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "name": {
+            "type": "string",
+            "example": "Simsiz quloqchin X1"
+          },
+          "imageUrl": {
+            "type": "string",
+            "nullable": true,
+            "example": "https://elchimarket.uz/media/p/12-1.webp"
+          },
+          "onSite": {
+            "type": "boolean",
+            "example": true,
+            "description": "Saytda sotuvda (sotuvdan olinmagan, narxi tasdiqlangan). `false` — to‘plamda saqlanadi, saytda chiqmaydi"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "imageUrl",
+          "onSite"
+        ]
+      },
+      "CollectionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "title": {
+            "type": "string",
+            "example": "Qish uchun"
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 10
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionProductDto"
+            }
+          },
+          "isVisible": {
+            "type": "boolean",
+            "example": true,
+            "description": "Faol va kamida bitta mahsuloti saytda sotuvda — bo‘sh to‘plam saytda chiqmaydi"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-24T10:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-24T10:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "sortOrder",
+          "isActive",
+          "products",
+          "isVisible",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreateCollectionDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Qish uchun",
+            "maxLength": 120
+          },
+          "productIds": {
+            "example": [
+              "12",
+              "15"
+            ],
+            "maxItems": 50,
+            "description": "Mahsulotlar ko‘rsatish tartibida. Sotuvda bo‘lmagani saqlanadi, lekin saytda chiqmaydi",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 10,
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true,
+            "default": true
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "ReorderCollectionsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReorderBannerItemDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "UpdateCollectionDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Qish uchun",
+            "maxLength": 120
+          },
+          "productIds": {
+            "example": [
+              "12",
+              "15"
+            ],
+            "maxItems": 50,
+            "description": "Yangi to‘liq ro‘yxat, ko‘rsatish tartibida",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 10,
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": true
+          }
+        }
+      },
+      "DeleteCollectionResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "deleted": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "id",
+          "deleted"
+        ]
+      },
+      "StorefrontCollectionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "title": {
+            "type": "string",
+            "example": "Qish uchun"
+          },
+          "products": {
+            "description": "Faqat sotuvdagilar, admin tartibida, 12 tagacha",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorefrontProductDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 18,
+            "description": "To‘plamdagi sotuvdagi mahsulotlar jami. «Hammasini ko‘rish» — `GET /storefront/products?collectionId=`"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "products",
+          "total"
+        ]
+      },
+      "BackInStockStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": false,
+            "description": "`false` — SMS o‘chiq: sayt «Qaytganda xabar bering» tugmasini ko‘rsatmaydi"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "BackInStockCodeDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "example": "12",
+            "description": "Tugagan mahsulot"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          }
+        },
+        "required": [
+          "productId",
+          "phone"
+        ]
+      },
+      "BackInStockSubscribeDto": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "string",
+            "example": "12",
+            "description": "Tugagan mahsulot"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901234567"
+          },
+          "code": {
+            "type": "string",
+            "example": "305918"
+          }
+        },
+        "required": [
+          "productId",
+          "phone",
+          "code"
+        ]
+      },
+      "BackInStockSubscribedDto": {
+        "type": "object",
+        "properties": {
+          "subscribed": {
+            "type": "boolean",
+            "example": true
+          },
+          "unsubscribeToken": {
+            "type": "string",
+            "example": "c0535e4be2b79ffd93291305436bf889314e4a3faec05ecffcbb7df31ad9e51a",
+            "description": "Obunani bekor qilish kaliti — brauzerda saqlanadi; yo‘qolsa, kod bilan qayta obuna bo‘lganda yana beriladi"
+          }
+        },
+        "required": [
+          "subscribed",
+          "unsubscribeToken"
+        ]
+      },
+      "BackInStockUnsubscribeDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Obuna javobidagi `unsubscribeToken`",
+            "example": "c0535e4be2b79ffd93291305436bf889314e4a3faec05ecffcbb7df31ad9e51a"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "BackInStockUnsubscribedDto": {
+        "type": "object",
+        "properties": {
+          "subscribed": {
+            "type": "boolean",
+            "example": false,
+            "description": "Doim `false`: bunday obuna bo‘lmasa ham javob bir xil"
+          }
+        },
+        "required": [
+          "subscribed"
         ]
       }
     }
