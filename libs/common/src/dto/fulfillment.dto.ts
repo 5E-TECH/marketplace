@@ -36,8 +36,6 @@ export enum ParcelElchiState {
   CANCEL_FAILED = 'CANCEL_FAILED',
 }
 
-/** OMB-4: shu vaqtgacha (Toshkent) tasdiqlangan buyurtma o‘sha kuni jo‘natiladi. */
-export const PICK_CUTOFF_HOUR = 14;
 const TASHKENT = 'Asia/Tashkent';
 
 /** Toshkent bo‘yicha sana (YYYY-MM-DD). */
@@ -53,20 +51,11 @@ export function tashkentDate(at: Date): string {
 }
 
 /**
- * Yig‘ish kuni (OMB-4, TC1): 14:00 gacha (Toshkent) tasdiqlangan — o‘sha kun, keyin — ertasi kalendar kuni [taklif:
- * Elchi dam olish kunlari EQ-06/EQ-07 dan keyin].
+ * Yig‘ish kuni (OMB-4; BE-60, ega qarori 2026-12-23): tasdiqlangan Toshkent kuni — soat chegarasi va to‘lqinlar yo‘q,
+ * istalgan vaqtda tasdiqlangan buyurtma darhol bugungi yig‘ish ro‘yxatida.
  */
 export function pickDateFor(confirmedAt: Date): string {
-  const hour = Number(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: TASHKENT,
-      hour: '2-digit',
-      hourCycle: 'h23',
-    }).format(confirmedAt),
-  );
-  if (hour < PICK_CUTOFF_HOUR) return tashkentDate(confirmedAt);
-  const [y, m, d] = tashkentDate(confirmedAt).split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  return tashkentDate(confirmedAt);
 }
 
 /** Ichki RPC nomlari (gateway → checkout). */
@@ -176,7 +165,7 @@ export interface PickListItem {
   deliveryMode: 'CENTER' | 'DOOR' | null;
   /** Olganda to‘lanadi, so‘m (Elchi javobidagi summa, u yo‘q bo‘lsa — buyurtmadagi). */
   codAmount: number | null;
-  /** Operator tasdiqlagan vaqt (14:00 chegarasi shundan), ISO 8601. */
+  /** Operator tasdiqlagan vaqt (yig‘ish kuni shundan), ISO 8601. */
   confirmedAt: string | null;
   packedAt: string | null;
   parcel: {

@@ -137,15 +137,12 @@ const two = (n: number) => String(n).padStart(2, '0');
 /** «T-0231» — topshirish akti (dizayn); optovik kabineti va ko‘chirma PDF bilan bitta formatlovchi. */
 const actCode = handoverActNumber;
 
-/** «ertangi to‘lqin», «bugungi to‘lqin», «16.01 to‘lqini» — tasdiqlangan buyurtma qaysi kuni jo‘natiladi. */
-export function waveText(pickDate: string | null, now: Date): string | null {
+/** «bugungi yig‘ish», «16.01 yig‘ishi» — tasdiqlangan buyurtma qaysi kungi yig‘ish ro‘yxatida (BE-60: to‘lqinlar yo‘q). */
+export function pickDayText(pickDate: string | null, now: Date): string | null {
   if (!pickDate) return null;
-  const today = tashkentDate(now);
-  const tomorrow = tashkentDate(new Date(now.getTime() + 24 * 3_600_000));
-  if (pickDate === today) return 'bugungi to‘lqin';
-  if (pickDate === tomorrow) return 'ertangi to‘lqin';
+  if (pickDate === tashkentDate(now)) return 'bugungi yig‘ish';
   const [, month, day] = pickDate.split('-');
-  return `${day}.${month} to‘lqini`;
+  return `${day}.${month} yig‘ishi`;
 }
 
 type NameOf = (id: string) => string;
@@ -481,6 +478,7 @@ export class AdminOrdersService {
               : pickingStart?.actorId
                 ? nameOf(pickingStart.actorId)
                 : null,
+            // nomi avvalgi (frontend shartnomasi): yig‘ish kuni, to‘lqin emas (BE-60)
             wave: task.pickDate,
             from: pickingStart
               ? new Date(pickingStart.createdAt).toISOString()
@@ -978,7 +976,7 @@ export class AdminOrdersService {
     };
   }
 
-  /** Holat ostidagi izoh: to‘lqin, yig‘uvchi, akt, bekor qilgan odam. */
+  /** Holat ostidagi izoh: yig‘ish kuni, yig‘uvchi, akt, bekor qilgan odam. */
   private detail(
     i: Pick<
       AdminOrderRow,
@@ -989,7 +987,7 @@ export class AdminOrdersService {
   ): string | null {
     switch (i.status) {
       case LeadOrderStatus.CONFIRMED:
-        return waveText(i.pickDate, now);
+        return pickDayText(i.pickDate, now);
       case LeadOrderStatus.PICKING:
         return i.pickedBy
           ? nameOf(i.pickedBy)

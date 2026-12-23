@@ -40,7 +40,8 @@ prognoz(D, viloyat) = kutilayotgan(viloyat) [faqat ertangi kunga]
 - Faqat `source IS NOT NULL` (lid/sayt buyurtmalari) va viloyati bor buyurtmalar.
 - Ehtiyotkorlik: ertangi kun uchun ozgina ortiqcha baho bo‘lishi mumkin (bugun tasdiqlanib ertaga ketadiganlar
   o‘rtachada ham bor). Quvvat rejasi uchun ortiqcha baho kam bahodan xavfsizroq deb tanlandi. Muqobillar: `max(kutilayotgan,
-  o‘rtacha)` yoki yig‘ish kuni (`fulfillment_task.pick_date`, 14:00 chegarasi) bo‘yicha taqsimlash.
+  o‘rtacha)` yoki yig‘ish kuni (`fulfillment_task.pick_date`) bo‘yicha taqsimlash (BE-60 dan keyin bu
+  operator tasdiqlagan kun — buyurtma kechikib yaratilgan holatlardan tashqari `created_at` kuni bilan bir xil).
 - Usul nomi yuborilgan nusxada: `method = PENDING_PLUS_WEEKDAY_AVG_4W` (usul o‘zgarsa tarixda ko‘rinadi).
 
 ### 2. Necha kun
@@ -50,8 +51,9 @@ qo‘shib qo‘yardi).
 
 ### 3. Yuborish vaqti
 
-**Har kuni 18:00 (Toshkent)** — sozlama `ELCHI_FORECAST_TIME` (`HH:MM`). 14:00 yig‘ish chegarasidan keyin ertangi
-yig‘ish ro‘yxati deyarli aniq; Elchi kechqurun ertangi kunni rejalashtira oladi.
+**Har kuni 18:00 (Toshkent)** — sozlama `ELCHI_FORECAST_TIME` (`HH:MM`). Elchi kechqurun ertangi
+kunni rejalashtira oladi. Yig‘ishda soat chegarasi yo‘q (BE-60); prognoz unga bog‘liq emas — hali topshirilmagan hamma
+buyurtma ertangi kunga qo‘yiladi.
 
 Mexanizm: cron har 5 daqiqada uradi; Toshkent vaqti belgilangan vaqtdan o‘tgan bo‘lsa — yetakchi qulf (BE-03,
 `runAsLeader`, `checkout-elchi-forecast`) ostida bitta nusxa ishlaydi. Servis o‘sha soatda ishlamay, keyinroq (shu kun)
