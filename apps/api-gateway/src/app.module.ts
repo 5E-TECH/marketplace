@@ -175,6 +175,10 @@ import { AdminPiiRetentionController } from './admin/admin-pii-retention.control
 // BE-107 (SAYT-3): mijoz kabineti — SMS kod bilan kirish, buyurtmalar tarixi
 import { CustomerAuthController } from './customer/customer-auth.controller';
 import { CustomerOrdersController } from './customer/customer-orders.controller';
+// BE-136 (SAYT-1, SAYT-2): sayt to‘plamlari va «Qaytganda xabar bering»
+import { AdminCollectionsController } from './admin/admin-collections.controller';
+import { StorefrontCollectionsController } from './storefront/storefront-collections.controller';
+import { BackInStockController } from './storefront/back-in-stock.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
@@ -412,6 +416,10 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminMarketingConsentsController,
     // BE-127
     AdminPiiRetentionController,
+    // BE-136
+    AdminCollectionsController,
+    StorefrontCollectionsController,
+    BackInStockController,
   ],
   providers: [
     AppService,
