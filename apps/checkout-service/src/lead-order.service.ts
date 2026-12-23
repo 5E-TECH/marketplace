@@ -22,6 +22,7 @@ import {
   OrderRepeatPurchase,
   orderCodAmount,
   OutboxService,
+  parcelSnapshotItems,
   RmqClient,
   runAsLeader,
   sendRpc,
@@ -203,16 +204,8 @@ export class LeadOrderService {
           this.catalog,
           { cmd: LEAD_ORDER_RPC.CATALOG_SNAPSHOT_MANY },
           {
-            items: lines.map(({ productId, quantity, upsell }) => ({
-              productId,
-              quantity,
-              // BE-102: sinov rejimi faqat lidning o‘z tovariga; qo‘shimcha tovar — sukut rejimida
-              ...(!upsell &&
-              productId === String(event.productId) &&
-              event.deliveryMode
-                ? { deliveryMode: event.deliveryMode }
-                : {}),
-            })),
+            // BE-102: sinov rejimi faqat lidning o‘z tovariga — operator kartasi bilan bitta qoida
+            items: parcelSnapshotItems(lines, event),
             whereDeliver: event.whereDeliver,
             ...repeatFlag,
           },
