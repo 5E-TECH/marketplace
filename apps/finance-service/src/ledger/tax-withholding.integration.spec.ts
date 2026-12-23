@@ -157,7 +157,7 @@ describePostgres('BE-63 1% soliq reestri (PostgreSQL)', () => {
   }, 300_000);
 
   beforeEach(async () => {
-    await ds.query(`TRUNCATE finance.settlement_dispute, finance.wholesaler_settlement_item,
+    await ds.query(`TRUNCATE finance.storage_charge, finance.settlement_dispute, finance.wholesaler_settlement_item,
       finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request,
       finance.affiliate_payout_profile, finance.self_employed_application, finance.ledger_entry, finance.journal,
       finance.remittance_item, finance.elchi_remittance, finance.balance_check, finance.processed_event,

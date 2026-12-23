@@ -26,7 +26,8 @@ const WATCH_BUDGET_MS = 120_000;
 
 /**
  * Soliq bazasi — `PLATFORM_SERVICE` hisobining daromad qatorlari [taklif: buxgalter tasdiqlaydi]. AFFILIATE_FEE va
- * AFFILIATE_MARKUP bu hisobda — asosiy sayt sotuvida platformada qolgan sotuvchi haqi (2.5-6).
+ * AFFILIATE_MARKUP bu hisobda — asosiy sayt sotuvida platformada qolgan sotuvchi haqi (2.5-6). STORAGE_FEE — optovikka
+ * ko‘rsatilgan saqlash xizmati (BE-118): platforma o‘z xizmati uchun olgan haq, saqlangan kunda tan olinadi [taklif].
  */
 export const TURNOVER_BASE_LINES = [
   LedgerLineKind.PLATFORM_SERVICE,
@@ -34,6 +35,7 @@ export const TURNOVER_BASE_LINES = [
   LedgerLineKind.AFFILIATE_FEE,
   LedgerLineKind.AFFILIATE_MARKUP,
   LedgerLineKind.DELIVERY_ROUNDING,
+  LedgerLineKind.STORAGE_FEE,
 ] as const;
 const BASE_LINES: ReadonlySet<string> = new Set(TURNOVER_BASE_LINES);
 

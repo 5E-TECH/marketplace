@@ -29,6 +29,8 @@ import { DropLegacyFinance1800000011701 } from './migrations/1800000011701-drop-
 import { Be110RepeatPurchaseShare1800000011811 } from './migrations/1800000011811-be110-repeat-purchase-share';
 // BE-104: aylanma solig‘i sozlamalari va yillik tushum ogohlantirishi
 import { Be104TurnoverTax1800000104000 } from './migrations/1800000104000-be104-turnover-tax';
+// BE-118: pullik saqlash — kunlik hisob, akt ustunlari, ledger turlari
+import { Be118StorageFee1800000118000 } from './migrations/1800000118000-be118-storage-fee';
 
 /**
  * finance-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`finance.module.ts`) va migratsiya CLI
@@ -70,5 +72,7 @@ export const FINANCE_DB: DatabaseDefinition = {
     Be110RepeatPurchaseShare1800000011811,
     // BE-104
     Be104TurnoverTax1800000104000,
+    // BE-118
+    Be118StorageFee1800000118000,
   ],
 };

@@ -82,6 +82,8 @@ describePostgres('BE-27 moliya sozlamalari (PostgreSQL)', () => {
       ['turnover_tax_percent', 4],
       ['vat_turnover_limit', 5_000_000_000],
       ['vat_warning_percent', 80],
+      // BE-118: kiritilmaguncha o‘chiq
+      ['storage_fee_per_unit_day', undefined],
     ]);
     expect(list[0].scheduled).toEqual([]);
   });
