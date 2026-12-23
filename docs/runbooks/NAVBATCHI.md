@@ -345,7 +345,8 @@ bir xil: tezlik va lid xatolari kuzatilmayapti.
 
 ### Uptime, zaxira va disk ogohlantirishlari
 
-Bularni monitor emas, alohida skriptlar shu kanalga yuboradi. O‘rnatish va sozlash — [BE-74](../BE-74-METRIKALAR.md).
+Bularni monitor emas, alohida skriptlar shu kanalga yuboradi. O‘rnatish va sozlash — [BE-74](../BE-74-METRIKALAR.md); `wal_…` —
+[BE-112](../BE-112-WAL-PITR.md) (sukutda o‘chiq, yoqilmaguncha kelmaydi).
 
 | `status` | Ma’nosi | Birinchi qadamlar | Kim |
 |---|---|---|---|
@@ -358,6 +359,11 @@ Bularni monitor emas, alohida skriptlar shu kanalga yuboradi. O‘rnatish va soz
 | `minio_backup_stale_firing`, `minio_backup_stale_resolved` | 26 soatdan beri fayllarning yangi nusxasi yo‘q (`detail` boshida — qaysi server) | `systemctl list-timers elchi-minio-backup.timer`, `journalctl -u elchi-minio-backup -n 50` | Server, shu kuni |
 | `restore_drill_firing` | Oylik tiklash mashqi yiqildi yoki yopiq kalit qo‘yilmagan. Ishlab turgan tizimga ta’siri yo‘q | Zaxira serverida `/srv/elchi-backups/mashq/` dagi oxirgi hisobot; kalit yo‘q bo‘lsa — [BE-75](../BE-75-ZAXIRA.md#har-oy), «Har oy» | Server, shu hafta |
 | `restore_drill_passed` | Oylik mashq o‘tdi | — | — |
+| `wal_archive_firing`, `wal_archive_resolved` | 20 daqiqadan beri bazaning uzluksiz arxivi (WAL) zaxira serveriga yetmayapti. Baza **ishlayapti**, lekin hozir yo‘qolsa shu vaqtdan keyingi hamma yozuv yo‘qoladi | `detail` dagi sabab: «SSH» — zaxira serveri va kalit; «disk» — zaxira serverida `df -h`; «navbatga yozolmayapti» — `compose logs --tail 50 postgres`. Tuzatgach `sh scripts/wal-archive.sh ship` | Server, darhol: 1 soatga 40 daqiqa qolgan |
+| `wal_stale_firing`, `wal_stale_resolved` | O‘sha holat, **zaxira serveridan** qaralganda | `wal_archive_firing` ham kelgan bo‘lsa — o‘sha. Kelmagan bo‘lsa prod server yoki taymer to‘xtagan: `systemctl list-timers 'elchi-wal*'` | Server, darhol |
+| `wal_archive_failed` | Arxiv skripti umuman ishga tushmadi: env fayli o‘qilmaydi yoki disk to‘la. Soatiga bir marta keladi | `df -h`; `sh scripts/wal-archive.sh ship` va xatosini o‘qing | Server, darhol |
+| `wal_gap_firing`, `wal_gap_resolved` | Arxivda uzilish: shu paytdan keyingi asosiy nusxagacha bo‘lgan vaqtga tiklab bo‘lmaydi | «diskda … MB joy qoldi» — avval diskni bo‘shating. Keyin yangi nusxa 10–25 daqiqada o‘zi olinadi: `journalctl -u elchi-wal-base -n 50` | Server, shu kuni |
+| `wal_base_firing`, `wal_base_resolved` | 26 soatdan beri bazaning yangi asosiy nusxasi yo‘q: tiklash sekinlashadi | `journalctl -u elchi-wal-base -n 50`, keyin `sh scripts/wal-archive.sh base --force` | Server, shu kuni |
 | `disk_firing`, `disk_resolved` | Disk 85% dan to‘lgan (`detail` boshida — qaysi server) | `df -h`, `docker system df`, `docker image prune -f` (`rollback-previous` tegi qoladi). `docker volume` ni **o‘chirmang** — baza shu yerda | Server, shu kuni |
 | `uptime_report` | Oylik uptime hisoboti: maqsad (99.9%) bajarilgan | — | — |
 | `uptime_report_below_target` | Oylik uptime 99.9% dan past yoki ma’lumot yetarli emas («ANIQLANMADI») | Hisobotdagi uzilishlar ro‘yxatini egaga yuborish | Navbatchi → Ega |
@@ -393,6 +399,7 @@ Bular bo‘yicha kanalga xabar **kelmaydi**. Navbat boshida bir marta tekshiring
 | Telefon raqamlar tekshiruvi yurmadi | `lead-service` logi, 04:40 dan: `Raqamlar tekshiruvi xato` | O‘sha kuni har soat o‘zi qayta urinadi |
 | Tezlik va lid xatolari, tashqi uptime, zaxira yangiligi, disk — **serverda o‘rnatilmaguncha** | Kodda bor (BE-74), lekin Prometheus, zaxira serveridagi tekshiruv va cron’larni server mas’uli yoqadi. Yoqilganini undan so‘rang | [BE-74](../BE-74-METRIKALAR.md), 3- va 4-bo‘lim |
 | Fayllar (MinIO) zaxirasi va oylik tiklash mashqi — **serverda o‘rnatilmaguncha** | Kodda bor (BE-75), kalit, zaxira serveri va taymerlarni server mas’uli yoqadi. O‘rnatilmagan bo‘lsa fayllar nusxasi **yo‘q** va xabar ham kelmaydi | [BE-75](../BE-75-ZAXIRA.md) |
+| Bazaning uzluksiz arxivi (WAL) — **serverda yoqilmaguncha** | Kodda bor (BE-112), sukutda o‘chiq. Yoqilmagan bo‘lsa baza yo‘qolganda oxirgi kunlik zaxiradan keyingi hamma narsa (24 soatgacha) yo‘qoladi | [BE-112](../BE-112-WAL-PITR.md) |
 | Sertifikat muddati tugashiga oz qoldi | Oldindan ogohlantirilmaydi; tugagach `uptime_lead_firing` keladi | Server |
 
 ```sh
@@ -631,6 +638,10 @@ tizim ularni yana yuboradi.
 **Qachon:** ma’lumot buzilgan yoki o‘chgan. Servis yiqilgani yoki sekinligi — sabab emas. Oxirgi zaxiradan keyingi hamma
 o‘zgarish yo‘qoladi (24 soatgacha). **Qarorni ega beradi, server bajaradi, moliya yonida turadi.**
 
+**WAL arxivi yoqilgan bo‘lsa** (`sh scripts/wal-archive.sh status`) kunlik zaxira o‘rniga xatodan oldingi **daqiqaga** tiklang
+([BE-112](../BE-112-WAL-PITR.md#tiklash)): yo‘qotish ~10 daqiqagacha kamayadi. U ham dump beradi — 1-qadamdagi `dump=` ga
+`~/tiklash/elchi-pitr-<vaqt>.dump` ni qo‘ying, qolgan qadamlar o‘sha. Pastdagi «zaxira vaqti» — tiklangan payt.
+
 Eski bazaga yozilmaydi: zaxira yangi bazaga tiklanadi, keyin `DB_NAME` almashtiriladi. **Eski bazani o‘chirmang** — u orqaga
 qaytish yo‘li va zaxiradan keyingi buyurtma hamda to‘lovlarning yagona ro‘yxati.
 
@@ -867,6 +878,7 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `ADMIN_2FA` (`on` yoki `off`, bo‘sh emas) | identity-service | `off` — admin faqat parol bilan kiradi |
 | `SELF_EMPLOYED_SECRET_KEY` | api-gateway, finance-service | Sotuvchi arizasi 503. Almashtirilsa eski JShShIR ochilmaydi |
 | `MONITOR_PROMETHEUS_URL` va `COMPOSE_PROFILES` da `monitoring` | monitor, prometheus | Tezlik va lid xatolari kuzatilmaydi (sukut), xabar ham kelmaydi ([BE-74](../BE-74-METRIKALAR.md)) |
+| `WAL_ARCHIVE_MODE`, `WAL_ARCHIVE_TIMEOUT` | postgres | Bazaning uzluksiz arxivi yo‘q (sukut), faqat kunlik zaxira. O‘zgartirish **bazani qayta ishga tushiradi**; oldin `sh scripts/wal-archive.sh config` — xato qiymatda baza ko‘tarilmaydi ([BE-112](../BE-112-WAL-PITR.md)) |
 | `REDIS_URL` | api-gateway, lead-service | Chegara har nusxada alohida (`rate_limit_redis_firing` ham kelmaydi) |
 
 Sir (kalit, parol, token) almashtirish tartibi va oqibati — [BE-130](../BE-130-SIRLAR.md), 3-bo‘lim. **RabbitMQ parolida navbatdagi
@@ -878,7 +890,6 @@ Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
 
 | PR | Nima qo‘shiladi | Bu qo‘llanmada nima o‘zgaradi |
 |---|---|---|
-| [#216](https://github.com/5E-TECH/marketplace/pull/216) BE-112 | Vaqt nuqtasiga tiklash (sukutda o‘chiq) | 4.6: yo‘qotish 24 soatdan ~10 daqiqagacha kamayadi |
 | [#181](https://github.com/5E-TECH/marketplace/pull/181) BE-97 | Ogohlantirish `stock_count_discrepancy` | 5-bo‘limga bitta qator, omborga |
 
 ## 7. Mashqlar
@@ -888,6 +899,7 @@ Bular prodda **yo‘q**. Merge bo‘lgach shu qo‘llanma ham yangilanadi.
 | **DLQ** (TC2) | O‘tdi. `identity-service` to‘xtatildi → 2 ta bildirishnoma hodisasi DLQ ga tushdi → servis ko‘tarildi → 4.4 bo‘yicha `--limit 1`, keyin qolgani qaytarildi → DLQ bo‘sh. Ogohlantirish zanjiri alohida xabar bilan: `dlq_firing` → qayta yuborish → `dlq_resolved` | Dilshod bilan, qilinmagan |
 | **Telefoniya → qo‘lda rejim** (TC3) | O‘tdi. Provayder o‘chiq: qo‘ng‘iroq 502, «Javob bermadi» 409 → 4.3 bo‘yicha o‘tildi: `callEnabled: false`, «Javob bermadi» 200 → manzil qaytarildi: qo‘ng‘iroq 201 | Dilshod va nazoratchi bilan, qilinmagan |
 | **Bazani tiklash** | O‘tdi: 4.6, 1–6-qadamlar va bekor qilish; panel yopiq qoldi, `readiness` 200. Bo‘sh bazada. Solishtirish (7–10-qadamlar) sinalmagan | [C4.6](../C4.6-RUNBOOK.md) TC2 |
+| **Istalgan daqiqaga tiklash** (BE-112) | O‘tdi: 40 daqiqa oldingi vaqt va «server yo‘qoldi» (590 soniya yo‘qoldi). Dumpni prodga qo‘yish — 4.6 dagi mashq | Dilshod bilan, qilinmagan |
 | **Oldingi image** | O‘tdi: 4.8, B yo‘l, teg oldindan qo‘yilgan holda | Dilshod bilan, qilinmagan |
 
 **Test (staging) muhiti** ([BE-129](../BE-129-STAGING.md)) yoqilgan bo‘lsa, mashqlar avval o‘sha yerda o‘tkaziladi. Bitta
@@ -920,6 +932,7 @@ sinov lidida «Javob bermadi» kiriting, qayting. Sana, kim va natija kartaga yo
 - [BE-73](../BE-73-LOGLAR.md) — log shakli, niqob, so‘rov ID si, markaziy qidiruv (Grafana) va saqlash muddati.
 - [BE-74](../BE-74-METRIKALAR.md) — tezlik, tashqi uptime, balans, zaxira va disk ogohlantirishlari: o‘rnatish, chegaralar.
 - [BE-75](../BE-75-ZAXIRA.md) — fayllar zaxirasi, shifrlash kaliti, oylik tiklash mashqi, fayllarni tiklash.
+- [BE-112](../BE-112-WAL-PITR.md) — bazaning uzluksiz arxivi, istalgan daqiqaga tiklash, `wal_…` ogohlantirishlari.
 - [BE-129](../BE-129-STAGING.md) — test (staging) muhiti: deploy, provayder stublari, kirish.
 - [BE-40](../BE-40-ISHGA-TUSHIRISH.md) — ishga tushirish, toza baza, yangi bazadan qaytish.
 - BE-02 — ishonchli navbatlar va DLQ. Alohida hujjati yo‘q: [EVENTS](../EVENTS.md) («Yetkazish qoidalari»),
