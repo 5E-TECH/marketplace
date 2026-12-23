@@ -84,6 +84,8 @@ describePostgres('BE-27 moliya sozlamalari (PostgreSQL)', () => {
       ['vat_warning_percent', 80],
       // BE-118: kiritilmaguncha o‘chiq
       ['storage_fee_per_unit_day', undefined],
+      ['early_payment_fee_percent', undefined],
+      ['early_payment_limit', undefined],
     ]);
     expect(list[0].scheduled).toEqual([]);
   });

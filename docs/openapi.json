@@ -14900,7 +14900,9 @@
                 "turnover_tax_percent",
                 "vat_turnover_limit",
                 "vat_warning_percent",
-                "storage_fee_per_unit_day"
+                "storage_fee_per_unit_day",
+                "early_payment_fee_percent",
+                "early_payment_limit"
               ],
               "type": "string"
             }
@@ -14985,7 +14987,9 @@
                 "turnover_tax_percent",
                 "vat_turnover_limit",
                 "vat_warning_percent",
-                "storage_fee_per_unit_day"
+                "storage_fee_per_unit_day",
+                "early_payment_fee_percent",
+                "early_payment_limit"
               ],
               "type": "string"
             }
@@ -16410,7 +16414,7 @@
     },
     "/api/v1/admin/finance/accounts/{type}/{ownerId}/entries": {
       "get": {
-        "description": "Yo‘l: optovik/sotuvchi hisobida `ownerId` — ega ID si (raqam), tizim hisobida — «-» [taklif] (masalan `accounts/AFFILIATE/42/entries`, `accounts/ELCHI/-/entries`); javobda tizim hisobining `ownerId` si null. `verification` — jonli MOL-1: butun hisob bo‘yicha (filtrlarsiz), yozuvlar bilan bir snapshotda — Σ HOLD = hold, Σ AVAILABLE = available, Σ REVERSED (ko‘zgu yozuvlar bilan) = 0, Σ hammasi = balans; `diff` > 0 — kesh siljigan. Yozuvlar: yaratilgan vaqt kamayishi, keyin ID. Filtrlar: `state`, `journalKind`, `from`/`to` — yozuv yaratilgan Toshkent kuni, kiradi [taklif: ishlov vaqti — indeks bo‘yicha]; `search` — aniq: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID manbasi (`withdrawal:15`, `settlement:7`). `total` — filtrlangan yozuvlar soni. Ko‘zgu yozuv (qaytarish) — asl summaning teskarisi, `reversesEntryId` bilan. `orderNumber`/`leadId` jurnalda bo‘lmasa — o‘sha buyurtmaning boshqa jurnallaridan. `feeHoldStatus` — faqat AFFILIATE: lid to‘lovi ushlangan — HOLD yozuv bo‘shamaydi. Hali yozuvi yo‘q ega — 200: nollar, `accountId: null`, bo‘sh sahifa, `verification.ok: true` [taklif].",
+        "description": "Yo‘l: optovik/sotuvchi hisobida `ownerId` — ega ID si (raqam), tizim hisobida — «-» [taklif] (masalan `accounts/AFFILIATE/42/entries`, `accounts/ELCHI/-/entries`); javobda tizim hisobining `ownerId` si null. `verification` — jonli MOL-1: butun hisob bo‘yicha (filtrlarsiz), yozuvlar bilan bir snapshotda — Σ HOLD = hold, Σ AVAILABLE = available, Σ REVERSED (ko‘zgu yozuvlar bilan) = 0, Σ hammasi = balans; `diff` > 0 — kesh siljigan. Yozuvlar: yaratilgan vaqt kamayishi, keyin ID. Filtrlar: `state`, `journalKind`, `from`/`to` — yozuv yaratilgan Toshkent kuni, kiradi [taklif: ishlov vaqti — indeks bo‘yicha]; `search` — aniq: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID / STORAGE_FEE / EARLY_PAYMENT manbasi (`withdrawal:15`, `settlement:7`, `early-payment:12`). `total` — filtrlangan yozuvlar soni. Ko‘zgu yozuv (qaytarish) — asl summaning teskarisi, `reversesEntryId` bilan. `orderNumber`/`leadId` jurnalda bo‘lmasa — o‘sha buyurtmaning boshqa jurnallaridan. `feeHoldStatus` — faqat AFFILIATE: lid to‘lovi ushlangan — HOLD yozuv bo‘shamaydi. Hali yozuvi yo‘q ega — 200: nollar, `accountId: null`, bo‘sh sahifa, `verification.ok: true` [taklif].",
         "operationId": "AdminFinanceAccountsController_entries",
         "parameters": [
           {
@@ -16496,7 +16500,8 @@
                 "ELCHI_SETTLEMENT",
                 "WITHDRAWAL_PAID",
                 "WHOLESALER_PAID",
-                "STORAGE_FEE"
+                "STORAGE_FEE",
+                "EARLY_PAYMENT"
               ]
             }
           },
@@ -16524,7 +16529,7 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Aniq qidiruv: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID manbasi (`withdrawal:15`, `settlement:7`)",
+            "description": "Aniq qidiruv: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID / STORAGE_FEE / EARLY_PAYMENT manbasi (`withdrawal:15`, `settlement:7`, `early-payment:12`)",
             "schema": {
               "example": "L-1183",
               "type": "string"
@@ -29772,6 +29777,459 @@
         "summary": "Xizmatlar ro‘yxati: pullik saqlash, kun va partiya bo‘yicha",
         "tags": [
           "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/early-payments": {
+      "get": {
+        "description": "`terms.enabled` false — platforma foiz yoki limitni kiritmagan, bo‘lim yashiriladi. So‘rash mumkin bo‘lgan summa — `terms.maxAmount`; `blockReason` — nega mumkin emasligi.",
+        "operationId": "WholesalerEarlyPaymentsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "REQUESTED",
+                "APPROVED",
+                "EXPORTED",
+                "PAID",
+                "REJECTED",
+                "CANCELLED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerEarlyPaymentsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Optovik yozuvi yo‘q"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Erta to‘lov shartlari va o‘z so‘rovlarim",
+        "tags": [
+          "wholesaler"
+        ]
+      },
+      "post": {
+        "description": "Foiz hozirgi sozlamadan olinadi va so‘rovga muhrlanadi (`feePercent`, `feeAmount`, `netAmount`). So‘ralgan `amount` keyingi haftalik aktdan ayriladi. Moliya ko‘rib chiqmagan so‘rov bitta bo‘ladi.",
+        "operationId": "WholesalerEarlyPaymentsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEarlyPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyPaymentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`errorCode`: EARLY_PAYMENT_DISABLED, EARLY_PAYMENT_REQUEST_OPEN, EARLY_PAYMENT_OVER_LIMIT, EARLY_PAYMENT_OVER_AVAILABLE, EARLY_PAYMENT_TOO_SMALL"
+          },
+          "403": {
+            "description": "Optovik tasdiqlanmagan yoki bloklangan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Erta to‘lov so‘rash",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/wholesaler/early-payments/{id}/cancel": {
+      "post": {
+        "description": "Band summa bo‘shaydi. Takror — o‘sha natija.",
+        "operationId": "WholesalerEarlyPaymentsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyPaymentDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "So‘rov topilmadi (boshqa optovikniki ham)"
+          },
+          "409": {
+            "description": "INVALID_STATE: tasdiqlangan yoki yopilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "So‘rovni bekor qilish (moliya tasdiqlaguncha)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/early-payments": {
+      "get": {
+        "operationId": "AdminEarlyPaymentsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "REQUESTED",
+                "APPROVED",
+                "EXPORTED",
+                "PAID",
+                "REJECTED",
+                "CANCELLED"
+              ]
+            }
+          },
+          {
+            "name": "wholesalerId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "501",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyPaymentPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Optoviklarning erta to‘lov so‘rovlari (holat, optovik filtri)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/early-payments/{id}": {
+      "get": {
+        "operationId": "AdminEarlyPaymentsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyPaymentDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bitta so‘rov",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/early-payments/{id}/approve": {
+      "post": {
+        "description": "Optovikning ochiq erta to‘lovlari shu so‘rov bilan 5 mln so‘mdan oshsa (`requiredApprovals` 2), ikki xil xodim tasdig‘idan keyin `APPROVED` bo‘ladi. Mavjud summa qayta tekshiriladi.",
+        "operationId": "AdminEarlyPaymentsController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyPaymentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "So‘rovni yuborgan odamning o‘zi"
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE: holat mos emas, shu xodim tasdiqlagan yoki mavjud summa yetmaydi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tasdiqlash",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/early-payments/{id}/reject": {
+      "post": {
+        "description": "Bank fayli olinmaguncha (`REQUESTED`, `APPROVED`).",
+        "operationId": "AdminEarlyPaymentsController_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectEarlyPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyPaymentDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE: bank faylida, to‘langan yoki yopilgan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rad etish (sabab bilan); band summa bo‘shaydi",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/early-payments/{id}/bank-file": {
+      "get": {
+        "description": "Tasdiqlangan so‘rov `EXPORTED` bo‘ladi: rad etib bo‘lmaydi va keyingi haftalik aktdan ayriladi. Format haftalik akt fayli bilan bir xil. Qayta yuklash — o‘sha hujjat raqami va summa; `PAID` dan keyin — 409.",
+        "operationId": "AdminEarlyPaymentsController_bankFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV (UTF-8 BOM, «;»): `bank-topshiriqnoma_ET-000012.csv`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE: tasdiqlanmagan, mavjud summa yetmaydi, to‘lovchi yoki optovik rekviziti to‘liq emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bank to‘lov topshiriqnomasi fayli — bitta so‘rov, bitta to‘lov",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/early-payments/{id}/paid": {
+      "post": {
+        "description": "Faqat bank faylidan keyin. Ledger: optovikdan −`amount`, platformaga +`feeAmount`, bankdan `netAmount`. Takror — o‘sha natija.",
+        "operationId": "AdminEarlyPaymentsController_paid",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarlyPaymentDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "So‘rov topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE: bank fayli olinmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "«To‘landi»: moliya bankda o‘tkazdi",
+        "tags": [
+          "admin-finance"
         ]
       }
     },
@@ -48025,7 +48483,9 @@
               "turnover_tax_percent",
               "vat_turnover_limit",
               "vat_warning_percent",
-              "storage_fee_per_unit_day"
+              "storage_fee_per_unit_day",
+              "early_payment_fee_percent",
+              "early_payment_limit"
             ],
             "example": "refusal_fee"
           },
@@ -48067,7 +48527,7 @@
             "type": "number",
             "example": 20000,
             "minimum": 0,
-            "description": "Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100); `storage_fee_per_unit_day` — 0–100 000 so‘m (bir dona, kuniga; 0 — o‘chirish)"
+            "description": "Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100); `storage_fee_per_unit_day` — 0–100 000 so‘m (bir dona, kuniga; 0 — o‘chirish); `early_payment_fee_percent` — 0–20 (0 — o‘chirish)"
           },
           "effectiveFrom": {
             "type": "string",
@@ -48299,6 +48759,56 @@
           "amount"
         ]
       },
+      "SettlementEarlyPaymentLineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "number": {
+            "type": "string",
+            "example": "ET-000012"
+          },
+          "exportedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-06T09:00:00.000Z",
+            "description": "Bank fayli olingan vaqt"
+          },
+          "paidAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "«To‘landi» bosilgan vaqt; null — to‘lov kutilmoqda"
+          },
+          "amount": {
+            "type": "number",
+            "example": 10000000,
+            "description": "Aktdan ayriladigan summa"
+          },
+          "feeAmount": {
+            "type": "number",
+            "example": 200000,
+            "description": "Shundan platforma foizi"
+          },
+          "netAmount": {
+            "type": "number",
+            "example": 9800000,
+            "description": "Optovikka o‘tkaziladigani"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "exportedAt",
+          "paidAt",
+          "amount",
+          "feeAmount",
+          "netAmount"
+        ]
+      },
       "WholesalerSettlementItemDto": {
         "type": "object",
         "properties": {
@@ -48396,10 +48906,22 @@
               "$ref": "#/components/schemas/SettlementStorageLineDto"
             }
           },
+          "earlyPaymentAmount": {
+            "type": "number",
+            "example": 0,
+            "description": "BE-120: shu aktdan ayriladigan erta to‘lovlar jami, so‘m (`earlyPayments` yig‘indisi); yo‘q — 0"
+          },
+          "earlyPayments": {
+            "description": "BE-120: erta to‘lov qatorlari; yo‘q — bo‘sh",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementEarlyPaymentLineDto"
+            }
+          },
           "payoutAmount": {
             "type": "number",
             "example": 245000,
-            "description": "O‘tkaziladigan summa: `exportedTotal`, u bo‘lmasa `totalAmount` − `storageAmount` − `debtDeducted` (0 dan kam emas)"
+            "description": "O‘tkaziladigan summa: `exportedTotal`, u bo‘lmasa `totalAmount` − `debtDeducted` − `storageAmount` − `earlyPaymentAmount` (0 dan kam emas)"
           },
           "exportedTotal": {
             "type": "number",
@@ -48410,7 +48932,7 @@
           "debtDeducted": {
             "type": "number",
             "example": 0,
-            "description": "Oldingi qarzga ushlangan summa: aktdan keyin qaytgan tovar va oldingi aktlarda yopilmagan saqlash haqi (BE-118)"
+            "description": "Oldingi qarzga ushlangan summa: aktdan keyin qaytgan tovar va oldingi aktlarda yopilmagan saqlash haqi (BE-118) yoki erta to‘lov (BE-120)"
           },
           "carriedDebt": {
             "type": "number",
@@ -48461,6 +48983,8 @@
           "totalAmount",
           "storageAmount",
           "storage",
+          "earlyPaymentAmount",
+          "earlyPayments",
           "payoutAmount",
           "exportedTotal",
           "debtDeducted",
@@ -50173,7 +50697,8 @@
               "ELCHI_SETTLEMENT",
               "WITHDRAWAL_PAID",
               "WHOLESALER_PAID",
-              "STORAGE_FEE"
+              "STORAGE_FEE",
+              "EARLY_PAYMENT"
             ],
             "example": "ORDER_DELIVERED"
           },
@@ -50195,7 +50720,9 @@
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
               "WHOLESALER_PAYOUT",
-              "STORAGE_FEE"
+              "STORAGE_FEE",
+              "EARLY_PAYMENT",
+              "EARLY_PAYMENT_FEE"
             ],
             "example": "AFFILIATE_FEE"
           },
@@ -50598,7 +51125,9 @@
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
               "WHOLESALER_PAYOUT",
-              "STORAGE_FEE"
+              "STORAGE_FEE",
+              "EARLY_PAYMENT",
+              "EARLY_PAYMENT_FEE"
             ],
             "example": "HIDDEN_DELIVERY",
             "description": "HIDDEN_DELIVERY, REFUSAL_FEE yoki ELCHI_KEPT"
@@ -51151,7 +51680,8 @@
               "ELCHI_SETTLEMENT",
               "WITHDRAWAL_PAID",
               "WHOLESALER_PAID",
-              "STORAGE_FEE"
+              "STORAGE_FEE",
+              "EARLY_PAYMENT"
             ]
           },
           "lineKind": {
@@ -51172,7 +51702,9 @@
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
               "WHOLESALER_PAYOUT",
-              "STORAGE_FEE"
+              "STORAGE_FEE",
+              "EARLY_PAYMENT",
+              "EARLY_PAYMENT_FEE"
             ]
           },
           "orders": {
@@ -51441,10 +51973,15 @@
             "example": 0,
             "description": "BE-118: aktdan ushlanadigan saqlash xizmati"
           },
+          "earlyPaymentAmount": {
+            "type": "number",
+            "example": 0,
+            "description": "BE-120: aktdan ayriladigan erta to‘lovlar"
+          },
           "debtDeducted": {
             "type": "number",
             "nullable": true,
-            "description": "Oldingi qarz (qaytarishlar, yopilmagan saqlash haqi); READY aktda hali noma’lum — `null`"
+            "description": "Oldingi qarz (qaytarishlar, yopilmagan saqlash haqi va erta to‘lov); READY aktda hali noma’lum — `null`"
           },
           "payable": {
             "type": "number",
@@ -51466,6 +52003,7 @@
           "items",
           "totalAmount",
           "storageAmount",
+          "earlyPaymentAmount",
           "debtDeducted",
           "payable",
           "paidOn"
@@ -51632,6 +52170,10 @@
             "type": "number",
             "description": "BE-118: aktlardagi saqlash xizmati jami"
           },
+          "earlyPaymentAmount": {
+            "type": "number",
+            "description": "BE-120: aktlardagi erta to‘lovlar jami"
+          },
           "debtDeducted": {
             "type": "number",
             "description": "Muzlatilgan aktlarda ushlangan qarz"
@@ -51663,6 +52205,7 @@
           "netBase",
           "netSale",
           "storageAmount",
+          "earlyPaymentAmount",
           "debtDeducted",
           "paid",
           "awaitingPayment",
@@ -51775,11 +52318,20 @@
           },
           "outstandingDebt": {
             "type": "number",
-            "description": "Komitentning hali ushlanmagan qarzi (qaytarishlar va saqlash xizmati) — hisobot tuzilgan paytda (davr oxirida emas)"
+            "description": "Komitentning hali ushlanmagan qarzi (qaytarishlar, saqlash xizmati, erta to‘lov) — hisobot tuzilgan paytda (davr oxirida emas)"
           },
           "debtIncludesStorage": {
             "type": "boolean",
             "description": "BE-118: optovikda saqlash haqi bo‘lgan — `debtDeducted` va `outstandingDebt` faqat qaytarish qarzi emas"
+          },
+          "debtIncludesEarlyPayment": {
+            "type": "boolean",
+            "description": "BE-120: optovik aktlarida erta to‘lov ayirilgan — `debtDeducted` va `outstandingDebt` ga uning yopilmagan qismi ham kiradi"
+          },
+          "earlyPaymentsOpen": {
+            "type": "number",
+            "example": 0,
+            "description": "BE-120: puli chiqqan, hali muzlatilgan aktda ayirilmagan erta to‘lovlar (hozir); `outstandingDebt` ga kirmaydi"
           },
           "notInAct": {
             "description": "Davr oxirigacha yetkazilgan, hech bir aktga kirmagan sotuv",
@@ -51814,6 +52366,8 @@
           "totals",
           "outstandingDebt",
           "debtIncludesStorage",
+          "debtIncludesEarlyPayment",
+          "earlyPaymentsOpen",
           "notInAct",
           "ledger",
           "payerName",
@@ -52026,7 +52580,9 @@
               "WITHDRAWAL_TAX",
               "WITHDRAWAL_NET",
               "WHOLESALER_PAYOUT",
-              "STORAGE_FEE"
+              "STORAGE_FEE",
+              "EARLY_PAYMENT",
+              "EARLY_PAYMENT_FEE"
             ],
             "example": "PLATFORM_SERVICE",
             "description": "Ledger qator turi (`PLATFORM_SERVICE` hisobi)"
@@ -52773,7 +53329,7 @@
           "payable": {
             "type": "number",
             "example": 980000,
-            "description": "To‘lanadigan (saqlash xizmati ayirilgan); manfiy — optovik qarzi"
+            "description": "To‘lanadigan (saqlash xizmati va erta to‘lovlar ayirilgan); manfiy — optovik qarzi"
           },
           "paid": {
             "type": "number",
@@ -52784,13 +53340,19 @@
             "type": "number",
             "example": 35000,
             "description": "BE-118: saqlash xizmati uchun jami yechilgan (`GET /wholesaler/services`)"
+          },
+          "earlyPayments": {
+            "type": "number",
+            "example": 0,
+            "description": "BE-120: erta to‘lovlar jami, foizi bilan (`GET /wholesaler/early-payments`); `paid` ga kirmaydi"
           }
         },
         "required": [
           "held",
           "payable",
           "paid",
-          "storageFees"
+          "storageFees",
+          "earlyPayments"
         ]
       },
       "WholesalerDashboardDto": {
@@ -63235,6 +63797,338 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "EarlyPaymentApprovalDto": {
+        "type": "object",
+        "properties": {
+          "approvedBy": {
+            "type": "string",
+            "example": "7"
+          },
+          "approvedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-06T08:00:00.000Z"
+          }
+        },
+        "required": [
+          "approvedBy",
+          "approvedAt"
+        ]
+      },
+      "EarlyPaymentSettlementDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "number": {
+            "type": "string",
+            "example": "AS-000012"
+          }
+        },
+        "required": [
+          "id",
+          "number"
+        ]
+      },
+      "EarlyPaymentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "number": {
+            "type": "string",
+            "example": "ET-000012"
+          },
+          "wholesalerId": {
+            "type": "string",
+            "example": "501"
+          },
+          "amount": {
+            "type": "number",
+            "example": 10000000,
+            "description": "So‘ralgan summa — keyingi haftalik aktdan shuncha ayriladi"
+          },
+          "feePercent": {
+            "type": "number",
+            "example": 2,
+            "description": "So‘rov paytidagi foiz, %"
+          },
+          "feeAmount": {
+            "type": "number",
+            "example": 200000,
+            "description": "Platforma haqi, so‘m"
+          },
+          "netAmount": {
+            "type": "number",
+            "example": 9800000,
+            "description": "O‘tkaziladigan summa"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "APPROVED",
+              "EXPORTED",
+              "PAID",
+              "REJECTED",
+              "CANCELLED"
+            ],
+            "example": "REQUESTED"
+          },
+          "requiredApprovals": {
+            "type": "number",
+            "example": 2,
+            "description": "Optovikning ochiq erta to‘lovlari (shu so‘rov bilan) 5 mln so‘mdan oshsa — ikki xil xodim tasdig‘i"
+          },
+          "approvals": {
+            "description": "Tasdiqlar; optovikka bo‘sh qaytadi",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarlyPaymentApprovalDto"
+            }
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-06T07:00:00.000Z"
+          },
+          "exportedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "exportedBy": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Bank faylini birinchi olgan xodim; optovikka null"
+          },
+          "paidAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "paidBy": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Moliya xodimi; optovikka null"
+          },
+          "closedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Rad etilgan yoki bekor qilingan vaqt"
+          },
+          "closedBy": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Rad etgan yoki bekor qilgan foydalanuvchi; optovikka null"
+          },
+          "rejectReason": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "settlement": {
+            "nullable": true,
+            "description": "Ayiriladigan akt; null — hali aktga kirmagan",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EarlyPaymentSettlementDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "wholesalerId",
+          "amount",
+          "feePercent",
+          "feeAmount",
+          "netAmount",
+          "status",
+          "requiredApprovals",
+          "approvals",
+          "createdAt",
+          "exportedAt",
+          "exportedBy",
+          "paidAt",
+          "paidBy",
+          "closedAt",
+          "closedBy",
+          "rejectReason",
+          "settlement"
+        ]
+      },
+      "EarlyPaymentTermsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "example": true,
+            "description": "Erta to‘lov yoqilganmi"
+          },
+          "feePercent": {
+            "type": "number",
+            "example": 2,
+            "nullable": true,
+            "description": "Foiz, %; so‘rov yuborilgan paytdagisi muhrlanadi"
+          },
+          "limit": {
+            "type": "number",
+            "example": 50000000,
+            "nullable": true,
+            "description": "Bir optovikning hali aktda ayirilmagan erta to‘lovlari jami shundan oshmaydi, so‘m"
+          },
+          "limitUsed": {
+            "type": "number",
+            "example": 0,
+            "description": "Limitdan band: ochiq so‘rovlar, aktda hali ayirilmagan erta to‘lovlar va yopilmagan qarz, so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": 12400000,
+            "description": "Mavjud summa: Elchi puli kelgan, hali to‘lanmagan tovarlar; saqlash haqi, qarz, bank faylidagi aktlar, ochiq so‘rovlar va qaytarish so‘ralgan buyurtmalar ayirilgan, so‘m"
+          },
+          "maxAmount": {
+            "type": "number",
+            "example": 12400000,
+            "description": "Hozir so‘rash mumkin bo‘lgan eng katta summa (0 — mumkin emas)"
+          },
+          "blockReason": {
+            "type": "string",
+            "enum": [
+              "EARLY_PAYMENT_DISABLED",
+              "EARLY_PAYMENT_REQUEST_OPEN",
+              "EARLY_PAYMENT_OVER_LIMIT",
+              "EARLY_PAYMENT_OVER_AVAILABLE",
+              "EARLY_PAYMENT_TOO_SMALL"
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "Nega so‘rov yuborib bo‘lmaydi; null — mumkin"
+          }
+        },
+        "required": [
+          "enabled",
+          "feePercent",
+          "limit",
+          "limitUsed",
+          "available",
+          "maxAmount",
+          "blockReason"
+        ]
+      },
+      "WholesalerEarlyPaymentsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarlyPaymentDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          },
+          "terms": {
+            "$ref": "#/components/schemas/EarlyPaymentTermsDto"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages",
+          "terms"
+        ]
+      },
+      "CreateEarlyPaymentDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "example": 10000000,
+            "minimum": 1,
+            "description": "Butun so‘m, foiz ichida: optovikka `amount` − foiz o‘tadi"
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      },
+      "EarlyPaymentPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarlyPaymentDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "RejectEarlyPaymentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Qaytarishlar ko‘paygan",
+            "minLength": 3
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "ProblemOrderSignalDto": {

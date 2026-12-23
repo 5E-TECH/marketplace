@@ -22,6 +22,8 @@ describe('SettlementService.actPdf', () => {
     totalAmount: 1_250_000,
     storageAmount: 0,
     storage: [],
+    earlyPaymentAmount: 0,
+    earlyPayments: [],
     payoutAmount: 1_200_000,
     exportedTotal: 1_200_000,
     debtDeducted: 50_000,

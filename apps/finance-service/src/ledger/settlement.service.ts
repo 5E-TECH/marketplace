@@ -33,17 +33,24 @@ import {
   runAsLeader,
   registerPdfFonts,
   SettlementRunResultDto,
+  tashkentDate,
   WholesalerSettlementDto,
   WholesalerSettlementPageDto,
   WholesalerSettlementQueryDto,
   WholesalerSettlementStatus,
 } from '@app/common';
+import {
+  attachEarlyPayments,
+  detachEarlyPayments,
+  earlyPaymentLines,
+  OPEN_FAILURE,
+  wholesalerPosition,
+} from './early-payment.sql';
 import { Line, LedgerService } from './ledger.service';
 import {
   attachStorage,
   CLOSES_PERIOD,
   STORAGE_DUE,
-  storageDeferred,
   storageLines,
 } from './storage-fee.sql';
 
@@ -72,6 +79,7 @@ interface Row {
   exportedTotal: string | null;
   debtDeducted: string;
   storageAmount: string;
+  earlyPaymentAmount: string;
   carriedDebt: string;
   exportedAt: Date | null;
   createdAt: Date;
@@ -83,7 +91,8 @@ const SELECT = `SELECT s.id::text, s.wholesaler_id AS "wholesalerId",
        to_char(s.period_start, 'YYYY-MM-DD') AS "periodStart", to_char(s.period_end, 'YYYY-MM-DD') AS "periodEnd",
        s.return_window_days AS "returnWindowDays", s.status, s.total_amount::text AS "totalAmount",
        s.exported_total::text AS "exportedTotal", s.debt_deducted::text AS "debtDeducted", s.exported_at AS "exportedAt",
-       s.storage_amount::text AS "storageAmount", s.carried_debt::text AS "carriedDebt",
+       s.storage_amount::text AS "storageAmount", s.early_payment_amount::text AS "earlyPaymentAmount",
+       s.carried_debt::text AS "carriedDebt",
        s.created_at AS "createdAt", s.paid_at AS "paidAt", s.paid_by AS "paidBy"
   FROM finance.wholesaler_settlement s`;
 
@@ -105,39 +114,49 @@ const fmt = (n: number) =>
  * qo‘yadi). Oluvchi (optovik) rekvizitlari va shartnoma katalogdan (BE-07); to‘lovchi — sozlamadan (EQ-05).
  */
 export interface BankFileFormat {
-  build(
-    rows: Array<{
-      number: string;
-      date: string;
-      wholesalerId: string;
-      amount: number;
-      purpose: string;
-      recipient: {
-        name: string;
-        tin: string;
-        account: string;
-        bankName: string;
-        mfo: string;
-      };
-      /** To‘lovchi (platforma) — EQ-05 sozlamasi. */
-      payer: {
-        name: string;
-        tin: string;
-        account: string;
-        bankName: string;
-        mfo: string;
-      };
-      purposeCode: string;
-    }>,
-  ): SettlementFile;
+  build(rows: BankFileRow[]): SettlementFile;
 }
+
+interface BankParty {
+  name: string;
+  tin: string;
+  account: string;
+  bankName: string;
+  mfo: string;
+}
+
+export interface BankFileRow {
+  number: string;
+  date: string;
+  wholesalerId: string;
+  amount: number;
+  purpose: string;
+  recipient: BankParty;
+  /** To‘lovchi (platforma) — EQ-05 sozlamasi. */
+  payer: BankParty;
+  purposeCode: string;
+}
+
+/** Bitta to‘lov topshiriqnomasi: optovik, summa va maqsad. */
+export type BankPayment = Pick<
+  BankFileRow,
+  'number' | 'wholesalerId' | 'amount' | 'purpose'
+>;
 
 /** `YYYY-MM-DD` → `KK.OO.YYYY` (bank fayli va akt). */
 const dmy = (iso: string) => iso.slice(0, 10).split('-').reverse().join('.');
 
+/** Maqsad boshi: shartnoma raqami va sanasi (2026-05-26 dan to‘lov tafsilotida); shartnoma yo‘q — bo‘sh. */
+export const contractBasis = (
+  payee: Pick<WholesalerPaymentDetails, 'contractNumber' | 'contractDate'>,
+): string =>
+  payee.contractNumber?.trim()
+    ? `${payee.contractNumber.trim()}-sonli${payee.contractDate ? ` ${dmy(payee.contractDate)} sanadagi` : ''} komissiya shartnomasi bo‘yicha `
+    : '';
+
 /**
- * To‘lov maqsadi matni: shartnoma raqami va sanasi (2026-05-26 dan to‘lov tafsilotida), akt va uning davri. Davr — akt
- * davri, sotuv davri emas: qaytarish muddati o‘tgan oldingi sotuvlar ham aktga kiradi. Sanalar KK.OO.YYYY.
+ * To‘lov maqsadi matni: shartnoma, akt va uning davri. Davr — akt davri, sotuv davri emas: qaytarish muddati o‘tgan
+ * oldingi sotuvlar ham aktga kiradi. Sanalar KK.OO.YYYY.
  */
 export function paymentPurpose(
   payee: Pick<WholesalerPaymentDetails, 'contractNumber' | 'contractDate'>,
@@ -146,11 +165,10 @@ export function paymentPurpose(
   actId: string,
   /** BE-118: aktdan ushlangan saqlash xizmati — alohida to‘lov emas, faqat maqsad matnida. */
   storageAmount = 0,
+  /** BE-120: aktdan ayirilgan erta to‘lov — oldin o‘tkazilgan. */
+  earlyPaymentAmount = 0,
 ): string {
-  const contract = payee.contractNumber?.trim()
-    ? `${payee.contractNumber.trim()}-sonli${payee.contractDate ? ` ${dmy(payee.contractDate)} sanadagi` : ''} komissiya shartnomasi bo‘yicha `
-    : '';
-  return `${contract}sotilgan tovarlar uchun, akt ${actNumber(actId)}, ${dmy(periodStart)}–${dmy(periodEnd)}${storageAmount > 0 ? `, saqlash xizmati ${storageAmount} so‘m ushlangan` : ''}`;
+  return `${contractBasis(payee)}sotilgan tovarlar uchun, akt ${actNumber(actId)}, ${dmy(periodStart)}–${dmy(periodEnd)}${storageAmount > 0 ? `, saqlash xizmati ${storageAmount} so‘m ushlangan` : ''}${earlyPaymentAmount > 0 ? `, erta to‘lov ${earlyPaymentAmount} so‘m ushlangan` : ''}`;
 }
 
 /**
@@ -218,12 +236,6 @@ export const csvBankFile: BankFileFormat = {
   },
 };
 
-/** Hal qilinmagan xato: event_failure bor, lekin keyin shu hodisa muvaffaqiyatli ishlanmagan (processed_event yo‘q). */
-const OPEN_FAILURE = (orderIdSql: string) => `EXISTS (
-  SELECT 1 FROM finance.event_failure f
-   WHERE f.payload->>'orderId' = ${orderIdSql}
-     AND (f.event_id IS NULL OR NOT EXISTS (
-       SELECT 1 FROM finance.processed_event p WHERE p.consumer = f.consumer AND p.event_id = f.event_id)))`;
 /** Hisob-kitob ishga tushirish qulfi [taklif]: 2101/2102 lead, 2201 cron, 2301–2303 ledger/withdrawal, 6303 payment band. */
 const SETTLEMENT_RUN_LOCK_CLASS = 2304;
 /** Kelajak lahzasi bilan ishga tushirib bo‘lmaydi (muddati o‘tmagan tovar kirib qoladi); soat farqi uchun 5 daqiqa. */
@@ -263,6 +275,8 @@ function validDay(value: unknown, field: string): string {
  *   Hammasi qarzga ketsa — NETTED, tovarlar qaytgan bo‘lsa — VOID. Faylda faqat muzlatilgan summa.
  * - BE-118: aktga davr oxirigacha yozilgan saqlash haqi ham kiradi (`storage_amount`) va to‘lovdan ayiriladi; sotuvi
  *   bo‘lmagan optovikka ham akt tuziladi. Yetmagan qismi qarz bo‘lib keyingi aktga o‘tadi (`carried_debt`).
+ * - BE-120: puli chiqqan erta to‘lovlar optovikning tovarli keyingi aktiga kiradi (`early_payment_amount`) va to‘lovdan
+ *   ayiriladi; yetmagani — shu `carried_debt`. Faqat erta to‘lov uchun akt tuzilmaydi.
  * - «To‘landi»: faqat EXPORTED; ledgerga aynan bank faylidagi summa (WHOLESALER −, COD_CLEARING +). Keyin qaytgan tovar
  *   optovikda qarz bo‘lib qoladi va keyingi aktdan ushlanadi.
  * Qulf tartibi hamma joyda: hisoblar (2301) → akt qatori; run yozuvlarni SKIP LOCKED bilan oladi — hech kimni kutmaydi.
@@ -511,6 +525,9 @@ export class SettlementService {
         await this.recalc(m, act.id);
         if (created.length)
           await attachStorage(m, { id: act.id, wholesalerId, periodEnd });
+        // BE-120: tovarli aktga; bank fayligacha qo‘shilganini `freeze` biriktiradi
+        if (list.length)
+          await attachEarlyPayments(m, { id: act.id, wholesalerId, periodEnd });
         settlements++;
         items += list.length;
       }
@@ -604,6 +621,9 @@ export class SettlementService {
    * oladi: `owed` = shu akt saqlash haqi + oldingi qarz. Keyingi aktlarga tegishli kunlar (`storageDeferred`)
    * balansga qaytarib qo‘shiladi — bu aktdan ushlanmaydi. Tovar puli yetmasa: avval oldingi qarz, keyin saqlash haqi
    * yopiladi, qolgani — `carried_debt`, balansda qarz bo‘lib turadi va keyingi aktda `oldingi qarz` ga tushadi.
+   *
+   * BE-120: puli chiqqan erta to‘lov ham xuddi shunday — balansdan yechilgan (yoki bank faylida, `position.free` dan
+   * ayirilgan). Ayirish tartibi: oldingi qarz → saqlash haqi → erta to‘lov; yetmagani — `carried_debt`.
    */
   private async freeze(
     m: EntityManager,
@@ -623,6 +643,10 @@ export class SettlementService {
     );
     const total = await this.recalc(m, s.id);
     const storage = moneyFromDb(cur.storageAmount);
+    const early =
+      total > 0
+        ? await attachEarlyPayments(m, s)
+        : await detachEarlyPayments(m, s.id);
     if (total <= 0 && storage === 0) {
       await m.query(
         `UPDATE finance.wholesaler_settlement SET status = 'VOID', updated_at = now() WHERE id = $1`,
@@ -630,32 +654,18 @@ export class SettlementService {
       );
       return WholesalerSettlementStatus.VOID;
     }
-    const [{ available, pending, unpaid, deferred }] = (await m.query(
-      `SELECT (SELECT available_balance FROM finance.account WHERE id = $1)::text AS available,
-              (SELECT COALESCE(SUM(exported_total), 0) FROM finance.wholesaler_settlement
-                WHERE wholesaler_id = $2 AND status = 'EXPORTED')::text AS pending,
-              (SELECT COALESCE(SUM(e.amount), 0) FROM finance.ledger_entry e
-                WHERE e.account_id = $1 AND e.line_kind = 'WHOLESALER_BASE' AND e.state = 'AVAILABLE'
-                  AND e.reverses_entry_id IS NULL
-                  AND NOT EXISTS (
-                    SELECT 1 FROM finance.wholesaler_settlement_item i
-                      JOIN finance.wholesaler_settlement x ON x.id = i.settlement_id
-                     WHERE i.entry_id = e.id AND x.status IN ('EXPORTED','PAID','NETTED')))::text AS unpaid,
-              (${storageDeferred('$3', '$2')})::text AS deferred`,
-      [whAcc, s.wholesalerId, s.id],
-    )) as Array<{
-      available: string;
-      pending: string;
-      unpaid: string;
-      deferred: string;
-    }>;
+    const p = await wholesalerPosition(m, {
+      accountId: whAcc,
+      wholesalerId: s.wholesalerId,
+      actId: s.id,
+    });
+    const deductions = storage + early;
     const owed = Math.max(
-      storage,
-      moneyFromDb(unpaid) -
-        (moneyFromDb(available) + moneyFromDb(deferred) - moneyFromDb(pending)),
+      deductions,
+      p.unpaid - (p.free + p.storageDeferred + p.earlyDeferred),
     );
     const exported = Math.max(0, total - owed);
-    const debt = Math.min(total, owed - storage);
+    const debt = Math.min(total, owed - deductions);
     const carried = owed - (total - exported);
     if (exported > 0) {
       await m.query(
@@ -676,13 +686,15 @@ export class SettlementService {
   }
 
   /**
-   * BE-118: optovikning oldingi davrlardagi muzlatilmagan, saqlash haqi tovaridan katta aktlari — shu akt oldidan.
+   * BE-118: optovikning oldingi davrlardagi muzlatilmagan, ushlanmasi (saqlash haqi yoki erta to‘lov — BE-120)
+   * tovaridan katta aktlari — shu akt oldidan.
    * Bunday haftaning fayli bo‘sh (404), uni hech kim olmaydi; muzlatilmasa qarzi keyingi to‘lovdan ushlanmay qolardi.
-   * O‘tkaziladigan puli bor akt o‘z fayligacha tegilmaydi (savepoint qaytariladi): saqlash haqini o‘zi ushlaydi.
+   * O‘tkaziladigan puli bor akt o‘z fayligacha tegilmaydi (savepoint qaytariladi): ushlanmasini o‘zi ushlaydi.
    */
   private async netOlder(m: EntityManager, s: Row): Promise<void> {
     const older = (await m.query(
-      `${SELECT} WHERE s.wholesaler_id = $1 AND s.period_end < $2::date AND s.status = 'READY' AND s.storage_amount > 0
+      `${SELECT} WHERE s.wholesaler_id = $1 AND s.period_end < $2::date AND s.status = 'READY'
+          AND s.storage_amount + s.early_payment_amount > 0
         ORDER BY s.period_end`,
       [s.wholesalerId, s.periodEnd],
     )) as Row[];
@@ -706,24 +718,7 @@ export class SettlementService {
     const periodEnd = validDay(input?.periodEnd, 'periodEnd');
     let payees = new Map<string, WholesalerPaymentDetails>();
     // To‘lovchi rekvizitlarisiz fayl bankda qabul qilinmaydi (EQ-05) — muzlatishdan oldin
-    const settings = await this.settings();
-    const missing = (
-      [
-        ['nomi', settings.payerName],
-        ['STIR', settings.payerTin],
-        ['hisob raqami', settings.payerAccount],
-        ['bank nomi', settings.payerBankName],
-        ['MFO', settings.payerMfo],
-        ['to‘lov maqsadi kodi', settings.paymentPurposeCode],
-      ] as Array<[string, string | null]>
-    )
-      .filter(([, value]) => !value)
-      .map(([label]) => label);
-    if (missing.length)
-      throw new ConflictException({
-        message: `To‘lovchi (platforma) rekvizitlari sozlanmagan: ${missing.join(', ')} (Moliya → Sozlamalar, EQ-05)`,
-        errorCode: ErrorCode.INVALID_STATE,
-      });
+    const payer = await this.bankPayer();
     const rows = await this.db.transaction(async (m) => {
       await lockRun(m);
       const ready = (await m.query(
@@ -754,22 +749,38 @@ export class SettlementService {
     });
     if (!rows.length)
       throw new NotFoundException('Bu davrda to‘lanadigan akt yo‘q');
+    return this.bankDocument(
+      payer,
+      payees,
+      rows.map((r) => ({
+        number: actNumber(r.id),
+        wholesalerId: r.wholesalerId,
+        amount: moneyFromDb(r.exportedTotal),
+        purpose: paymentPurpose(
+          payees.get(String(r.wholesalerId))!,
+          r.periodStart,
+          r.periodEnd,
+          r.id,
+          moneyFromDb(r.storageAmount),
+          moneyFromDb(r.earlyPaymentAmount),
+        ),
+      })),
+    );
+  }
+
+  /** Bank fayli: to‘lovlar — to‘lovchi va oluvchi rekvizitlari bilan (akt va BE-120 erta to‘lov bitta formatda). */
+  bankDocument(
+    payer: SettlementSettingsDto,
+    payees: Map<string, WholesalerPaymentDetails>,
+    payments: BankPayment[],
+  ): SettlementFile {
     const today = new Date().toISOString().slice(0, 10);
     return this.bankFormat.build(
-      rows.map((r) => {
-        const payee = payees.get(String(r.wholesalerId))!;
+      payments.map((payment) => {
+        const payee = payees.get(String(payment.wholesalerId))!;
         return {
-          number: actNumber(r.id),
+          ...payment,
           date: today,
-          wholesalerId: r.wholesalerId,
-          amount: moneyFromDb(r.exportedTotal),
-          purpose: paymentPurpose(
-            payee,
-            r.periodStart,
-            r.periodEnd,
-            r.id,
-            moneyFromDb(r.storageAmount),
-          ),
           recipient: {
             name: payee.name,
             tin: payee.tin!,
@@ -778,25 +789,46 @@ export class SettlementService {
             mfo: payee.bankMfo!,
           },
           payer: {
-            name: settings.payerName!,
-            tin: settings.payerTin!,
-            account: settings.payerAccount!,
-            bankName: settings.payerBankName!,
-            mfo: settings.payerMfo!,
+            name: payer.payerName!,
+            tin: payer.payerTin!,
+            account: payer.payerAccount!,
+            bankName: payer.payerBankName!,
+            mfo: payer.payerMfo!,
           },
-          purposeCode: settings.paymentPurposeCode!,
+          purposeCode: payer.paymentPurposeCode!,
         };
       }),
     );
+  }
+
+  /** To‘lovchi (platforma) rekvizitlari; to‘liq bo‘lmasa — 409, nima yetishmasligi bilan (EQ-05). */
+  async bankPayer(): Promise<SettlementSettingsDto> {
+    const settings = await this.settings();
+    const missing = (
+      [
+        ['nomi', settings.payerName],
+        ['STIR', settings.payerTin],
+        ['hisob raqami', settings.payerAccount],
+        ['bank nomi', settings.payerBankName],
+        ['MFO', settings.payerMfo],
+        ['to‘lov maqsadi kodi', settings.paymentPurposeCode],
+      ] as Array<[string, string | null]>
+    )
+      .filter(([, value]) => !value)
+      .map(([label]) => label);
+    if (missing.length)
+      throw new ConflictException({
+        message: `To‘lovchi (platforma) rekvizitlari sozlanmagan: ${missing.join(', ')} (Moliya → Sozlamalar, EQ-05)`,
+        errorCode: ErrorCode.INVALID_STATE,
+      });
+    return settings;
   }
 
   /**
    * Oluvchi rekvizitlari (BE-07 katalogi). STIR, hisob raqami, bank nomi, MFO yoki shartnoma bo‘lmasa — 409: qaysi optovikda yetishmasligi
    * aytiladi (admin «Optoviklar» sahifasida to‘ldiradi). Katalog javob bermasa — 503.
    */
-  private async payees(
-    ids: string[],
-  ): Promise<Map<string, WholesalerPaymentDetails>> {
+  async payees(ids: string[]): Promise<Map<string, WholesalerPaymentDetails>> {
     if (!ids.length) return new Map();
     if (!this.catalog)
       throw new ServiceUnavailableException('Katalog ulanmagan');
@@ -959,7 +991,7 @@ export class SettlementService {
       `Qaytarish muddati: ${s.returnWindowDays} kun; aktga Elchi puli kelgan va muddati o‘tgan tovarlar kiradi.`,
     );
     doc.text(
-      `Holat: ${STATUS_TEXT[s.status]}${s.paidAt ? ` (${dmy(new Date(s.paidAt).toISOString().slice(0, 10))})` : ''}`,
+      `Holat: ${s.status === WholesalerSettlementStatus.NETTED && s.earlyPaymentAmount > 0 ? 'Erta to‘lovga ushlandi, o‘tkazma yo‘q' : STATUS_TEXT[s.status]}${s.paidAt ? ` (${dmy(new Date(s.paidAt).toISOString().slice(0, 10))})` : ''}`,
     );
     doc.moveDown();
     if (s.items.length || !s.storage.length)
@@ -980,20 +1012,34 @@ export class SettlementService {
           `${l.lotNumber} | ${l.productName || `mahsulot #${l.productId}`} | ${dmy(l.from)}–${dmy(l.to)} | ${fmt(l.quantity)} × ${l.days} × ${fmt(l.unitPrice)} | ${fmt(l.amount)}`,
         );
     }
+    // BE-120: erta to‘lovlar — har so‘rov bitta qator
+    if (s.earlyPayments.length) {
+      doc.moveDown().text('Erta to‘lovlar (shu aktdan ayriladi)');
+      doc.text('So‘rov | Sana | Optovikka | Foiz | Ayriladi, so‘m');
+      for (const l of s.earlyPayments)
+        doc.text(
+          `${l.number} | ${dmy(tashkentDate(new Date(l.exportedAt)))} | ${fmt(l.netAmount)}${l.paidAt ? '' : ' (to‘lov kutilmoqda)'} | ${fmt(l.feeAmount)} | ${fmt(l.amount)}`,
+        );
+    }
     const right = { align: 'right' } as const;
     doc.moveDown().text(`Tovarlar jami: ${fmt(s.totalAmount)} so‘m`, right);
     if (s.storageAmount > 0)
       doc.text(`Saqlash xizmati: −${fmt(s.storageAmount)} so‘m`, right);
+    if (s.earlyPaymentAmount > 0)
+      doc.text(`Erta to‘lov: −${fmt(s.earlyPaymentAmount)} so‘m`, right);
     // qarzi yo‘q aktda so‘ralmaydi
-    const storageBefore =
-      s.debtDeducted + s.carriedDebt > 0 && (await this.hasStorageBefore(s));
+    const deductedBefore =
+      s.debtDeducted + s.carriedDebt > 0 && (await this.hasDeductedBefore(s));
     if (s.debtDeducted > 0)
       doc.text(
-        `${storageBefore ? 'Oldingi aktlardan qolgan qarz ushlandi' : 'Oldingi qaytarishlar qarzi ushlandi'}: ${fmt(s.debtDeducted)} so‘m`,
+        `${deductedBefore ? 'Oldingi aktlardan qolgan qarz ushlandi' : 'Oldingi qaytarishlar qarzi ushlandi'}: ${fmt(s.debtDeducted)} so‘m`,
         right,
       );
     doc.fontSize(12).text(`O‘tkaziladi: ${fmt(s.payoutAmount)} so‘m`, right);
-    if (s.carriedDebt > 0 && (s.storageAmount > 0 || storageBefore))
+    if (
+      s.carriedDebt > 0 &&
+      (s.storageAmount + s.earlyPaymentAmount > 0 || deductedBefore)
+    )
       doc
         .fontSize(10)
         .text(
@@ -1015,11 +1061,14 @@ export class SettlementService {
     };
   }
 
-  /** Oldingi aktlarida saqlash haqi bo‘lgan optovikda «oldingi qarz» faqat qaytarishlardan iborat emas (BE-118). */
-  private async hasStorageBefore(s: WholesalerSettlementDto): Promise<boolean> {
+  /** Oldingi aktlarida saqlash haqi (BE-118) yoki erta to‘lov (BE-120) bo‘lgan: «oldingi qarz» faqat qaytarish emas. */
+  private async hasDeductedBefore(
+    s: WholesalerSettlementDto,
+  ): Promise<boolean> {
     const [row] = (await this.db.query(
       `SELECT EXISTS (SELECT 1 FROM finance.wholesaler_settlement
-                       WHERE wholesaler_id = $1 AND storage_amount > 0 AND period_end < $2::date) AS used`,
+                       WHERE wholesaler_id = $1 AND period_end < $2::date
+                         AND storage_amount + early_payment_amount > 0) AS used`,
       [s.wholesalerId, s.periodEnd],
     )) as Array<{ used: boolean }>;
     return row?.used === true;
@@ -1121,14 +1170,14 @@ export class SettlementService {
       amount: string;
       deliveredAt: Date;
     }>;
-    const storage = await storageLines(
-      m,
-      rows.map((r) => r.id),
-    );
+    const ids = rows.map((r) => r.id);
+    const storage = await storageLines(m, ids);
+    const early = await earlyPaymentLines(m, ids);
     return rows.map((r) => {
       const own = items.filter((i) => i.settlementId === r.id);
       const totalAmount = moneyFromDb(r.totalAmount);
       const storageAmount = moneyFromDb(r.storageAmount);
+      const earlyPaymentAmount = moneyFromDb(r.earlyPaymentAmount);
       const debtDeducted = moneyFromDb(r.debtDeducted);
       const exportedTotal =
         r.exportedTotal === null ? null : moneyFromDb(r.exportedTotal);
@@ -1143,10 +1192,15 @@ export class SettlementService {
         totalAmount,
         storageAmount,
         storage: storage.get(r.id) ?? [],
+        earlyPaymentAmount,
+        earlyPayments: early.get(r.id) ?? [],
         // `settlement-response` dagi PAYOUT bilan bir qoida
         payoutAmount:
           exportedTotal ??
-          Math.max(0, totalAmount - storageAmount - debtDeducted),
+          Math.max(
+            0,
+            totalAmount - debtDeducted - storageAmount - earlyPaymentAmount,
+          ),
         exportedTotal,
         debtDeducted,
         carriedDebt: moneyFromDb(r.carriedDebt),

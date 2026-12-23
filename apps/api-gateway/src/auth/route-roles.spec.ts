@@ -327,6 +327,13 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     // BE-27: moliya sozlamalarini ko‘radi (o‘zgartirish — faqat SUPERADMIN)
     'GET /admin/finance/settings',
     'GET /admin/finance/withdrawals',
+    // BE-120: optovikka erta to‘lov
+    'GET /admin/finance/early-payments',
+    'GET /admin/finance/early-payments/:id',
+    'GET /admin/finance/early-payments/:id/bank-file',
+    'POST /admin/finance/early-payments/:id/approve',
+    'POST /admin/finance/early-payments/:id/reject',
+    'POST /admin/finance/early-payments/:id/paid',
     'POST /admin/finance/act-responses/disputes/:id/answer',
     'POST /admin/finance/reconciliation/items/:id/resolve',
     'POST /admin/finance/settlements/:id/paid',
