@@ -173,27 +173,23 @@ solishtiradi). Shifrlash kalitlarining nusxasi kerak emas: ma’lumot sintetik. 
 
 | Nomi | Qayerda | Nima uchun |
 | --- | --- | --- |
-| `BACKUP_AGE_IDENTITY_FILE` | `/etc/elchi-restore.env`, faqat tiklash mashqi paytida | Baza va MinIO nusxasini ochadigan `age` **yopiq** kaliti faylining yo‘li. Kalit Dilshod va egada, serverda doim turmaydi. 4-bo‘limdagi kalitlar nusxasi uchun **boshqa** juftlik: aks holda bitta kalit bazani ham, uning shifrini ham ochadi |
+| `BACKUP_AGE_IDENTITY_FILE` | `/etc/elchi-restore.env`, faqat tiklash va mashq paytida (BE-75, BE-112) | Baza va MinIO nusxasini ochadigan `age` **yopiq** kaliti faylining yo‘li. Kalit Dilshod va egada, serverda doim turmaydi. 4-bo‘limdagi kalitlar nusxasi uchun **boshqa** juftlik: aks holda bitta kalit bazani ham, uning shifrini ham ochadi |
 
 Shu kalitning ochiq yarmi — prod env dagi `BACKUP_AGE_RECIPIENT` (sir emas). Yo‘qolsa yoki sizsa — `docs/BE-75-ZAXIRA.md`.
 
 ### 1.13 Ochiq PR lar (2026-12-22)
 
-| Nomi | PR | Nima o‘zgaradi |
-| --- | --- | --- |
-| `WAL_ARCHIVE_MODE` | #216 BE-112 | `on` yoki `off` (sukut). Sir emas; xato qiymatda Postgres ko‘tarilmaydi, validator tekshiradi |
-| `WAL_ARCHIVE_TIMEOUT` | #216 BE-112 | Soniya, birliksiz (`300`, `5m` emas). Sir emas; validator tekshiradi. To‘liq tekshiruv — `wal-archive.sh config` |
+Hozircha yangi sir qo‘shadigan ochiq PR yo‘q.
 
-Yangi sir qo‘shmaydi: WAL arxivi BE-75 dagi `BACKUP_SSH_KEY` va ochiq kalitdan foydalanadi. Qolgan sozlamalari (`WAL_KEEP_DAYS`,
-`WAL_SPOOL_MAX_MB`, `WAL_SPOOL_MIN_FREE_MB`) — uning o‘z hujjatida.
-
-### 1.14 Yangi sozlamalar — sir emas (BE-73, BE-74, BE-75, BE-84, BE-111, BE-129)
+### 1.14 Yangi sozlamalar — sir emas (BE-73, BE-74, BE-75, BE-84, BE-111, BE-112, BE-129)
 
 Bu jadval sirlar bilan adashmaslik uchun: qiymati yashirin emas, lekin noto‘g‘ri joyga yozilsa ishlamaydi.
 
 | Sozlama | Qayerga yoziladi | Eslatma |
 | --- | --- | --- |
 | `LOG_LEVEL`, `LOG_FORMAT` | `.env.production` | Noma’lum qiymatda servislar ko‘tarilmaydi — validator tekshiradi |
+| `WAL_ARCHIVE_MODE`, `WAL_ARCHIVE_TIMEOUT` | `.env.production` | `on`/`off`; soniya, birliksiz (`300`). Xato qiymatda Postgres ko‘tarilmaydi — validator tekshiradi, to‘liq tekshiruv `wal-archive.sh config`. Yangi sir yo‘q: `BACKUP_SSH_KEY` va ochiq kalit BE-75 niki |
+| `WAL_KEEP_DAYS`, `WAL_SPOOL_MAX_MB`, `WAL_SPOOL_MIN_FREE_MB`, `WAL_MAX_AGE_MINUTES` | `.env.production` | Ixtiyoriy; `docs/BE-112-WAL-PITR.md` |
 | `APP_ENV` | `.env.production` ga **yozilmaydi** (yoki `production`) | `staging` — faqat `.env.staging` |
 | `STAGING_SANDBOX_HOSTS`, `STAGING_*` | `.env.staging` | |
 | `LEAD_TIKTOK`, `LEAD_TIKTOK_SEND_PHONE` | `.env.production` | TikTok tokeni env da emas — oqim sozlamasida (1.9) |
