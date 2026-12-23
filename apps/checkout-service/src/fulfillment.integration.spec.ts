@@ -22,6 +22,7 @@ import { ElchiParcelEventsService } from './elchi-parcel-events.service';
 import { FulfillmentService } from './fulfillment.service';
 import { LeadOrderService } from './lead-order.service';
 import { LeadOrderStatusService } from './lead-order-status.service';
+import { Be60PickDateToday1800000060000 } from './migrations/1800000060000-be60-pick-date-today';
 import { SellerOrdersService } from './seller-orders.service';
 import { ShippingLabelService } from './shipping-label.service';
 import { WarehouseReturnsService } from './warehouse-returns.service';
@@ -279,39 +280,67 @@ describeWithPostgres(
       await lock?.end();
     });
 
-    afterEach(() => jest.restoreAllMocks());
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
 
-    it('TC1: 13:55 da tasdiqlangan — o‘sha kungi ro‘yxatda; 14:05 dagisi — ertangi ro‘yxatda', async () => {
-      // Toshkent UTC+5: 13:55 = 08:55 UTC
+    /** Faqat soat suriladi, taymerlar haqiqiy (PostgreSQL ishlayveradi). */
+    const clockAt = (iso: string) =>
+      jest.useFakeTimers({
+        now: new Date(iso),
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+
+    it('BE-60 TC1, TC2: 09:00 va 16:30 da tasdiqlangan — ikkalasi darhol bugungi ro‘yxatda; TC3: ertasi kuni — kechikkan', async () => {
+      // Toshkent UTC+5: 09:00 = 04:00 UTC, 16:30 = 11:30 UTC
       await orders.onLeadConfirmed(
-        confirmed('7001', '2026-12-15T08:55:00Z', 2),
+        confirmed('7001', '2026-12-15T04:00:00Z', 2),
       );
-      await orders.onLeadConfirmed(confirmed('7002', '2026-12-15T09:05:00Z'));
-      await expect(orderOf('7001')).resolves.toMatchObject({
+      await orders.onLeadConfirmed(confirmed('7002', '2026-12-15T11:30:00Z'));
+      const [first, second] = [await orderOf('7001'), await orderOf('7002')];
+      expect(first).toMatchObject({
         pickDate: '2026-12-15',
         taskStatus: 'TO_PICK',
       });
-      await expect(orderOf('7002')).resolves.toMatchObject({
-        pickDate: '2026-12-16',
+      expect(second).toMatchObject({
+        pickDate: '2026-12-15',
+        taskStatus: 'TO_PICK',
       });
 
-      const today = await fulfillment.pickList('2026-12-15');
-      expect(today.items.map((item) => item.orderNumber)).toEqual([
-        `L-${(await orderOf('7001')).id}`,
+      // 16:30:05 — kun berilmagan so‘rov (`GET warehouse/pick-list`): ikkalasi ham bor, kechikkan emas
+      clockAt('2026-12-15T11:30:05Z');
+      const today = await fulfillment.pickList();
+      expect(today.date).toBe('2026-12-15');
+      expect(today.items.map((item) => [item.orderId, item.overdue])).toEqual([
+        [first.id, false],
+        [second.id, false],
       ]);
+      expect(today.counts).toMatchObject({ toPick: 2, overdue: 0 });
       expect(today.items[0]).toMatchObject({
+        orderNumber: `L-${first.id}`,
         sku: 'Q-1',
         barcode: '4780012345678',
         quantity: 2,
         pickedQty: 0,
-        overdue: false,
         // BE-25 (FE-17): yorliqdagi ma’lumot — mijoz, manzil, summa, tasdiq vaqti
         customerName: 'Dilnoza',
         regionName: 'Toshkent shahri',
         districtName: 'Chilonzor tumani',
         deliveryMode: 'CENTER',
         codAmount: 276_000 * 2 + 30_000,
-        confirmedAt: '2026-12-15T08:55:00.000Z',
+        confirmedAt: '2026-12-15T04:00:00.000Z',
         packedAt: null,
         lines: [{ cell: 'B-02-1', weightKg: 1 }],
         parcel: {
@@ -320,15 +349,22 @@ describeWithPostgres(
           qrCodeToken: null,
         },
       });
-      // ertasi kun: 7002 va kechikkan 7001
-      const tomorrow = await fulfillment.pickList('2026-12-16');
-      expect(
-        tomorrow.items.map((item) => [item.orderId, item.overdue]),
-      ).toEqual([
-        [(await orderOf('7001')).id, true],
-        [(await orderOf('7002')).id, false],
-      ]);
-      expect(tomorrow.counts).toMatchObject({ toPick: 2, overdue: 1 });
+      expect(today.items[1]).toMatchObject({
+        confirmedAt: '2026-12-15T11:30:00.000Z',
+        pickDate: '2026-12-15',
+      });
+
+      // ertasi kuni: yig‘ilmay qolganlar — kechikkan
+      clockAt('2026-12-16T04:00:00Z');
+      const nextDay = await fulfillment.pickList();
+      expect(nextDay.date).toBe('2026-12-16');
+      expect(nextDay.items.map((item) => [item.orderId, item.overdue])).toEqual(
+        [
+          [first.id, true],
+          [second.id, true],
+        ],
+      );
+      expect(nextDay.counts).toMatchObject({ toPick: 2, overdue: 2 });
     });
 
     it('TC2: boshqa SKU skanerlandi → 409 WRONG_ITEM va jurnalda; to‘g‘ri skaner — «Yig‘ilmoqda», hamma dona — «Yig‘ildi»', async () => {
@@ -1023,6 +1059,140 @@ describeWithPostgres(
       await expect(returns.info({ orderId: '999999' })).rejects.toMatchObject({
         status: 404,
       });
+    });
+
+    it('BE-60: Toshkent yarim tuni — 23:59 dagi tasdiq shu kun ro‘yxatida, 00:00 dagisi yangi kunda', async () => {
+      await orders.onLeadConfirmed(confirmed('7601', '2026-12-20T18:59:59Z'));
+      await orders.onLeadConfirmed(confirmed('7602', '2026-12-20T19:00:00Z'));
+      const [late, early] = [await orderOf('7601'), await orderOf('7602')];
+      expect([late.pickDate, early.pickDate]).toEqual([
+        '2026-12-20',
+        '2026-12-21',
+      ]);
+      const listed = async () => {
+        const page = await fulfillment.pickList();
+        return {
+          date: page.date,
+          tasks: page.items
+            .filter((item) => [late.id, early.id].includes(item.orderId))
+            .map((item) => [item.orderId, item.overdue]),
+        };
+      };
+      clockAt('2026-12-20T18:59:59.500Z');
+      await expect(listed()).resolves.toEqual({
+        date: '2026-12-20',
+        tasks: [[late.id, false]],
+      });
+      // UTC da hali 20-dekabr, Toshkentda 21-dekabr
+      clockAt('2026-12-20T19:00:01Z');
+      await expect(listed()).resolves.toEqual({
+        date: '2026-12-21',
+        tasks: [
+          [late.id, true],
+          [early.id, false],
+        ],
+      });
+    });
+
+    it('BE-60 migratsiyasi: ertangi sanali ochiq vazifalar bugunga ko‘chadi; yopilgan, bugungi va kechikkanlar o‘zgarmaydi; takror — hech narsa', async () => {
+      await inventory.inbound({
+        variantId: VARIANT,
+        warehouseId: await inventory.hqWarehouseId(),
+        quantity: 10,
+        reason: 'Qabul (test)',
+        actorId: '1',
+        idempotencyKey: 'in-60',
+      });
+      // [lid, vazifa holati, sana (bugundan farqi), migratsiyadan keyingi farq]
+      const cases: Array<[string, string, number, number]> = [
+        ['7701', 'TO_PICK', 1, 0],
+        ['7702', 'PICKED', 1, 0],
+        ['7703', 'PACKED', 1, 0],
+        ['7704', 'HANDED_OVER', 1, 1],
+        ['7705', 'CANCELLED', 1, 1],
+        ['7706', 'TO_PICK', 0, 0],
+        ['7707', 'TO_PICK', -1, -1],
+      ];
+      for (const [leadId] of cases)
+        await orders.onLeadConfirmed(
+          confirmed(leadId, new Date().toISOString()),
+        );
+      const taskIds = new Map<string, string>();
+      for (const [leadId] of cases)
+        taskIds.set(leadId, (await orderOf(leadId)).taskId);
+
+      const migration = new Be60PickDateToday1800000060000();
+      const q = checkoutDs.createQueryRunner();
+      // sanalar va migratsiya bitta tranzaksiyada: `now()` bir xil (test yarim tunda ham yiqilmaydi)
+      await q.startTransaction();
+      let today: string;
+      try {
+        const shifts = async () => {
+          const rows = (await q.query(
+            `SELECT id::text AS id, pick_date - (now() AT TIME ZONE 'Asia/Tashkent')::date AS shift
+               FROM checkout.fulfillment_task WHERE id = ANY($1::bigint[])`,
+            [[...taskIds.values()]],
+          )) as Array<{ id: string; shift: number }>;
+          return cases.map(([leadId]) => [
+            leadId,
+            rows.find((row) => row.id === taskIds.get(leadId))!.shift,
+          ]);
+        };
+        for (const [leadId, taskStatus, shift] of cases)
+          await q.query(
+            `UPDATE checkout.fulfillment_task
+                SET status = $2::varchar,
+                    picked_qty = CASE WHEN $2::varchar IN ('PICKED', 'PACKED', 'HANDED_OVER') THEN required_qty ELSE 0 END,
+                    pick_date = (now() AT TIME ZONE 'Asia/Tashkent')::date + $3::int
+              WHERE id = $1`,
+            [taskIds.get(leadId), taskStatus, shift],
+          );
+        const expected = cases.map(([leadId, , , after]) => [leadId, after]);
+
+        await migration.up(q);
+        await expect(shifts()).resolves.toEqual(expected);
+
+        // takror: bironta qator yangilanmaydi
+        await q.query(
+          `UPDATE checkout.fulfillment_task SET updated_at = '2020-01-01T00:00:00Z'`,
+        );
+        await migration.up(q);
+        await expect(shifts()).resolves.toEqual(expected);
+        await expect(
+          q.query(
+            `SELECT COUNT(*)::int AS touched FROM checkout.fulfillment_task
+              WHERE updated_at <> '2020-01-01T00:00:00Z'`,
+          ),
+        ).resolves.toEqual([{ touched: 0 }]);
+        [{ today }] = (await q.query(
+          `SELECT to_char(now() AT TIME ZONE 'Asia/Tashkent', 'YYYY-MM-DD') AS today`,
+        )) as Array<{ today: string }>;
+        await q.commitTransaction();
+      } catch (error) {
+        await q.rollbackTransaction();
+        throw error;
+      } finally {
+        await q.release();
+      }
+
+      // ko‘chganlar bugungi ro‘yxatda, kechikkan emas; yopilganlar yo‘q
+      const page = await fulfillment.pickList(today);
+      expect(
+        cases.map(([leadId]) => {
+          const item = page.items.find(
+            (row) => row.taskId === taskIds.get(leadId),
+          );
+          return [leadId, item ? item.overdue : null];
+        }),
+      ).toEqual([
+        ['7701', false],
+        ['7702', false],
+        ['7703', false],
+        ['7704', null],
+        ['7705', null],
+        ['7706', false],
+        ['7707', true],
+      ]);
     });
   },
 );

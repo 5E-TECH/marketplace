@@ -27,6 +27,8 @@ import { ProblemOrders1800000009600 } from './migrations/1800000009600-problem-o
 // BE-70: eski do‘kon nomlari (ko‘rinish, tarix jadvali, ustunlar)
 import { DropLegacySellerOrder1800000011700 } from './migrations/1800000011700-drop-legacy-seller-order';
 import { ElchiForecast1800000010100 } from './migrations/1800000010100-elchi-forecast';
+// BE-60: ertangi sanali ochiq yig‘ish vazifalari bugunga
+import { Be60PickDateToday1800000060000 } from './migrations/1800000060000-be60-pick-date-today';
 import { Be95ParcelSplit1800000095100 } from './migrations/1800000095100-be95-parcel-split';
 // BE-110: takroriy xarid belgisi
 import { Be110RepeatPurchase1800000011810 } from './migrations/1800000011810-be110-repeat-purchase';
@@ -70,6 +72,7 @@ export const CHECKOUT_DB: DatabaseDefinition = {
     ProblemOrders1800000009600,
     DropLegacySellerOrder1800000011700,
     ElchiForecast1800000010100,
+    Be60PickDateToday1800000060000, // BE-60
     Be95ParcelSplit1800000095100,
     Be110RepeatPurchase1800000011810,
     Be127OrderPiiMask1800000127001, // BE-127
