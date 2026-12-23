@@ -179,6 +179,7 @@ import { CustomerOrdersController } from './customer/customer-orders.controller'
 import { AdminCollectionsController } from './admin/admin-collections.controller';
 import { StorefrontCollectionsController } from './storefront/storefront-collections.controller';
 import { BackInStockController } from './storefront/back-in-stock.controller';
+import { OrderSupportController } from './storefront/order-support.controller'; // BE-137
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
@@ -420,6 +421,8 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminCollectionsController,
     StorefrontCollectionsController,
     BackInStockController,
+    // BE-137
+    OrderSupportController,
   ],
   providers: [
     AppService,
