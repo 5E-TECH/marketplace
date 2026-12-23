@@ -233,3 +233,23 @@ test('BE-73, BE-112: log va WAL sozlamasi — xato qiymat deploydan oldin, yo‘
   }
   assert.doesNotMatch(run(t).stderr, /WAL_|LOG_|APP_ENV/);
 });
+
+test('BE-139: OPERATOR_PHONE_REVEAL — on yoki off; yoqilganda va telefoniya bilan birga ogohlantiriladi', (t) => {
+  const telephony = {
+    TELEPHONY_API_URL: 'https://t.uz',
+    TELEPHONY_WEBHOOK_SECRET: LONG,
+  };
+  for (const [values, status, message] of [
+    [{}, 0, null],
+    [{ OPERATOR_PHONE_REVEAL: 'off', ...telephony }, 0, null],
+    [{ OPERATOR_PHONE_REVEAL: '' }, 0, null],
+    [{ OPERATOR_PHONE_REVEAL: 'on' }, 0, /to‘liq raqamini ko‘radi/],
+    [{ OPERATOR_PHONE_REVEAL: 'on', ...telephony }, 0, /telefoniya ulanganda ishlamaydi/],
+    [{ OPERATOR_PHONE_REVEAL: 'yes' }, 1, /OPERATOR_PHONE_REVEAL — on yoki off/],
+  ]) {
+    const result = run(t, values);
+    assert.equal(result.status, status, result.stderr);
+    if (message) assert.match(result.stderr, message);
+    else assert.doesNotMatch(result.stderr, /OPERATOR_PHONE_REVEAL/);
+  }
+});
