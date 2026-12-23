@@ -127,6 +127,7 @@ describe('Lid kartasi: katalog kutishi', () => {
       cards,
       { confirmByOperator } as never,
       {} as never,
+      { withPhone: async (card: unknown) => card } as never,
     );
     return { cards, upsell, controller, catalog, items, confirmByOperator };
   };
