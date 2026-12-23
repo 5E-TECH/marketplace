@@ -41,6 +41,7 @@ import { SmsDeliveryController } from './sms/sms-delivery.controller'; // BE-71
 import { SmsJournalService } from './sms/sms-journal.service'; // BE-71
 import { BackInStockController } from './back-in-stock.controller'; // BE-136
 import { BackInStockService } from './back-in-stock.service'; // BE-136
+import { TurnoverThresholdMessagesController } from './turnover-threshold-messages.controller'; // BE-104
 import { DeliveryRetryService } from './delivery-retry.service';
 import { NotificationAdminController } from './notification-admin.controller';
 import { NotificationTemplateService } from './notification-template.service';
@@ -139,6 +140,7 @@ const entities = NOTIFICATION_DB.entities;
     PhoneNumberMessagesController, // BE-93 (TEL-15): raqam spam yoki almashtirildi — admin paneli
     SmsDeliveryController, // BE-71: SMS yetkazish holati (provayder callback’i)
     BackInStockController, // BE-136 (SAYT-2): «Qaytganda xabar bering»
+    TurnoverThresholdMessagesController, // BE-104 (MOL-8): yillik tushum — moliya va superadminga
   ],
   providers: [
     NotificationService,

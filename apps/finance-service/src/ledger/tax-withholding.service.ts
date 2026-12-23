@@ -123,55 +123,64 @@ export class TaxWithholdingService {
     month: string;
   }): Promise<TaxWithholdingRegistryResult> {
     const month = String(input?.month ?? '');
+    monthRange(month); // noto‘g‘ri oy — bazaga ulanmasdan 400
+    return readWithTimeout(this.db, (q: ReadQuery) =>
+      this.registryIn(q, month),
+    );
+  }
+
+  /** `registry` berilgan o‘qishda — BE-104 aylanma solig‘i hisoboti 1% ni shu snapshotda oladi. */
+  async registryIn(
+    q: ReadQuery,
+    month: string,
+  ): Promise<TaxWithholdingRegistryResult> {
     const { from, to } = monthRange(month);
-    return readWithTimeout(this.db, async (q: ReadQuery) => {
-      const payments = await q<PaymentRow[]>(PAYMENTS, [from, to, null]);
-      const [ledger] = await q<
-        Array<{
-          taxEntriesSum: string;
-          taxEntries: number;
-          withdrawnSum: string;
-          taxAccountBalance: string | null;
-          taxAccountEntriesSum: string;
-        }>
-      >(LEDGER, [from, to]);
-      const [payer] = await q<
-        Array<{ payerName: string | null; payerTin: string | null }>
-      >(PAYER, [to]);
-      const rows = groupRows(payments);
-      const totals = {
-        sellers: new Set(rows.map((r) => r.affiliateId)).size,
-        payments: sum(rows, 'payments'),
-        gross: sum(rows, 'gross'),
-        tax: sum(rows, 'tax'),
-        net: sum(rows, 'net'),
-        withoutPinfl: rows.filter((r) => !r.pinflSealed).length,
-      };
-      const taxEntriesSum = moneyFromDb(ledger.taxEntriesSum);
-      const withdrawnSum = moneyFromDb(ledger.withdrawnSum);
-      const diff =
-        Math.abs(totals.tax - taxEntriesSum) +
-        Math.abs(totals.gross - withdrawnSum);
-      const taxAccountBalance = moneyFromDb(ledger.taxAccountBalance);
-      const taxAccountEntriesSum = moneyFromDb(ledger.taxAccountEntriesSum);
-      return {
-        month,
-        rows,
-        totals,
-        ledger: {
-          taxEntriesSum,
-          taxEntries: ledger.taxEntries,
-          withdrawnSum,
-          diff,
-          ok: diff === 0,
-          taxAccountBalance,
-          taxAccountEntriesSum,
-          taxAccountOk: taxAccountBalance === taxAccountEntriesSum,
-        },
-        payerName: payer?.payerName?.trim() || null,
-        payerTin: payer?.payerTin?.trim() || null,
-      };
-    });
+    const payments = await q<PaymentRow[]>(PAYMENTS, [from, to, null]);
+    const [ledger] = await q<
+      Array<{
+        taxEntriesSum: string;
+        taxEntries: number;
+        withdrawnSum: string;
+        taxAccountBalance: string | null;
+        taxAccountEntriesSum: string;
+      }>
+    >(LEDGER, [from, to]);
+    const [payer] = await q<
+      Array<{ payerName: string | null; payerTin: string | null }>
+    >(PAYER, [to]);
+    const rows = groupRows(payments);
+    const totals = {
+      sellers: new Set(rows.map((r) => r.affiliateId)).size,
+      payments: sum(rows, 'payments'),
+      gross: sum(rows, 'gross'),
+      tax: sum(rows, 'tax'),
+      net: sum(rows, 'net'),
+      withoutPinfl: rows.filter((r) => !r.pinflSealed).length,
+    };
+    const taxEntriesSum = moneyFromDb(ledger.taxEntriesSum);
+    const withdrawnSum = moneyFromDb(ledger.withdrawnSum);
+    const diff =
+      Math.abs(totals.tax - taxEntriesSum) +
+      Math.abs(totals.gross - withdrawnSum);
+    const taxAccountBalance = moneyFromDb(ledger.taxAccountBalance);
+    const taxAccountEntriesSum = moneyFromDb(ledger.taxAccountEntriesSum);
+    return {
+      month,
+      rows,
+      totals,
+      ledger: {
+        taxEntriesSum,
+        taxEntries: ledger.taxEntries,
+        withdrawnSum,
+        diff,
+        ok: diff === 0,
+        taxAccountBalance,
+        taxAccountEntriesSum,
+        taxAccountOk: taxAccountBalance === taxAccountEntriesSum,
+      },
+      payerName: payer?.payerName?.trim() || null,
+      payerTin: payer?.payerTin?.trim() || null,
+    };
   }
 
   /** Sotuvchining yillik daromad ma’lumotnomasi — faqat o‘z to‘lovlari (TC6: sotuvchi ID si gateway’da tokendan). */

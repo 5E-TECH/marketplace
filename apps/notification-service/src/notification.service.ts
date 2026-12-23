@@ -65,6 +65,8 @@ export const EVENT_CONSUMERS = {
   ELCHI_CHECK_MISMATCH: 'notification.elchi-check-mismatch',
   // BE-74: kechki balans tekshiruvida farq — moliya va superadminga
   BALANCE_CHECK_MISMATCH: 'notification.balance-check-mismatch',
+  // BE-104: yillik tushum QQS chegarasiga yaqin (`turnover-threshold:<yil>`)
+  TURNOVER_THRESHOLD: 'notification.turnover-threshold',
   ELCHI_STATUS_CONFLICT: 'notification.elchi-status-conflict',
   WITHDRAWAL_PAID: 'notification.withdrawal-paid',
   WITHDRAWAL_FAILED_SELLER: 'notification.withdrawal-failed.seller',
