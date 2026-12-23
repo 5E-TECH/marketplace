@@ -188,6 +188,12 @@ export const envValidationSchema = Joi.object({
     .pattern(/^\+998\d{9}$/)
     .allow('')
     .optional(),
+  // BE-139: telefoniyasiz vaqtincha rejim — bron davomida operatorga mijozning to'liq raqami. Sukut o'chiq;
+  // TELEPHONY_API_URL berilgan bo'lsa e'tiborsiz. Faqat lead-service o'qiydi
+  OPERATOR_PHONE_REVEAL: Joi.string()
+    .valid('on', 'off', 'true', 'false')
+    .allow('')
+    .optional(),
   // suhbatdan keyin yozuv shuncha daqiqada kelmasa — «yozuvsiz» (TEL-3) [taklif]
   TELEPHONY_RECORDING_GRACE_MINUTES: Joi.number()
     .integer()

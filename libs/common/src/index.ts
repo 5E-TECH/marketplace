@@ -62,6 +62,7 @@ export * from './dto/lead-captcha-fields'; // BE-86
 export * from './dto/lead-affiliate.dto';
 export * from './dto/tiktok-events.dto'; // BE-111
 export * from './dto/lead-operator.dto';
+export * from './dto/lead-phone-reveal.dto'; // BE-139
 export * from './dto/lead-upsell.dto';
 export * from './dto/lead-events.dto';
 export * from './dto/lead-fraud.dto';

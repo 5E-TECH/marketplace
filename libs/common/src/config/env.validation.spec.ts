@@ -94,6 +94,14 @@ describe('envValidationSchema — BE-15 telefoniya', () => {
       }),
     ).toContain('TELEPHONY_CALLER_ID');
   });
+
+  it('BE-139: OPERATOR_PHONE_REVEAL — on yoki off (bo‘sh — o‘chiq), boshqa qiymatda servis ko‘tarilmaydi', () => {
+    for (const value of ['on', 'off', 'true', 'false', ''])
+      expect(error({ OPERATOR_PHONE_REVEAL: value })).toBeUndefined();
+    expect(error({ OPERATOR_PHONE_REVEAL: 'yes' })).toContain(
+      'OPERATOR_PHONE_REVEAL',
+    );
+  });
 });
 
 describe('envValidationSchema — BE-86 captcha', () => {
