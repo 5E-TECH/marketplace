@@ -85,7 +85,12 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
   const receive = async (
     productId: string,
     quantity: number,
-    over: { expiryInDays?: number; cell?: string; daysAgo?: number } = {},
+    over: {
+      expiryInDays?: number;
+      cell?: string;
+      daysAgo?: number;
+      defective?: number;
+    } = {},
   ) => {
     const shipment = await inbound.declare({
       wholesalerId: W,
@@ -99,7 +104,7 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
         {
           itemId: shipment.items[0].id,
           receivedQty: quantity,
-          defectiveQty: 0,
+          defectiveQty: over.defective ?? 0,
           cell: over.cell ?? 'A-01',
           ...(over.expiryInDays === undefined
             ? {}
@@ -631,6 +636,107 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
     await split('11', itemId, { 'C-03': 2 });
     await inbound.dailyBlocked();
     expect(notifications.emit).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * Bir vaqtdagi amallar aniq tartibda: `lockSql` alohida ulanishda ushlab turilganda `start` amallarni boshlaydi
+   * (`track`), keyin qulf bo‘shaydi. Natija — hammasining yakuni; test yiqilsa ham amallar tugashi kutiladi.
+   */
+  const whileLocked = async (
+    lockSql: string,
+    start: (track: (action: Promise<unknown>) => void) => Promise<void>,
+  ) => {
+    const started: Promise<unknown>[] = [];
+    const client = new Client({ connectionString: url });
+    await client.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(lockSql);
+      await start((action) => {
+        action.catch(() => undefined);
+        started.push(action);
+      });
+    } finally {
+      await client.end();
+      await Promise.allSettled(started);
+    }
+    return Promise.allSettled(started);
+  };
+  /** Qulf kutayotgan amallar soni `count` ga yetguncha (5 s gacha); spec’lar orasidagi umumiy qulf sanalmaydi. */
+  const waiting = async (count: number) => {
+    for (let i = 0; i < 100; i++) {
+      const [{ n }] = (await ds.query(
+        `SELECT COUNT(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query NOT LIKE 'SELECT pg_advisory_lock%'`,
+      )) as Array<{ n: number }>;
+      if (n >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`qulf kutayotgan amal ${count} ta bo‘lmadi`);
+  };
+
+  it('qulflar: so‘rov yozilayotganda partiyani qisman ko‘chirish — deadlock yo‘q; bir vaqtdagi ikkinchi so‘rov baribir 409', async () => {
+    const itemId = await receive('11', 10, { expiryInDays: 200 });
+    const [first] = await parts(itemId);
+    // birinchi so‘rov INSERT oldida to‘xtaydi: postavka qatori qulfi unda
+    const results = await whileLocked(
+      `LOCK TABLE inventory.lot_return_request IN SHARE MODE`,
+      async (track) => {
+        track(request(itemId, 10));
+        await waiting(1);
+        track(request(itemId, 3)); // qator qulfini kutadi
+        await waiting(2);
+        track(move('11', 4, 'A-01', 'B-02', first.id));
+        // ko‘chirish ularni kutmasdan tugaydi (5 s gacha)
+        for (let i = 0; i < 100 && (await parts(itemId)).length < 2; i++)
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(await partQty(itemId)).toEqual([
+          ['A-01', 6],
+          ['B-02', 4],
+        ]);
+      },
+    );
+    expect(results).toMatchObject([
+      { status: 'fulfilled', value: { quantity: 10 } },
+      {
+        status: 'rejected',
+        reason: {
+          status: 409,
+          message: 'Bu partiya bo‘yicha so‘rov allaqachon yuborilgan',
+        },
+      },
+      { status: 'fulfilled' },
+    ]);
+  });
+
+  it('qulflar: braki ham bor aktni topshirish va qisman ko‘chirish bir vaqtda — deadlock yo‘q, dona yo‘qolmaydi', async () => {
+    const itemId = await receive('11', 12, { expiryInDays: 200, defective: 2 });
+    const act = await createAct([
+      `RCV-${itemId}`,
+      (await request(itemId, 9)).id,
+    ]);
+    const [first] = await parts(itemId);
+    // ko‘chirish partiya qulfida to‘xtaydi (qoldiq qulfi unda); topshirish postavka qatorini olib, qoldiqni kutadi
+    const results = await whileLocked(
+      `SELECT 1 FROM inventory.stock_lot WHERE id = ${first.id} FOR UPDATE`,
+      async (track) => {
+        track(move('11', 4, 'A-01', 'B-02', first.id));
+        await waiting(1);
+        track(handover(act.id, '11', 11));
+        await waiting(2);
+      },
+    );
+    expect(results).toMatchObject([
+      { status: 'fulfilled' },
+      { status: 'fulfilled', value: { transitioned: true } },
+    ]);
+    expect(await stockOf('11')).toEqual({ onHand: 1, reserved: 0 });
+    expect(await partQty(itemId)).toEqual([
+      ['A-01', 0],
+      ['B-02', 1],
+    ]);
+    expect(await placement('11')).toEqual({ 'B-02': 1 });
   });
 
   it('90 kunlik ro‘yxat, haftalik xabar va saqlash soni: bo‘lingan partiya bitta, dona ikki marta sanalmaydi', async () => {

@@ -133,6 +133,8 @@ export class LotReturnRequestService {
    * Tekshiruv tartibi — frontend mock bilan bir xil: partiya (o‘zining `RECEIVED`/`DISCREPANCY` postavka qatori, aks
    * holda 404) → qoldiq > 0 (409) → ochiq so‘rov yo‘q (409) → `quantity` 1…qoldiq (400) → izoh ≤ 500 (400). Partiya
    * qatori qulflanadi: bir vaqtdagi ikki so‘rovdan biri o‘tadi, ikkinchisi 409 (qisman UNIQUE indeks — ikkinchi qavat).
+   * Qulf — `FOR NO KEY UPDATE`: partiyani ko‘chirish (BE-59) yangi bo‘lakni shu qatorga bog‘laydi (FK) va kutib qolmaydi,
+   * aks holda ikkalasi bir-birini kutardi (deadlock).
    */
   async create(input: {
     wholesalerId: string;
@@ -159,7 +161,7 @@ export class LotReturnRequestService {
              FROM inventory.inbound_shipment_item i
              JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
             WHERE i.id = $1 AND s.wholesaler_id = $2 AND s.status = ANY($3::text[])
-              FOR UPDATE OF i`,
+              FOR NO KEY UPDATE OF i`,
           [
             lotId,
             wholesalerId,
