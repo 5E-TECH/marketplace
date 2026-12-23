@@ -30049,7 +30049,7 @@
     },
     "/api/v1/admin/finance/early-payments/{id}/approve": {
       "post": {
-        "description": "5 mln so‘mdan katta so‘rov ikki xil xodim tasdig‘idan keyin `APPROVED` bo‘ladi. Mavjud summa qayta tekshiriladi.",
+        "description": "Optovikning ochiq erta to‘lovlari shu so‘rov bilan 5 mln so‘mdan oshsa (`requiredApprovals` 2), ikki xil xodim tasdig‘idan keyin `APPROVED` bo‘ladi. Mavjud summa qayta tekshiriladi.",
         "operationId": "AdminEarlyPaymentsController_approve",
         "parameters": [
           {
@@ -48776,6 +48776,13 @@
             "example": "2027-01-06T09:00:00.000Z",
             "description": "Bank fayli olingan vaqt"
           },
+          "paidAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "«To‘landi» bosilgan vaqt; null — to‘lov kutilmoqda"
+          },
           "amount": {
             "type": "number",
             "example": 10000000,
@@ -48789,13 +48796,14 @@
           "netAmount": {
             "type": "number",
             "example": 9800000,
-            "description": "Optovikka o‘tkazilgani"
+            "description": "Optovikka o‘tkaziladigani"
           }
         },
         "required": [
           "id",
           "number",
           "exportedAt",
+          "paidAt",
           "amount",
           "feeAmount",
           "netAmount"
@@ -52320,6 +52328,11 @@
             "type": "boolean",
             "description": "BE-120: optovik aktlarida erta to‘lov ayirilgan — `debtDeducted` va `outstandingDebt` ga uning yopilmagan qismi ham kiradi"
           },
+          "earlyPaymentsOpen": {
+            "type": "number",
+            "example": 0,
+            "description": "BE-120: puli chiqqan, hali muzlatilgan aktda ayirilmagan erta to‘lovlar (hozir); `outstandingDebt` ga kirmaydi"
+          },
           "notInAct": {
             "description": "Davr oxirigacha yetkazilgan, hech bir aktga kirmagan sotuv",
             "allOf": [
@@ -52354,6 +52367,7 @@
           "outstandingDebt",
           "debtIncludesStorage",
           "debtIncludesEarlyPayment",
+          "earlyPaymentsOpen",
           "notInAct",
           "ledger",
           "payerName",
@@ -63870,7 +63884,7 @@
           "requiredApprovals": {
             "type": "number",
             "example": 2,
-            "description": "5 mln so‘mdan katta so‘rovga ikki xil xodim tasdig‘i kerak"
+            "description": "Optovikning ochiq erta to‘lovlari (shu so‘rov bilan) 5 mln so‘mdan oshsa — ikki xil xodim tasdig‘i"
           },
           "approvals": {
             "description": "Tasdiqlar; optovikka bo‘sh qaytadi",
@@ -63889,6 +63903,12 @@
             "type": "string",
             "example": null,
             "nullable": true
+          },
+          "exportedBy": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Bank faylini birinchi olgan xodim; optovikka null"
           },
           "paidAt": {
             "format": "date-time",
@@ -63944,6 +63964,7 @@
           "approvals",
           "createdAt",
           "exportedAt",
+          "exportedBy",
           "paidAt",
           "paidBy",
           "closedAt",
