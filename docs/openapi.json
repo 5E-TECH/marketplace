@@ -26360,7 +26360,7 @@
     },
     "/api/v1/admin/leads/{id}": {
       "get": {
-        "description": "Operator kartasi + admin bloklari. IP, qurilma va sub faqat adminga. Qo‘ng‘iroq yozuvi: `attempts[].call` va `POST /calls/{id}/recording-link` (BE-15). `phone` — telefoniyasiz vaqtincha rejimda faqat nazoratchiga, lid o‘z jamoasi operatorida bronda bo‘lsa (BE-139).",
+        "description": "Operator kartasi + admin bloklari. IP, qurilma va sub faqat adminga. Qo‘ng‘iroq yozuvi: `attempts[].call` va `POST /calls/{id}/recording-link` (BE-15). `phone` — telefoniyasiz vaqtincha rejimda faqat nazoratchiga, lid o‘z jamoasi operatorining yoki o‘zining bronida bo‘lsa (BE-139).",
         "operationId": "AdminLeadsController_getCard",
         "parameters": [
           {

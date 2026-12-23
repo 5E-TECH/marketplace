@@ -34,7 +34,7 @@ Lid kartasida yangi `phone` (E.164) maydoni, `phoneMasked` o‘zgarmaydi. `phone
 | --- | --- | --- |
 | Operator | `POST /operator/leads/next`, `GET /operator/leads/{id}`, `PATCH …/address`, `POST …/items`, `DELETE …/items/{itemId}` | Lid o‘zining bronida, muddati o‘tmagan |
 | Nazoratchi | Yuqoridagilar | Lidni o‘zi bron qilgan |
-| Nazoratchi | `GET /admin/leads/{id}` | Lid **o‘z jamoasi** operatorining bronida (BE-55 qoidasi, hozirgi jamoa) |
+| Nazoratchi | `GET /admin/leads/{id}` | Lid **o‘z jamoasi** operatorining (BE-55 qoidasi, hozirgi jamoa) yoki nazoratchining o‘zining bronida |
 
 - **Nazoratchi va jamoa [taklif]:** boshqa jamoa operatorining lidi kartasi avvalgidek ochiladi, lekin raqam yashirin. Jamoasi
   yo‘q nazoratchi faqat o‘zi bron qilgan lidning raqamini ko‘radi.
@@ -46,7 +46,8 @@ Lid kartasida yangi `phone` (E.164) maydoni, `phoneMasked` o‘zgarmaydi. `phone
 **Audit:** har berilish — `lead.phone.reveal`, obyekt `Lead` + lid ID si, kim va qachon; `meta`: `role`, `operatorId` (bron egasi),
 `ip`. Raqamning o‘zi auditda ham, logda ham yo‘q. Ko‘rish: `GET /admin/audit?action=lead.phone.reveal`. Audit yozilmasa yoki
 jamoa olinmasa (identity 2 s ichida javob bermasa [taklif]) karta `phone: null` bilan ochiladi, sababi lead-service logida —
-operator kartani qayta ochadi. Audit bor, lekin javob operatorga yetmagan bo‘lishi mumkin; teskarisi bo‘lmaydi.
+operator kartani qayta ochadi. Identity sekinlashsa yozuv keyinroq, o‘sha paytdagi vaqt bilan tushishi mumkin — ya’ni auditda
+raqam yetib bormagan so‘rov ham bo‘ladi, teskarisi (raqam berildi, yozuv yo‘q) bo‘lmaydi.
 
 **Frontend (FE-106):** `phone` bor — raqam va `tel:` havolasi, yo‘q — `phoneMasked`. Kartani fonda takror so‘ramang (har so‘rov —
 auditda bitta yozuv) va raqamni brauzer xotirasida saqlamang. Bron tugagach (`bookedUntil`) raqamni ekrandan oling.

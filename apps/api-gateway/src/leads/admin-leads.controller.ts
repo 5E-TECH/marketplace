@@ -233,7 +233,7 @@ export class AdminLeadsController {
     summary: 'Lid kartasi (admin va nazoratchi)',
     description:
       'Operator kartasi + admin bloklari. IP, qurilma va sub faqat adminga. Qo‘ng‘iroq yozuvi: `attempts[].call` va `POST /calls/{id}/recording-link` (BE-15). ' +
-      '`phone` — telefoniyasiz vaqtincha rejimda faqat nazoratchiga, lid o‘z jamoasi operatorida bronda bo‘lsa (BE-139).',
+      '`phone` — telefoniyasiz vaqtincha rejimda faqat nazoratchiga, lid o‘z jamoasi operatorining yoki o‘zining bronida bo‘lsa (BE-139).',
   })
   @ApiOkResponse({ type: AdminLeadCardDto })
   @ApiNotFoundResponse({ description: 'Lid topilmadi' })

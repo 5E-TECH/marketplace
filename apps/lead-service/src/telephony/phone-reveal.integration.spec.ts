@@ -401,29 +401,31 @@ describeWithPostgres('BE-139 operatorga to‘liq raqam (PostgreSQL)', () => {
 
   it('ro‘yxatlar, CSV eksport, qo‘shimcha taklif va shu raqamdagi oldingi lidlar — sozlama yoqilganda ham raqamsiz', async () => {
     const lead = await addLead();
-    await addLead({
+    const rejected = await addLead({
       status: LeadStatus.REJECTED,
       rejectReason: LeadRejectReason.TOO_EXPENSIVE,
       bookedUntil: null,
     });
     const { queue, admin, adminService, upsell } = rpc(ON);
-    const outputs = [
-      await queue.mine({ operatorId: '41' }),
-      await admin.list({ query: {}, viewer: { admin: true } }),
-      await adminService.exportChunk({
-        filters: {},
-        columns: Object.values(LeadExportColumn),
-        until: new Date(Date.now() + 60_000).toISOString(),
-        afterId: null,
-      }),
-      await upsell.get({ operatorId: '41', leadId: lead.id }),
-      (await operatorCard({}, lead.id)).previousLeads,
-    ];
-    for (const output of outputs) {
-      expect(JSON.stringify(output).length).toBeGreaterThan(2);
-      expect(JSON.stringify(output)).not.toContain('901234567');
-    }
+    // har javobda shu lid haqiqatan bor (bo‘sh ro‘yxat testni aldamasin), to‘liq raqam esa yo‘q
+    const mine = await queue.mine({ operatorId: '41' });
+    expect(mine.map((i) => i.id)).toEqual([lead.id]);
+    const list = await admin.list({ query: {}, viewer: { admin: true } });
+    expect(list.items.map((i) => i.phoneMasked)).toEqual([MASKED, MASKED]);
+    const csv = await adminService.exportChunk({
+      filters: {},
+      columns: Object.values(LeadExportColumn),
+      until: new Date(Date.now() + 60_000).toISOString(),
+      afterId: null,
+    });
+    expect(csv.lines.filter((line) => line.includes(MASKED))).toHaveLength(2);
+    const offer = await upsell.get({ operatorId: '41', leadId: lead.id });
     expect(audit).toEqual([]);
+    const { previousLeads } = await operatorCard(ON, lead.id);
+    expect(previousLeads.map((l) => l.id)).toEqual([rejected.id]);
+    expect(
+      JSON.stringify([mine, list, csv, offer, previousLeads]),
+    ).not.toContain('901234567');
   });
 
   it('audit yozilmasa yoki jamoa olinmasa — karta ochiladi, raqam berilmaydi; logda raqam yo‘q', async () => {

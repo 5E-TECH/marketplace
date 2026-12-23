@@ -141,6 +141,22 @@ describe('BE-139: lid kartasi — HTTP (phoneViewer tokendan, no-store)', () => 
     expect(own.headers.get('cache-control')).toBe('private, no-store');
   });
 
+  it('tanada boshqa odam nomidan `phoneViewer` — 400, lead-service so‘ralmaydi', async () => {
+    const res = await call(
+      'POST',
+      'operator/leads/7001/items',
+      '41',
+      Role.OPERATOR_LEAD,
+      {
+        productId: '512',
+        quantity: 1,
+        phoneViewer: { userId: '9', role: Role.SUPERVISOR, ip: null },
+      },
+    );
+    expect(res.status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('operator admin kartasini, sotuvchi operator kartasini ochmaydi — 403, lead-service so‘ralmaydi', async () => {
     const admin = await call(
       'GET',
