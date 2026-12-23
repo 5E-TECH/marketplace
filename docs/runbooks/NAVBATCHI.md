@@ -849,6 +849,7 @@ e-pochta va SMS ham. Shu rolda faol xodim bo‘lmasa, xabar hech kimga bormaydi 
 | `call_review_quota_weekly` | Nazoratchi, admin | Hafta tugadi, ba’zi operatorlarga yetarli qo‘ng‘iroq bahosi yozilmagan | Nazoratchi → Qo‘ng‘iroq baholari ([BE-89](../BE-89-BAHOLASH-VARAQASI.md)) |
 | `phone_number_alert` | Admin, superadmin | 04:40 dan: telefon raqam spam deb belgilandi, almashtirildi yoki almashtirilmadi (`LEAD_OUTBOX_RELAY=on`) | Xabarda ishlatiladigan raqamlar soni bor. Kam qolgan bo‘lsa — telefoniya provayderidan yangi raqam, keyin to‘plamga qo‘shish |
 | `balance_check_mismatch` ✉ | Moliya, superadmin | 03:00, kechki balans tekshiruvida farq; kuniga bir marta | [`balance_check_firing`](#balance_check_firing) |
+| `turnover_threshold` ✉ | Moliya, superadmin | 08:30, yillik platforma ulushi QQS chegarasining 80% iga yetdi; yiliga bir marta | Buxgalter bilan QQS ga o‘tishni kelishish ([BE-104](../BE-104-SOLIQ-HISOBOTI.md)) |
 | `price_orange` ✉ | Superadmin | Admin zararli narxni tasdiqladi | Sababni ko‘rish |
 | `elchi_forecast_failed` ✉ | Admin, superadmin | Kunlik prognoz 4 urinishda ham ketmadi | Prognozni Elchi’ga qo‘lda yuborish ([BE-101](../BE-101-ELCHI-PROGNOZ.md)) |
 

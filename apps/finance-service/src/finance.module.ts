@@ -64,6 +64,9 @@ import { WithdrawalReceiptService } from './ledger/withdrawal-receipt.service';
 import { FinanceDocumentsController } from './ledger/finance-documents.controller';
 // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
 import { TaxWithholdingController } from './ledger/tax-withholding.controller';
+// BE-104: aylanma solig‘i hisoboti va yillik tushum kuzatuvi
+import { TurnoverTaxController } from './ledger/turnover-tax.controller';
+import { TurnoverTaxService } from './ledger/turnover-tax.service';
 // BE-110: takroriy xarid ulushi statistikasi
 import { RepeatShareController } from './ledger/repeat-share.controller';
 import { RepeatShareService } from './ledger/repeat-share.service';
@@ -146,6 +149,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     TaxWithholdingController, // BE-63
     FinanceDocumentsController, // BE-124
     RepeatShareController, // BE-110
+    TurnoverTaxController, // BE-104
   ],
   providers: [
     RepeatShareService, // BE-110
@@ -179,6 +183,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     WithdrawalReceiptService,
     TaxWithholdingService, // BE-63
     LegalDocumentsService, // BE-125
+    TurnoverTaxService, // BE-104
   ],
 })
 export class FinanceModule {}

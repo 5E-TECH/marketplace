@@ -304,6 +304,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     // BE-63: 1% soliq reestri va eksporti (CSV/XLSX) — faqat FINANCE va SUPERADMIN
     'GET /admin/finance/tax/withholding',
     'GET /admin/finance/tax/withholding/export',
+    // BE-104: aylanma solig‘i hisoboti va XLSX — faqat FINANCE va SUPERADMIN
+    'GET /admin/finance/tax/turnover',
+    'GET /admin/finance/tax/turnover/export',
     'GET /admin/finance/reconciliation/days',
     // FE-19 §6: kun eksporti (CSV/PDF) [taklif: TZ «eksport faqat admin»]
     'GET /admin/finance/reconciliation/days/:day/export',
@@ -641,6 +644,15 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       expect(
         (await reachable(role)).filter((k) => statement.includes(k)),
       ).toEqual([]);
+  });
+
+  it('BE-104: aylanma solig‘i hisoboti va eksporti — faqat FINANCE va SUPERADMIN (ADMIN 403)', async () => {
+    const isTurnover = (k: string) =>
+      k.startsWith('GET /admin/finance/tax/turnover');
+    for (const role of Object.values(Role))
+      expect((await reachable(role)).filter(isTurnover)).toHaveLength(
+        role === Role.FINANCE || role === Role.SUPERADMIN ? 2 : 0,
+      );
   });
 
   it('BE-124 (TC3): moliya hujjatlari — faqat FINANCE va SUPERADMIN; sotuvchi kvitansiyasi — faqat AFFILIATE', async () => {

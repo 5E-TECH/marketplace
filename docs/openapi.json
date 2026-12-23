@@ -14896,7 +14896,10 @@
             "schema": {
               "enum": [
                 "refusal_fee",
-                "withdrawal_min"
+                "withdrawal_min",
+                "turnover_tax_percent",
+                "vat_turnover_limit",
+                "vat_warning_percent"
               ],
               "type": "string"
             }
@@ -14977,7 +14980,10 @@
             "schema": {
               "enum": [
                 "refusal_fee",
-                "withdrawal_min"
+                "withdrawal_min",
+                "turnover_tax_percent",
+                "vat_turnover_limit",
+                "vat_warning_percent"
               ],
               "type": "string"
             }
@@ -17232,6 +17238,103 @@
           }
         ],
         "summary": "Reestr fayli (CSV yoki XLSX) — to‘liq JShShIR bilan; har yuklash auditda",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/tax/turnover": {
+      "get": {
+        "description": "Baza — platforma ulushi (`PLATFORM_SERVICE` ledger hisobi), tovar aylanmasi emas; «Yetkazildi» yozilgan kunda tan olinadi, qaytarish qaytarilgan oyda ayiriladi (Toshkent vaqti). Stavka, QQS chegarasi va ogohlantirish foizi — moliya sozlamalarida (`turnover_tax_percent`, `vat_turnover_limit`, `vat_warning_percent`). QQS summasi hisoblanmaydi — faqat `year.vatRequired`. Butun so‘m.",
+        "operationId": "AdminTurnoverTaxController_report",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy (Toshkent vaqti); kelajak oy — 400",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnoverTaxReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`month` — YYYY-MM emas yoki kelajak oy"
+          },
+          "403": {
+            "description": "Faqat FINANCE va SUPERADMIN"
+          },
+          "503": {
+            "description": "Ledger so‘rovi muddatdan oshdi (`RECONCILIATION_TIMEOUT`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Oylik aylanma solig‘i, ushlangan 1%, ledger solishtiruvi va yillik tushum",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/tax/turnover/export": {
+      "get": {
+        "description": "Raqamlar — `GET /admin/finance/tax/turnover` javobining o‘zi. Yuklash auditda: `turnover-tax.export`; audit yozilmasa fayl berilmaydi.",
+        "operationId": "AdminTurnoverTaxController_export",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "description": "Oy (Toshkent vaqti); kelajak oy — 400",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fayl: `Content-Disposition: attachment; filename=\"aylanma-soligi_<YYYY-MM>.xlsx\"`",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`month` — YYYY-MM emas yoki kelajak oy"
+          },
+          "403": {
+            "description": "FINANCE yoki SUPERADMIN emas; cookie bilan so‘rovda `Authorization` ham, `X-Requested-With` ham yo‘q"
+          },
+          "503": {
+            "description": "Audit yozilmadi (fayl berilmaydi). Ledger so‘rovi muddatdan oshdi (`RECONCILIATION_TIMEOUT`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Oylik soliq hisoboti (XLSX, vaqtinchalik shakl)",
         "tags": [
           "admin-finance"
         ]
@@ -47702,7 +47805,7 @@
           "value": {
             "type": "number",
             "example": 20000,
-            "description": "Butun so‘m"
+            "description": "Butun so‘m; `*_percent` kalitlarida — butun foiz"
           },
           "effectiveFrom": {
             "type": "string",
@@ -47728,7 +47831,10 @@
             "type": "string",
             "enum": [
               "refusal_fee",
-              "withdrawal_min"
+              "withdrawal_min",
+              "turnover_tax_percent",
+              "vat_turnover_limit",
+              "vat_warning_percent"
             ],
             "example": "refusal_fee"
           },
@@ -47770,7 +47876,7 @@
             "type": "number",
             "example": 20000,
             "minimum": 0,
-            "description": "Butun so‘m"
+            "description": "Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100)"
           },
           "effectiveFrom": {
             "type": "string",
@@ -51587,6 +51693,372 @@
           "rows",
           "totals",
           "ledger",
+          "payerName",
+          "payerTin"
+        ]
+      },
+      "TurnoverTaxLineDto": {
+        "type": "object",
+        "properties": {
+          "lineKind": {
+            "type": "string",
+            "enum": [
+              "WHOLESALER_BASE",
+              "AFFILIATE_FEE",
+              "AFFILIATE_MARKUP",
+              "CALL_CENTER_FEE",
+              "PLATFORM_SERVICE",
+              "PLATFORM_MARKUP",
+              "HIDDEN_DELIVERY",
+              "REFUSAL_FEE",
+              "COD_RECEIVABLE",
+              "ELCHI_KEPT",
+              "DELIVERY_ROUNDING",
+              "WITHDRAWAL",
+              "WITHDRAWAL_TAX",
+              "WITHDRAWAL_NET",
+              "WHOLESALER_PAYOUT"
+            ],
+            "example": "PLATFORM_SERVICE",
+            "description": "Ledger qator turi (`PLATFORM_SERVICE` hisobi)"
+          },
+          "accrued": {
+            "type": "number",
+            "example": 10500000,
+            "description": "Shu oyda hisoblangan"
+          },
+          "reversed": {
+            "type": "number",
+            "example": -500000,
+            "description": "Shu oyda qaytarilgan (teskari yozuvlar), manfiy yoki 0"
+          },
+          "amount": {
+            "type": "number",
+            "example": 10000000,
+            "description": "accrued + reversed"
+          }
+        },
+        "required": [
+          "lineKind",
+          "accrued",
+          "reversed",
+          "amount"
+        ]
+      },
+      "TurnoverTaxExcludedDto": {
+        "type": "object",
+        "properties": {
+          "refusalFee": {
+            "type": "number",
+            "example": -40000,
+            "description": "Rad etilgan posilkalar uchun Elchi’ga to‘lov (`REFUSAL_FEE`) — xarajat, bazani kamaytirmaydi"
+          },
+          "callCenter": {
+            "type": "number",
+            "example": 1200000,
+            "description": "Qo‘ng‘iroq markazi haqi (`CALL_CENTER` hisobi, shu oy, qaytarishlar ayirilgan) — platforma ulushi emas"
+          }
+        },
+        "required": [
+          "refusalFee",
+          "callCenter"
+        ]
+      },
+      "TurnoverTaxLateEntriesDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "example": 0
+          },
+          "amount": {
+            "type": "number",
+            "example": 0,
+            "description": "Ularning bazadagi summasi"
+          }
+        },
+        "required": [
+          "count",
+          "amount"
+        ]
+      },
+      "TurnoverTaxWithholdingDto": {
+        "type": "object",
+        "properties": {
+          "payments": {
+            "type": "number",
+            "example": 3,
+            "description": "«To‘landi» pul yechishlar soni"
+          },
+          "gross": {
+            "type": "number",
+            "example": 2350050,
+            "description": "To‘langan summa (brutto)"
+          },
+          "tax": {
+            "type": "number",
+            "example": 23501,
+            "description": "Ushlangan 1%"
+          }
+        },
+        "required": [
+          "payments",
+          "gross",
+          "tax"
+        ]
+      },
+      "TurnoverTaxCheckDto": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "number",
+            "example": 9960000,
+            "description": "Hisobotdagi summa"
+          },
+          "ledger": {
+            "type": "number",
+            "example": 9960000,
+            "description": "Ledger hisobidagi shu oy yozuvlari (hammasi)"
+          },
+          "diff": {
+            "type": "number",
+            "example": 0
+          },
+          "ok": {
+            "type": "boolean",
+            "example": true,
+            "description": "Farq 0 va hisob balansi hamma yozuvlari yig‘indisiga teng (MOL-1)"
+          }
+        },
+        "required": [
+          "report",
+          "ledger",
+          "diff",
+          "ok"
+        ]
+      },
+      "TurnoverTaxReconciliationDto": {
+        "type": "object",
+        "properties": {
+          "tax": {
+            "description": "`TAX` hisobi: sotuvchidan ushlangan 1% (BE-63 reestri bilan bir xil)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TurnoverTaxCheckDto"
+              }
+            ]
+          },
+          "platform": {
+            "description": "`PLATFORM_SERVICE` hisobi: soliq bazasi + rad to‘lovi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TurnoverTaxCheckDto"
+              }
+            ]
+          },
+          "failedOrders": {
+            "type": "number",
+            "example": 0,
+            "description": "Shu oyda ledgerga yozilmay qolgan (xato bo‘lgan) yetkazildi yoki qaytarildi buyurtmalari — 0 bo‘lmasa baza to‘liq emas"
+          },
+          "ok": {
+            "type": "boolean",
+            "example": true,
+            "description": "Ikkala hisob mos va `failedOrders` 0"
+          }
+        },
+        "required": [
+          "tax",
+          "platform",
+          "failedOrders",
+          "ok"
+        ]
+      },
+      "TurnoverTaxMonthDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "base": {
+            "type": "number",
+            "example": 10000000,
+            "description": "Platforma ulushi"
+          },
+          "ratePercent": {
+            "type": "number",
+            "example": 4
+          },
+          "tax": {
+            "type": "number",
+            "example": 400000
+          }
+        },
+        "required": [
+          "month",
+          "base",
+          "ratePercent",
+          "tax"
+        ]
+      },
+      "TurnoverTaxYearDto": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "string",
+            "example": "2026"
+          },
+          "months": {
+            "description": "Yanvardan hisobot oyigacha, bo‘sh oylar ham",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TurnoverTaxMonthDto"
+            }
+          },
+          "revenue": {
+            "type": "number",
+            "example": 4100000000,
+            "description": "Yil boshidan hisobot oyi oxirigacha platforma ulushi"
+          },
+          "limit": {
+            "type": "number",
+            "example": 5000000000,
+            "description": "QQS chegarasi, so‘m"
+          },
+          "warningPercent": {
+            "type": "number",
+            "example": 80
+          },
+          "warningAmount": {
+            "type": "number",
+            "example": 4000000000
+          },
+          "usedPercent": {
+            "type": "number",
+            "example": 82,
+            "description": "Tushum chegaraning necha foizi (1 kasr, pastga)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "WARNING",
+              "EXCEEDED"
+            ],
+            "example": "OK"
+          },
+          "vatRequired": {
+            "type": "boolean",
+            "example": false,
+            "description": "Yil ichida chegaradan oshgan oy bor — QQS kerak. QQS summasi hisoblanmaydi (buxgalter shakli kutilmoqda)"
+          },
+          "exceededMonth": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Jami tushum chegaradan birinchi marta oshgan oy"
+          },
+          "alertedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Shu yil uchun ogohlantirish yozilgan vaqt (yiliga bir marta)"
+          }
+        },
+        "required": [
+          "year",
+          "months",
+          "revenue",
+          "limit",
+          "warningPercent",
+          "warningAmount",
+          "usedPercent",
+          "status",
+          "vatRequired",
+          "exceededMonth",
+          "alertedAt"
+        ]
+      },
+      "TurnoverTaxReportDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "closed": {
+            "type": "boolean",
+            "example": true,
+            "description": "Oy tugagan (Toshkent vaqti)"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TurnoverTaxLineDto"
+            }
+          },
+          "base": {
+            "type": "number",
+            "example": 10000000,
+            "description": "Soliq bazasi — platforma ulushi (qatorlar jami); qaytarish ko‘p oyda manfiy bo‘lishi mumkin"
+          },
+          "ratePercent": {
+            "type": "number",
+            "example": 4,
+            "description": "Oy oxirida (ochiq oyda — hozir) amaldagi stavka, %"
+          },
+          "tax": {
+            "type": "number",
+            "example": 400000,
+            "description": "Aylanma solig‘i, butun so‘m (yuqoriga yaxlitlab); baza manfiy bo‘lsa — 0"
+          },
+          "excluded": {
+            "$ref": "#/components/schemas/TurnoverTaxExcludedDto"
+          },
+          "lateEntries": {
+            "description": "Shu oyga tegishli, lekin oy tugagandan keyin yozilgan baza qatorlari — oldin yuklangan fayldan farq shundan",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TurnoverTaxLateEntriesDto"
+              }
+            ]
+          },
+          "withholding": {
+            "description": "Sotuvchidan ushlangan 1% — alohida soliq, aylanma solig‘iga qo‘shilmaydi",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TurnoverTaxWithholdingDto"
+              }
+            ]
+          },
+          "reconciliation": {
+            "$ref": "#/components/schemas/TurnoverTaxReconciliationDto"
+          },
+          "year": {
+            "$ref": "#/components/schemas/TurnoverTaxYearDto"
+          },
+          "payerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "payerTin": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "month",
+          "closed",
+          "lines",
+          "base",
+          "ratePercent",
+          "tax",
+          "excluded",
+          "lateEntries",
+          "withholding",
+          "reconciliation",
+          "year",
           "payerName",
           "payerTin"
         ]
