@@ -27,6 +27,7 @@ import {
   LeadRegionGroupDto,
   LeadStatus,
   OperatorLeadListItemDto,
+  parcelSnapshotItems,
   RmqClient,
   sendRpc,
   UserNameRow,
@@ -301,6 +302,7 @@ export class LeadCardService {
         ? await this.parcelPrice(
             items,
             lead.whereDeliver,
+            lead,
             CARD_CATALOG_TIMEOUT_MS,
           )
         : await this.price(
@@ -464,12 +466,19 @@ export class LeadCardService {
   }
 
   /**
-   * BE-34: ko‘p tovarli sayt lidi — butun posilka (buyurtma bilan bir xil hisob, `catalog.order.snapshot-many`).
+   * BE-34: ko‘p tovarli lid — butun posilka (buyurtma bilan bir xil hisob, `catalog.order.snapshot-many`).
+   * BE-102: `lead` — sinov rejimi faqat lidning o‘z tovariga (`parcelSnapshotItems`).
    * `timeoutMs` ni faqat karta beradi; `/quote` — sukutdagi kutish bilan.
    */
   async parcelPrice(
-    items: Array<{ productId: string; quantity: number; unitPrice: number }>,
+    items: Array<{
+      productId: string;
+      quantity: number;
+      unitPrice: number;
+      upsell?: boolean;
+    }>,
     whereDeliver: CheckoutDeliveryDestination,
+    lead: Pick<Lead, 'productId' | 'deliveryTestMode'>,
     timeoutMs?: number,
   ): Promise<LeadPriceDto | null> {
     let deliveryFee: number | null = null;
@@ -477,7 +486,10 @@ export class LeadCardService {
     let weightGrams: number | null = null;
     try {
       const snapshot = await this.catalog.orderSnapshotMany(
-        items.map(({ productId, quantity }) => ({ productId, quantity })),
+        parcelSnapshotItems(items, {
+          productId: lead.productId,
+          deliveryMode: lead.deliveryTestMode,
+        }),
         whereDeliver,
         timeoutMs,
       );

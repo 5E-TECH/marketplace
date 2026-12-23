@@ -141,6 +141,31 @@ test('BE-136: «Qaytganda xabar bering» SMS siz yoqilmaydi, qiymati on yoki off
   }
 });
 
+test('BE-109: reklama SMS i SMS va havolalarsiz yoqilmaydi, qiymati on yoki off', (t) => {
+  const links = {
+    REPEAT_OFFER_URL: 'https://elchimarket.uz/taklif',
+    MARKETING_UNSUBSCRIBE_URL: 'https://elchimarket.uz/obuna/chiqish',
+    MARKETING_UNSUBSCRIBE_SECRET: 'b'.repeat(40),
+  };
+  const on = { CUSTOMER_MARKETING_SMS_ENABLED: 'on' };
+  for (const [values, status] of [
+    [{ CUSTOMER_MARKETING_SMS_ENABLED: 'off' }, 0],
+    [{ CUSTOMER_MARKETING_SMS_ENABLED: 'yes', ...links, ...eskiz }, 1],
+    [{ ...on, ...links }, 1],
+    [{ ...on, ...eskiz }, 1],
+    [{ ...on, ...links, ...eskiz, REPEAT_OFFER_URL: '' }, 1],
+    [{ ...on, ...links, ...eskiz }, 0],
+  ]) {
+    const result = audit(t, values);
+    assert.equal(
+      result.status,
+      status,
+      `${JSON.stringify(Object.keys(values))}: ${result.stderr}`,
+    );
+    if (status) assert.match(result.stderr, /CUSTOMER_MARKETING_SMS_ENABLED/);
+  }
+});
+
 test('BE-71: namuna env dagi callback manzili gateway yo‘liga mos, kalitlar bo‘sh', () => {
   const example = readFileSync('.env.production.example', 'utf8');
   assert.match(example, /^# ESKIZ_PASSWORD=$/m);

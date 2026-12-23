@@ -122,7 +122,7 @@ export const envValidationSchema = Joi.object({
   OFFER_SCRIPTS_REQUIRED: Joi.string()
     .valid('on', 'off', 'true', 'false', '')
     .optional(),
-  // BE-110 (SAYT-5, EQ-29 — 2 yoki 3 tanlanmagan): takroriy xarid ulushi, % (catalog-service). 0 — o‘chiq (sukut).
+  // BE-110 (SAYT-5): takroriy xarid ulushi, % (catalog-service; ega qarori — 3). 0 — o‘chiq (sukut).
   REPEAT_PURCHASE_SHARE_PERCENT: Joi.number().min(0).less(100).optional(),
 
   // Integratsiya kalitlari shifri (AES)
@@ -164,6 +164,13 @@ export const envValidationSchema = Joi.object({
   // BE-136: «Qaytganda xabar bering» (SMS kod va xabar) — api-gateway, identity-service va notification-service da bir
   // xil. Sukut o'chiq: MVP da SMS yo'q.
   BACK_IN_STOCK_SMS_ENABLED: Joi.string()
+    .valid('on', 'off', 'true', 'false')
+    .allow('')
+    .optional(),
+
+  // BE-109: mijozga reklama SMS i (takroriy xarid kampaniyasi) — lead-service va notification-service da bir xil. Sukut
+  // o'chiq: yurist rozilik matnini tasdiqlagach yoqiladi.
+  CUSTOMER_MARKETING_SMS_ENABLED: Joi.string()
     .valid('on', 'off', 'true', 'false')
     .allow('')
     .optional(),

@@ -26,6 +26,7 @@ import {
   MarketingConsentFlagField,
   MarketingConsentVersionField,
 } from './marketing-consent-fields';
+import { RepeatOfferTokenField } from './repeat-campaign.dto';
 
 /** BE-34: sayt mahsulotining kategoriyasi. */
 export class StorefrontCategoryRefDto {
@@ -291,6 +292,9 @@ export class SiteOrderDto {
   /** BE-53: bir qurilmadan ko‘p buyurtma — tekshiruvga (sotuvchi sahifasi bilan bitta hisob). */
   @LeadDeviceIdField()
   deviceId?: string;
+
+  @RepeatOfferTokenField()
+  repeatOfferToken?: string;
 
   @ApiPropertyOptional({
     type: String,

@@ -33,6 +33,7 @@ import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-
 import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
 import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
 import { Be111TiktokEvents1800000011100 } from './migrations/1800000011100-be111-tiktok-events';
+import { Be109RepeatCampaign1800000109000 } from './migrations/1800000109000-be109-repeat-campaign';
 import { VariantReportService } from './variant-report.service';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -163,6 +164,7 @@ describeWithPostgres('BE-39 S1 va S3 sinovi hisoboti (PostgreSQL)', () => {
         CallRecordingRetention1800000005210, // BE-52: Call entity’dagi muddat/nizo ustunlari va call_recording
         StreamDistribution1800000010915, // BE-82: stream.distribution_mode, stream_operator, seller_operator
         Be111TiktokEvents1800000011100, // BE-111: stream va click ustunlari, tiktok_delivery
+        Be109RepeatCampaign1800000109000, // BE-109: TRUNCATE LEAD_ENTITIES
       ],
       synchronize: false,
       logging: false,
