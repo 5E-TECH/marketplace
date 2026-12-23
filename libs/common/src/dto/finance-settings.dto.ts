@@ -33,6 +33,13 @@ export enum FinanceSettingKey {
    * o‘chirish. Kun narxi — o‘sha kun boshida (00:00 Toshkent) amaldagisi: yangi qiymat ertangi kundan.
    */
   STORAGE_FEE_PER_UNIT_DAY = 'storage_fee_per_unit_day',
+  /**
+   * BE-120 (MOL-10): optovikka erta to‘lov foizi, %. Seed yo‘q: foiz va limitdan biri kiritilmagan yoki 0 bo‘lsa — o‘chiq.
+   * So‘rovga yuborilgan paytdagi foiz muhrlanadi.
+   */
+  EARLY_PAYMENT_FEE_PERCENT = 'early_payment_fee_percent',
+  /** BE-120: bir optovikning hali aktda ayirilmagan erta to‘lovlari jami, so‘m [taklif]. */
+  EARLY_PAYMENT_LIMIT = 'early_payment_limit',
 }
 
 /** Foizdagi sozlamalar; qolganlari — butun so‘m. */
@@ -40,6 +47,7 @@ export const FINANCE_PERCENT_SETTINGS: ReadonlySet<FinanceSettingKey> = new Set(
   [
     FinanceSettingKey.TURNOVER_TAX_PERCENT,
     FinanceSettingKey.VAT_WARNING_PERCENT,
+    FinanceSettingKey.EARLY_PAYMENT_FEE_PERCENT,
   ],
 );
 
@@ -92,7 +100,7 @@ export class UpdateFinanceSettingDto {
     example: 20000,
     minimum: 0,
     description:
-      'Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100); `storage_fee_per_unit_day` — 0–100 000 so‘m (bir dona, kuniga; 0 — o‘chirish)',
+      'Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100); `storage_fee_per_unit_day` — 0–100 000 so‘m (bir dona, kuniga; 0 — o‘chirish); `early_payment_fee_percent` — 0–20 (0 — o‘chirish)',
   })
   @IsInt()
   @Min(0)

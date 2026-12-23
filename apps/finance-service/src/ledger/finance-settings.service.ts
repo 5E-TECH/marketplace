@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+  EARLY_PAYMENT_FEE_MAX_PERCENT,
   FINANCE_PERCENT_SETTINGS,
   FinanceSettingCancelInput,
   FinanceSettingKey,
@@ -94,6 +95,14 @@ export class FinanceSettingsService {
     )
       throw new BadRequestException(
         `Saqlash narxi bir dona, kuniga ${STORAGE_FEE_MAX} so‘mdan oshmaydi`,
+      );
+    // BE-120: ortiqcha nol — optovikdan ortiqcha foiz
+    if (
+      key === FinanceSettingKey.EARLY_PAYMENT_FEE_PERCENT &&
+      value > EARLY_PAYMENT_FEE_MAX_PERCENT
+    )
+      throw new BadRequestException(
+        `Erta to‘lov foizi ${EARLY_PAYMENT_FEE_MAX_PERCENT} dan oshmaydi`,
       );
     const requested = effectiveTime(input?.effectiveFrom);
     if (requested.getTime() < Date.now() - PAST_TOLERANCE_MS)

@@ -35,7 +35,8 @@ const orderNumber = (orderId: string) => `L-${orderId}`;
  * - ushlab turilgan — HOLD dagi optovik bazaviy qatorlari (Elchi puli hali kelmagan sotuvlar);
  * - to‘lanadigan — optovik hisobining mavjud qoldig‘i (o‘tkazmalar ayirilgan);
  * - to‘langan — haftalik o‘tkazmalar («To‘landi», `WHOLESALER_PAYOUT`);
- * - saqlash xizmati — jami yechilgan haq (BE-118, `STORAGE_FEE`): to‘lanadigan qoldiqdan allaqachon ayirilgan.
+ * - saqlash xizmati — jami yechilgan haq (BE-118, `STORAGE_FEE`): to‘lanadigan qoldiqdan allaqachon ayirilgan;
+ * - erta to‘lovlar — jami, foizi bilan (BE-120, `EARLY_PAYMENT`): qoldiqdan ayirilgan, «to‘langan» ga kirmaydi.
  */
 @Injectable()
 export class WholesalerBalanceService {
@@ -46,6 +47,7 @@ export class WholesalerBalanceService {
       `SELECT COALESCE(SUM(e.amount) FILTER (WHERE e.line_kind = 'WHOLESALER_BASE' AND e.state = 'HOLD'), 0)::text AS held,
               COALESCE(-SUM(e.amount) FILTER (WHERE e.line_kind = 'WHOLESALER_PAYOUT'), 0)::text AS paid,
               COALESCE(-SUM(e.amount) FILTER (WHERE e.line_kind = 'STORAGE_FEE'), 0)::text AS "storageFees",
+              COALESCE(-SUM(e.amount) FILTER (WHERE e.line_kind = 'EARLY_PAYMENT'), 0)::text AS "earlyPayments",
               COALESCE(MAX(a.available_balance), 0)::text AS payable
          FROM finance.account a
          LEFT JOIN finance.ledger_entry e ON e.account_id = a.id
@@ -56,12 +58,14 @@ export class WholesalerBalanceService {
       paid: string;
       payable: string;
       storageFees: string;
+      earlyPayments: string;
     }>;
     return {
       held: moneyFromDb(row?.held ?? '0'),
       payable: moneyFromDb(row?.payable ?? '0'),
       paid: moneyFromDb(row?.paid ?? '0'),
       storageFees: moneyFromDb(row?.storageFees ?? '0'),
+      earlyPayments: moneyFromDb(row?.earlyPayments ?? '0'),
     };
   }
 

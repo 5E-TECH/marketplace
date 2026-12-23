@@ -36,11 +36,11 @@ const toDispute = (r: DisputeRow): SettlementDisputeDto => ({
 });
 
 /**
- * Aktning hozirgi o‘tkazma summasi: bank faylida muzlatilgani, bo‘lmasa summa − saqlash xizmati (BE-118) − qarz
- * ushlanishi (NETTED da exported_total yozilmaydi — BE-33 `freeze`); akt DTO sidagi `payoutAmount` bilan bir qoida. Qabul faqat
+ * Aktning hozirgi o‘tkazma summasi: bank faylida muzlatilgani, bo‘lmasa summa − qarz − saqlash xizmati (BE-118) − erta
+ * to‘lov (BE-120) (NETTED da exported_total yozilmaydi — BE-33 `freeze`); akt DTO sidagi `payoutAmount` bilan bir qoida. Qabul faqat
  * qabul qilingan summa shunga teng bo‘lsa amalda.
  */
-const PAYOUT = `COALESCE(s.exported_total, GREATEST(s.total_amount - s.storage_amount - s.debt_deducted, 0))`;
+const PAYOUT = `COALESCE(s.exported_total, GREATEST(s.total_amount - s.debt_deducted - s.storage_amount - s.early_payment_amount, 0))`;
 const ACCEPTED_VALID = `s.accepted_at IS NOT NULL AND s.accepted_total = ${PAYOUT}`;
 
 function validId(value: unknown, field = 'id'): string {

@@ -91,7 +91,7 @@ const ACT_SCOPE = `s.period_end BETWEEN $1::date AND $2::date AND ($3::text IS N
 export const COMMISSION_ACTS = `
   SELECT s.id::text AS id, to_char(s.period_start, 'YYYY-MM-DD') AS "periodStart",
          to_char(s.period_end, 'YYYY-MM-DD') AS "periodEnd", s.status, s.total_amount::text AS total,
-         s.debt_deducted::text AS debt, s.storage_amount::text AS storage,
+         s.debt_deducted::text AS debt, s.storage_amount::text AS storage, s.early_payment_amount::text AS early,
          -- to‘langan summa — to‘lov jurnalidan (ledger), kutilayotgani — bank faylida muzlatilgani
          COALESCE(pj.gross_amount, s.exported_total)::text AS exported, ${DAY('s.paid_at')} AS "paidOn",
          COUNT(i.id)::int AS items, COALESCE(SUM(e.amount), 0)::text AS "entriesSum",
@@ -120,8 +120,8 @@ export const COMMISSION_PRODUCTS = `
    GROUP BY e.product_id ORDER BY SUM(e.amount) DESC, e.product_id`;
 
 /**
- * Hozirgi yopilmagan qarz: muzlatilgan aktlardagi keyin qaytgan tovarlar va saqlash xizmati (BE-118) − shu paytgacha
- * aktlardan ushlangani (tovarlar jami − o‘tkazilgan). `SettlementService.freeze` dagi formula bilan ayniyat
+ * Hozirgi yopilmagan qarz: muzlatilgan aktlardagi keyin qaytgan tovarlar, saqlash xizmati (BE-118) va erta to‘lov
+ * (BE-120) − shu paytgacha aktlardan ushlangani (tovarlar jami − o‘tkazilgan). `SettlementService.freeze` dagi formula bilan ayniyat
  * (to‘lanmagan − (mavjud − bank faylidagi)). $1 — optovik.
  */
 export const OUTSTANDING_DEBT = `
@@ -129,11 +129,13 @@ export const OUTSTANDING_DEBT = `
              JOIN finance.wholesaler_settlement_item i ON i.settlement_id = s.id
              JOIN finance.ledger_entry e ON e.id = i.entry_id AND e.state = 'REVERSED'
             WHERE s.wholesaler_id = $1::text AND s.status IN ${FROZEN})
-        + (SELECT COALESCE(SUM(s.storage_amount - (s.total_amount - COALESCE(s.exported_total, 0))), 0)
+        + (SELECT COALESCE(SUM(s.storage_amount + s.early_payment_amount - (s.total_amount - COALESCE(s.exported_total, 0))), 0)
              FROM finance.wholesaler_settlement s
             WHERE s.wholesaler_id = $1::text AND s.status IN ${FROZEN}))::text AS amount,
          EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
-                  WHERE s.wholesaler_id = $1::text AND s.storage_amount > 0) AS "includesStorage"`;
+                  WHERE s.wholesaler_id = $1::text AND s.storage_amount > 0) AS "includesStorage",
+         EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
+                  WHERE s.wholesaler_id = $1::text AND s.early_payment_amount > 0) AS "includesEarly"`;
 
 /** $1 — optovik, $2 — davr oxiri: yetkazilgan, qaytarilmagan, hech bir aktda yo‘q bazaviy yozuvlar. */
 export const NOT_IN_ACT = `
