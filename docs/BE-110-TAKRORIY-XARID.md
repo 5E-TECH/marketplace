@@ -7,6 +7,10 @@ BE-22 (moliya taqsimoti).
 tanlanmagan, shuning uchun foiz sozlamada va **sukutda O‘CHIQ** (`0`): takroriy rejim yoqilmaydi, eski xatti-harakat
 o‘zgarmaydi. Testlar 3% sinov qiymati bilan yozilgan.
 
+**Yangi ega qarori 2026-12-23** ([BE-109](BE-109-TAKRORIY-KAMPANIYA.md)): ulush **3%**, birinchi yetkazilgan xariddan **12 oy**. 12 oy
+chegarasi BE-109 da qo‘shildi (`REPEAT_SHARE_MONTHS`): undan keyingi buyurtma odatiy narxda, asl sotuvchisiz. Sukut hali `0` —
+yoqish tartibi BE-109 hujjatida.
+
 ## Qisqacha
 
 | Qism | Qayerda | Nima qiladi |
@@ -94,10 +98,9 @@ ulush         = ⌊takroriy narx × ulush%⌋ (butun so‘m, pastga — split.ts
 3. Sozlama 0 bo‘lsa ham checkout SITE buyurtmasida telefon tarixini so‘raydi va katalogga `repeat: true` yuboradi
    (foiz faqat katalogda) — natija, hodisa va ledger o‘zgarmaydi, faqat bitta SQL va RPC maydoni.
 
-## EQ-29 dan keyin qoladigan ish
+## Yoqishdan oldin qoladigan ish
 
-1. Ega foizni tanlagach (2 yoki 3): prod `.env` da `REPEAT_PURCHASE_SHARE_PERCENT=<foiz>` va catalog-service ni qayta
-   ishga tushirish (deploy — Dilshod). Kod o‘zgarishi kerak emas.
+1. Foiz tanlandi — 3: prod `.env` da `REPEAT_PURCHASE_SHARE_PERCENT=3` va catalog-service ni qayta ishga tushirish (deploy — Dilshod). Kod o‘zgarishi kerak emas.
 2. **Yoqishdan oldin** — mijozga takroriy narxni ko‘rsatish: hozir sayt (lead-service `site-order`, savat va SMS
    matni) odatiy tasdiqlangan narxni ko‘rsatadi, buyurtma esa checkout’da arzonroq narxda yaratiladi (kuryer kamroq
    oladi). Keyingi kartada: saytda telefon kiritilgach takroriy narxni so‘rash (checkout tarixi + katalog), SMS va
