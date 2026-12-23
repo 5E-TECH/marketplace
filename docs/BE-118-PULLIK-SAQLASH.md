@@ -41,7 +41,8 @@ sozlamasida, kiritilmaguncha o‘chiq. `[taklif]` — ega yoki buxgalter tasdiql
 
 ## Akt, bank fayli, qarz
 
-- `O‘tkaziladi = tovarlar jami − oldingi qarz − saqlash xizmati`, 0 dan kam emas. PDF da saqlash qatorlari
+- `O‘tkaziladi = tovarlar jami − oldingi qarz − saqlash xizmati`, 0 dan kam emas (oxirida erta to‘lov ham ayriladi —
+  [BE-120](BE-120-ERTA-TOLOV.md)). PDF da saqlash qatorlari
   (partiya, kunlar, dona × kun × narx) va jami alohida.
 - **Haq to‘lovdan katta bo‘lsa** — BE-33 dagi qaytarish qarzi qoidasi: akt `NETTED`, o‘tkazma yo‘q, yopilmagan qismi
   (`carriedDebt`) balansda qarz bo‘lib qoladi va keyingi aktdan ushlanadi. Avval eski qarz, keyin saqlash yopiladi.
