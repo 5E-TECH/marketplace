@@ -154,6 +154,7 @@ qo‘shiladi, aks holda servis ishga tushmaydi:
 |---|---|---|
 | Meta CAPI (`LEAD_CAPI=on`) | `graph.facebook.com` | `LEAD_CAPI_TEST_EVENT_CODE` |
 | TikTok Events API (`LEAD_TIKTOK=on`) | `business-api.tiktok.com` | `LEAD_TIKTOK_TEST_EVENT_CODE` |
+| Eskiz SMS (`SMS_PROVIDER=eskiz`, [BE-71](BE-71-SMS-ESKIZ.md)) | `notify.eskiz.uz` | SMS **haqiqiy raqamga** ketadi va pul yechiladi; stagingda SMS stubi yetarli (`SMS_PROVIDER` yozilmaydi) |
 | Telegram bot (`TELEGRAM_BOT_TOKEN`) | `api.telegram.org` | alohida test boti (prod tokeni bilan webhook test muhitiga ko‘chib ketardi); Telegram tarmoqlari `STAGING_ALLOWED_IPS` da, aks holda webhook paroldan o‘tmaydi |
 
 Payme/Click admin panelida sozlanadi: stagingda faqat sandbox `baseUrl` bilan — bo‘sh

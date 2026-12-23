@@ -72,6 +72,28 @@ describe('stagingGuardProblems — BE-129', () => {
     },
   );
 
+  it('BE-71: staging Eskiz orqali haqiqiy raqamga SMS yubormaydi — hosti ataylab qo‘shilmasa', () => {
+    const eskiz = { ...staging, SMS_PROVIDER: 'Eskiz' };
+    expect(stagingGuardProblems(eskiz)).toEqual([
+      expect.stringContaining('notify.eskiz.uz'),
+    ]);
+    expect(
+      stagingGuardProblems({
+        ...eskiz,
+        STAGING_SANDBOX_HOSTS: 'notify.eskiz.uz',
+      }),
+    ).toEqual([]);
+    expect(
+      stagingGuardProblems({
+        ...eskiz,
+        ESKIZ_API_URL: 'https://notify.eskiz.uz/api',
+      }),
+    ).toEqual([expect.stringContaining('ESKIZ_API_URL')]);
+    expect(stagingGuardProblems({ ...prod, SMS_PROVIDER: 'eskiz' })).toEqual(
+      [],
+    );
+  });
+
   it('staging: Telegram — faqat hosti ro‘yxatga ataylab qo‘shilsa', () => {
     const bot = { ...staging, TELEGRAM_BOT_TOKEN: '1:x' };
     expect(stagingGuardProblems(bot)).toEqual([

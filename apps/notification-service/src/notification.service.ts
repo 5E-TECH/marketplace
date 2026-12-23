@@ -28,6 +28,13 @@ import {
   MarketingConsentGate,
 } from './marketing-consent.gate';
 import { SMS_QUIET_WINDOWS, smsQuietUntil } from './sms-quiet-hours';
+import { SmsJournalService } from './sms/sms-journal.service';
+import { isPermanentSmsError, SMS_RETRY_DELAYS_MS } from './sms/sms-provider';
+
+/** Qayta urinish ishi bir vaqtda shuncha xabar yuboradi [taklif]. */
+const RETRY_PARALLEL = 10;
+/** Yetkazish shu vaqtdan ko‘p `PROCESSING` da — jarayon o‘rtada to‘xtagan (bitta yuborish ko‘pi bilan ~40 s). */
+export const PROCESSING_STUCK_MS = 10 * 60_000;
 
 const EVENT_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 
@@ -103,6 +110,8 @@ export class NotificationService {
     @Optional()
     @Inject(MARKETING_CONSENT_GATE)
     private readonly consentGate?: MarketingConsentGate,
+    // BE-71: provayder ID si va yetkazish holati
+    @Optional() private readonly smsJournal?: SmsJournalService,
   ) {}
 
   async create(input: CreateNotificationInput): Promise<Notification> {
@@ -140,7 +149,7 @@ export class NotificationService {
     return this.ensureDeliveries(notification, input);
   }
 
-  /** Kanal shu muhitda sozlanganmi (masalan `SMS_WEBHOOK_URL`). */
+  /** Kanal shu muhitda sozlanganmi (SMS — `SMS_PROVIDER` yoki `SMS_WEBHOOK_URL`). */
   channelConfigured(channel: NotificationChannel): boolean {
     return !!this.adapters
       .find((adapter) => adapter.channel === channel)
@@ -386,6 +395,7 @@ export class NotificationService {
   }
 
   async retryDue(): Promise<number> {
+    await this.releaseStuck();
     await this.expireStale();
     const due = await this.deliveries.find({
       where: {
@@ -395,18 +405,41 @@ export class NotificationService {
       order: { nextRetryAt: 'ASC' },
       take: 50,
     });
-    for (const delivery of due) {
-      const claimed = await this.deliveries.update(
-        { id: delivery.id, status: delivery.status },
-        { status: DeliveryStatus.PROCESSING },
+    // BE-71: provayder osilib qolsa (har so‘rov 10 s) bitta-bittalab 50 ta xabar daqiqalab kutardi
+    for (let i = 0; i < due.length; i += RETRY_PARALLEL) {
+      const results = await Promise.allSettled(
+        due.slice(i, i + RETRY_PARALLEL).map((item) => this.retryOne(item)),
       );
-      if (!claimed.affected) continue;
-      const notification = await this.notifications.findOneBy({
-        id: delivery.notificationId,
-      });
-      if (notification) await this.attemptDelivery(delivery, notification);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     }
     return due.length;
+  }
+
+  private async retryOne(delivery: NotificationDelivery): Promise<void> {
+    const claimed = await this.deliveries.update(
+      { id: delivery.id, status: delivery.status },
+      { status: DeliveryStatus.PROCESSING },
+    );
+    if (!claimed.affected) return;
+    const notification = await this.notifications.findOneBy({
+      id: delivery.notificationId,
+    });
+    if (notification) await this.attemptDelivery(delivery, notification);
+  }
+
+  /**
+   * BE-71 (xabar yo‘qolmaydi): qayta urinish o‘rtasida servis to‘xtagan bo‘lsa qator `PROCESSING` da qolib ketardi —
+   * 10 daqiqadan keyin navbatga qaytadi. Provayder uni olib ulgurgan bo‘lsa SMS takrorlanishi mumkin.
+   */
+  private async releaseStuck(): Promise<void> {
+    await this.deliveries.update(
+      {
+        status: DeliveryStatus.PROCESSING,
+        updatedAt: LessThan(new Date(Date.now() - PROCESSING_STUCK_MS)),
+      },
+      { status: DeliveryStatus.RETRY, nextRetryAt: new Date() },
+    );
   }
 
   /** 24 soatda yetkazilmagan xabar qayta yuborilmaydi; asl xato saqlanadi. */
@@ -466,7 +499,7 @@ export class NotificationService {
     }
     const attempts = delivery.attempts + 1;
     try {
-      await adapter.send({
+      const receipt = await adapter.send({
         recipient: delivery.recipient,
         title: notification.title,
         body: notification.body,
@@ -478,13 +511,20 @@ export class NotificationService {
         nextRetryAt: null,
         lastError: null,
       });
+      if (receipt)
+        await this.smsJournal?.sent(receipt, {
+          kind: notification.type,
+          phone: delivery.recipient,
+          deliveryId: delivery.id,
+        });
     } catch (error) {
-      const failed = attempts >= this.maxAttempts;
+      // BE-71: provayder xabarning o‘zini rad etdi (raqam, matn) — takrorlash foydasiz
+      const failed = attempts >= this.maxAttempts || isPermanentSmsError(error);
       const message = (error as Error).message.slice(0, 2000);
       await this.deliveries.update(delivery.id, {
         status: failed ? DeliveryStatus.FAILED : DeliveryStatus.RETRY,
         attempts,
-        nextRetryAt: failed ? null : this.nextRetry(attempts),
+        nextRetryAt: failed ? null : this.nextRetry(attempts, delivery.channel),
         lastError: message,
       });
       this.logger.warn(
@@ -545,7 +585,13 @@ export class NotificationService {
     return recipient.telegramChatId ?? null;
   }
 
-  private nextRetry(attempts: number): Date {
+  /** SMS — 15 s, 60 s (BE-71 TC3), keyin 4 va 8 daqiqa; boshqa kanallar — 1, 2, 4, 8 daqiqa. */
+  private nextRetry(attempts: number, channel?: NotificationChannel): Date {
+    const smsDelay =
+      channel === NotificationChannel.SMS
+        ? SMS_RETRY_DELAYS_MS[attempts - 1]
+        : undefined;
+    if (smsDelay) return new Date(Date.now() + smsDelay);
     const delayMinutes = Math.min(2 ** (attempts - 1), 60);
     return new Date(Date.now() + delayMinutes * 60_000);
   }

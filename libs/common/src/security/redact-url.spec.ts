@@ -22,6 +22,10 @@ describe('redactUrl (BE-15, BE-30)', () => {
     expect(
       redactUrl('/api/v1/marketing-consent/unsubscribe/42.abcDEF_-0123?x=1'),
     ).toBe('/api/v1/marketing-consent/unsubscribe/[havola]?x=1');
+    // BE-71: Eskiz callback siri
+    expect(redactUrl('/api/v1/webhooks/sms/eskiz/abcDEF_-0123')).toBe(
+      '/api/v1/webhooks/sms/eskiz/[havola]',
+    );
     expect(redactUrl('/api/v1/marketing-consent')).toBe(
       '/api/v1/marketing-consent',
     );

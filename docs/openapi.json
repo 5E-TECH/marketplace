@@ -31621,6 +31621,68 @@
         ]
       }
     },
+    "/api/v1/webhooks/sms/eskiz/{secret}": {
+      "post": {
+        "description": "Faqat Eskiz chaqiradi (`callback_url`). JSON yoki form. Tanadan faqat `request_id` va `status` olinadi; ular yo‘q yoki noto‘g‘ri bo‘lsa — 200 va e’tiborsiz. Takror yuborish xavfsiz.",
+        "operationId": "EskizSmsWebhookController_receive",
+        "parameters": [
+          {
+            "name": "secret",
+            "required": true,
+            "in": "path",
+            "description": "`ESKIZ_CALLBACK_SECRET`",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "example": "59bf10a2-aba8-4694-8fd5-0be20102a580",
+                    "description": "Yuborishda qaytgan `id`"
+                  },
+                  "status": {
+                    "type": "string",
+                    "example": "DELIVRD"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "received": true
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sir noto‘g‘ri yoki sozlanmagan"
+          },
+          "503": {
+            "description": "Navbatga yozilmadi"
+          }
+        },
+        "summary": "Eskiz: SMS yetkazish holati (BE-71)",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
     "/api/v1/admin/marketing-consents": {
       "get": {
         "description": "`status: null` — rozilik yozuvi yo‘q (reklama yuborilmaydi). Tarixda har berish/bekor qilish: manba, matn versiyasi, lid, vaqt (oxirgi 100 ta).",
@@ -35973,7 +36035,7 @@
             "type": "string",
             "nullable": true,
             "example": null,
-            "description": "Izoh: navbatda qayta urinilmoqda yoki yuborilmadi"
+            "description": "Izoh: navbatda, yuborilmadi, «mijozga yetkazildi» yoki «mijozga yetkazilmadi (UNDELIV)» — provayder holati (BE-71)"
           },
           "state": {
             "type": "string",
@@ -35982,7 +36044,8 @@
               "PENDING",
               "FAILED"
             ],
-            "example": "SENT"
+            "example": "SENT",
+            "description": "`FAILED` — yuborilmadi yoki provayder mijoz telefoniga yetkaza olmadi (sababi `detail` da)"
           }
         },
         "required": [
@@ -39672,7 +39735,7 @@
           },
           "smsAvailable": {
             "type": "boolean",
-            "description": "Shu muhitda SMS provayderi sozlanganmi (`SMS_WEBHOOK_URL`). false — SMS tanlansa ham yuborilmaydi (yetkazish SKIPPED), kabinet xabari baribir ketadi"
+            "description": "Shu muhitda SMS provayderi sozlanganmi (`SMS_PROVIDER`, BE-71). false — SMS tanlansa ham yuborilmaydi (yetkazish SKIPPED), kabinet xabari baribir ketadi"
           }
         },
         "required": [

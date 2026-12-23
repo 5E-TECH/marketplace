@@ -3,14 +3,15 @@ export const REDACTED = '[yashirildi]';
 
 /**
  * Imzolangan havolalar (BE-15 yozuv, BE-30 hujjat, BE-25 CSV chiptasi): token yo‘lda — o‘zi ruxsat yoki ichida filtr
- * (mijoz ismi), shuning uchun logga yozilmaydi. BE-108: reklama obunasidan chiqish tokeni ham.
+ * (mijoz ismi), shuning uchun logga yozilmaydi. BE-108: reklama obunasidan chiqish tokeni ham. BE-71:
+ * Eskiz callback siri (Eskiz imzo bermaydi, sir yo‘lda).
  *
  * `/exports/csv-stream.js:41` — stack’dagi fayl, token emas (qator raqami yo‘qolmasin).
  *
  * Yangi token yo‘li qo‘shilsa — `deploy/Caddyfile` dagi `log_redacted` ga ham (Caddy jurnali, BE-73).
  */
 const SIGNED =
-  /(\/(?:call-recordings|signed-files|exports|marketing-consent\/unsubscribe)\/)(?![\w.-]{1,100}\.[jt]s\b)[^/?#\s"'<>\\]+/gi;
+  /(\/(?:call-recordings|signed-files|exports|marketing-consent\/unsubscribe|webhooks\/sms\/eskiz)\/)(?![\w.-]{1,100}\.[jt]s\b)[^/?#\s"'<>\\]+/gi;
 
 /**
  * BE-73: so‘rov qatoridagi maxfiy yoki shaxsiy qiymatlar — telefon, erkin qidiruv (admin mijoz ismi yoki raqamini

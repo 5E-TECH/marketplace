@@ -139,6 +139,17 @@ export const envValidationSchema = Joi.object({
   // Notification provider adapterlari (ixtiyoriy)
   EMAIL_WEBHOOK_URL: Joi.string().uri().optional(),
   SMS_WEBHOOK_URL: Joi.string().uri().optional(),
+  // BE-71 (EQ-03): SMS provayderi — eskiz | webhook | stub. Shakli shu yerda tekshirilmaydi: xato bo‘lsa faqat
+  // notification-service ko‘tarilmaydi (`create-sms-provider.ts`), boshqa servislar ishlayveradi.
+  // Deploy oldidan — scripts/validate-production-env.sh.
+  SMS_PROVIDER: Joi.string().allow('').optional(),
+  ESKIZ_API_URL: Joi.string().allow('').optional(),
+  ESKIZ_EMAIL: Joi.string().allow('').optional(),
+  ESKIZ_PASSWORD: Joi.string().allow('').optional(),
+  ESKIZ_FROM: Joi.string().allow('').optional(),
+  ESKIZ_CALLBACK_URL: Joi.string().allow('').optional(),
+  // api-gateway (webhook yo‘li) va notification-service (callback manzili) da bir xil
+  ESKIZ_CALLBACK_SECRET: Joi.string().allow('').optional(),
   // BE-49: mijoz SMS idagi aloqa telefoni (EQ-05, [taklif]); berilmasa matn telefonsiz
   CUSTOMER_SUPPORT_PHONE: Joi.string()
     .pattern(/^\+998\d{9}$/)

@@ -72,6 +72,7 @@ Bazada doimiy ma’lumot shifrlamaydi — yo‘qolsa yangisi qo‘yiladi.
 | `TELEPHONY_API_TOKEN` | lead, api-gateway | Qo‘ng‘iroq va yozuv (BE-15) | Qo‘ng‘iroq tugmasi va yozuv tinglash ishlamaydi | Prod egasi | 12 oy |
 | `PAYOUT_API_TOKEN` | finance | Kartaga to‘lov provayderi (BE-32) | Avtomatik to‘lov to‘xtaydi, moliya qo‘lda to‘laydi | Prod egasi + moliya | 12 oy |
 | `SMS_WEBHOOK_URL` | notification | SMS provayder manzili (ichida token bo‘lishi mumkin) | SMS kod ketmaydi — sotuvchi kira olmaydi | Prod egasi | provayder talabi |
+| `ESKIZ_PASSWORD` | notification | Eskiz SMS API paroli (BE-71) | Eskiz kabinetida almashadi. Eski token 30 kungacha ishlashi mumkin, lekin servis qayta ko‘tarilsa yangi parolsiz SMS ketmaydi — sotuvchi kira olmaydi | Prod egasi | provayder talabi |
 | `EMAIL_WEBHOOK_URL` | notification | Email provayder manzili (ichida token bo‘lishi mumkin) | Email ketmaydi | Prod egasi | provayder talabi |
 | `TELEGRAM_BOT_TOKEN` | notification | Telegram bot (BotFather, BE-84) | Eski token shu zahoti o‘ladi; yangisi qo‘yilguncha bot xabari ketmaydi, ulanishlar bazada qoladi | Prod egasi | sizganda |
 | `CAPTCHA_SECRET_KEY` | lead | Captcha tekshiruvi (BE-86) | Shubhali ariza tekshiruvga tushadi, yo‘qolmaydi | Prod egasi | 12 oy |
@@ -88,6 +89,7 @@ Ikkala tomonda bir vaqtda almashadi (3.3). Mos kelmasa hodisa 401 oladi.
 | `PAYOUT_WEBHOOK_SECRET` | api-gateway | To‘lov natijasi, karta ulanishi | `PAYING` da turgan to‘lov yo‘q paytda almashtiring | Prod egasi + moliya | 12 oy |
 | `SMS_INBOUND_WEBHOOK_SECRET` | api-gateway | Mijozning STOP javobi (BE-108) | STOP qabul qilinmaydi — oraliq qisqa bo‘lsin | Prod egasi | 12 oy |
 | `TELEGRAM_WEBHOOK_SECRET` | api-gateway, notification | Telegram xabarlari (`X-Telegram-Bot-Api-Secret-Token`, BE-84) | O‘zimizda almashadi: ikkala servis birga ko‘tariladi, `setWebhook` ni bot o‘zi qiladi. 32–256 belgi, faqat harf, raqam, `_`, `-` | Prod egasi | 12 oy |
+| `ESKIZ_CALLBACK_SECRET` | api-gateway, notification | Eskiz yetkazish holati manzilidagi sir (BE-71) | O‘zimizda almashadi: ikkala servis birga ko‘tariladi. Yo‘ldagi SMS larning holati kelmaydi, SMS ning o‘zi ketadi. 32–128 belgi, faqat harf, raqam, `_`, `-` | Prod egasi | 12 oy |
 
 ### 1.6 Kuzatuv
 
@@ -181,7 +183,7 @@ Shu kalitning ochiq yarmi — prod env dagi `BACKUP_AGE_RECIPIENT` (sir emas). Y
 
 Hozircha yangi sir qo‘shadigan ochiq PR yo‘q.
 
-### 1.14 Yangi sozlamalar — sir emas (BE-73, BE-74, BE-75, BE-84, BE-111, BE-112, BE-129)
+### 1.14 Yangi sozlamalar — sir emas (BE-71, BE-73, BE-74, BE-75, BE-84, BE-111, BE-112, BE-129)
 
 Bu jadval sirlar bilan adashmaslik uchun: qiymati yashirin emas, lekin noto‘g‘ri joyga yozilsa ishlamaydi.
 
@@ -195,6 +197,8 @@ Bu jadval sirlar bilan adashmaslik uchun: qiymati yashirin emas, lekin noto‘g�
 | `LEAD_TIKTOK`, `LEAD_TIKTOK_SEND_PHONE` | `.env.production` | TikTok tokeni env da emas — oqim sozlamasida (1.9) |
 | `LEAD_TIKTOK_TEST_EVENT_CODE`, `TELEGRAM_API_URL` | faqat sinov | Prodda bo‘sh |
 | `TELEGRAM_WEBHOOK_URL` | `.env.production` | O‘z ochiq manzilimiz |
+| `SMS_PROVIDER`, `ESKIZ_EMAIL`, `ESKIZ_FROM`, `ESKIZ_CALLBACK_URL` | `.env.production` | Callback manziliga sir **qo‘shilmaydi** — u alohida `ESKIZ_CALLBACK_SECRET` da. Validator tekshiradi (`docs/BE-71-SMS-ESKIZ.md`) |
+| `ESKIZ_API_URL` | faqat sinov | Prodda bo‘sh |
 | `MONITOR_PROMETHEUS_URL`, `LOKI_URL` | `.env.production` | Ichki manzil |
 | `BACKUP_AGE_RECIPIENT`, `BACKUP_REMOTE_KEEP_DAYS` | `.env.production` | Ochiq kalit va muddat |
 | `OPS_DISK_PATHS`, `OPS_DISK_MAX_PERCENT`, `BACKUP_MAX_AGE_HOURS`, `OPS_STATE_DIR` | cron qatori (ikkala server) | `.env.production` ga yozilsa **ta’siri yo‘q** — `ops-host-check.sh` uni o‘qimaydi |

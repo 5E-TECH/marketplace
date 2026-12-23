@@ -388,7 +388,7 @@ Bular bo‘yicha kanalga xabar **kelmaydi**. Navbat boshida bir marta tekshiring
 
 | Nima | Qayerdan bilinadi | Qayerga |
 |---|---|---|
-| SMS ketmayapti | `notification-service` logi: `SMS kod yuborilmadi`, `SMS adapteri sozlanmagan` | [4.2](#42-sms-ishlamaydi) |
+| SMS ketmayapti | `notification-service` logi: `SMS kod yuborilmadi`, `SMS adapteri sozlanmagan`, `Eskiz kirishni rad etdi`, `SMS yetkazilmadi` | [4.2](#42-sms-ishlamaydi) |
 | Telefoniya ishlamayapti | `lead-service` logi: `Qo‘ng‘iroq … boshlanmadi`, `natijasi noma’lum` | [4.3](#43-telefoniya-ishlamaydi--qolda-rejim) |
 | Tasdiqlangan lid buyurtma bo‘lmayapti | `checkout-service` logi: `Lid …: buyurtma yaratilmadi` (5-urinishdan `"level":"error"`) | Server |
 | Hodisa yuborilmayapti (outbox) | pastdagi so‘rov: `PENDING` o‘sib boradi yoki `FAILED` bor | `LEAD_OUTBOX_RELAY`, `ELCHI_OUTBOX_RELAY` `on` mi; keyin server |
@@ -460,23 +460,36 @@ tekshiruvini qo‘lda ishga tushiradi (`POST /admin/finance/reconciliation/elchi
 ro‘yxatdan o‘ta olmaydi, mijoz o‘z kabinetida buyurtmalarini ko‘ra olmaydi ([BE-107](../BE-107-MIJOZ-KABINETI.md)).
 
 ```sh
-compose logs --since 15m notification-service | grep -E 'SMS'
+compose logs --since 15m notification-service | grep -iE 'SMS|eskiz'
 sql <<'SQL'
 SELECT channel, status, left(last_error, 80) AS xato, count(*) FROM notification.notification_delivery
+ WHERE created_at > now() - interval '1 hour' GROUP BY 1, 2, 3 ORDER BY 4 DESC;
+-- provayder qabul qilganlari, kirish kodi ham: SENT — holat kelmagan, UNDELIVERED — telefonga yetmagan (BE-71)
+SELECT kind, status, provider_status, count(*) FROM notification.sms_message
  WHERE created_at > now() - interval '1 hour' GROUP BY 1, 2, 3 ORDER BY 4 DESC;
 SQL
 ```
 
+| Log yoki xato | Ma’nosi | Nima qilinadi |
+|---|---|---|
+| `Eskiz kirishni rad etdi (HTTP 4xx)` | Login yoki parol noto‘g‘ri, hisob yopilgan | Server: `ESKIZ_EMAIL`, `ESKIZ_PASSWORD`, keyin `compose up -d notification-service` |
+| `eskiz HTTP 400: …` | Eskiz matn yoki raqamni rad etdi — darhol `FAILED` | Sababi matnda. Hamma SMS da bo‘lsa — matn shabloni yoki yuboruvchi nomi tasdiqlanmagan ([BE-71](../BE-71-SMS-ESKIZ.md)); hisobda pul tugagan bo‘lsa ham shunday kelishi mumkin — ega to‘ldiradi |
+| `eskiz HTTP 5xx`, `eskiz: tarmoq xatosi` | Eskiz ishlamayapti | O‘zi qayta urinadi; cho‘zilsa — Eskizga yozing |
+| `SMS yetkazilmadi (…): eskiz UNDELIV` | Provayder oldi, telefonga yetmadi | Bitta raqam — telefoni o‘chiq yoki operator to‘sgan. Ko‘p raqam — Eskizga yozing |
+| `Eskiz callback’i tushunarsiz` | Eskiz holat shaklini o‘zgartirgan | SMS ketaveradi, faqat holat ko‘rinmaydi. Dasturchiga |
+| `SMS_PROVIDER=eskiz: yo‘q yoki noto‘g‘ri — …` | Sozlama chala: **notification-service ko‘tarilmaydi** (`firing`) | Aytilgan qatorni tuzating. Hodisalar navbatda kutadi, yo‘qolmaydi |
+
 **Tizim o‘zi nima qiladi:**
 
 - Kirish kodi 15 s va 60 s dan keyin qayta yuboriladi, keyin yo‘qoladi. Foydalanuvchi yangi kod so‘raydi.
-- Boshqa SMS 5 marta uriniladi (1, 2, 4, 8 daqiqa oraliq, jami ~15 daqiqa), keyin `FAILED`. O‘zi qayta ketmaydi.
+- Boshqa SMS 5 marta uriniladi (15 s, 60 s, 4, 8 daqiqa oraliq, jami ~15 daqiqa), keyin `FAILED`. O‘zi qayta ketmaydi.
+- Eskiz tokeni (30 kun) o‘zi yangilanadi.
 - Kabinet va panel xabarlari SMS ga bog‘liq emas.
 
 **Qo‘lda ish tartibi:**
 
-1. `SMS_WEBHOOK_URL` ga **tegmang**: izohga olinsa SMS lar `SKIPPED` bo‘lib qayta urinilmaydi, bo‘sh qoldirilsa servislar
-   ishga tushmaydi.
+1. SMS ni **o‘chirmang** (`SMS_PROVIDER=stub`, `SMS_WEBHOOK_URL` ni izohga olish): SMS lar `SKIPPED` bo‘lib qayta
+   urinilmaydi. Bo‘sh `SMS_WEBHOOK_URL=` qatori bilan esa hamma servis ishga tushmaydi.
 2. Provayderga yozing: qachondan beri va qaysi HTTP xato (telefon raqami va matnsiz).
 3. Mijozga xabarni operator qo‘ng‘iroqda aytadi.
 4. Sayt buyurtmasi SMS havola bilan tasdiqlanayotgan bo‘lsa, `SITE_ORDER_CONFIRM_URL` ni bo‘shating va
@@ -484,8 +497,8 @@ SQL
 5. Kodni og‘zaki berib bo‘lmaydi, u jurnalga yozilmaydi. Sotuvchilarga: «SMS vaqtincha ishlamayapti» [taklif].
 
 **Tiklangach:** `FAILED` bo‘lgan buyurtma SMS larini admin buyurtma kartasidan qayta yuboradi
-(`POST /admin/orders/{id}/sms/resend`). 4-qadamdagi sozlamani qaytaring. Provayder almashtirilsa —
-`SMS_WEBHOOK_URL`, keyin `compose up -d notification-service`.
+(`POST /admin/orders/{id}/sms/resend`). 4-qadamdagi sozlamani qaytaring. Provayder almashtirilsa — `SMS_PROVIDER` va uning
+kalitlari, keyin `compose up -d notification-service`.
 
 ### 4.3. Telefoniya ishlamaydi — qo‘lda rejim
 
@@ -669,7 +682,7 @@ qaytish yo‘li va zaxiradan keyingi buyurtma hamda to‘lovlarning yagona ro‘
    - `DB_NAME=elchi_marketplace_tiklash_1`;
    - `PAYOUT_API_URL=` — zaxiradan keyin ketgan to‘lovlar bazada yo‘q, tizim ularni **ikkinchi marta** yuborishi mumkin;
    - `LEAD_OUTBOX_RELAY=off`, `ELCHI_OUTBOX_RELAY=off` [taklif] — eski tasdiqdan yangi buyurtma ochilmasin;
-   - `#SMS_WEBHOOK_URL=…` (izohga) [taklif] — zaxirada navbatda turgan SMS lar mijozga ikkinchi marta ketmasin, ular
+   - `SMS_PROVIDER=stub` [taklif] — zaxirada navbatda turgan SMS lar mijozga ikkinchi marta ketmasin, ular
      `SKIPPED` bo‘ladi;
    - `TELEGRAM_BOT_TOKEN=` [taklif] — sotuvchi va optovikka eski xabarlar ikkinchi marta ketmasin.
 
@@ -848,7 +861,9 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `TELEPHONY_API_URL` | lead-service, api-gateway | Qo‘lda rejim ([4.3](#43-telefoniya-ishlamaydi--qolda-rejim)) |
 | `CALL_RECORDING_ENCRYPTION_KEY` | lead-service, api-gateway | Nizoli yozuv nusxasi olinmaydi. Almashtirilsa eski nusxalar ochilmaydi |
 | `PAYOUT_API_URL` | finance-service, api-gateway | Kartaga avtomatik to‘lov yo‘q, moliya qo‘lda ([4.5](#45-kartaga-tolov-ishlamaydi)) |
-| `SMS_WEBHOOK_URL` (faqat `#` bilan o‘chiriladi) | notification-service | SMS ketmaydi, kirish kodi ham ([4.2](#42-sms-ishlamaydi)) |
+| `SMS_PROVIDER` (`eskiz`, `webhook`, `stub`) | notification-service | `stub` — SMS ketmaydi, kirish kodi ham ([4.2](#42-sms-ishlamaydi)). Noma’lum qiymat yoki chala kalit bilan notification-service ko‘tarilmaydi ([BE-71](../BE-71-SMS-ESKIZ.md)) |
+| `SMS_WEBHOOK_URL` (faqat `#` bilan o‘chiriladi) | notification-service | `SMS_PROVIDER` berilmagan yoki `webhook` bo‘lsa — SMS ketmaydi |
+| `ESKIZ_CALLBACK_URL`, `ESKIZ_CALLBACK_SECRET` | notification-service; sir api-gateway da ham | SMS ketadi, lekin yetgan-yetmagani bilinmaydi |
 | `SMS_INBOUND_WEBHOOK_SECRET` | api-gateway | Mijozning STOP javobi qabul qilinmaydi (401) |
 | `MARKETING_UNSUBSCRIBE_URL`, `MARKETING_UNSUBSCRIBE_SECRET` | lead-service | Obunadan chiqish havolasi yo‘q. Roziliksiz raqamga reklama baribir ketmaydi ([BE-108](../BE-108-MIJOZ-ROZILIGI.md)) |
 | `no_answer_sms` (admin → lid qoidalari) | lead-service | Javob bermagan mijozga SMS yo‘q (sukut) |

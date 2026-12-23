@@ -10,7 +10,7 @@ repoga va Trello kartasiga yozilmaydi — faqat «olindi».
 |---|---|---|
 | Eski platforma yopildi, arxiv saqlash muddati aniq | EQ-13, SF-00 | arxivda eski mijozlarning shaxsiy ma’lumoti bor |
 | Zaxira serveri, `BACKUP_REMOTE`, SSH kaliti | BE-26 | arxiv boshqa serverda bo‘lishi shart (T8) |
-| SMS provayderi va `SMS_WEBHOOK_URL` | EQ-03, BE-24 | SMS kodsiz sotuvchi ro‘yxatdan o‘ta olmaydi (BE-06) |
+| SMS provayderi: `SMS_PROVIDER=eskiz` va kalitlari ([BE-71](BE-71-SMS-ESKIZ.md)) | EQ-03, BE-24, BE-71 | SMS kodsiz sotuvchi ro‘yxatdan o‘ta olmaydi (BE-06) |
 | Sotuvchi sahifasi domeni, Cloudflare hostname | EQ-05, SF-01…03 | `LANDING_*`, `MONITOR_LANDING_URL` |
 | Elchi platforma marketi va kaliti | EQ-06, BE-20 | `ELCHI_PLATFORM_MARKET_ID`, `ELCHI_PARTNER_API_KEY` |
 | Oferta va rozilik matni (yurist) | EQ-10, BE-06 | matnsiz ro‘yxat yopiq (seed 1.0 bo‘sh) |
