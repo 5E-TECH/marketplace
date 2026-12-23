@@ -39,6 +39,30 @@ describe('BE-71: SMS provayderini tanlash (SMS_PROVIDER)', () => {
     await new Promise((done) => server.close(done));
   });
 
+  it.each([
+    [500, true],
+    [429, false],
+  ])(
+    'BE-109: webhook HTTP %i — qayta uriniladi, natija noma’lum: %s',
+    async (status, outcomeUnknown) => {
+      const server = createServer((_, response) => {
+        response.statusCode = status;
+        response.end();
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      await expect(
+        make({
+          SMS_WEBHOOK_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/sms`,
+        }).send({ recipient: '+998901234567', title: 't', body: 'b' }),
+      ).rejects.toMatchObject({
+        message: `sms provider HTTP ${status}`,
+        retryable: true,
+        outcomeUnknown,
+      });
+      await new Promise((done) => server.close(done));
+    },
+  );
+
   it('stub — SMS_WEBHOOK_URL bo‘lsa ham o‘chiq; eskiz — SMS_WEBHOOK_URL dan ustun', () => {
     const SMS_WEBHOOK_URL = 'https://sms.example.uz/send';
     expect(make({ SMS_PROVIDER: 'stub', SMS_WEBHOOK_URL }).isConfigured()).toBe(

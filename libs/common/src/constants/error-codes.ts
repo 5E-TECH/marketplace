@@ -55,6 +55,13 @@ export enum ErrorCode {
   /** BE-136: «Qaytganda xabar bering» o‘chiq (503); mahsulot hozir omborda bor — obuna kerak emas (409). */
   BACK_IN_STOCK_DISABLED = 'BACK_IN_STOCK_DISABLED',
   PRODUCT_IN_STOCK = 'PRODUCT_IN_STOCK',
+  /**
+   * BE-109: reklama SMS i o‘chiq yoki havola sozlanmagan — kampaniya boshlanmaydi (409); kampaniya holati bu amalga
+   * mos emas (409); SMS dagi shaxsiy havola muddati o‘tgan (410).
+   */
+  REPEAT_CAMPAIGN_SENDING_DISABLED = 'REPEAT_CAMPAIGN_SENDING_DISABLED',
+  REPEAT_CAMPAIGN_INVALID_STATUS = 'REPEAT_CAMPAIGN_INVALID_STATUS',
+  REPEAT_OFFER_EXPIRED = 'REPEAT_OFFER_EXPIRED',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 

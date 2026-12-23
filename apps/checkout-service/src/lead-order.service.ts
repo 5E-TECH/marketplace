@@ -177,7 +177,12 @@ export class LeadOrderService {
     // BE-110 (SAYT-5): asosiy saytdagi takroriy xarid — katalog narxni «takroriy» rejimda ham hisoblaydi
     const repeatSeller =
       event.source === LeadSource.SITE
-        ? await findRepeatSeller(this.dataSource.manager, event.customerPhone)
+        ? await findRepeatSeller(
+            this.dataSource.manager,
+            event.customerPhone,
+            // BE-109: 12 oy — mijoz tasdiqlagan vaqtga (qayta urinish kechiksa ham); yaroqsiz bo‘lsa — hozir
+            new Date(Date.parse(event.confirmedAt) || Date.now()),
+          )
         : null;
     const repeatFlag = repeatSeller ? { repeat: true } : {};
     let snapshots: Array<CatalogOrderSnapshot | null>;

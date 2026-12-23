@@ -722,6 +722,14 @@ SMS o‘chiq (sukut) — `{ enabled: false }`, obuna yo‘llari `503 BACK_IN_STO
 - **`POST /storefront/back-in-stock/unsubscribe`** — `{ token }` → `{ subscribed: false }`, har doim bir xil javob.
 - Xatolar: `409 PRODUCT_IN_STOCK`, `404`, `400 OTP_INVALID`, `410 OTP_EXPIRED`, `423 OTP_BLOCKED`, `429 RATE_LIMITED`.
 
+#### Takroriy xarid kampaniyasi (BE-109)
+Roziligi bor avvalgi mijozga shaxsiy havolali SMS. Yuborish sukutda o‘chiq. Batafsil — `docs/BE-109-TAKRORIY-KAMPANIYA.md`.
+- **`POST /admin/repeat-campaigns/preview` · ADMIN, SUPERADMIN** — `{ segment? }` → segment sonlari, hech narsa yuborilmaydi.
+- **`POST /admin/repeat-campaigns`** (`DRAFT`), **`GET /admin/repeat-campaigns`**, **`GET /admin/repeat-campaigns/:id`** — natija sonlari bilan.
+- **`POST /admin/repeat-campaigns/:id/start`**, **`…/cancel`** — `409 REPEAT_CAMPAIGN_SENDING_DISABLED`, `409 REPEAT_CAMPAIGN_INVALID_STATUS`.
+- **`POST /storefront/repeat-offers/:token/open` · public** — `{ expiresAt, categoryId }`; `410 REPEAT_OFFER_EXPIRED`, `404`.
+- `POST /storefront/orders` — ixtiyoriy `repeatOfferToken`.
+
 ### 8.13 Platforma sozlamalari ✅ C6.2
 **`GET /admin/settings` · ADMIN, SUPERADMIN** — joriy `{ commissionPercent, minimumOrderAmount, supportPhone, updatedBy, updatedAt }`.
 **`PUT /admin/settings` · SUPERADMIN** — to'liq `{ commissionPercent, minimumOrderAmount, supportPhone }`; komissiya `0..100`, summa manfiy emas, telefon bo'sh yoki `+998XXXXXXXXX`. O'zgarish eski/yangi qiymatlar va IP bilan auditga atomar yoziladi. Oddiy ADMIN uchun `403`.

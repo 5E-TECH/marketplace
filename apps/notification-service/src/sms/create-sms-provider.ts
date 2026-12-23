@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { WebhookAdapter } from '../adapters/webhook.adapter';
 import { NotificationChannel } from '../entities/notification-delivery.entity';
 import { EskizSmsProvider, readEskizConfig } from './eskiz.provider';
-import { envValue, SmsProvider } from './sms-provider';
+import { envValue, SmsProvider, SmsProviderError } from './sms-provider';
 
 /** Umumiy webhook (BE-24): `SMS_WEBHOOK_URL` ga `{recipient, title, body}` JSON — staging stubi ham shu yo‘lda. */
 class WebhookSmsProvider extends WebhookAdapter implements SmsProvider {
@@ -16,6 +16,15 @@ class WebhookSmsProvider extends WebhookAdapter implements SmsProvider {
 
   describe(): string {
     return 'webhook (SMS_WEBHOOK_URL)';
+  }
+
+  /** Avvalgidek qayta uriniladi; 5xx da SMS ketgan-ketmagani noma’lum (BE-109). */
+  protected override httpError(status: number): Error {
+    return new SmsProviderError(
+      super.httpError(status).message,
+      true,
+      status >= 500,
+    );
   }
 }
 

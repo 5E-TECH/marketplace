@@ -73,6 +73,8 @@ export function readEskizConfig(config: ConfigService): {
   };
 }
 
+const SEND_PATH = '/message/sms/send';
+
 type EskizBody = Record<string, unknown> | null;
 interface EskizResponse {
   status: number;
@@ -112,13 +114,9 @@ export class EskizSmsProvider implements SmsProvider {
         : {}),
     };
     const token = await this.authorize();
-    let response = await this.post('/message/sms/send', form, token);
+    let response = await this.post(SEND_PATH, form, token);
     if (response.status === 401)
-      response = await this.post(
-        '/message/sms/send',
-        form,
-        await this.authorize(token),
-      );
+      response = await this.post(SEND_PATH, form, await this.authorize(token));
     return this.receipt(response);
   }
 
@@ -192,6 +190,7 @@ export class EskizSmsProvider implements SmsProvider {
       throw new SmsProviderError(
         `eskiz: tarmoq xatosi (${(error as Error)?.name ?? 'Error'})`,
         true,
+        path === SEND_PATH,
       );
     }
   }
@@ -224,6 +223,7 @@ export class EskizSmsProvider implements SmsProvider {
     throw new SmsProviderError(
       `eskiz HTTP ${status}${reason ? `: ${reason}` : ''}`,
       !rejected,
+      status >= 500 || (isOk(status) && !failed),
     );
   }
 }
