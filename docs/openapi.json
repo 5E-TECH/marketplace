@@ -19469,6 +19469,7 @@
                       "lastSaleAt": null,
                       "daysWithoutSale": 121,
                       "onHand": 40,
+                      "totalOnHand": 40,
                       "expiryDate": null,
                       "notifiedAt": "2026-12-14T04:00:00.000Z",
                       "returnRequest": null
@@ -19486,6 +19487,7 @@
                       "lastSaleAt": "2026-09-15T11:20:00.000Z",
                       "daysWithoutSale": 95,
                       "onHand": 12,
+                      "totalOnHand": 12,
                       "expiryDate": "2027-11-30",
                       "notifiedAt": "2026-12-14T04:00:00.000Z",
                       "returnRequest": {
@@ -42624,6 +42626,11 @@
             "example": 40,
             "description": "Partiya qoldig‘i — `GET /wholesaler/stock/lots` dagi `onHand` bilan bir hisob (qaytarib olish so‘rovi 1…onHand)"
           },
+          "totalOnHand": {
+            "type": "number",
+            "example": 40,
+            "description": "BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` dan faqat partiya bir necha yacheykaga bo‘linganda katta"
+          },
           "expiryDate": {
             "type": "string",
             "nullable": true,
@@ -42671,6 +42678,7 @@
           "lastSaleAt",
           "daysWithoutSale",
           "onHand",
+          "totalOnHand",
           "expiryDate",
           "notifiedAt",
           "returnRequest",
@@ -51676,6 +51684,10 @@
             "type": "number",
             "description": "Komitentning hali ushlanmagan qarzi (qaytarishlar va saqlash xizmati) — hisobot tuzilgan paytda (davr oxirida emas)"
           },
+          "debtIncludesStorage": {
+            "type": "boolean",
+            "description": "BE-118: optovikda saqlash haqi bo‘lgan — `debtDeducted` va `outstandingDebt` faqat qaytarish qarzi emas"
+          },
           "notInAct": {
             "description": "Davr oxirigacha yetkazilgan, hech bir aktga kirmagan sotuv",
             "allOf": [
@@ -51708,6 +51720,7 @@
           "returns",
           "totals",
           "outstandingDebt",
+          "debtIncludesStorage",
           "notInAct",
           "ledger",
           "payerName",
@@ -53469,6 +53482,11 @@
             "example": 40,
             "description": "Partiya qoldig‘i — `GET /wholesaler/stock/lots` dagi `onHand` bilan bir hisob (qaytarib olish so‘rovi 1…onHand)"
           },
+          "totalOnHand": {
+            "type": "number",
+            "example": 40,
+            "description": "BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` dan faqat partiya bir necha yacheykaga bo‘linganda katta"
+          },
           "expiryDate": {
             "type": "string",
             "nullable": true,
@@ -53506,6 +53524,7 @@
           "lastSaleAt",
           "daysWithoutSale",
           "onHand",
+          "totalOnHand",
           "expiryDate",
           "notifiedAt",
           "returnRequest"
