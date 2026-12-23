@@ -19,6 +19,7 @@ import {
   LeadAddressDto,
   LeadAddressResolution,
   LeadCardDto,
+  LeadCardItemDto,
   LeadHistoryChangeDto,
   LeadHistoryEntryDto,
   LeadOutcome,
@@ -65,6 +66,13 @@ const CHANGE_FIELD: Record<string, LeadHistoryChangeDto['field']> = {
 };
 /** Viloyat/tuman nomlarini kutish: javob bo‘lmasa manzil va tarixda SOATO kodi qoladi [taklif]. */
 const GEO_TIMEOUT_MS = 1_500;
+/**
+ * Karta va «Mening bronlarim» ni ko‘rsatishda katalogni kutish [taklif: 3 s]. Katalog jim — nomsiz va `price: null`.
+ * Katalog 1–2 s ga sekinlashsa nom va narx yo‘qolmaydi; identity va integratsiya ham jim bo‘lsa (3 s + ismlar 1,5 s)
+ * karta ~5 s da ochiladi. PATCH manzil kartani ikki marta yig‘adi: faqat katalog jim bo‘lsa ~6 s, gateway 10 s kutadi.
+ * Summa hisobi (`/quote`), tasdiqlash va tovar qo‘shishda ISHLATILMAYDI — ular `RPC_TIMEOUT_MS` kutadi.
+ */
+const CARD_CATALOG_TIMEOUT_MS = 3_000;
 const PREVIOUS_LIMIT = 10;
 
 /** Ko‘rinadigan raqam — oxirgi 4 ta raqam: «****4567» (ega qarori 2026-11-23, DZ-11). */
@@ -125,7 +133,10 @@ export class LeadCardService {
     });
     const offers = rows.length
       ? await this.catalog
-          .list({ productIds: [...new Set(rows.map((r) => r.productId))] })
+          .list(
+            { productIds: [...new Set(rows.map((r) => r.productId))] },
+            CARD_CATALOG_TIMEOUT_MS,
+          )
           .catch(() => [] as CatalogOfferSnapshot[])
       : [];
     const names = new Map(offers.map((o) => [o.productId, o.name]));
@@ -172,6 +183,9 @@ export class LeadCardService {
   }
 
   async build(lead: Lead): Promise<LeadCardDto> {
+    const offerRequest = this.catalog
+      .get(lead.productId, CARD_CATALOG_TIMEOUT_MS)
+      .catch(() => null);
     const [
       offer,
       content,
@@ -180,9 +194,9 @@ export class LeadCardService {
       previous,
       address,
       rejections,
-      lines,
+      { items, price },
     ] = await Promise.all([
-      this.catalog.get(lead.productId).catch(() => null),
+      offerRequest,
       this.contents.findOne({
         where: { productId: lead.productId, isDeleted: false },
       }),
@@ -195,25 +209,8 @@ export class LeadCardService {
       this.address(lead),
       // BE-64: qo‘lda chiqarilgan rad etishlar sanalmaydi — lid qabuli bilan bitta hisob
       countRejections(this.leads.manager, lead.phoneE164),
-      this.leads.manager.getRepository(LeadItem).find({
-        where: { leadId: lead.id },
-        order: { position: 'ASC', id: 'ASC' },
-      }),
+      this.itemsWithPrice(lead, offerRequest),
     ]);
-    // birinchi qator soni — lidning o‘z soni (operator o‘zgartirishi mumkin)
-    const items = lines.map((line, index) => {
-      const quantity = index === 0 ? lead.quantity : line.quantity;
-      const unitPrice = Number(line.salePrice);
-      return {
-        itemId: String(line.id),
-        productId: String(line.productId),
-        name: line.productName,
-        quantity,
-        unitPrice,
-        lineTotal: unitPrice * quantity,
-        upsell: line.isUpsell, // BE-45
-      };
-    });
     // BE-90 (OPR-10): lid operatorining profil tili shu so‘rovda (ismlar bilan) — skript shu tilda
     const people = this.names
       ? await this.names.lookup([
@@ -245,11 +242,7 @@ export class LeadCardService {
       items: items.length > 1 ? items : [],
       confirmMode: lead.confirmMode ?? 'CALL',
       address,
-      price: !lead.whereDeliver
-        ? null
-        : items.length > 1
-          ? await this.parcelPrice(items, lead.whereDeliver, lead)
-          : await this.price(lead, offer, lead.quantity, lead.whereDeliver),
+      price,
       rejectReason: lead.rejectReason,
       callScript: script.text,
       callScriptLanguage: script.language,
@@ -275,6 +268,51 @@ export class LeadCardService {
       previousLeads: previous,
       createdAt: lead.createdAt,
     };
+  }
+
+  /**
+   * Tovar qatorlari va kartada ko‘rinadigan narx. Narx mahsulot nomi bilan parallel so‘raladi: katalog jim bo‘lsa
+   * kutishlar qo‘shilmaydi. Katalog javob bermasa — `null` (faqat ko‘rinish: buyurtma summasini checkout o‘zi hisoblaydi).
+   */
+  private async itemsWithPrice(
+    lead: Lead,
+    offer: Promise<CatalogOfferSnapshot | null>,
+  ): Promise<{ items: LeadCardItemDto[]; price: LeadPriceDto | null }> {
+    const lines = await this.leads.manager.getRepository(LeadItem).find({
+      where: { leadId: lead.id },
+      order: { position: 'ASC', id: 'ASC' },
+    });
+    // birinchi qator soni — lidning o‘z soni (operator o‘zgartirishi mumkin)
+    const items = lines.map((line, index) => {
+      const quantity = index === 0 ? lead.quantity : line.quantity;
+      const unitPrice = Number(line.salePrice);
+      return {
+        itemId: String(line.id),
+        productId: String(line.productId),
+        name: line.productName,
+        quantity,
+        unitPrice,
+        lineTotal: unitPrice * quantity,
+        upsell: line.isUpsell, // BE-45
+      };
+    });
+    if (!lead.whereDeliver) return { items, price: null };
+    const price =
+      items.length > 1
+        ? await this.parcelPrice(
+            items,
+            lead.whereDeliver,
+            lead,
+            CARD_CATALOG_TIMEOUT_MS,
+          )
+        : await this.price(
+            lead,
+            offer,
+            lead.quantity,
+            lead.whereDeliver,
+            CARD_CATALOG_TIMEOUT_MS,
+          );
+    return { items, price };
   }
 
   /** Tarix va undagi hududlar nomi — `address()` bilan parallel: integratsiya jim bo‘lsa kutishlar qo‘shilmaydi. */
@@ -371,13 +409,17 @@ export class LeadCardService {
     return names;
   }
 
-  /** Narx obyekti (FE-09): yetkazish og‘irlikka qarab katalogdan (BE-09); bitta dona — sahifadagi ko‘rinadigan yetkazish. */
+  /**
+   * Narx obyekti (FE-09): yetkazish og‘irlikka qarab katalogdan (BE-09); bitta dona — sahifadagi ko‘rinadigan yetkazish.
+   * `timeoutMs` ni faqat karta beradi; `/quote` — sukutdagi kutish bilan.
+   */
   async price(
     lead: Pick<Lead, 'productId' | 'salePrice'> &
       Partial<Pick<Lead, 'deliveryTestMode'>>,
-    offer: CatalogOfferSnapshot | null,
+    offer: CatalogOfferSnapshot | null | Promise<CatalogOfferSnapshot | null>,
     quantity: number,
     whereDeliver: CheckoutDeliveryDestination,
+    timeoutMs?: number,
   ): Promise<LeadPriceDto | null> {
     const unitPrice = Number(lead.salePrice);
     let deliveryFee: number | null = null;
@@ -395,14 +437,16 @@ export class LeadCardService {
             ? { deliveryMode: lead.deliveryTestMode }
             : {}),
         },
+        timeoutMs,
       );
       deliveryFee = quote.deliveryFee;
     } catch {
-      if (offer && quantity === 1 && !lead.deliveryTestMode)
+      const shown = await offer;
+      if (shown && quantity === 1 && !lead.deliveryTestMode)
         deliveryFee =
           whereDeliver === CheckoutDeliveryDestination.CENTER
-            ? offer.centerDeliveryFee
-            : offer.addressDeliveryFee;
+            ? shown.centerDeliveryFee
+            : shown.addressDeliveryFee;
     }
     if (deliveryFee === null) return null;
     const subtotal = unitPrice * quantity;
@@ -424,6 +468,7 @@ export class LeadCardService {
   /**
    * BE-34: ko‘p tovarli lid — butun posilka (buyurtma bilan bir xil hisob, `catalog.order.snapshot-many`).
    * BE-102: `lead` — sinov rejimi faqat lidning o‘z tovariga (`parcelSnapshotItems`).
+   * `timeoutMs` ni faqat karta beradi; `/quote` — sukutdagi kutish bilan.
    */
   async parcelPrice(
     items: Array<{
@@ -434,6 +479,7 @@ export class LeadCardService {
     }>,
     whereDeliver: CheckoutDeliveryDestination,
     lead: Pick<Lead, 'productId' | 'deliveryTestMode'>,
+    timeoutMs?: number,
   ): Promise<LeadPriceDto | null> {
     let deliveryFee: number | null = null;
     let deliveryMode: DeliveryDisplayMode | null = null;
@@ -445,6 +491,7 @@ export class LeadCardService {
           deliveryMode: lead.deliveryTestMode,
         }),
         whereDeliver,
+        timeoutMs,
       );
       deliveryFee = snapshot?.delivery?.shown ?? null;
       deliveryMode =
@@ -560,7 +607,10 @@ export class LeadCardService {
     });
     if (!rows.length) return [];
     const offers = await this.catalog
-      .list({ productIds: [...new Set(rows.map((r) => r.productId))] })
+      .list(
+        { productIds: [...new Set(rows.map((r) => r.productId))] },
+        CARD_CATALOG_TIMEOUT_MS,
+      )
       .catch(() => [] as CatalogOfferSnapshot[]);
     const names = new Map(offers.map((o) => [o.productId, o.name]));
     return rows.map((r) => ({
