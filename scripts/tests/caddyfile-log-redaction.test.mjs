@@ -100,6 +100,7 @@ test(
         '/api/v1/storefront/order-status/7001.MAXFIY',
         '/api/v1/storefront/order-status/[yashirildi]',
       ],
+      ['/buyurtma/holat/7001.MAXFIY', '/buyurtma/holat/[yashirildi]'],
       // BE-71: Eskiz callback siri
       [
         '/api/v1/webhooks/sms/eskiz/MAXFIY',

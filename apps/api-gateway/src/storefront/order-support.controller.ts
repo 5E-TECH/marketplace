@@ -37,6 +37,7 @@ import {
   SiteComplaintDto,
 } from '@app/common';
 import { customerOrderView } from '../customer/customer-order-view';
+import { clientNetwork } from '../rate-limit/client-network';
 
 const BAD_LINK = {
   description:
@@ -98,13 +99,18 @@ export class OrderSupportController {
   }
 
   @Post('complaints')
-  @Throttle({ default: SITE_COMPLAINT_LIMIT })
+  @Throttle({
+    default: {
+      ...SITE_COMPLAINT_LIMIT,
+      getTracker: (req) => clientNetwork(req.ip as string | undefined),
+    },
+  })
   @ApiOperation({
     summary: 'Saytdan shikoyat yuborish',
     description:
       'Admin shikoyatlar ro‘yxatiga tushadi (`source: SITE_FORM`). Holat sahifasidan — `orderToken` bilan, boshqa joydan — ' +
-      '`phone` bilan. Javob har doim bir xil: raqam yoki buyurtma topilgani aytilmaydi. Bitta IP dan soatiga ' +
-      `${SITE_COMPLAINT_LIMIT.limit} ta so‘rov.`,
+      '`phone` bilan. Javob har doim bir xil: raqam yoki buyurtma topilgani aytilmaydi. Bitta IP dan ' +
+      `${SITE_COMPLAINT_LIMIT.ttl / 60_000} daqiqada ${SITE_COMPLAINT_LIMIT.limit} ta so‘rov.`,
   })
   @ApiCreatedResponse({ type: SiteComplaintAcceptedDto })
   @ApiBadRequestResponse({

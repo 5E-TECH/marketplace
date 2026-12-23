@@ -59,8 +59,8 @@ export class SiteComplaintService {
   }
 
   /**
-   * Raqamning yagona arizasi yoki mijoz yozgan raqamdagisi (buyurtma yoki ariza raqami — ikkalasi ham «L-…»). Bir
-   * nechta ariza bo‘lib, raqam mos kelmasa — taxmin qilinmaydi: begona sotuvchiga shikoyat yozilib qolmasin.
+   * Mijoz yozgan raqamdagi ariza (buyurtma yoki ariza raqami — ikkalasi ham «L-…»); raqam yozilmagan bo‘lsa — telefonning
+   * yagona arizasi. Raqam mos kelmasa yoki ariza bir nechta bo‘lsa taxmin qilinmaydi: begona sotuvchiga yozilmasin.
    */
   private async guess(c: SiteComplaintInput): Promise<LinkedLead | null> {
     const leads = (await this.db.query(
@@ -68,10 +68,11 @@ export class SiteComplaintService {
       [c.phone],
     )) as LinkedLead[];
     const number = c.orderNumber?.slice(2);
+    if (!number) return leads.length === 1 ? leads[0] : null;
     return (
       leads.find((lead) => lead.orderId === number) ??
       leads.find((lead) => lead.id === number) ??
-      (leads.length === 1 ? leads[0] : null)
+      null
     );
   }
 

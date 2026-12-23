@@ -17,8 +17,8 @@ import { PHONE_UZ_PATTERN } from './lead.dto';
 
 /** BE-137 (SF-19): saytdan ochiq shikoyat formasi → BE-67 admin ro‘yxati. */
 
-/** Bitta IP dan soatiga [taklif]: forma ochiq, captcha esa hali o‘chiq (EQ-17). */
-export const SITE_COMPLAINT_LIMIT = { limit: 5, ttl: 3_600_000 } as const;
+/** Bitta IP dan 10 daqiqada 5 ta [taklif]: forma ochiq, captcha esa hali o‘chiq (EQ-17). */
+export const SITE_COMPLAINT_LIMIT = { limit: 5, ttl: 600_000 } as const;
 export const SITE_COMPLAINT_NAME_MAX = 100;
 /** «L-1284», «l1284» yoki «1284». */
 export const SITE_COMPLAINT_ORDER_NUMBER = /^(?:L-?)?([1-9]\d{0,17})$/i;

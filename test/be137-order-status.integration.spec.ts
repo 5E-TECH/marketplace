@@ -143,7 +143,7 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
     },
   });
 
-  /** Har so‘rov yangi IP dan (limit testidan tashqari). */
+  /** Har so‘rov yangi tarmoqdan (limit testidan tashqari). */
   const call = async (
     method: 'GET' | 'POST',
     path: string,
@@ -153,7 +153,7 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       method,
       headers: {
         'content-type': 'application/json',
-        'x-forwarded-for': options.ip ?? `2001:db8::${(++ip).toString(16)}`,
+        'x-forwarded-for': options.ip ?? `2001:db8:0:${(++ip).toString(16)}::1`,
         ...(options.staff
           ? {
               authorization: `Bearer ${jwt.sign({ sub: '7', role: Role.ADMIN })}`,
@@ -615,9 +615,23 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       const over = await complain({ text: TEXT, phone: PHONE }, from);
       expect(over.status).toBe(429);
       expect(over.body.errorCode).toBe('RATE_LIMITED');
-      expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(3_000);
+      const retryAfter = Number(over.headers.get('retry-after'));
+      expect(retryAfter).toBeGreaterThan(500);
+      expect(retryAfter).toBeLessThanOrEqual(600);
       expect(await adminList()).toHaveLength(SITE_COMPLAINT_LIMIT.limit);
       expect((await complain({ text: TEXT, phone: PHONE })).status).toBe(201);
+      // IPv6: bitta /64 ichida manzilni almashtirish limitni chetlab o‘tmaydi
+      const codes: number[] = [];
+      for (let i = 1; i <= SITE_COMPLAINT_LIMIT.limit + 1; i++)
+        codes.push(
+          (
+            await complain(
+              { text: `${TEXT} v6 ${i}`, phone: PHONE },
+              `2001:db8:ffff:1::${i}`,
+            )
+          ).status,
+        );
+      expect(codes).toEqual([201, 201, 201, 201, 201, 429]);
       const lead = await addLead();
       expect(
         (
@@ -719,7 +733,12 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       expect(await links({ phone: PHONE })).toEqual([null, null]);
       expect(
         await links({ phone: PHONE, orderNumber: `L-${foreignOrder}` }),
-      ).not.toEqual([foreign.id, expect.anything()]);
+      ).toEqual([null, `L-${foreignOrder}`]);
+      // yagona arizasi bor raqam, lekin yozilgan buyurtma boshqa — begona sotuvchiga bog‘lanmaydi
+      expect(await links({ phone: OTHER, orderNumber: 'L-999999' })).toEqual([
+        null,
+        'L-999999',
+      ]);
       // ariza raqami ham «L-…» ko‘rinishida beriladi
       expect(await links({ phone: PHONE, orderNumber: second.id })).toEqual([
         second.id,
@@ -728,9 +747,13 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       expect(
         await links({ phone: PHONE, orderNumber: `L-${first.id}` }),
       ).toEqual([first.id, `L-${first.id}`]);
-      expect(
-        (await adminList('?affiliateId=43')).map((item) => item.id),
-      ).toEqual([]);
+      expect(await adminList('?affiliateId=43')).toEqual([]);
+      // yagona, lekin muddati o‘tgan ariza — raqam egasi almashgan bo‘lishi mumkin
+      await leadDs.query(
+        `UPDATE lead.lead SET created_at = now() - make_interval(days => $2) WHERE id = $1`,
+        [foreign.id, ORDER_STATUS_LINK_DAYS],
+      );
+      expect(await links({ phone: OTHER })).toEqual([null, null]);
     });
 
     it('ikki marta bosish bitta qator beradi; boshqa matn — yangi qator', async () => {
@@ -744,7 +767,27 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       expect(await adminList()).toHaveLength(2);
     });
 
-    it('firibgarlik signali: bitta havoladan bir marta, tokensizi umuman sanalmaydi; uch xil mijoz — signal', async () => {
+    it('admin filtri: `verified` — ochiq forma toshqini xodim va havola shikoyatlarini ko‘mib yubormaydi', async () => {
+      const lead = await addLead();
+      await complain({ text: 'havola', orderToken: tokenOf(lead.id) });
+      const staff = await call('POST', '/admin/complaints', {
+        staff: true,
+        body: { leadId: lead.id, text: 'xodim' },
+      });
+      expect(staff.status).toBe(201);
+      await complain({ text: 'tokensiz', phone: PHONE });
+      const texts = async (query: string) =>
+        (await adminList(query)).map((item) => item.text);
+      expect(await texts('')).toHaveLength(3);
+      expect(await texts('?verified=true')).toEqual(['xodim', 'havola']);
+      expect(await texts('?verified=false')).toEqual(['tokensiz']);
+      expect(
+        (await call('GET', '/admin/complaints?verified=ha', { staff: true }))
+          .status,
+      ).toBe(400);
+    });
+
+    it('firibgarlik signali: bitta mijoz — bir marta, tokensizi umuman sanalmaydi; uch xil mijoz — signal', async () => {
       const stream = await leadDs.getRepository(Stream).save(
         leadDs.getRepository(Stream).create({
           code: 'k7Qm2x',
@@ -775,7 +818,16 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
         });
       for (const lead of leads)
         await complain({ text: TEXT, phone: lead.phoneE164 });
-      expect(await adminList()).toHaveLength(7);
+      // o‘sha mijozning boshqa ikki buyurtmasi ham yangi «ovoz» bermaydi
+      for (const productId of ['502', '503']) {
+        const more = await addLead({
+          phoneE164: leads[0].phoneE164,
+          productId,
+          streamId: stream.id,
+        });
+        await complain({ text: TEXT, orderToken: tokenOf(more.id) });
+      }
+      expect(await adminList()).toHaveLength(9);
       expect(await incidents()).toEqual([]);
       for (const lead of leads.slice(1))
         await complain({ text: TEXT, orderToken: tokenOf(lead.id) });
@@ -843,18 +895,51 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       expect(await adminList()).toHaveLength(3);
     });
 
-    it('BE-127: lidsiz shikoyatdagi ism va raqam muddat o‘tgach niqoblanadi, ochig‘i tegilmaydi', async () => {
-      const open = 'Hali ochiq';
+    it('BE-127: tokensiz shikoyat begona lidni niqoblashdan bitta muddatdan ortiq ushlab turolmaydi; havola bilan kelgani — ushlaydi', async () => {
+      const mask = new LeadPiiMaskService(
+        leadDs,
+        config,
+        new PiiRetentionSettingService(leadDs),
+        { send: () => of([]) } as never,
+      );
+      const held = (leadId: string) =>
+        mask.heldLeads({
+          leadIds: [leadId],
+          cutoff: new Date(Date.now() - 90 * 86_400_000).toISOString(),
+          now: new Date().toISOString(),
+        });
+      const lead = await addLead();
+      const age = () =>
+        leadDs.query(
+          `UPDATE lead.complaint SET created_at = now() - interval '91 days'`,
+        );
+      await complain({ text: TEXT, phone: PHONE });
+      expect(await held(lead.id)).toEqual([lead.id]);
+      await age();
+      expect(await held(lead.id)).toEqual([]);
+      await complain({ text: TEXT, orderToken: tokenOf(lead.id) });
+      await age();
+      expect(await held(lead.id)).toEqual([lead.id]);
+    });
+
+    it('BE-127: lidsiz shikoyatdagi ism va raqam muddat o‘tgach niqoblanadi (qaralmagani ham), yangisi tegilmaydi', async () => {
+      const open = 'Hali yangi';
+      const ignored = 'Qaralmagan';
       await complain({
         text: `${TEXT}, tel ${OTHER}`,
         phone: OTHER,
         name: 'Karim',
       });
       await complain({ text: open, phone: OTHER, name: 'Karim' });
+      await complain({ text: ignored, phone: OTHER });
       await leadDs.query(
         `UPDATE lead.complaint SET status = 'CLOSED', closed_by = 7, close_comment = 'Hal bo‘ldi',
-                closed_at = now() - interval '200 days' WHERE text <> $1`,
-        [open],
+                closed_at = now() - interval '200 days' WHERE text NOT IN ($1, $2)`,
+        [open, ignored],
+      );
+      await leadDs.query(
+        `UPDATE lead.complaint SET created_at = now() - interval '200 days' WHERE text = $1`,
+        [ignored],
       );
       const retention = new PiiRetentionSettingService(leadDs);
       await retention.set({
@@ -873,11 +958,10 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       expect(rows).toEqual([
         { name: '***', phone: '****4321', text: `${TEXT}, tel ***` },
         { name: 'Karim', phone: OTHER, text: open },
+        { name: null, phone: '****4321', text: ignored },
       ]);
-      expect((await adminList()).map((item) => item.customerPhone)).toEqual([
-        '****4321',
-        '****4321',
-      ]);
+      for (const item of await adminList())
+        expect(item.customerPhone).toBe('****4321');
     });
 
     it('baza: xodim yozgan shikoyatda lid va sotuvchi avvalgidek majburiy; formadan kelgani bor bo‘lsa migratsiya qaytmaydi', async () => {

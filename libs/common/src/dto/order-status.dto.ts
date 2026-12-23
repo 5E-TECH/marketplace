@@ -11,7 +11,7 @@ import {
 /** gateway → lead: token → ariza. */
 export const ORDER_STATUS_RPC = 'lead.order-status.get';
 
-/** Havola ariza yaratilgandan shuncha kun ishlaydi [taklif]. */
+/** Havola ariza yaratilgandan shuncha kun ishlaydi; tokensiz shikoyat ham shu muddatdagi arizaga bog‘lanadi [taklif]. */
 export const ORDER_STATUS_LINK_DAYS = 90;
 
 /** Mijozga ko‘rinadigan holat matni [taklif]. */

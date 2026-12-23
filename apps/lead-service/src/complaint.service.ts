@@ -155,6 +155,7 @@ export class ComplaintService {
     };
     if (q.status) add('c.status = ?', q.status);
     if (q.affiliateId) add('c.affiliate_id = ?', q.affiliateId);
+    if (q.verified !== undefined) add('c.verified = ?', q.verified);
     if (q.from) add('c.created_at >= ?', tashkentDayStart(q.from));
     if (q.to) add('c.created_at < ?', tashkentDayStart(q.to, 1));
     const cond = where.join(' AND ');
@@ -391,15 +392,16 @@ export class ComplaintService {
   }
 
   /**
-   * [taklif] signal: sotuvchi bo‘yicha 30 kunda ≥ 3 shikoyat — firibgarlik markazida bitta ochiq hodisa. BE-137: formadan
-   * kelgani bitta lid bo‘yicha bir marta sanaladi, tokensizi (`verified` emas) — umuman: signalni bir odam yasay olmasin.
+   * [taklif] signal: sotuvchi bo‘yicha 30 kunda ≥ 3 shikoyat — firibgarlik markazida bitta ochiq hodisa. BE-137: saytdan
+   * kelgani bitta telefondan bir marta sanaladi, tokensizi (`verified` emas) — umuman: signalni bir mijoz yasay olmasin.
    */
   async signal(m: EntityManager, affiliateId: string): Promise<void> {
     const [stat] = (await m.query(
-      `SELECT count(DISTINCT CASE WHEN created_by IS NULL THEN 'lead:' || lead_id ELSE 'id:' || id END)::int AS n,
-              (array_agg(id::text ORDER BY id DESC))[1:20] AS ids
-         FROM lead.complaint
-        WHERE affiliate_id = $1 AND verified AND created_at >= now() - make_interval(days => $2)`,
+      `SELECT count(DISTINCT CASE WHEN c.created_by IS NULL THEN l.phone_e164 ELSE c.id::text END)::int AS n,
+              (array_agg(c.id::text ORDER BY c.id DESC))[1:20] AS ids
+         FROM lead.complaint c
+         JOIN lead.lead l ON l.id = c.lead_id
+        WHERE c.affiliate_id = $1 AND c.verified AND c.created_at >= now() - make_interval(days => $2)`,
       [affiliateId, COMPLAINT_SIGNAL.windowDays],
     )) as Array<{ n: number; ids: string[] }>;
     if (stat.n < COMPLAINT_SIGNAL.minComplaints) return;

@@ -5,6 +5,7 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -147,6 +148,15 @@ export class ComplaintQueryDto {
   @IsOptional()
   @IsLeadBigintId('affiliateId')
   affiliateId?: string;
+
+  @ApiPropertyOptional({
+    enum: ['true', 'false'],
+    description:
+      '`true` — xodim yozgan yoki havola tokeni bilan kelgan; `false` — saytdan tokensiz (ochiq forma, BE-137)',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  verified?: 'true' | 'false';
 
   @ApiPropertyOptional({
     example: '2027-01-08',

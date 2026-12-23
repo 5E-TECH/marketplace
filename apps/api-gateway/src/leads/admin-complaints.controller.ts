@@ -109,7 +109,8 @@ export class AdminComplaintsController {
 
   @Get()
   @ApiOperation({
-    summary: 'Shikoyatlar ro‘yxati: holat, sotuvchi va sana bo‘yicha',
+    summary:
+      'Shikoyatlar ro‘yxati: holat, sotuvchi, tasdiqlangani va sana bo‘yicha',
     description:
       'Yangi birinchi. Har qatorda sotuvchi, sahifa (oqim), kreativ va choralar; mijoz raqami niqoblangan (****4567). ' +
       'Sayt formasidan kelgani (`SITE_FORM`, BE-137) lidsiz yoki sotuvchisiz bo‘lishi mumkin — `leadId`, `affiliateId`, ' +
