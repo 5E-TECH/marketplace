@@ -65,7 +65,7 @@ import { SiteComplaintService } from '../apps/lead-service/src/site-complaint.se
 import { SiteSupportController } from '../apps/lead-service/src/site-support.controller';
 import { OrderStatusLinkService } from '../apps/notification-service/src/order-status-link.service';
 import { customerSmsText } from '../apps/notification-service/src/order-sms';
-import { rpcRouter } from './rpc-router';
+import { RpcRouter } from './rpc-router';
 
 const url = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = url ? describe : describe.skip;
@@ -283,7 +283,7 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       config,
       new CustomerOrderService(leadDs, offers, {} as never),
     );
-    const lead = rpcRouter(
+    const lead = new RpcRouter().add(
       new ComplaintController(complaints),
       new SiteSupportController(
         orderStatus,
@@ -312,7 +312,7 @@ describeWithPostgres('BE-137 buyurtma holati va shikoyat (PostgreSQL)', () => {
       } as never,
       inventory,
     );
-    const checkout = rpcRouter(
+    const checkout = new RpcRouter().add(
       new CustomerOrdersController(new CustomerOrdersService(checkoutDs)),
     );
 
