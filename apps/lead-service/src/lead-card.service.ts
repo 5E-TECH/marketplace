@@ -62,7 +62,7 @@ const CHANGE_FIELD: Record<string, LeadHistoryChangeDto['field']> = {
   address_line: 'addressLine',
   where_deliver: 'whereDeliver',
 };
-/** Viloyat/tuman nomlarini kutish: javob bo‘lmasa tarixda SOATO kodi qoladi [taklif]. */
+/** Viloyat/tuman nomlarini kutish: javob bo‘lmasa manzil va tarixda SOATO kodi qoladi [taklif]. */
 const GEO_TIMEOUT_MS = 1_500;
 const PREVIOUS_LIMIT = 10;
 
@@ -175,7 +175,7 @@ export class LeadCardService {
       offer,
       content,
       attempts,
-      history,
+      { history, geo },
       previous,
       address,
       rejections,
@@ -189,10 +189,7 @@ export class LeadCardService {
         where: { leadId: lead.id },
         order: { createdAt: 'ASC', id: 'ASC' },
       }),
-      this.history.find({
-        where: { leadId: lead.id },
-        order: { createdAt: 'ASC', id: 'ASC' },
-      }),
+      this.historyWithGeo(lead.id),
       this.previousLeads(lead),
       this.address(lead),
       // BE-64: qo‘lda chiqarilgan rad etishlar sanalmaydi — lid qabuli bilan bitta hisob
@@ -272,30 +269,42 @@ export class LeadCardService {
         comment: a.comment,
         call: a.callId ? (callOf?.get(a.callId) ?? null) : null,
       })),
-      history: await this.historyView(history, actorName),
+      history: this.historyView(history, geo, actorName),
       previousLeads: previous,
       createdAt: lead.createdAt,
     };
+  }
+
+  /** Tarix va undagi hududlar nomi — `address()` bilan parallel: integratsiya jim bo‘lsa kutishlar qo‘shilmaydi. */
+  private async historyWithGeo(
+    leadId: string,
+  ): Promise<{ history: LeadHistory[]; geo: Map<string, string> }> {
+    const history = await this.history.find({
+      where: { leadId },
+      order: { createdAt: 'ASC', id: 'ASC' },
+    });
+    const geo = history.some(
+      (h) => h.field === 'region_soato' || h.field === 'district_soato',
+    )
+      ? await this.geoNames()
+      : new Map<string, string>();
+    return { history, geo };
   }
 
   /**
    * Tarix. BE-25 (FE-09 TC5): bitta manzil saqlash (tuzatilgan maydonlar va tasdiq — bitta tranzaksiya, bir xil vaqt va
    * odam) bitta yozuv, eski va yangi qiymat bilan; o‘zgarishsiz tasdiq — `changes: []`.
    */
-  private async historyView(
+  private historyView(
     history: LeadHistory[],
+    geo: Map<string, string>,
     actorName: (id: string | null) => string,
-  ): Promise<LeadHistoryEntryDto[]> {
+  ): LeadHistoryEntryDto[] {
     const isAddress = (h: LeadHistory) =>
       h.field !== null &&
       (h.field in CHANGE_FIELD || h.field === ADDRESS_CONFIRMED);
     const keyOf = (h: LeadHistory) =>
       `${h.actorId ?? ''}|${new Date(h.createdAt).getTime()}`;
-    const geo = history.some(
-      (h) => h.field === 'region_soato' || h.field === 'district_soato',
-    )
-      ? await this.geoNames()
-      : new Map<string, string>();
     const text = (h: LeadHistory, value: Record<string, unknown> | null) => {
       const raw = value?.value;
       if (typeof raw !== 'string' || !raw) return null;
@@ -497,6 +506,7 @@ export class LeadCardService {
         this.integration,
         { cmd: 'integration.geo.resolve-address' },
         { regionSoato: lead.regionSoato, districtSoato: lead.districtSoato },
+        GEO_TIMEOUT_MS, // gateway chegarasi (10 s) dan ancha oldin — zaxira yo‘l ulgursin
       );
       if (r.ok)
         names = { regionName: r.regionName, districtName: r.districtName };
