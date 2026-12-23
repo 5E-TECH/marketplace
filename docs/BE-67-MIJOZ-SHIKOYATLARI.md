@@ -20,7 +20,7 @@ nazoratchi shikoyatni yozadi; admin uni sotuvchi sahifasi va kreativga bog‘lab
 | `source` | `OPERATOR_CALL` (operator), `SUPERVISOR` (nazoratchi yoki admin), `SITE_FORM` [taklif] |
 | `lead_id` | majburiy. `orderId` bilan yozilsa — shu buyurtma yaratilgan lid |
 | `order_id` | berilgani yoki lidniki |
-| `affiliate_id` | **majburiy** — liddan. Sotuvchisiz lid (sayt buyurtmasi) — 409 `COMPLAINT_NO_AFFILIATE` |
+| `affiliate_id` | **majburiy** — liddan. Sotuvchisiz lid (sayt buyurtmasi) — 409 `COMPLAINT_NO_AFFILIATE`. Istisno — sayt formasi (BE-137) |
 | `stream_id` | sotuvchi sahifasi — liddan (API lidida bo‘sh) |
 | `product_id`, `creative_id` | kreativ ixtiyoriy, lid mahsulotining o‘chirilmagan kreativi bo‘lishi kerak (aks holda 400) |
 | `status` | `NEW` → `IN_REVIEW` → `CLOSED` |
@@ -93,7 +93,7 @@ hodisa). Chegara TZ da yo‘q — `COMPLAINT_SIGNAL` (`complaint.service.ts`).
 
 ## Ochiq savollar
 
-- Sayt aloqa formasi (`SITE_FORM`): ochiq (tokensiz) forma yo‘li qilinmadi — sotuvchiga bog‘lash uchun lid yoki
-  buyurtma kerak, mijoz uni bilmaydi. Hozir admin qo‘lda `source: SITE_FORM` bilan kiritadi.
+- ~~Sayt aloqa formasi (`SITE_FORM`)~~ — BE-137 da qilindi: `POST /storefront/complaints`, lidsiz va sotuvchisiz shikoyat ham
+  ro‘yxatga tushadi ([hujjat](BE-137-BUYURTMA-HOLATI.md)). Admin qo‘lda ham `source: SITE_FORM` bilan kiritaveradi.
 - Signal chegarasi (30 kunda 3 ta) va operatorga hamma lid bo‘yicha yozish ruxsati — ega tasdiqlashi kerak.
 - Shikoyat yozilganini sotuvchiga xabar qilish va shikoyatlar sonini sotuvchilar ro‘yxatida ko‘rsatish — kartada yo‘q.

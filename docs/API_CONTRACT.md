@@ -722,6 +722,14 @@ SMS o‘chiq (sukut) — `{ enabled: false }`, obuna yo‘llari `503 BACK_IN_STO
 - **`POST /storefront/back-in-stock/unsubscribe`** — `{ token }` → `{ subscribed: false }`, har doim bir xil javob.
 - Xatolar: `409 PRODUCT_IN_STOCK`, `404`, `400 OTP_INVALID`, `410 OTP_EXPIRED`, `423 OTP_BLOCKED`, `429 RATE_LIMITED`.
 
+#### Buyurtma holati va shikoyat (BE-137) · public
+Batafsil — `docs/BE-137-BUYURTMA-HOLATI.md`.
+- **`GET /storefront/order-status/:token`** — SMS dagi havola: `{ orderNumber, createdAt, status, statusText, phoneMasked, items,
+  itemsAmount, deliveryFee, totalAmount, parcels }`. Begona, buzilgan yoki eskirgan token — bir xil `404`.
+- **`POST /storefront/complaints`** — `{ text, orderToken }` yoki `{ text, phone, name?, orderNumber?, captchaToken? }` → `201
+  { accepted: true }`, har doim bir xil. Admin ro‘yxatida `source: SITE_FORM`. Xatolar: `400`, `404` (`orderToken`),
+  `428 CAPTCHA_REQUIRED`, `429 RATE_LIMITED` (IP dan soatiga 5).
+
 ### 8.13 Platforma sozlamalari ✅ C6.2
 **`GET /admin/settings` · ADMIN, SUPERADMIN** — joriy `{ commissionPercent, minimumOrderAmount, supportPhone, updatedBy, updatedAt }`.
 **`PUT /admin/settings` · SUPERADMIN** — to'liq `{ commissionPercent, minimumOrderAmount, supportPhone }`; komissiya `0..100`, summa manfiy emas, telefon bo'sh yoki `+998XXXXXXXXX`. O'zgarish eski/yangi qiymatlar va IP bilan auditga atomar yoziladi. Oddiy ADMIN uchun `403`.
@@ -764,7 +772,7 @@ Rol o'zgartirish va o'chirish faol refresh sessiyalarni bekor qiladi. Har o'zgar
 | Route guruhi | public | SELLER | ADMIN | SUPERADMIN |
 |---|:--:|:--:|:--:|:--:|
 | `/auth/*` (register,login,refresh) | ✅ | — | — | — |
-| `/categories` GET, `/storefront/banners` GET, `/storefront/collections` GET, `/storefront/back-in-stock*` | ✅ | ✅ | ✅ | ✅ |
+| `/categories` GET, `/storefront/banners` GET, `/storefront/collections` GET, `/storefront/back-in-stock*`, `/storefront/order-status/:token` GET, `/storefront/complaints` POST | ✅ | ✅ | ✅ | ✅ |
 | `/sellers/me`, `/products/*`, `/inventory/*`, `/seller/*`, `/files/upload` | — | ✅ | — | — |
 | `/admin/*` (shops, users, orders ko'rish, kategoriya, `/admin/content/banners*` shu jumladan rasm yuklash) | — | — | ✅ | ✅ |
 | `/admin/finance/*`, `/admin/settings` PUT, `/admin/team/*`, `/admin/payments/providers`, `/admin/returns/:id/refund`, rol | — | — | ❌ | ✅ |
