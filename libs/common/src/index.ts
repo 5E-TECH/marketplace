@@ -158,6 +158,7 @@ export * from './outbox/outbox.service';
 export * from './outbox/outbox-sql';
 export * from './outbox/processed-event';
 export * from './scheduling/leader-lock';
+export * from './scheduling/sms-quiet-hours'; // BE-87, BE-109
 export * from './activity-log/activity-log.entity';
 export * from './activity-log/activity-log.service';
 // BE-39: S1 va S3 sinovi hisoboti
@@ -244,3 +245,8 @@ export * from './dto/telegram-bot.dto';
 export * from './dto/collection.dto';
 export * from './dto/back-in-stock.dto';
 export * from './config/back-in-stock';
+// BE-109
+export * from './config/env-flag';
+export * from './config/customer-marketing';
+export * from './dto/repeat-campaign.dto';
+export * from './dto/customer-marketing.dto';

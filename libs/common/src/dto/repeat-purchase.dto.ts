@@ -5,8 +5,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * BE-110 (TZ 6.11 SAYT-5): takroriy xarid — narx (BE-09 «takroriy» rejimi) va mijozni olib kelgan sotuvchiga ulush
- * (BE-22). EQ-29 (ulush 2% yoki 3%) hali tanlanmagan: foiz — catalog-service sozlamasi, sukut 0 = o‘chiq (takroriy
- * rejim yoqilmaydi, eski xatti-harakat). Hujjat: docs/BE-110-TAKRORIY-XARID.md.
+ * (BE-22). Ega qarori (2026-12-23): 3%, birinchi xariddan 12 oy. Foiz — catalog-service sozlamasi, sukut 0 = o‘chiq
+ * (takroriy rejim yoqilmaydi, eski xatti-harakat). Hujjat: docs/BE-110-TAKRORIY-XARID.md, yoqish — docs/BE-109-TAKRORIY-KAMPANIYA.md.
  */
 export const REPEAT_PURCHASE_SHARE_PERCENT_ENV =
   'REPEAT_PURCHASE_SHARE_PERCENT';
