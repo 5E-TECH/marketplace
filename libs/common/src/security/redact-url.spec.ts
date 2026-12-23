@@ -26,6 +26,15 @@ describe('redactUrl (BE-15, BE-30)', () => {
     expect(redactUrl('/api/v1/webhooks/sms/eskiz/abcDEF_-0123')).toBe(
       '/api/v1/webhooks/sms/eskiz/[havola]',
     );
+    // BE-137: buyurtma holati tokeni — API yo‘li va SMS matnidagi sayt havolasi
+    expect(
+      redactUrl('/api/v1/storefront/order-status/7001.abcDEF_-0123?x=1'),
+    ).toBe('/api/v1/storefront/order-status/[havola]?x=1');
+    expect(
+      redactUrl(
+        'Holati: https://elchimarket.uz/buyurtma/holat/7001.abcDEF_-0123',
+      ),
+    ).toBe('Holati: https://elchimarket.uz/buyurtma/holat/[havola]');
     expect(redactUrl('/api/v1/marketing-consent')).toBe(
       '/api/v1/marketing-consent',
     );
