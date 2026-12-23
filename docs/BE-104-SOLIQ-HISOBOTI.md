@@ -44,12 +44,14 @@ buyurtmalari soni. Bunday buyurtma ikkala tomonda ham yo‘q, shuning uchun `dif
 ## Hisob qoidalari
 
 - **Baza — platforma ulushi**, tovar aylanmasi (GMV) emas. Kiradi: platforma xizmati, ustamaning platforma ulushi, asosiy
-  sayt sotuvida platformada qolgan sotuvchi haqi va ustamasi, yetkazish yaxlitlash qoldig‘i.
+  sayt sotuvida platformada qolgan sotuvchi haqi va ustamasi, yetkazish yaxlitlash qoldig‘i, optovikdan olingan saqlash
+  haqi (BE-118).
 - **Kirmaydi, alohida ko‘rsatiladi** (`excluded`): rad etilgan posilka uchun Elchi’ga to‘lov (xarajat — bazani
   kamaytirmaydi) va qo‘ng‘iroq markazi haqi (`CALL_CENTER` — alohida hisob).
 - **Tan olish vaqti — «Yetkazildi» holati yozilgan kun** (`journal.occurred_at`, Toshkent), Elchi o‘tkazmasini kutmaydi.
   Ledger ham platforma ulushini shu paytda yozadi va BE-46 `platformShare` shunday sanaydi. Bu checkout holatni yozgan
   payt: posilka 31-dekabr 23:55 da topshirilib, Elchi xabari 00:10 da kelsa — yanvarga tushadi.
+- **Saqlash haqi** — saqlangan kuni bo‘yicha ([BE-118](BE-118-PULLIK-SAQLASH.md)).
 - **Yaxlitlash qoldig‘i** — Elchi hisob-kitobi kuni. Buyurtma keyin qaytarilsa ham bazada qoladi (BE-54 ochiq savoli).
 - **Qaytarish** — qaytarilgan oyda minus; yetkazilgan oy o‘zgarmaydi. Qaytarish tushumdan ko‘p oyda baza manfiy, soliq 0.
 - **Yaxlitlash** — butun so‘mgacha **yuqoriga** (BE-23 dagi 1% bilan bir qoida). Oy bazasining jami yaxlitlanadi, har buyurtma emas.
@@ -92,6 +94,7 @@ buyurtmalari soni. Bunday buyurtma ikkala tomonda ham yo‘q, shuning uchun `dif
    o‘tkazilmaydi.
 5. Yuqoriga yaxlitlash; oy o‘rtasida stavka almashsa — oy oxiridagisi butun oyga.
 6. Ogohlantirish 80% ga yetganda (teng ham), QQS — 5 mlrd dan oshganda (teng emas).
+7. Optovikdan olingan saqlash haqi (BE-118) bazaga va yillik tushumga kiradi, saqlangan kunda tan olinadi.
 
 Texnik [taklif]lar: tekshiruv vaqti 08:30; Excel ustunlari; JSON ko‘rish auditlanmaydi (BE-63 dagi kabi, shaxsiy
 ma’lumot yo‘q).

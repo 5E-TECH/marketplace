@@ -8,6 +8,7 @@ va har birida `eventId` — «Outbox» bo‘limi va «Istisnolar». BE-58 (2026-
 bazaviy narx so‘rovi qarori — `catalog.base-price.reviewed` (outbox). BE-98 (2026-12-19): 90 kun sotilmagan
 partiyalar — `inventory.lot.stale-weekly` (outbox, haftalik). BE-96 (2026-12-19): muammoli buyurtmalar —
 `lead.order.reasked` (lead → checkout) va `checkout.problem-orders.daily` (checkout → notification), ikkalasi outbox.
+BE-118 (2026-12-24): pullik saqlash uchun kunlik son — `inventory.storage.daily` (outbox, finance ga).
 BE-136 (2026-12-24): «Qaytganda xabar bering» — `inventory.offer.restocked` va `identity.back-in-stock.confirmed`, ikkalasi outbox.
 Yo‘llar repo ildizidan.
 
@@ -37,6 +38,7 @@ emas va bu ro‘yxatga kirmaydi. Outbox orqali ketadigan ombor buyruqlari ham so
 | `inventory.lot.blocked` | `LOT_BLOCKED_EVENT` | inventory-service (to‘g‘ridan-to‘g‘ri, `eventId` bilan — istisno, BE-68) | notification-service (admin; BE-58 dan partiya egasi optovik kabineti ham) |
 | `inventory.lot.expiry-warning` | `LOT_EXPIRY_WARNING_EVENT` | inventory-service (kunlik va qabulda, outbox, BE-58) | notification-service (optovik kabineti) |
 | `inventory.lot.stale-weekly` | `STALE_LOTS_WEEKLY_EVENT` | inventory-service (haftalik, outbox, BE-98) | notification-service (optovik kabineti) |
+| `inventory.storage.daily` | `STORAGE_DAILY_EVENT` | inventory-service (kunlik, outbox, BE-118) | finance-service (saqlash haqi) |
 | `price.decision.orange` | `PRICE_ORANGE_EVENT` | catalog-service (outbox, BE-68) | notification-service |
 | `elchi.status.conflict` | `ELCHI_STATUS_CONFLICT_EVENT` | checkout-service (outbox, BE-21 → BE-68) | notification-service |
 | `finance.cod.reconciliation.mismatch` | `COD_RECONCILIATION_MISMATCH_EVENT` | finance-service (outbox, BE-21 → BE-68) | notification-service |
@@ -117,7 +119,7 @@ marta: hodisa takror kelishi mumkin.
 |---|---|---|
 | checkout `CheckoutOutboxRelayService` (`apps/checkout-service/src/checkout-outbox-relay.service.ts`) | har 10 s, doim | `finance.*` → finance; `order.status.changed` → finance, lead, integration, notification (ketma-ket); `order.returned` → finance; `order.create-failed` → lead; `elchi.status.conflict` → notification (BE-68); `checkout.problem-orders.daily` → notification (BE-96); boshqa nom — `FAILED` |
 | lead `LeadOutboxRelayService` (`apps/lead-service/src/lead-outbox-relay.service.ts`) | har 10 s, faqat `LEAD_OUTBOX_RELAY=on` | `lead.confirmed`, `lead.order.reasked` (BE-96) → checkout; `lead.callback.reminder`, `fraud.measure.applied`, `fraud.fee.overdue` (BE-65), `lead.site.confirm-sms`, `lead.no-answer.sms` (BE-49), `lead.call-review.quota-shortfall` (BE-89) → notification; `fraud.fee.hold|release|cancel` → finance |
-| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98), `inventory.offer.restocked` (BE-136) → notification; boshqalari → catalog |
+| inventory `InventoryOutboxRelayService` (`apps/inventory-service/src/inventory-outbox-relay.service.ts`) | har 10 s, doim | `inventory.inbound.received`, `inventory.offer.out-of-stock`, `inventory.lot.return-requested`, `inventory.inbound.dispute-opened`, `inventory.inbound.dispute-answered`, `inventory.lot.return-scheduled`, `inventory.lot.return-rejected`, `inventory.wholesaler-return.act-ready`, `inventory.wholesaler-return.act-handed`, `inventory.wholesaler-return.act-cancelled`, `inventory.lot.expiry-warning` (BE-58), `inventory.lot.stale-weekly` (BE-98), `inventory.offer.restocked` (BE-136) → notification; `inventory.storage.daily` (BE-118) → finance; boshqalari → catalog |
 | elchi `ElchiOutboxRelayService` (`apps/elchi-integration/src/elchi-outbox-relay.service.ts`) | har 10 s, faqat `ELCHI_OUTBOX_RELAY=on` | `elchi.parcel.*` → checkout; boshqa nom — `FAILED` |
 | catalog `CatalogOutboxRelayService` (`apps/catalog-service/src/catalog-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `price.decision.orange`, `catalog.wholesaler.change-requested`, `catalog.wholesaler.change-reviewed`, `catalog.base-price.reviewed` (BE-100) → notification; boshqa nom — `FAILED` |
 | identity `IdentityOutboxRelayService` (`apps/identity-service/src/identity-outbox-relay.service.ts`, BE-68) | har 10 s, doim | `auth.verification-code.requested` (kod yuborishda ochiladi; muddati o‘tgan — `FAILED`), `identity.phone.changed`, `identity.back-in-stock.confirmed` (BE-136) → notification; boshqa nom — `FAILED` |
@@ -640,6 +642,24 @@ tushishda qayta tanlanadi.
 (`/wholesaler/stock/stale-lots`) va `lots[]` (`lotId`, `lotNumber`, `productId`, `onHand`, `daysWithoutSale`,
 `lastSaleOn`, `returnRequest {label, method: 'POST', path: '/wholesaler/stock/lots/<lotId>/return-request'}`). Egasi
 yo‘q, optovik topilmadi yoki hodisa buzilgan — xabar yo‘q (log); katalog ishlamasa — xato (qayta urinish, keyin DLQ).
+
+### `inventory.storage.daily`
+
+**Qachon:** har Toshkent kuni, 90 kundan beri sotilmagan partiyasi bor har optovikka bitta (BE-118, TZ 6.6 OMB-9). Ish har
+soat 20-daqiqada uyg‘onadi (`runAsLeader`, qulf `inventory-storage-day`), kun sanalgan bo‘lsa chiqib ketadi. O‘tkazib
+yuborilgan kunlar 31 kungacha to‘ldiriladi. Saqlash narxi kiritilmagan bo‘lsa ham yuboriladi.
+
+**Yuboruvchi:** inventory-service, `recordStorageDay` (`apps/inventory-service/src/storage-day.service.ts`). **Outbox:**
+`storage_day_count` (kun + optovik) bilan bitta tranzaksiyada, agregat `wholesaler_storage`; `InventoryOutboxRelayService`
+`finance_queue_v2` ga yuboradi.
+
+**Maydonlar** — `StorageDailyEvent` (`libs/common/src/dto/storage-fee.dto.ts`): `eventId` (`storage:<optovik>:<kun>`),
+`wholesalerId`, `day` (`YYYY-MM-DD`), `staleDays`, `lots[]` — hammasi, chegarasiz: `lotId`, `lotNumber`, `productId`,
+`productName`, `sku`, `quantity`. Narx va summa yo‘q — moliyada.
+
+**Qabul qiluvchi:** finance-service, `StorageFeeController.daily` → `StorageFeeService.onDaily`: kun boshidagi narx bilan
+`STORAGE_FEE` jurnali va `storage_charge` qatorlari; narx yo‘q yoki 0 — yozuv yo‘q. `processOnce` (consumer
+`finance.storage-daily`) va jurnal manbasi `storage:<optovik>:<kun>`. Buzilgan hodisa — `finance.event_failure`.
 
 ### `price.decision.orange`
 
