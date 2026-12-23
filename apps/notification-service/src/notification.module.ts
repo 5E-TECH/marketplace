@@ -39,6 +39,8 @@ import { TelegramAdapter } from './adapters/telegram.adapter';
 import { TelegramModule } from './telegram/telegram.module'; // BE-84
 import { SmsDeliveryController } from './sms/sms-delivery.controller'; // BE-71
 import { SmsJournalService } from './sms/sms-journal.service'; // BE-71
+import { BackInStockController } from './back-in-stock.controller'; // BE-136
+import { BackInStockService } from './back-in-stock.service'; // BE-136
 import { DeliveryRetryService } from './delivery-retry.service';
 import { NotificationAdminController } from './notification-admin.controller';
 import { NotificationTemplateService } from './notification-template.service';
@@ -136,6 +138,7 @@ const entities = NOTIFICATION_DB.entities;
     NoAnswerSmsController,
     PhoneNumberMessagesController, // BE-93 (TEL-15): raqam spam yoki almashtirildi — admin paneli
     SmsDeliveryController, // BE-71: SMS yetkazish holati (provayder callback’i)
+    BackInStockController, // BE-136 (SAYT-2): «Qaytganda xabar bering»
   ],
   providers: [
     NotificationService,
@@ -149,6 +152,7 @@ const entities = NOTIFICATION_DB.entities;
     TelegramAdapter,
     SmsAdapter,
     SmsJournalService, // BE-71
+    BackInStockService, // BE-136
     // BE-108: reklama SMS i yuborilishidan oldin rozilik (lead-service)
     { provide: MARKETING_CONSENT_GATE, useClass: LeadMarketingConsentGate },
     {

@@ -15,6 +15,9 @@ import { BroadcastRecipient } from './entities/broadcast-recipient.entity';
 import { TelegramConnection } from './entities/telegram-connection.entity';
 import { TelegramDelivery } from './entities/telegram-delivery.entity';
 import { SmsMessage } from './entities/sms-message.entity';
+// BE-136: «Qaytganda xabar bering» obunalari
+import { Be136BackInStock1800000136001 } from './migrations/1800000136001-be136-back-in-stock';
+import { BackInStockSubscription } from './entities/back-in-stock-subscription.entity';
 
 /**
  * notification-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`notification.module.ts`) va migratsiya CLI
@@ -32,6 +35,7 @@ export const NOTIFICATION_DB: DatabaseDefinition = {
     TelegramConnection,
     TelegramDelivery,
     SmsMessage, // BE-71
+    BackInStockSubscription, // BE-136
   ],
   migrations: [
     CreateNotificationTables1722686400000,
@@ -42,5 +46,6 @@ export const NOTIFICATION_DB: DatabaseDefinition = {
     BroadcastSegment1800000008700,
     Be71SmsMessage1800000071000,
     Be84TelegramBot1800000084000,
+    Be136BackInStock1800000136001, // BE-136
   ],
 };

@@ -1,5 +1,8 @@
 import { CUSTOMER_MARKETING_NOTIFICATION_TYPE } from '@app/common';
 
+/** BE-136: «Tovar yana sotuvda» SMS i (`notification.type`). */
+export const BACK_IN_STOCK_NOTIFICATION_TYPE = 'back_in_stock';
+
 /**
  * BE-87 (TZ 8-bo‘lim «Qo‘ng‘iroq va SMS»): ommaviy (reklama) SMS 18:00–09:00 (Toshkent) oralig‘ida yuborilmaydi.
  * Bu oynada SMS rad etilmaydi — ertasi (yarim tundan keyin bo‘lsa shu kuni) 09:00 ga suriladi [taklif; TC3].
@@ -25,6 +28,8 @@ export const SMS_QUIET_WINDOWS: ReadonlyMap<string, SmsQuietHours> = new Map([
   ['lead_no_answer', NO_ANSWER_SMS_QUIET_HOURS],
   // BE-108 (SAYT-4, 8-bo‘lim): mijozga reklama SMS i — 09:00–18:00 dan tashqarida keyingi 09:00 ga
   [CUSTOMER_MARKETING_NOTIFICATION_TYPE, SMS_QUIET_HOURS],
+  // BE-136 [taklif]: mijoz o‘zi so‘ragan xabar, lekin savdoga chaqiradi — reklama oynasi bilan bir xil 09:00–18:00
+  [BACK_IN_STOCK_NOTIFICATION_TYPE, SMS_QUIET_HOURS],
 ]);
 
 /** Asia/Tashkent — UTC+5, yozgi vaqt yo‘q. */

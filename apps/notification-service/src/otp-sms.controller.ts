@@ -1,7 +1,11 @@
 import { Controller, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventPattern, Payload } from '@nestjs/microservices';
-import { DevPlainText, maskPhone } from '@app/common';
+import {
+  BACK_IN_STOCK_OTP_PURPOSE,
+  DevPlainText,
+  maskPhone,
+} from '@app/common';
 import { SmsAdapter } from './adapters/sms.adapter';
 import { EVENT_CONSUMERS, NotificationService } from './notification.service';
 import { SmsJournalService } from './sms/sms-journal.service';
@@ -150,6 +154,8 @@ const OTP_PURPOSE_TEXT: Record<string, string> = {
   BANK_CHANGE: 'bank hisobini o‘zgartirish kodi',
   // BE-25 13-tur: optovik kirish raqamini almashtirish — kod YANGI raqamga
   PHONE_CHANGE: 'kirish raqamini almashtirish kodi',
+  // BE-136: «Qaytganda xabar bering» obunasi
+  [BACK_IN_STOCK_OTP_PURPOSE]: 'tovar qaytganda xabar olish kodi',
 };
 
 /** Jurnaldagi tur: faqat ma’lum maqsadlar (`PC:<id>` kabi ichki qiymat tushmaydi). */

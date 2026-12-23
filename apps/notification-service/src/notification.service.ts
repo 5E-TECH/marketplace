@@ -78,6 +78,9 @@ export const EVENT_CONSUMERS = {
   LEAD_NO_ANSWER_SMS: 'notification.lead-no-answer-sms',
   // BE-101: Elchi prognozi yuborilmadi — admin va superadminga (`elchi-forecast-failed:<kun>`)
   ELCHI_FORECAST_FAILED: 'notification.elchi-forecast-failed',
+  // BE-136: obuna hodisasi (`identity.back-in-stock.confirmed`) va obunaga bitta SMS (`back-in-stock:<obuna ID>`)
+  BACK_IN_STOCK_SUBSCRIBE: 'notification.back-in-stock.subscribe',
+  BACK_IN_STOCK_SMS: 'notification.back-in-stock.sms',
 } as const;
 
 interface CreateNotificationInput {
