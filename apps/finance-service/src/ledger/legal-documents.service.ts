@@ -13,6 +13,7 @@ import {
   isLeadBigintId,
   LegalProvisionalReason,
   moneyFromDb,
+  settlementNumber as actNumber,
   tashkentDate,
   wholesalerSalesPeriod,
   WholesalerSettlementStatus,
@@ -48,7 +49,6 @@ const HOUR_MS = 3_600_000;
 /** `YYYY-MM-DD` kuni Toshkentda boshlanadigan lahza. */
 const dayStartMs = (day: string) =>
   Date.parse(`${day}T00:00:00Z`) - 5 * HOUR_MS;
-const actNumber = (id: string) => `AS-${id.padStart(6, '0')}`;
 const sum = <T>(items: T[], pick: (item: T) => number): number =>
   items.reduce((total, item) => total + pick(item), 0);
 
@@ -207,6 +207,7 @@ export class LegalDocumentsService {
           status: WholesalerSettlementStatus;
           total: string;
           debt: string;
+          storage: string;
           exported: string | null;
           paidOn: string | null;
           items: number;
@@ -236,9 +237,9 @@ export class LegalDocumentsService {
       const returnRows = (await q<Row[]>(RETURN_ROWS, scope)).map((r) =>
         toRow(r, EsfRowKind.RETURN),
       );
-      const [debt] = await q<Array<{ amount: string }>>(OUTSTANDING_DEBT, [
-        wholesalerId,
-      ]);
+      const [debt] = await q<
+        Array<{ amount: string; includesStorage: boolean }>
+      >(OUTSTANDING_DEBT, [wholesalerId]);
       const [open] = await q<
         Array<{
           holdItems: number;
@@ -258,6 +259,7 @@ export class LegalDocumentsService {
           status: a.status,
           items: a.items,
           totalAmount: moneyFromDb(a.total),
+          storageAmount: moneyFromDb(a.storage),
           // READY: qarz bank faylida hisoblanadi — bungacha «0» deb ko‘rsatish noto‘g‘ri bo‘lardi
           debtDeducted: ready ? null : moneyFromDb(a.debt),
           payable: ready ? null : moneyFromDb(a.exported),
@@ -340,6 +342,7 @@ export class LegalDocumentsService {
           readyReturnedSale,
           netBase: base - returnedBase - readyReturnedBase,
           netSale: sale - returnedSale - readyReturnedSale,
+          storageAmount: sum(acts, (a) => a.storageAmount),
           debtDeducted: sum(acts, (a) => a.debtDeducted ?? 0),
           paid: payableOf(WholesalerSettlementStatus.PAID),
           awaitingPayment: payableOf(WholesalerSettlementStatus.EXPORTED),
@@ -349,6 +352,7 @@ export class LegalDocumentsService {
           ),
         },
         outstandingDebt: Math.max(0, moneyFromDb(debt.amount)),
+        debtIncludesStorage: debt.includesStorage,
         notInAct: {
           holdItems: open.holdItems,
           holdAmount: moneyFromDb(open.holdAmount),

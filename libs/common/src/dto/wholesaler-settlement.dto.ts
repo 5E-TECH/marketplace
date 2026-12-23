@@ -11,6 +11,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { SettlementStorageLineDto } from './storage-fee.dto';
 
 /**
  * Optovik bilan haftalik hisob-kitob va akt-sverka (BE-23 dan keyin BE-33; TZ 6.8 MOL-7, T01:117) [taklif nomlar].
@@ -23,11 +24,15 @@ export enum WholesalerSettlementStatus {
   /** Bank faylida — summa muzlatilgan (exportedTotal), «To‘landi» kutilmoqda. */
   EXPORTED = 'EXPORTED',
   PAID = 'PAID',
-  /** Hammasi oldingi qaytarishlar qarziga ushlandi — o‘tkazma yo‘q. */
+  /** Hammasi oldingi qarzga yoki saqlash xizmatiga (BE-118) ushlandi — o‘tkazma yo‘q. */
   NETTED = 'NETTED',
   /** Fayl olinguncha hamma tovar qaytdi — o‘tkazma yo‘q. */
   VOID = 'VOID',
 }
+
+/** Akt raqami: `AS-000012`. */
+export const settlementNumber = (id: string): string =>
+  `AS-${id.padStart(6, '0')}`;
 
 export const FINANCE_SETTLEMENT_RPC = {
   RUN: 'finance.settlement.run',
@@ -212,8 +217,32 @@ export class WholesalerSettlementDto {
   })
   status: WholesalerSettlementStatus;
 
-  @ApiProperty({ example: 280000, description: 'O‘tkaziladigan summa, so‘m' })
+  @ApiProperty({
+    example: 280000,
+    description:
+      'Tovarlar jami, so‘m (ushlanmalarsiz). O‘tkaziladigani — `payoutAmount`',
+  })
   totalAmount: number;
+
+  @ApiProperty({
+    example: 35000,
+    description:
+      'BE-118: saqlash xizmati — shu aktga kirgan kunlar jami, so‘m (`storage` qatorlari yig‘indisi); yo‘q — 0',
+  })
+  storageAmount: number;
+
+  @ApiProperty({
+    type: [SettlementStorageLineDto],
+    description: 'BE-118: saqlash xizmati qatorlari; yo‘q — bo‘sh',
+  })
+  storage: SettlementStorageLineDto[];
+
+  @ApiProperty({
+    example: 245000,
+    description:
+      'O‘tkaziladigan summa: `exportedTotal`, u bo‘lmasa `totalAmount` − `storageAmount` − `debtDeducted` (0 dan kam emas)',
+  })
+  payoutAmount: number;
 
   @ApiProperty({
     example: null,
@@ -226,9 +255,17 @@ export class WholesalerSettlementDto {
 
   @ApiProperty({
     example: 0,
-    description: 'Oldingi qaytarishlardan qolgan qarzga ushlangan summa',
+    description:
+      'Oldingi qarzga ushlangan summa: aktdan keyin qaytgan tovar va oldingi aktlarda yopilmagan saqlash haqi (BE-118)',
   })
   debtDeducted: number;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'BE-118: shu aktda yopilmagan, keyingi aktdan ushlanadigan qarz (bank faylida hisoblanadi)',
+  })
+  carriedDebt: number;
 
   @ApiProperty({ example: null, nullable: true, type: Date })
   exportedAt: Date | null;

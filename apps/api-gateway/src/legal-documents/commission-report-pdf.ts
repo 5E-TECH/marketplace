@@ -69,21 +69,25 @@ export function commissionReportPdf(
       `${pdfDay(r.deliveredFrom)} – ${pdfDay(r.deliveredTo)}`,
     );
 
+  // BE-118: saqlash ustuni faqat haq bo‘lgan hisobotda — pullik saqlash o‘chiq bo‘lsa shakl avvalgidek
+  const storage = t.storageAmount > 0;
   sheet.section('Akt-sverkalar');
   if (r.acts.length)
     sheet.table(
       [
-        { title: 'Akt', w: 0.14 },
-        { title: 'Davr', w: 0.25 },
-        { title: 'Tovarlar, so‘m', w: 0.16, right: true },
-        { title: 'Qarz ushlandi', w: 0.14, right: true },
-        { title: 'O‘tkaziladi', w: 0.14, right: true },
-        { title: 'Holat', w: 0.17 },
+        { title: 'Akt', w: storage ? 0.12 : 0.14 },
+        { title: 'Davr', w: storage ? 0.22 : 0.25 },
+        { title: 'Tovarlar, so‘m', w: storage ? 0.14 : 0.16, right: true },
+        ...(storage ? [{ title: 'Saqlash', w: 0.12, right: true }] : []),
+        { title: 'Qarz ushlandi', w: storage ? 0.12 : 0.14, right: true },
+        { title: 'O‘tkaziladi', w: storage ? 0.13 : 0.14, right: true },
+        { title: 'Holat', w: storage ? 0.15 : 0.17 },
       ],
       r.acts.map((a) => [
         a.number,
         `${pdfDay(a.periodStart)}–${pdfDay(a.periodEnd)}`,
         pdfMoney(a.totalAmount),
+        ...(storage ? [pdfMoney(a.storageAmount)] : []),
         a.debtDeducted === null ? '—' : pdfMoney(a.debtDeducted),
         a.payable === null ? '—' : pdfMoney(a.payable),
         STATUS_TEXT[a.status],
@@ -92,6 +96,7 @@ export function commissionReportPdf(
         'Jami',
         '',
         pdfMoney(t.base),
+        ...(storage ? [pdfMoney(t.storageAmount)] : []),
         pdfMoney(t.debtDeducted),
         pdfMoney(t.paid + t.awaitingPayment),
         '',
@@ -152,14 +157,27 @@ export function commissionReportPdf(
       'Muzlatilmagan aktda, lekin qaytgan (aktdan chiqariladi, to‘lanmaydi)',
       som(t.readyReturnedBase),
     )
-    .field('Qaytarishlardan keyin', som(t.netBase))
-    .field('Oldingi qaytarishlar qarzi ushlandi', som(t.debtDeducted))
+    .field('Qaytarishlardan keyin', som(t.netBase));
+  if (storage)
+    sheet.field(
+      'Saqlash xizmati (90 kundan beri sotilmagan tovar)',
+      som(t.storageAmount),
+    );
+  sheet
+    .field(
+      r.debtIncludesStorage
+        ? 'Oldingi aktlardan qolgan qarz ushlandi'
+        : 'Oldingi qaytarishlar qarzi ushlandi',
+      som(t.debtDeducted),
+    )
     .field('To‘landi', som(t.paid))
     .field('Bank faylida, to‘lov kutilmoqda', som(t.awaitingPayment));
   if (t.readyBase) sheet.field('Hali muzlatilmagan aktlar', som(t.readyBase));
   if (r.outstandingDebt)
     sheet.field(
-      'Komitentning ushlanmagan qaytarish qarzi (hozir)',
+      r.debtIncludesStorage
+        ? 'Komitentning ushlanmagan qarzi — qaytarish va saqlash (hozir)'
+        : 'Komitentning ushlanmagan qaytarish qarzi (hozir)',
       som(r.outstandingDebt),
     );
   const open = r.notInAct;

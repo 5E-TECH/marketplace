@@ -13,6 +13,7 @@ import {
   SettlementDisputePageDto,
   SettlementDisputeQueryDto,
   SettlementDisputeStatus,
+  settlementNumber,
   WholesalerActDto,
   WholesalerSettlementStatus,
 } from '@app/common';
@@ -31,14 +32,15 @@ type DisputeRow = Omit<SettlementDisputeDto, 'settlementNumber'>;
 
 const toDispute = (r: DisputeRow): SettlementDisputeDto => ({
   ...r,
-  settlementNumber: `AS-${r.settlementId.padStart(6, '0')}`,
+  settlementNumber: settlementNumber(r.settlementId),
 });
 
 /**
- * Aktning hozirgi o‘tkazma summasi: bank faylida muzlatilgani, bo‘lmasa summa − qarz ushlanishi (NETTED da
- * exported_total yozilmaydi — BE-33 `freeze`). Qabul faqat qabul qilingan summa shunga teng bo‘lsa amalda.
+ * Aktning hozirgi o‘tkazma summasi: bank faylida muzlatilgani, bo‘lmasa summa − saqlash xizmati (BE-118) − qarz
+ * ushlanishi (NETTED da exported_total yozilmaydi — BE-33 `freeze`); akt DTO sidagi `payoutAmount` bilan bir qoida. Qabul faqat
+ * qabul qilingan summa shunga teng bo‘lsa amalda.
  */
-const PAYOUT = `COALESCE(s.exported_total, GREATEST(s.total_amount - s.debt_deducted, 0))`;
+const PAYOUT = `COALESCE(s.exported_total, GREATEST(s.total_amount - s.storage_amount - s.debt_deducted, 0))`;
 const ACCEPTED_VALID = `s.accepted_at IS NOT NULL AND s.accepted_total = ${PAYOUT}`;
 
 function validId(value: unknown, field = 'id'): string {
@@ -309,7 +311,7 @@ export class SettlementResponseService {
     >;
     return rows.map((r) => ({
       ...r,
-      number: `AS-${r.id.padStart(6, '0')}`,
+      number: settlementNumber(r.id),
       amount: moneyFromDb(r.amount),
     }));
   }

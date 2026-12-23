@@ -167,11 +167,19 @@ export class StaleLotsService {
    * Sotilmayotgan partiyalar (eng uzoq sotilmagani tepada). Avval SQL bilan nomzodlar — qabulidan va SKU ning oxirgi
    * sotuvidan 90 kun o‘tgan qatorlar; keyin har (optovik, mahsulot) uchun kabinet hisobi (`lotItems`) bilan qoldiq va
    * holat — `ON_SALE` lari qoladi.
+   *
+   * `day` (BE-118, `YYYY-MM-DD`) — sotuvsiz kunlar shu Toshkent kuniga nisbatan sanaladi (sukut — bugun); qoldiq va holat
+   * doim hozirgi.
    */
   async staleLots(
     manager: EntityManager,
-    filter: { wholesalerId: string | null; productId: string | null },
+    filter: {
+      wholesalerId: string | null;
+      productId: string | null;
+      day?: string;
+    },
   ): Promise<StaleLot[]> {
+    const day = `COALESCE($5::date, ${TODAY_SQL})`;
     const rows = (await manager.query(
       `WITH line AS (
          SELECT i.id, s.wholesaler_id, i.product_id, i.variant_id, i.sku,
@@ -183,6 +191,7 @@ export class StaleLotsService {
            LEFT JOIN LATERAL (
              SELECT max(m.created_at) AS at FROM inventory.stock_movement m
               WHERE m.variant_id = i.variant_id AND m.type = '${StockMovementType.COMMIT}'
+                AND m.created_at < (${day} + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'
            ) sale ON true
            LEFT JOIN LATERAL (
              SELECT max(n.created_at) AS at FROM inventory.stale_lot_notice n WHERE n.shipment_item_id = i.id
@@ -190,21 +199,22 @@ export class StaleLotsService {
           WHERE s.status = ANY($1::text[])
             AND ($2::bigint IS NULL OR s.wholesaler_id = $2::bigint)
             AND ($3::bigint IS NULL OR i.product_id = $3::bigint)
-            AND ${dayOf('s.received_at')} <= ${TODAY_SQL} - $4::int
+            AND ${dayOf('s.received_at')} <= ${day} - $4::int
        )
        SELECT id::text, wholesaler_id::text AS "wholesalerId", product_id::text AS "productId",
               variant_id::text AS "variantId", sku, to_char(received_on, 'YYYY-MM-DD') AS "receivedOn",
               sale_at AS "lastSaleAt", to_char(sale_on, 'YYYY-MM-DD') AS "lastSaleOn",
               -- GREATEST NULL ni e’tiborsiz qoldiradi: sotuv bo‘lmagan — qabul kunidan
-              (${TODAY_SQL} - GREATEST(received_on, sale_on))::int AS "daysWithoutSale",
+              (${day} - GREATEST(received_on, sale_on))::int AS "daysWithoutSale",
               notified_at AS "notifiedAt"
          FROM line
-        WHERE ${TODAY_SQL} - GREATEST(received_on, sale_on) >= $4::int`,
+        WHERE ${day} - GREATEST(received_on, sale_on) >= $4::int`,
       [
         [InboundShipmentStatus.RECEIVED, InboundShipmentStatus.DISCREPANCY],
         filter.wholesalerId,
         filter.productId,
         STALE_LOT_DAYS,
+        filter.day ?? null,
       ],
     )) as CandidateRow[];
     if (!rows.length) return [];
@@ -219,14 +229,17 @@ export class StaleLotsService {
     const result: StaleLot[] = [];
     for (const group of groups.values()) {
       const { wholesalerId, productId } = group[0];
-      const items = new Map<string, WholesalerStockLotDto>(
-        (await this.stock.lotItems(manager, { wholesalerId, productId })).map(
-          (item) => [item.id, item],
-        ),
-      );
+      const items = new Map<string, WholesalerStockLotDto[]>();
+      for (const item of await this.stock.lotItems(manager, {
+        wholesalerId,
+        productId,
+      }))
+        if (item.status === WholesalerLotStatus.ON_SALE)
+          items.set(item.id, [...(items.get(item.id) ?? []), item]);
       for (const row of group) {
-        const item = items.get(row.id);
-        if (!item || item.status !== WholesalerLotStatus.ON_SALE) continue;
+        const parts = items.get(row.id);
+        const item = parts?.at(-1);
+        if (!parts || !item) continue;
         result.push({
           id: row.id,
           number: item.number,
@@ -240,6 +253,9 @@ export class StaleLotsService {
           lastSaleAt: row.lastSaleAt,
           daysWithoutSale: Number(row.daysWithoutSale),
           onHand: item.onHand,
+          // Partiya yacheykalar orasida bo‘linsa (BE-59) bitta postavka qatorida bir necha `stock_lot` bo‘ladi va
+          // `lotItems` har biriga alohida qator beradi: `onHand` — bittasi, `totalOnHand` — hammasi (BE-118)
+          totalOnHand: parts.reduce((sum, part) => sum + part.onHand, 0),
           expiryDate: item.expiryDate,
           notifiedAt: row.notifiedAt,
           returnRequest: item.returnRequest,
@@ -378,6 +394,7 @@ function cabinetView(lot: StaleLot): WholesalerStaleLotDto {
     lastSaleAt: lot.lastSaleAt,
     daysWithoutSale: lot.daysWithoutSale,
     onHand: lot.onHand,
+    totalOnHand: lot.totalOnHand,
     expiryDate: lot.expiryDate,
     notifiedAt: lot.notifiedAt,
     returnRequest: lot.returnRequest,

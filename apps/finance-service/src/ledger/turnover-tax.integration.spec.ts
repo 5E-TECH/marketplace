@@ -313,6 +313,7 @@ describePostgres('BE-104 aylanma solig‘i (PostgreSQL)', () => {
       AFFILIATE_FEE: 65_000,
       AFFILIATE_MARKUP: 8_500,
       DELIVERY_ROUNDING: 1_000,
+      STORAGE_FEE: 0,
     });
     const base = 68_000 + 5_250 + 65_000 + 8_500 + 1_000;
     expect(r.base).toBe(base);
@@ -386,7 +387,7 @@ describePostgres('BE-104 aylanma solig‘i (PostgreSQL)', () => {
       lateEntries: { count: 0, amount: 0 },
       reconciliation: { ok: true },
     });
-    expect(r.lines).toHaveLength(5);
+    expect(r.lines).toHaveLength(6);
     expect(r.year.months).toHaveLength(12);
     clock = new Date(tk('2027-01-01T00:00:00'));
     expect((await svc.report({ month: '2026-12' })).closed).toBe(true);

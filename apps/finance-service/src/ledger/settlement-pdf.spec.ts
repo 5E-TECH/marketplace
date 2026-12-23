@@ -20,8 +20,12 @@ describe('SettlementService.actPdf', () => {
     returnWindowDays: 10,
     status: WholesalerSettlementStatus.PAID,
     totalAmount: 1_250_000,
+    storageAmount: 0,
+    storage: [],
+    payoutAmount: 1_200_000,
     exportedTotal: 1_200_000,
     debtDeducted: 50_000,
+    carriedDebt: 0,
     exportedAt: new Date('2027-01-11T05:00:00.000Z'),
     itemsCount: 1,
     items: [

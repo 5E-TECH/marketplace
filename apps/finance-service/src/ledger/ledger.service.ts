@@ -39,7 +39,8 @@ export type JournalKind =
   | 'ORDER_REVERSAL'
   | 'ELCHI_SETTLEMENT'
   | 'WITHDRAWAL_PAID'
-  | 'WHOLESALER_PAID';
+  | 'WHOLESALER_PAID'
+  | 'STORAGE_FEE';
 
 export interface Line {
   account: AccountType;
@@ -54,7 +55,7 @@ export interface Line {
 export interface JournalHead {
   kind: JournalKind;
   referenceId: string;
-  /** Pul yechish (WITHDRAWAL_PAID) jurnalida buyurtma yo‘q — null (BE-23). */
+  /** Pul yechish, optovik to‘lovi va saqlash haqi jurnalida buyurtma yo‘q — null. */
   orderId: string | null;
   /** Hodisasiz jurnal (pul yechish) uchun sotuvchi — journal.affiliate_id (soliq hisoboti, T01:471). */
   affiliateId?: string | null;
@@ -233,9 +234,9 @@ export class LedgerService {
    * Hodisani bir marta ishlaydi; kutilgan xato (SplitError) — event_failure
    * qatori, hodisa belgisi yoziladi (qayta urinish foydasiz). Kutilmagan xato
    * ham event_failure ga tushadi, belgi rollback bo'ladi va xato qayta
-   * tashlanadi — RabbitMQ qayta yetkazadi (BE-02).
+   * tashlanadi — RabbitMQ qayta yetkazadi (BE-02). BE-118: saqlash haqi hodisasi ham shu yo'ldan.
    */
-  private async guard(
+  async guard(
     consumer: string,
     event: { eventId?: string; orderId?: string },
     handle: (manager: EntityManager) => Promise<void>,

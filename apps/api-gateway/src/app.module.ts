@@ -152,6 +152,8 @@ import { AdminComplaintsController } from './leads/admin-complaints.controller';
 import { WholesalerAnalyticsController } from './wholesaler-cabinet/wholesaler-analytics.controller';
 // BE-100: bazaviy narxni o‘zgartirish so‘rovi (optovik → admin)
 import { WholesalerPriceChangeController } from './wholesaler-cabinet/wholesaler-price-change.controller';
+// BE-118: pullik saqlash — optovik kabinetidagi xizmatlar ro‘yxati
+import { WholesalerServicesController } from './wholesaler-cabinet/wholesaler-services.controller';
 import { AdminBasePricesController } from './admin/admin-base-prices.controller';
 // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi ro‘yxati va «Manzil noto‘g‘ri» belgisi
 import { SupervisorProblemOrdersController } from './leads/supervisor-problem-orders.controller';
@@ -397,6 +399,8 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     // BE-100
     WholesalerPriceChangeController,
     AdminBasePricesController,
+    // BE-118
+    WholesalerServicesController,
     // BE-96
     SupervisorProblemOrdersController,
     OperatorOrderAddressController,

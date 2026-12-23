@@ -15,6 +15,7 @@ import {
   FinanceSettingValueDto,
   MAX_MONEY,
   moneyFromDb,
+  STORAGE_FEE_MAX,
 } from '@app/common';
 
 const KEYS = Object.values(FinanceSettingKey) as string[];
@@ -86,6 +87,14 @@ export class FinanceSettingsService {
       value < 1
     )
       throw new BadRequestException('Chegara 0 dan katta bo‘lishi kerak');
+    // BE-118: bir dona, kuniga — ortiqcha nol optovik hisobidan har kuni yechilib ketmasin
+    if (
+      key === FinanceSettingKey.STORAGE_FEE_PER_UNIT_DAY &&
+      value > STORAGE_FEE_MAX
+    )
+      throw new BadRequestException(
+        `Saqlash narxi bir dona, kuniga ${STORAGE_FEE_MAX} so‘mdan oshmaydi`,
+      );
     const requested = effectiveTime(input?.effectiveFrom);
     if (requested.getTime() < Date.now() - PAST_TOLERANCE_MS)
       throw new BadRequestException(
