@@ -12,8 +12,9 @@ import {
 
 /**
  * Katalogdan offer ma’lumoti (BE-11). Katalog handlerlari — BE-07, BE-09 (Dilshod).
- * `timeoutMs` — faqat ko‘rsatish uchun (lid kartasi): berilmasa `RPC_TIMEOUT_MS`. Narx, qoldiq yoki tasdiqqa bog‘liq
- * chaqiruvda qisqartirilmaydi — sekin katalogda tekshiruv o‘tkazib yuborilmasin.
+ * `timeoutMs` — faqat ko‘rsatish uchun (lid kartasi va ro‘yxati): berilmasa `RPC_TIMEOUT_MS`. Javobi saqlanadigan yoki
+ * qarorga ta’sir qiladigan chaqiruvda (tasdiq, tovar qo‘shish, lid qabuli, `/quote`) qisqartirilmaydi — sekin
+ * katalogda tekshiruv o‘tkazib yuborilmasin.
  */
 @Injectable()
 export class CatalogOfferClient {

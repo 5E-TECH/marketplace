@@ -121,13 +121,14 @@ describe('Lid kartasi: katalog kutishi', () => {
       catalog,
       cards,
     );
+    const confirmByOperator = jest.fn(async () => undefined);
     const controller = new LeadQueueController(
       {} as never,
       cards,
-      {} as never,
+      { confirmByOperator } as never,
       {} as never,
     );
-    return { cards, upsell, controller, catalog, items };
+    return { cards, upsell, controller, catalog, items, confirmByOperator };
   };
 
   const timed = async <T>(work: Promise<T>) => {
@@ -207,6 +208,20 @@ describe('Lid kartasi: katalog kutishi', () => {
       expect(elapsed).toBeLessThanOrEqual(5_000);
     });
 
+    it('katalog jim: PATCH manzil saqlaydi va (karta ikki marta yig‘ilsa ham) gateway kutishiga sig‘adi', async () => {
+      const { controller, confirmByOperator } = setup(silent);
+      const { value, elapsed } = await run(
+        controller.updateAddress({
+          operatorId: '41',
+          leadId: '1',
+          address: {} as never,
+        }),
+      );
+      expect(confirmByOperator).toHaveBeenCalledTimes(1);
+      expect(value.price).toBeNull();
+      expect(elapsed).toBeLessThan(8_000);
+    });
+
     it('faqat narx so‘rovi jim: bir dona — sahifadagi yetkazish, ko‘p dona — null', async () => {
       const quoteSilent = (cmd: string, data: unknown) =>
         cmd === LEAD_CATALOG_RPC.OFFER_QUOTE ? NEVER : of(answers[cmd](data));
@@ -270,7 +285,7 @@ describe('Lid kartasi: katalog kutishi', () => {
       });
     });
 
-    it('umumiy mijoz sukuti — 10 s (lid qabuli, sahifa, sayt buyurtmasining SMS summasi)', async () => {
+    it('umumiy mijoz sukuti — 10 s', async () => {
       const { catalog } = setup(silent);
       let settled = 0;
       const calls = [

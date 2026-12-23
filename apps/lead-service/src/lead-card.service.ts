@@ -66,9 +66,9 @@ const CHANGE_FIELD: Record<string, LeadHistoryChangeDto['field']> = {
 /** Viloyat/tuman nomlarini kutish: javob bo‘lmasa manzil va tarixda SOATO kodi qoladi [taklif]. */
 const GEO_TIMEOUT_MS = 1_500;
 /**
- * Karta va «Mening bronlarim» ni ko‘rsatishda katalogni kutish [taklif: 3 s]. Javob bo‘lmasa — nomsiz va `price: null`.
- * Katalog 1–2 s ga sekinlashsa nom va narx yo‘qolmaydi; hamma qo‘shni xizmat jim bo‘lsa ham (3 s + ismlar 1,5 s) karta
- * ~5 s da ochiladi, kartani ikki marta yig‘adigan PATCH manzil ham gateway chegarasiga (10 s) sig‘adi.
+ * Karta va «Mening bronlarim» ni ko‘rsatishda katalogni kutish [taklif: 3 s]. Katalog jim — nomsiz va `price: null`.
+ * Katalog 1–2 s ga sekinlashsa nom va narx yo‘qolmaydi; identity va integratsiya ham jim bo‘lsa (3 s + ismlar 1,5 s)
+ * karta ~5 s da ochiladi. PATCH manzil kartani ikki marta yig‘adi: faqat katalog jim bo‘lsa ~6 s, gateway 10 s kutadi.
  * Summa hisobi (`/quote`), tasdiqlash va tovar qo‘shishda ISHLATILMAYDI — ular `RPC_TIMEOUT_MS` kutadi.
  */
 const CARD_CATALOG_TIMEOUT_MS = 3_000;
@@ -270,7 +270,7 @@ export class LeadCardService {
 
   /**
    * Tovar qatorlari va kartada ko‘rinadigan narx. Narx mahsulot nomi bilan parallel so‘raladi: katalog jim bo‘lsa
-   * kutishlar qo‘shilmaydi. Yetkazish noma’lum qolsa — `null`, 0 emas.
+   * kutishlar qo‘shilmaydi. Katalog javob bermasa — `null` (faqat ko‘rinish: buyurtma summasini checkout o‘zi hisoblaydi).
    */
   private async itemsWithPrice(
     lead: Lead,
