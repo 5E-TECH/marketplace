@@ -71,6 +71,9 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
   asosiydan boshqa yacheykada bo‘lsa — butunlay ko‘chirilgan yoki keyingi postavka boshqa yacheykaga qabul qilingan
   bo‘lsa ham — olingan dona `stock_cell` dan ayiriladi; yozuvda kam bo‘lsa (`lotId` siz ko‘chirilgan) — qolgani asosiy
   yacheykadan. Partiya, `stock_cell` va joylashuv manfiy bo‘lmaydi, jami joylashuv = omborda.
+- **Bo‘lingan partiyaga muddat xabari — bitta** ([BE-58](BE-58-PARTIYA-MUDDATI-XABARI.md)): «sotuvdan chiqishi yaqin» va
+  «sotuvdan chiqdi» jami dona bilan, qoldig‘i bor eng eski bo‘lak nomidan. Bir bo‘lagi haqida xabar berilgan bo‘lsa,
+  keyin bo‘linsa yoki o‘sha bo‘lak tugasa ham qayta bormaydi.
 - **Yig‘ish ro‘yxati** (BE-19, `inventory.variant-cells`): yacheyka ma’lumotnomadan (kod va `zone`); asosiy yacheykada
   dona bo‘lsa — u, bo‘lmasa eng ko‘p dona turgan yacheyka.
 - **SKU yorlig‘i** (mezon 3): Code128 ga yig‘ish skaneri (BE-19 `POST /warehouse/tasks/{id}/scan`) taniydigan kod
@@ -106,9 +109,6 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
 - Asosiy yacheykasi yozilmagan qoldiq (admin `POST /admin/inventory/inbound` BE-16 kirimi) yacheykada ko‘rinmaydi va
   ko‘chirilmaydi — qabul orqali yacheyka yozilgach ishlaydi.
 - Katalog shtrix-kodi noyob emas — bir nechta tovarda bo‘lsa skan 409 qaytaradi.
-- Bo‘lingan partiyaga muddat xabari har bo‘lak uchun alohida boradi: bo‘linishda `expiry_warned_at` ko‘chirilmaydi
-  (BE-58 — ogohlantirish berilgan partiya bo‘linsa, ertasi kuni yangi bo‘lak uchun yana xabar), «sotuvdan chiqdi»
-  xabarida ham bo‘laklar alohida qator.
 - Partiyani qisman ko‘chirish bir vaqtda shu partiyaga qaytarib olish so‘rovi yoki (qabuldagi braki ham bor aktda)
   topshirish bilan to‘qnashsa, PostgreSQL bittasini `40P01` (deadlock) bilan bekor qilishi mumkin: dona yo‘qolmaydi,
   amalni takrorlash kerak. Sabab — postavka qatori va partiya qulflari teskari tartibda (BE-59 dan beri). Taklif —

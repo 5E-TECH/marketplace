@@ -2,6 +2,8 @@ import { Client } from 'pg';
 import { of } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
+  LOT_EXPIRY_WARNING_EVENT,
+  LotBlockedEvent,
   LotReturnRequestStatus,
   STALE_LOTS_WEEKLY_EVENT,
   StaleLotsWeeklyEvent,
@@ -12,6 +14,7 @@ import {
 import { INVENTORY_DB } from './database';
 import { InboundService } from './inbound.service';
 import { InventoryService } from './inventory.service';
+import { LotExpiryWarningService } from './lot-expiry-warning.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { StaleLotsService } from './stale-lots.service';
 import { StorageDayService } from './storage-day.service';
@@ -75,6 +78,8 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
       throw new Error(`kutilmagan katalog so‘rovi: ${pattern.cmd}`);
     }),
   };
+
+  const notifications = { emit: jest.fn(() => of(undefined)) };
 
   /** Qabul qilingan partiya (postavka qatori ID si); `expiryInDays` siz — muddatsiz. */
   const receive = async (
@@ -231,11 +236,7 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
       logging: false,
     }).initialize();
     inventory = new InventoryService(ds);
-    inbound = new InboundService(
-      ds,
-      catalog as never,
-      { emit: jest.fn(() => of(undefined)) } as never,
-    );
+    inbound = new InboundService(ds, catalog as never, notifications as never);
     sku = new WarehouseSkuService(ds, catalog as never);
     stock = new WholesalerStockService(ds);
     requests = new LotReturnRequestService(ds, stock);
@@ -575,6 +576,61 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
     const plainAct = await createAct([(await request(plain, 5)).id]);
     await handover(plainAct.id, '13', 5);
     expect(await placement('13')).toEqual({ 'A-01': 1, 'B-02': 4 });
+  });
+
+  it('sotuvdan chiqishi yaqin (BE-58): bo‘lingan partiyaga bitta ogohlantirish, jami dona bilan; ogohlantirilgandan keyin bo‘linsa — qayta bormaydi', async () => {
+    const itemId = await receive('11', 10, { expiryInDays: 200 });
+    await split('11', itemId, { 'B-02': 4, 'C-03': 1 });
+    await sell('11', 5); // asl bo‘lak bo‘sh: qolgani B-02 4, C-03 1
+    const [, second] = await parts(itemId);
+    await ds.query(
+      `UPDATE inventory.stock_lot SET sellable_until = $1::date, expiry_date = $1::date + 60`,
+      [inDays(10)],
+    );
+    const warnings = new LotExpiryWarningService(ds);
+    await expect(warnings.warnExpiring()).resolves.toBe(1);
+    expect(await outbox(LOT_EXPIRY_WARNING_EVENT)).toEqual([
+      expect.objectContaining({
+        eventId: `lot-expiry-warning:${second.id}`,
+        lotId: itemId,
+        stockLotId: second.id,
+        quantity: 5,
+        daysLeft: 10,
+      }),
+    ]);
+    await expect(warnings.warnExpiring()).resolves.toBe(0);
+
+    // qabuldayoq ogohlantirilgan, keyin bo‘lingan; asl bo‘lak sotilib tugasa ham
+    const warned = await receive('12', 10, { expiryInDays: 70 });
+    expect(await outbox(LOT_EXPIRY_WARNING_EVENT)).toHaveLength(2);
+    await split('12', warned, { 'B-02': 4 });
+    await expect(warnings.warnExpiring()).resolves.toBe(0);
+    await sell('12', 6);
+    await expect(warnings.warnExpiring()).resolves.toBe(0);
+    expect(await outbox(LOT_EXPIRY_WARNING_EVENT)).toHaveLength(2);
+  });
+
+  it('sotuvdan chiqdi (BE-58): bo‘lingan partiya xabarda bitta qator, jami dona bilan; keyin bo‘linsa — qayta bormaydi', async () => {
+    const itemId = await receive('11', 10, { expiryInDays: 200 });
+    const whole = await receive('12', 3, { expiryInDays: 200 });
+    await split('11', itemId, { 'B-02': 4 });
+    await ds.query(`UPDATE inventory.stock_lot SET sellable_until = $1::date`, [
+      inDays(-1),
+    ]);
+    notifications.emit.mockClear();
+    await inbound.dailyBlocked();
+    const [[, event]] = notifications.emit.mock.calls as unknown as Array<
+      [string, LotBlockedEvent]
+    >;
+    expect(
+      event.lots.map((lot) => [lot.wholesalerLotId, lot.lotId, lot.quantity]),
+    ).toEqual([
+      [itemId, (await parts(itemId))[0].id, 10],
+      [whole, (await parts(whole))[0].id, 3],
+    ]);
+    await split('11', itemId, { 'C-03': 2 });
+    await inbound.dailyBlocked();
+    expect(notifications.emit).toHaveBeenCalledTimes(1);
   });
 
   it('90 kunlik ro‘yxat, haftalik xabar va saqlash soni: bo‘lingan partiya bitta, dona ikki marta sanalmaydi', async () => {

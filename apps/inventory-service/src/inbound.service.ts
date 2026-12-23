@@ -749,8 +749,12 @@ export class InboundService {
   async dailyBlocked(): Promise<void> {
     await runAsLeader(this.dataSource, 'inventory-lot-blocked', async () => {
       const rows = (await this.dataSource.query(
-        `SELECT id::text FROM inventory.stock_lot
-          WHERE quantity > 0 AND notified_at IS NULL AND sellable_until < ${TODAY_SQL}`,
+        `SELECT l.id::text FROM inventory.stock_lot l
+          WHERE l.quantity > 0 AND l.notified_at IS NULL AND l.sellable_until < ${TODAY_SQL}
+            -- BE-59: bo‘lingan partiyaning bir bo‘lagi haqida xabar berilgan — partiya haqida berilgan
+            AND NOT EXISTS (SELECT 1 FROM inventory.stock_lot o
+                             WHERE o.variant_id = l.variant_id AND o.shipment_item_id = l.shipment_item_id
+                               AND o.notified_at IS NOT NULL)`,
       )) as Array<{ id: string }>;
       // BE-47: kunlik ishda (partiya endi muddatdan chiqdi) — «qoldiq tugadi» ham tekshiriladi
       if (rows.length)
@@ -776,18 +780,20 @@ export class InboundService {
       ),
     ).map((row) => row.id);
     if (!claimed.length) return;
-    // BE-58: partiya egasi (optovik), kabinet partiyasi (postavka qatori) va postavka raqami — optovikka ham xabar
+    // BE-58: partiya egasi (optovik), kabinet partiyasi (postavka qatori) va postavka raqami — optovikka ham xabar.
+    // BE-59: yacheykalarga bo‘lingan partiya — bitta qator, jami dona bilan
     const lots = (await this.dataSource.query(
-      `SELECT l.id::text AS "lotId", i.sku, i.product_name AS "productName", l.batch,
+      `SELECT MIN(l.id)::text AS "lotId", i.sku, i.product_name AS "productName", l.batch,
               to_char(l.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
-              to_char(l.sellable_until, 'YYYY-MM-DD') AS "sellableUntil", l.quantity,
+              to_char(l.sellable_until, 'YYYY-MM-DD') AS "sellableUntil", SUM(l.quantity)::int AS quantity,
               s.wholesaler_id::text AS "wholesalerId", i.id::text AS "wholesalerLotId",
               i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId"
          FROM inventory.stock_lot l
          JOIN inventory.inbound_shipment_item i ON i.id = l.shipment_item_id
          JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
         WHERE l.id = ANY($1::bigint[])
-        ORDER BY l.id`,
+        GROUP BY i.id, s.id, l.batch, l.expiry_date, l.sellable_until
+        ORDER BY MIN(l.id)`,
       [claimed],
     )) as Array<LotBlockedEvent['lots'][number] & { shipmentId: string }>;
     // BE-68: har yuborishga eventId — RMQ qayta yetkazsa notification-service bir marta ishlaydi (`processOnce`)
