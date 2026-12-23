@@ -113,18 +113,28 @@ export class RepeatCampaignSender {
       );
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
-      // Provayder yoki notification-service da muammo (yoki 18:00 bo‘ldi) — qolganlari keyingi daqiqada
-      if (results.some((r) => r.status === 'fulfilled' && !r.value)) return;
+      const outcomes = results.map((r) =>
+        r.status === 'fulfilled' ? r.value : 'WAIT',
+      );
+      // Provayder yoki notification-service da muammo (yoki 18:00 bo‘ldi) — qolganlari keyingi daqiqada. Bitta raqam rad
+      // etilsa davom etadi; partiyadan hech biri ketmasa (masalan matn Eskizda tasdiqlanmagan) — to‘xtaydi
+      if (
+        outcomes.includes('WAIT') ||
+        (outcomes.includes('REJECTED') && !outcomes.includes('SENT'))
+      )
+        return;
     }
   }
 
-  /** false — SMS yakunlanmadi: shu daqiqada davom etilmaydi. `unsubscribeUrl` undefined — filtr raqamni qaytarmadi. */
+  /** WAIT — SMS yakunlanmadi; NONE — SMS berilmadi. `unsubscribeUrl` undefined — filtr raqamni qaytarmadi. */
   private async sendOne(
     row: PendingRow,
     unsubscribeUrl: string | null | undefined,
-  ): Promise<boolean> {
-    const text = await this.reserve(row, unsubscribeUrl);
-    if (!text) return true;
+  ): Promise<'SENT' | 'REJECTED' | 'NONE' | 'WAIT'> {
+    // Bitta lahza: `queued_at` va `sendBefore` — yo‘qolgan SMS ni aniqlash (`LOST_AFTER_MS`) shunga tayanadi
+    const now = this.clock();
+    const text = await this.reserve(row, unsubscribeUrl, now);
+    if (!text) return 'NONE';
     const status = await sendRpc<CustomerMarketingSmsStatus | null>(
       this.notification,
       { cmd: CUSTOMER_MARKETING_RPC.SEND },
@@ -132,14 +142,13 @@ export class RepeatCampaignSender {
         key: keyOf(row.id),
         phone: row.phone,
         text,
-        sendBefore: new Date(
-          this.clock().getTime() + SEND_WITHIN_MS,
-        ).toISOString(),
+        sendBefore: new Date(now.getTime() + SEND_WITHIN_MS).toISOString(),
       } satisfies CustomerMarketingSmsInput,
     );
-    if (!status) return false;
+    if (!status) return 'WAIT';
     await this.apply(status);
-    return status.status === 'SENT' || status.status === 'SKIPPED';
+    if (status.status === 'SENT') return 'SENT';
+    return status.status === 'SKIPPED' ? 'REJECTED' : 'WAIT';
   }
 
   /**
@@ -149,8 +158,8 @@ export class RepeatCampaignSender {
   private async reserve(
     row: PendingRow,
     unsubscribeUrl: string | null | undefined,
+    now: Date,
   ): Promise<string | null> {
-    const now = this.clock();
     return this.db.transaction(async (manager) => {
       const [campaign] = (await manager.query(
         `SELECT status, text, link_ttl_days AS "linkTtlDays" FROM lead.repeat_campaign WHERE id = $1 FOR SHARE`,
@@ -215,10 +224,15 @@ export class RepeatCampaignSender {
     );
     if (lost.length)
       await this.db.query(
-        `UPDATE lead.repeat_campaign_recipient r
+        // Kampaniya qulfi: bir vaqtdagi «To‘xtatish» dan keyin qator navbatda qolib ketmasin
+        `WITH c AS (
+           SELECT id, status FROM lead.repeat_campaign
+            WHERE id IN (SELECT campaign_id FROM lead.repeat_campaign_recipient WHERE id = ANY($1::bigint[]))
+            ORDER BY id FOR SHARE)
+         UPDATE lead.repeat_campaign_recipient r
             SET status = CASE WHEN c.status = 'SENDING' THEN 'PENDING' ELSE 'SKIPPED' END,
                 skip_reason = CASE WHEN c.status = 'SENDING' THEN NULL ELSE 'CANCELLED' END
-           FROM lead.repeat_campaign c
+           FROM c
           WHERE c.id = r.campaign_id AND r.status = 'QUEUED' AND r.id = ANY($1::bigint[])`,
         [lost.map((row) => row.id)],
       );

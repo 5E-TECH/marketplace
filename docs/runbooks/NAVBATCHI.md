@@ -873,7 +873,7 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `ESKIZ_CALLBACK_URL`, `ESKIZ_CALLBACK_SECRET` | notification-service; sir api-gateway da ham | SMS ketadi, lekin yetgan-yetmagani bilinmaydi |
 | `SMS_INBOUND_WEBHOOK_SECRET` | api-gateway | Mijozning STOP javobi qabul qilinmaydi (401) |
 | `MARKETING_UNSUBSCRIBE_URL`, `MARKETING_UNSUBSCRIBE_SECRET` | lead-service | Obunadan chiqish havolasi yo‘q. Roziliksiz raqamga reklama baribir ketmaydi ([BE-108](../BE-108-MIJOZ-ROZILIGI.md)) |
-| `CUSTOMER_MARKETING_SMS_ENABLED` | lead-service, notification-service | Takroriy xarid kampaniyasi SMS lari ketmaydi (sukut). Navbat saqlanadi, yoqilsa davom etadi ([BE-109](../BE-109-TAKRORIY-KAMPANIYA.md)) |
+| `CUSTOMER_MARKETING_SMS_ENABLED` | lead-service, notification-service | Takroriy xarid kampaniyasi SMS lari ketmaydi (sukut). lead-service dagi navbat saqlanadi, yoqilsa davom etadi; berib bo‘lingan SMS lar ketmaydi ([BE-109](../BE-109-TAKRORIY-KAMPANIYA.md)) |
 | `REPEAT_OFFER_URL` | lead-service | Kampaniyani boshlab bo‘lmaydi |
 | `no_answer_sms` (admin → lid qoidalari) | lead-service | Javob bermagan mijozga SMS yo‘q (sukut) |
 | `SITE_ORDER_CONFIRM_URL` | lead-service | Sayt buyurtmasi SMS bilan emas, operator bilan tasdiqlanadi |

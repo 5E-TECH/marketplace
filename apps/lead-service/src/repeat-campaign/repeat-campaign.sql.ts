@@ -14,7 +14,7 @@ export const monthlyWindowStart = (now: Date): Date =>
 
 /**
  * Chegarada joy egallagan SMS: band qilingan, yuborilgan yoki natijasi noma’lum (provayderga yetgan bo‘lishi mumkin —
- * mijoz foydasiga sanaladi). `SKIPPED` provayderga berilmagan — sanalmaydi. $n — `monthlyWindowStart`.
+ * mijoz foydasiga sanaladi). `SKIPPED` — mijozga ketmagani aniq, sanalmaydi. $n — `monthlyWindowStart`.
  */
 export const countedSms = (alias: string, windowParam: string): string =>
   `${alias}.status IN ('QUEUED', 'SENT', 'FAILED') AND COALESCE(${alias}.sent_at, ${alias}.queued_at) > ${windowParam}`;

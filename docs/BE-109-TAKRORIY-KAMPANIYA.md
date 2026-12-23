@@ -38,10 +38,13 @@ bilan 2 xabar; yuborish yurist rozilik matnini tasdiqlagach yoqiladi. `[taklif]`
 - Xizmat SMS lari (kod, buyurtma holati, 13-qoida, BE-136 «Qaytganda xabar bering») chegarada sanalmaydi.
 - **Ikki marta yuborilmaydi**: bir mijoz bir kampaniyada bir marta (unikal indeks); notification-service SMS ni kalit bo‘yicha bir
   marta yaratadi; provayderga berishdan oldin qator yopiladi — jarayon o‘rtada to‘xtasa yoki provayder javob bermasa (tarmoq, 5xx)
-  SMS qayta yuborilmaydi (`failed`) va chegarada sanaladi. Aniq rad etilgani (429, kirish xatosi) qayta uriniladi.
+  SMS qayta yuborilmaydi (`failed`) va chegarada sanaladi (mijoz uni olgan bo‘lishi mumkin).
+- **Provayder rad etsa**: vaqtincha (429, kirish xatosi) — qayta uriniladi; raqam yoki matn (400) — `failed`, chegarada sanalmaydi.
+  Partiyadan (5 ta) hech biri ketmasa, kampaniya keyingi daqiqagacha to‘xtaydi.
 - **Vaqt**: 18:00–09:00 da navbat to‘xtaydi, 09:00 da davom etadi. Ikkinchi himoya — notification-service dagi oyna (BE-108).
-- **Havola**: `<REPEAT_OFFER_URL>/<id>.<imzo>` (HMAC-SHA256, 132 bit), telefon yo‘q, bazada saqlanmaydi; muddati — sukut 14 kun.
-- **Telefon** kampaniya jadvallarida saqlanmaydi (rozilik yozuviga havola), javob, audit, log va havolada chiqmaydi.
+- **Havola**: `<REPEAT_OFFER_URL>/<id>.<imzo>` (HMAC-SHA256, 132 bit), telefon yo‘q; muddati — sukut 14 kun.
+- **Telefon** kampaniya jadvallarida saqlanmaydi (rozilik yozuviga havola), javob, audit, log va havolada chiqmaydi. Yuborilgan SMS
+  matni (havolalari bilan) va raqam, boshqa SMS lar kabi, notification-service bazasida qoladi.
 
 ## Frontend uchun API (FE-83 va sayt)
 
@@ -78,8 +81,11 @@ Admin yo‘llari — ADMIN, SUPERADMIN. Aniq shakllar — `docs/openapi.json`.
 
 1. Yurist rozilik matnini tasdiqladi; yangi matn versiyasi chiqarildi (BE-108, «EQ-29 kelgach»). Eski, vaqtinchalik matn bilan
    olingan roziliklarga yuborish mumkinmi — yurist aytadi; hozir kod versiyani farqlamaydi.
-2. Sayt sahifalari ishlaydi: `/taklif/<token>` va obunadan chiqish.
-3. `.env.production` (lead-service va notification-service bir xil fayldan o‘qiydi):
+2. Kampaniya matni Eskiz kabinetida shablon sifatida tasdiqlangan ([BE-71](BE-71-SMS-ESKIZ.md#matn-shablonlari)):
+   `{matn} https://<sayt>/taklif/{…} Obunadan chiqish: https://<sayt>/…/{…}`. Tasdiqlanmagan matnni Eskiz rad etadi. Har yangi matn —
+   yana tasdiq.
+3. Sayt sahifalari ishlaydi: `/taklif/<token>` va obunadan chiqish.
+4. `.env.production` (lead-service va notification-service bir xil fayldan o‘qiydi):
 
    ```
    SMS_PROVIDER=eskiz
@@ -89,14 +95,16 @@ Admin yo‘llari — ADMIN, SUPERADMIN. Aniq shakllar — `docs/openapi.json`.
    CUSTOMER_MARKETING_SMS_ENABLED=on
    ```
 
-4. `npm run ops:env-audit` — biri yetishmasa deploydan oldin to‘xtatadi. Keyin deploy.
+5. `npm run ops:env-audit` — biri yetishmasa deploydan oldin to‘xtatadi. Keyin deploy.
 
 Shoshilinch to‘xtatish: kampaniyada «To‘xtatish» yoki `CUSTOMER_MARKETING_SMS_ENABLED=off` va ikkala servisni qayta ishga tushirish.
+Qayta yoqilsa navbatdagilar davom etadi; notification-service ga berib bo‘lingan (09:00 ni kutayotgan) SMS lar esa ketmaydi (`failed`).
 
 **2. Sotuvchi ulushi 3%** — SMS dan mustaqil: `REPEAT_PURCHASE_SHARE_PERCENT=3`, catalog-service ni qayta ishga tushirish. Ulush faqat
 shundan keyin tasdiqlangan buyurtmalarga yoziladi. **Sukut 0 qoldirildi**: yoqilganda sayt buyurtmasi narxi ham o‘zgaradi (takroriy
 narx), sayt va SMS esa hozircha odatiy narxni ko‘rsatadi ([BE-110](BE-110-TAKRORIY-XARID.md), «Ma’lum xavflar» 1–2). Avval shular
-hal bo‘lsin.
+hal bo‘lsin. BE-127 niqoblash yoqilsa, birinchi buyurtma raqami yashirinib, 12 oy keyingi xariddan sanalib qolishi mumkin —
+[BE-127](BE-127-PII-NIQOBLASH.md) 3-taklifi shundan oldin bajarilishi shart.
 
 ## [taklif]lar
 

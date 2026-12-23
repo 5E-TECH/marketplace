@@ -16,7 +16,8 @@ function signature(recipientId: string, secret: string): string {
 }
 
 /**
- * Shaxsiy havola tokeni: `<qabul qiluvchi id>.<HMAC-SHA256 imzo, 22 belgi>`. Bazada saqlanmaydi, telefon kirmaydi;
+ * Shaxsiy havola tokeni: `<qabul qiluvchi id>.<HMAC-SHA256 imzo, 22 belgi>`. lead bazasida saqlanmaydi (SMS matni bilan
+ * faqat notification-service da), telefon kirmaydi;
  * qayta urinishda o‘sha token chiqadi (mijozdagi SMS havolasi eskirib qolmaydi). Muddat — `link_expires_at`.
  */
 export function repeatOfferToken(recipientId: string, secret: string): string {

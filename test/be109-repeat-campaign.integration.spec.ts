@@ -59,6 +59,7 @@ import {
 import { Notification } from '../apps/notification-service/src/entities/notification.entity';
 import { LeadMarketingConsentGate } from '../apps/notification-service/src/marketing-consent.gate';
 import { NotificationService } from '../apps/notification-service/src/notification.service';
+import { SmsProviderError } from '../apps/notification-service/src/sms/sms-provider';
 import { RpcRouter } from './rpc-router';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -81,6 +82,8 @@ const MARKETING_ENV = {
 };
 const DAY = 24 * 60 * 60_000;
 const FULL_PHONE = /\+?998\d{9}/;
+/** Shaxsiy (22 belgi) yoki obunadan chiqish (32 belgi) havolasi tokeni. */
+const TOKEN = /\d+\.[A-Za-z0-9_-]{22}/;
 const phoneOf = (n: number) => `+99890${String(1_000_000 + n)}`;
 
 /** O‘zgaruvchan sozlama: bayroqni test o‘rtasida almashtirish uchun. */
@@ -503,9 +506,11 @@ describeWithPostgres('BE-109: takroriy xarid kampaniyasi (PostgreSQL)', () => {
   });
 
   afterEach(() => {
-    // logda va auditda ham to‘liq raqam yo‘q (BE-127)
-    expect(logs.join('\n')).not.toMatch(FULL_PHONE);
-    expect(JSON.stringify(audit)).not.toMatch(FULL_PHONE);
+    // logda va auditda ham to‘liq raqam (BE-127) va havola tokeni yo‘q
+    for (const text of [logs.join('\n'), JSON.stringify(audit)]) {
+      expect(text).not.toMatch(FULL_PHONE);
+      expect(text).not.toMatch(TOKEN);
+    }
   });
 
   it('TC1, TC4, mezon 1–2: 100 rozilikli mijoz → 100 SMS, roziliksiz 20 → 0; natija sonlarda', async () => {
@@ -819,6 +824,35 @@ describeWithPostgres('BE-109: takroriy xarid kampaniyasi (PostgreSQL)', () => {
     expect(sms).toHaveLength(30);
   }, 60_000);
 
+  it('provayder raqamni rad etdi — qolganlari ketadi, chegarada sanalmaydi; hammasini rad etsa — daqiqada bitta partiya', async () => {
+    for (let n = 1; n <= 12; n++) await customer(phoneOf(n));
+    provider = ({ recipient }) => {
+      if (recipient === phoneOf(2))
+        throw new SmsProviderError('eskiz HTTP 400', false);
+    };
+    const id = await start();
+    await sender.run();
+    expect(sms).toHaveLength(12);
+    expect(await results(id)).toMatchObject({ sent: 11, failed: 1 });
+
+    // matn Eskizda tasdiqlanmagan: hammasi rad etiladi
+    provider = () => {
+      throw new SmsProviderError('eskiz HTTP 400', false);
+    };
+    const rejected = await start();
+    await sender.run();
+    expect(sms).toHaveLength(17);
+    expect(await results(rejected)).toMatchObject({ failed: 5, pending: 7 });
+    await http('POST', `/admin/repeat-campaigns/${rejected}/cancel`);
+    // mijozga hech narsa bormagan — oylik chegarada joy egallamaydi: 1-kampaniyadan keyin yana bittadan mumkin
+    provider = () => undefined;
+    const next = await start();
+    await sender.run();
+    expect(await results(next)).toMatchObject({ sent: 12, limitReached: 0 });
+    const full = await http('POST', '/admin/repeat-campaigns/preview', {});
+    expect(full.data).toMatchObject({ limitReached: 11, willReceive: 1 });
+  });
+
   describe('ikki marta yuborilmaydi', () => {
     it('javob yo‘qoldi (RPC timeout), lead-service qayta ishga tushdi — bitta SMS, natija keyin olinadi', async () => {
       await customer(phoneOf(1));
@@ -990,6 +1024,18 @@ describeWithPostgres('BE-109: takroriy xarid kampaniyasi (PostgreSQL)', () => {
     expect(
       (await http('POST', `/admin/repeat-campaigns/${id}/start`)).status,
     ).toBe(409);
+    // berilayotganda aloqa uzilgan SMS: to‘xtatilgan kampaniyada navbatga qaytmaydi
+    const lost = await start();
+    const spy = jest
+      .spyOn(notification, 'send')
+      .mockImplementation(() => throwError(() => new Error('RMQ yo‘q')));
+    await expect(sender.run()).rejects.toThrow();
+    spy.mockRestore();
+    await http('POST', `/admin/repeat-campaigns/${lost}/cancel`);
+    now = new Date(now.getTime() + 4 * 60_000);
+    await sender.run();
+    expect(sms).toHaveLength(0);
+    expect(await results(lost)).toMatchObject({ cancelled: 1, pending: 0 });
     for (const role of [Role.AFFILIATE, Role.OPERATOR_LEAD])
       expect(
         (await http('GET', '/admin/repeat-campaigns', undefined, role)).status,

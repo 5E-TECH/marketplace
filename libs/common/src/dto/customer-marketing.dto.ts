@@ -21,8 +21,8 @@ export interface CustomerMarketingSmsInput {
 }
 
 /**
- * PENDING — hali yakuniy emas (09:00 ni kutmoqda, qayta urinish yoki yuborilmoqda); SKIPPED — provayderga berilmadi
- * (rozilik bekor qilingan, SMS o‘chiq); FAILED — provayder rad etdi yoki natijasi noma’lum.
+ * PENDING — hali yakuniy emas (09:00 ni kutmoqda, qayta urinish yoki yuborilmoqda); SKIPPED — mijozga ketmagani aniq
+ * (rozilik bekor qilingan, SMS o‘chiq, provayder rad etdi); FAILED — natijasi noma’lum, ketgan bo‘lishi mumkin.
  */
 export type CustomerMarketingSmsState =
   'PENDING' | 'SENT' | 'SKIPPED' | 'FAILED';

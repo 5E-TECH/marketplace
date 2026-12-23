@@ -537,14 +537,19 @@ export class NotificationService {
         });
     } catch (error) {
       // BE-71: provayder xabarning o‘zini rad etdi (raqam, matn) — takrorlash foydasiz
+      // BE-109: javobsiz qolgan reklama SMS i ketgan bo‘lishi mumkin — ikkinchi marta yuborilmaydi (FAILED); provayder
+      // olmagani aniq bo‘lsa — SKIPPED: mijozning oylik chegarasida sanalmaydi
+      const rejected = marketing && isSmsRejection(error);
       const failed =
         attempts >= this.maxAttempts ||
         isPermanentSmsError(error) ||
-        // BE-109: javobsiz qolgan reklama SMS i ketgan bo‘lishi mumkin — ikkinchi marta yuborilmaydi
-        (marketing && !isSmsRejection(error));
+        (marketing && !rejected);
+      const finalStatus = rejected
+        ? DeliveryStatus.SKIPPED
+        : DeliveryStatus.FAILED;
       const message = (error as Error).message.slice(0, 2000);
       await this.deliveries.update(delivery.id, {
-        status: failed ? DeliveryStatus.FAILED : DeliveryStatus.RETRY,
+        status: failed ? finalStatus : DeliveryStatus.RETRY,
         attempts,
         nextRetryAt: failed ? null : this.nextRetry(attempts, delivery.channel),
         lastError: message,
@@ -608,7 +613,7 @@ export class NotificationService {
       const attempts = delivery.attempts + 1;
       const failed = attempts >= this.maxAttempts;
       await this.deliveries.update(delivery.id, {
-        status: failed ? DeliveryStatus.FAILED : DeliveryStatus.RETRY,
+        status: failed ? DeliveryStatus.SKIPPED : DeliveryStatus.RETRY,
         attempts,
         nextRetryAt: failed ? null : this.nextRetry(attempts),
         lastError:

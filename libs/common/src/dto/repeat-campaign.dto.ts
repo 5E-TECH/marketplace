@@ -179,7 +179,7 @@ export class RepeatCampaignResultsDto {
   @ApiProperty({ example: 94, description: 'Yuborildi' }) sent: number;
   @ApiProperty({
     example: 1,
-    description: 'Yuborib bo‘lmadi (provayder rad etdi yoki natija noma’lum)',
+    description: 'Yuborib bo‘lmadi (provayder rad etdi yoki natijasi noma’lum)',
   })
   failed: number;
   @ApiProperty({

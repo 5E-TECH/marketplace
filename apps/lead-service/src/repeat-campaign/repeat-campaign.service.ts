@@ -238,7 +238,7 @@ export class RepeatCampaignService {
     return { customers: phones.length, granted };
   }
 
-  /** Kategoriya (ichkilari bilan) mahsulotlari; kategoriya yo‘q — 404 (catalog). */
+  /** Kategoriya (ichkilari bilan) mahsulotlari, sotuvdan o‘chirilgani ham; kategoriya yo‘q — 404 (catalog). */
   private async categoryProducts(
     categoryId: string | undefined,
   ): Promise<string[] | null> {
@@ -246,7 +246,7 @@ export class RepeatCampaignService {
     const { productIds } = await sendRpc<{ productIds: string[] }>(
       this.catalog,
       { cmd: SELLER_SEGMENT_RPC.CATEGORY_PRODUCTS },
-      { categoryId },
+      { categoryId, includeDeleted: true },
     );
     return productIds;
   }

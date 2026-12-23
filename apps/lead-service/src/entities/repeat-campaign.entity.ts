@@ -79,7 +79,7 @@ export enum RepeatSkipReason {
   NO_CONSENT = 'NO_CONSENT',
   /** 31 kunda 2 ta reklama SMS chegarasi. */
   MONTHLY_LIMIT = 'MONTHLY_LIMIT',
-  /** Provayderga berilmadi (SMS o‘chirilgan). */
+  /** Mijozga ketmagani aniq: SMS o‘chirilgan yoki provayder rad etdi — chegarada sanalmaydi. */
   NOT_SENT = 'NOT_SENT',
   CANCELLED = 'CANCELLED',
 }

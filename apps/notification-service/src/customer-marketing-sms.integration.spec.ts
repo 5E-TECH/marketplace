@@ -249,6 +249,17 @@ describeWithPostgres('BE-108 reklama SMS yuborish oynasi (PostgreSQL)', () => {
       status: DeliveryStatus.SENT,
       attempts: 2,
     });
+    // provayder raqamni yoki matnni rad etdi (400): mijozga ketmagani aniq — SKIPPED, qayta urinilmaydi
+    sms.send
+      .mockReset()
+      .mockRejectedValueOnce(new SmsProviderError('eskiz HTTP 400', false));
+    await send();
+    await runRetry(new Date(Date.now() + 10 * 60_000), now);
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    expect((await deliveries()).slice(-1)[0]).toMatchObject({
+      status: DeliveryStatus.SKIPPED,
+      lastError: 'eskiz HTTP 400',
+    });
     // xizmat SMS i avvalgidek: javobsiz qolsa ham qayta uriniladi
     sms.send.mockReset().mockRejectedValueOnce(new Error('timeout'));
     await send('order_status');
