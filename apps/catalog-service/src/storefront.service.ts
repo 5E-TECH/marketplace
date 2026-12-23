@@ -107,7 +107,7 @@ export class StorefrontService {
   async listProducts(
     query: Partial<StorefrontProductsQueryDto>,
     /** BE-136: faqat shu mahsulotlar (to‘plam). */
-    only?: ReadonlySet<string>,
+    only?: readonly string[],
   ): Promise<StorefrontProductsPageDto> {
     if (
       query.minPrice !== undefined &&
@@ -120,15 +120,14 @@ export class StorefrontService {
     const page = Math.max(1, Number(query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(query.limit ?? 20)));
     const items = (
-      await this.offers.list({
-        search: query.search,
-        categoryId: query.categoryId,
-      })
+      await this.offers.list(
+        { search: query.search, categoryId: query.categoryId },
+        only,
+      )
     )
       .filter(isOnSite)
       .filter(
         (offer) =>
-          (!only || only.has(offer.productId)) &&
           (query.minPrice === undefined ||
             offer.approvedPrice >= query.minPrice) &&
           (query.maxPrice === undefined ||

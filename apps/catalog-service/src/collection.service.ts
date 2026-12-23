@@ -141,15 +141,15 @@ export class CollectionService {
   }
 
   /** Katalog filtri (`collectionId`): faol to‘plam mahsulotlari; nofaol yoki yo‘q to‘plam — bo‘sh. */
-  async activeProductIds(collectionId: string): Promise<Set<string>> {
-    if (!isLeadBigintId(collectionId)) return new Set();
+  async activeProductIds(collectionId: string): Promise<string[]> {
+    if (!isLeadBigintId(collectionId)) return [];
     const rows = (await this.collections.query(
       `SELECT i.product_id::text AS id
          FROM catalog.collection_item i JOIN catalog.collection c ON c.id = i.collection_id
         WHERE c.id = $1 AND c.is_active`,
       [collectionId],
     )) as Array<{ id: string }>;
-    return new Set(rows.map((row) => row.id));
+    return rows.map((row) => row.id);
   }
 
   private async loadStorefront(): Promise<StorefrontCollectionDto[]> {
@@ -243,7 +243,10 @@ export class CollectionService {
     };
   }
 
-  /** Ro‘yxat to‘liq almashadi. Yo‘q yoki o‘chirilgan mahsulot — 400, hech narsa saqlanmaydi. */
+  /**
+   * Ro‘yxat to‘liq almashadi. Yo‘q mahsulot — 400, hech narsa saqlanmaydi. O‘chirilgan (`is_deleted`) mahsulot qabul
+   * qilinadi: to‘plamda turgan bo‘lsa, admin ro‘yxatni qayta saqlay olsin; saytda baribir chiqmaydi.
+   */
   private async replaceItems(
     m: EntityManager,
     collectionId: string,
@@ -252,7 +255,7 @@ export class CollectionService {
     await m.delete(CollectionItem, { collectionId });
     if (!productIds.length) return;
     const found = (await m.query(
-      `SELECT id::text AS id FROM catalog.product WHERE id = ANY($1::bigint[]) AND is_deleted = FALSE`,
+      `SELECT id::text AS id FROM catalog.product WHERE id = ANY($1::bigint[])`,
       [productIds],
     )) as Array<{ id: string }>;
     const missing = productIds.filter(

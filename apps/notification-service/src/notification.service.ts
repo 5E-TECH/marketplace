@@ -6,7 +6,13 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, LessThanOrEqual, Repository } from 'typeorm';
+import {
+  EntityManager,
+  In,
+  LessThan,
+  LessThanOrEqual,
+  Repository,
+} from 'typeorm';
 import {
   CUSTOMER_MARKETING_NOTIFICATION_TYPE,
   NotificationsQueryDto,
@@ -205,10 +211,13 @@ export class NotificationService {
    * BE-66: hodisa bo‘yicha bir marta (`processOnce`, `eventId`): `processed_event` belgisi, xabarlar va yetkazish
    * qatorlari bitta tranzaksiyada — takror hodisa ikkinchi xabar yaratmaydi (null qaytadi). Yuborish commitdan keyin
    * (`create` kabi kutiladi; provayder xatosida qator RETRY da qoladi va qayta urinish ishi oladi).
+   *
+   * BE-136: `claim` — o‘sha tranzaksiyada, xabardan oldin; false qaytarsa xabar yaratilmaydi (bo‘sh ro‘yxat).
    */
   async createOnce(
     event: { consumer: string; eventId: string },
     inputs: CreateNotificationInput[],
+    claim?: (manager: EntityManager) => Promise<boolean>,
   ): Promise<Notification[] | null> {
     const done = await processOnce(
       this.notifications.manager.connection,
@@ -222,6 +231,7 @@ export class NotificationService {
           notification: Notification;
           deliveries: NotificationDelivery[];
         }> = [];
+        if (claim && !(await claim(manager))) return saved;
         for (const input of inputs) {
           // BE-68: shu kalitli xabar bor (eski yo‘l yoki boshqa hodisa yaratgan) — ikkinchisi yaratilmaydi
           if (

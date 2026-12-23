@@ -5,6 +5,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { createHash } from 'crypto';
 import { DataSource } from 'typeorm';
 import {
+  affectedRows,
   BACK_IN_STOCK_AVAILABILITY_LIMIT,
   BACK_IN_STOCK_RPC,
   BACK_IN_STOCK_TTL_DAYS,
@@ -46,9 +47,9 @@ export const backInStockText = (productName: string) =>
 /**
  * BE-136 (SAYT-2, DZ-09): «Qaytganda xabar bering».
  *
- * **Bir obunaga bitta SMS.** Xabar `back-in-stock:<obuna ID>` kaliti bilan yaratiladi (`createOnce`: `processed_event`,
- * xabar va yetkazish qatori bitta tranzaksiyada), keyin obuna `NOTIFIED` bo‘ladi. Takror va parallel hodisa, qoldiqning
- * tez tugab-qaytishi yoki ikki qadam orasida servis to‘xtashi ikkinchi xabar yaratmaydi.
+ * **Bir obunaga bitta SMS.** Obuna `NOTIFIED` bo‘lishi va xabar bitta tranzaksiyada (`createOnce`, `claim`): faqat hali
+ * `ACTIVE` qator xabar oladi. Takror va parallel hodisa, qoldiqning tez tugab-qaytishi ikkinchi xabar yaratmaydi, bekor
+ * qilingan obunaga SMS ketmaydi, servis o‘rtada to‘xtasa — ikkalasi ham yozilmagan bo‘ladi yoki ikkalasi ham bor.
  *
  * **Hodisa — faqat turtki**: SMS oldidan katalogdan hozirgi holat olinadi (saytda sotuvda va qoldig‘i bor). Har 5
  * daqiqada hamma faol obuna ham tekshiriladi: hodisa yo‘qolgan, katalog javob bermagan, mahsulot qoldiqdan keyin
@@ -118,7 +119,7 @@ export class BackInStockService {
 
   /** Ombor: shu variantlar qoldig‘i 0 dan ko‘tarildi. */
   async onRestocked(variantIds: string[]): Promise<void> {
-    if (!this.canSend()) return;
+    if (!(await this.canSend())) return;
     const waiting = new Set(await this.waitingProducts());
     if (!waiting.size) return;
     const products = await sendRpc<CatalogInventoryProduct[]>(
@@ -143,18 +144,37 @@ export class BackInStockService {
       'notification-back-in-stock',
       async () => {
         await this.expire();
-        if (this.canSend()) await this.notify(await this.waitingProducts());
+        if (await this.canSend())
+          await this.notify(await this.waitingProducts());
       },
     );
   }
 
-  /** Sozlama yoqilgan, SMS kanali bor va hozir SMS yuborish mumkin bo‘lgan soat. */
-  private canSend(): boolean {
+  /** Sozlama yoqilgan, SMS kanali bor va ishlayapti, hozir SMS yuborish mumkin bo‘lgan soat. */
+  private async canSend(): Promise<boolean> {
     return (
       backInStockEnabled(this.config) &&
       this.notifications.channelConfigured(NotificationChannel.SMS) &&
-      !smsQuietUntil(this.notifications.clock(), SMS_QUIET_HOURS)
+      !smsQuietUntil(this.notifications.clock(), SMS_QUIET_HOURS) &&
+      !(await this.providerFailing())
     );
+  }
+
+  /**
+   * Provayder shu turdagi SMS ni olmayapti (qayta urinishda turibdi yoki oxirgi soatda rad etilgan): obuna SMS yaratilishi
+   * bilan sarflanadi, shuning uchun uzilishda yoki matn hali Eskizda tasdiqlanmaganda qolganlari kutib turadi.
+   */
+  private async providerFailing(): Promise<boolean> {
+    const [row] = await this.dataSource.query<Array<{ failing: boolean }>>(
+      `SELECT EXISTS (
+         SELECT 1 FROM notification.notification_delivery d
+           JOIN notification.notification n ON n.id = d.notification_id
+          WHERE n.type = $1
+            AND (d.status = 'RETRY'
+              OR (d.status = 'FAILED' AND d.updated_at > now() - interval '1 hour'))) AS failing`,
+      [BACK_IN_STOCK_NOTIFICATION_TYPE],
+    );
+    return row.failing;
   }
 
   private async waitingProducts(): Promise<string[]> {
@@ -193,6 +213,8 @@ export class BackInStockService {
       [product.productId],
     );
     for (let i = 0; i < rows.length; i += PARALLEL) {
+      // ro‘yxat uzun bo‘lsa 18:00 o‘tishi yoki provayder uzilishi mumkin — qolganlari keyingi tekshiruvda
+      if (!(await this.canSend())) return;
       const results = await Promise.allSettled(
         rows.slice(i, i + PARALLEL).map((row) => this.notifyOne(row, product)),
       );
@@ -225,11 +247,14 @@ export class BackInStockService {
           dedupeKey: key,
         },
       ],
-    );
-    await this.dataSource.query(
-      `UPDATE ${TABLE} SET status = 'NOTIFIED', phone = NULL, closed_at = now()
-        WHERE id = $1 AND status = 'ACTIVE'`,
-      [row.id],
+      async (m) =>
+        affectedRows(
+          await m.query(
+            `UPDATE ${TABLE} SET status = 'NOTIFIED', phone = NULL, closed_at = now()
+              WHERE id = $1 AND status = 'ACTIVE'`,
+            [row.id],
+          ),
+        ) > 0,
     );
   }
 

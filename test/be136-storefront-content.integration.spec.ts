@@ -178,6 +178,8 @@ describeWithPostgres('BE-136: to‘plamlar va «Qaytganda xabar bering»', () =>
   const sent: Array<{ recipient: string; body: string }> = [];
   let smsConfigured = true;
   let smsFails = 0;
+  /** SMS yuborilayotgan paytda bo‘ladigan voqea. */
+  let onSms: (() => void | Promise<void>) | undefined;
   let notificationDown = false;
   let logs: string[] = [];
   let seq = 0;
@@ -440,6 +442,7 @@ describeWithPostgres('BE-136: to‘plamlar va «Qaytganda xabar bering»', () =>
           smsFails -= 1;
           throw new Error('provayder javob bermadi');
         }
+        await onSms?.();
         sent.push({ recipient: message.recipient, body: message.body });
       },
     };
@@ -753,6 +756,7 @@ describeWithPostgres('BE-136: to‘plamlar va «Qaytganda xabar bering»', () =>
       notifications.clock = () => NOON;
       smsConfigured = true;
       smsFails = 0;
+      onSms = undefined;
       notificationDown = false;
       sent.length = 0;
       logs = [];
@@ -854,17 +858,84 @@ describeWithPostgres('BE-136: to‘plamlar va «Qaytganda xabar bering»', () =>
       expect(n).toBe(2);
     });
 
-    it('xabar yozilib, obuna yopilmay servis to‘xtasa — qayta tekshiruv ikkinchi SMS bermaydi', async () => {
+    it('obuna yopilishi va xabar bitta tranzaksiyada: xabar yozilmasa obuna qoladi, keyin bitta SMS', async () => {
       await subscribe(productId);
       await receive(productId);
-      await relay();
-      await sources.notification.query(
-        `UPDATE notification.back_in_stock_subscription SET status = 'ACTIVE', phone = $1, closed_at = NULL`,
-        [PHONE],
+      const db = sources.notification;
+      await db.query(
+        `ALTER TABLE notification.notification_delivery ADD CONSTRAINT be136_fail CHECK (attempts < 0) NOT VALID`,
       );
+      try {
+        await relay();
+        expect(await rows()).toMatchObject([
+          { status: 'ACTIVE', phone: PHONE },
+        ]);
+      } finally {
+        await db.query(
+          `ALTER TABLE notification.notification_delivery DROP CONSTRAINT be136_fail`,
+        );
+      }
+      expect(stockSms()).toEqual([]);
+      await subscriptions.sweep();
       await subscriptions.sweep();
       expect(stockSms()).toHaveLength(1);
       expect(await rows()).toMatchObject([{ status: 'NOTIFIED', phone: null }]);
+    });
+
+    /** Navbatdagi boshqa obunalar (raqami ataylab har xil) — partiya 10 tadan yuboriladi. */
+    const crowd = (count: number) =>
+      sources.notification.query(
+        `INSERT INTO notification.back_in_stock_subscription (product_id, phone, token_hash, expires_at)
+         SELECT $1, '+99890' || lpad(g::text, 7, '0'), md5(g::text) || md5(g::text), now() + interval '1 day'
+           FROM generate_series(1, $2::int) g`,
+        [productId, count],
+      );
+
+    it('yuborish davomida bekor qilgan mijozga SMS ketmaydi', async () => {
+      await crowd(10);
+      const token = await subscribe(productId);
+      await receive(productId);
+      onSms = async () => {
+        onSms = undefined;
+        await call('POST', `${back}/unsubscribe`, { token });
+      };
+      await relay();
+      expect(stockSms()).toHaveLength(10);
+      expect(stockSms().map((sms) => sms.recipient)).not.toContain(PHONE);
+      expect((await rows()).at(-1)).toMatchObject({ status: 'CANCELLED' });
+    });
+
+    it('yuborish davomida 18:00 bo‘lsa yoki provayder ishlamay qolsa — qolgan obunalar sarflanmaydi', async () => {
+      const active = async () =>
+        (await rows()).filter((row) => row.status === 'ACTIVE').length;
+      await crowd(25);
+      await receive(productId);
+      let count = 0;
+      onSms = () => {
+        if (++count === 10) notifications.clock = () => EVENING;
+      };
+      await relay();
+      expect([stockSms().length, await active()]).toEqual([10, 15]);
+
+      onSms = undefined;
+      notifications.clock = () => NOON;
+      smsFails = Infinity;
+      await subscriptions.sweep();
+      await subscriptions.sweep(); // hali qayta urinishda — yangi obuna olinmaydi
+      expect([stockSms().length, await active()]).toEqual([10, 5]);
+
+      smsFails = 0;
+      await subscriptions.sweep();
+      expect(await active()).toBe(5);
+      await sources.notification.query(
+        `UPDATE notification.notification_delivery SET next_retry_at = now() WHERE status = 'RETRY'`,
+      );
+      await notifications.retryDue();
+      await subscriptions.sweep();
+      expect(await active()).toBe(0);
+      const recipients = stockSms().map((sms) => sms.recipient);
+      expect(recipients).toHaveLength(25);
+      expect(new Set(recipients).size).toBe(25);
     });
 
     it('SMS ketgandan keyin takror kelgan tasdiq hodisasi yangi obuna ochmaydi; yangi kod bilan qayta obuna — yana bitta SMS', async () => {

@@ -47,7 +47,7 @@ belgilab ko‘rsating. Mahsulot tanlash — mavjud `GET /admin/products`.
 
 ## To‘plamlar qanday ishlaydi
 
-- Jadvallar: `catalog.collection`, `catalog.collection_item`. Mahsulot yoki to‘plam o‘chsa, bog‘lanish ham o‘chadi.
+- Jadvallar: `catalog.collection`, `catalog.collection_item`.
 - Saytga faqat sotuvdagi mahsulot chiqadi — katalog bilan bitta qoida (`isOnSite`): faol, bloklanmagan, narxi tasdiqlangan. Tugagan
   mahsulot (`inStock: false`) **qoladi** [taklif]: «Qaytganda xabar bering» shu kartada.
 - **Kesh:** `GET /storefront/collections` javobi catalog-service xotirasida 30 soniya [taklif]. Admin o‘zgarishi shu nusxada darhol
@@ -64,13 +64,16 @@ ombor: qoldiq 0 dan ko‘tarildi → inventory.offer.restocked (outbox) → noti
 
 - **Tasdiqsiz obuna yo‘q.** Obuna hodisasi kodni ishlatish bilan bitta tranzaksiyada yoziladi, boshqa yo‘l yo‘q. Kod maqsadi alohida
   (`BACK_IN_STOCK`): kirish kodi bu yerda, bu kod kirishda ishlamaydi. `OtpGuardService` o‘zgarmadi.
-- **Bir obunaga bitta SMS.** Xabar kaliti — `back-in-stock:<obuna ID>` (`processed_event` va noyob `dedupe_key`). Takror va parallel
-  hodisa, tez tugab-qaytish, ikki qadam orasida servis to‘xtashi — test bilan tekshirilgan. Bitta istisno — BE-71 dagi umumiy xavf:
-  provayder SMS ni olib, javobi yo‘qolsa, qayta urinish ikkinchi nusxani yuborishi mumkin.
+- **Bir obunaga bitta SMS.** Obuna yopilishi va xabar bitta tranzaksiyada yoziladi. Takror va parallel hodisa, tez tugab-qaytish,
+  servisning o‘rtada to‘xtashi va yuborish davomida bekor qilish test bilan tekshirilgan. Istisnolar hamma SMS dagidek (BE-71):
+  provayder SMS ni olib, javobi yo‘qolsa — ikkinchi nusxa ketishi mumkin; 5 urinish ham o‘tmasa (~13 daqiqa) yoki provayder
+  matn yo raqamni rad etsa — `FAILED`, obuna ochilmaydi.
+- **Provayder uzilsa** qolgan obunalar sarflanmaydi: shu turdagi SMS qayta urinishda tursa yoki oxirgi soatda rad etilgan bo‘lsa,
+  yangilari kutadi. Ya’ni uzilish yoki Eskizda tasdiqlanmagan matn ko‘pi bilan bitta partiyani (10 ta) yo‘qotadi, soatiga bir marta.
 - **Hodisa — faqat turtki.** SMS oldidan mahsulot saytda sotuvda va qoldig‘i borligi qayta tekshiriladi. Har 5 daqiqada hamma faol
   obuna ham tekshiriladi: yo‘qolgan hodisa, sotuvga keyin qaytgan mahsulot, kechqurun kelgan postavka.
 - **Vaqt.** 18:00–09:00 (Toshkent) da SMS yo‘q. 09:00 da qoldiq qayta tekshiriladi: tunda sotilib ketgan tovar haqida SMS ketmaydi,
-  obuna kutishda qoladi.
+  obuna kutishda qoladi. 18:00 dan oldin yuborilib, xato bergan SMS esa 09:00 da qayta tekshiruvsiz ketadi (kam uchraydi).
 - SMS yoki sozlama o‘chirilsa obunalar sarflanmaydi, yoqilganda davom etadi.
 
 ### Shaxsiy ma’lumot
@@ -90,9 +93,11 @@ SMS ishlagandan **keyin** (`docs/BE-71-SMS-ESKIZ.md`), `.env.production` ga:
 BACK_IN_STOCK_SMS_ENABLED=on
 ```
 
-va `up -d api-gateway identity-service notification-service`. SMS siz yoqilsa `scripts/validate-production-env.sh` to‘xtatadi. Eskiz
-kabinetiga ikki matn: kod (`… - tovar qaytganda xabar olish kodi. …`) va `Elchi Market: "{tovar}" yana sotuvda. Saytdan buyurtma
-berishingiz mumkin.`
+va `up -d api-gateway identity-service notification-service`. SMS siz yoqilsa `scripts/validate-production-env.sh` to‘xtatadi.
+
+**Yoqishdan oldin** Eskiz kabinetida ikki matn tasdiqlangan bo‘lsin:
+- `{kod} - tovar qaytganda xabar olish kodi. 5 daqiqa amal qiladi. Kodni hech kimga aytmang.`
+- `Elchi Market: "{tovar}" yana sotuvda. Saytdan buyurtma berishingiz mumkin.`
 
 Kirish kodi (BE-140) bilan bog‘liq emas: kirish login-parol bo‘lib qolsa ham bu bayroq alohida yoqiladi.
 
