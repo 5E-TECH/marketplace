@@ -527,7 +527,7 @@ export class SettlementService {
           await attachStorage(m, { id: act.id, wholesalerId, periodEnd });
         // BE-120: tovarli aktga; bank fayligacha qo‘shilganini `freeze` biriktiradi
         if (list.length)
-          await attachEarlyPayments(m, { id: act.id, wholesalerId });
+          await attachEarlyPayments(m, { id: act.id, wholesalerId, periodEnd });
         settlements++;
         items += list.length;
       }
@@ -1015,10 +1015,10 @@ export class SettlementService {
     // BE-120: erta to‘lovlar — har so‘rov bitta qator
     if (s.earlyPayments.length) {
       doc.moveDown().text('Erta to‘lovlar (shu aktdan ayriladi)');
-      doc.text('So‘rov | Sana | O‘tkazilgan | Foiz | Ayriladi, so‘m');
+      doc.text('So‘rov | Sana | Optovikka | Foiz | Ayriladi, so‘m');
       for (const l of s.earlyPayments)
         doc.text(
-          `${l.number} | ${dmy(tashkentDate(new Date(l.exportedAt)))} | ${fmt(l.netAmount)} | ${fmt(l.feeAmount)} | ${fmt(l.amount)}`,
+          `${l.number} | ${dmy(tashkentDate(new Date(l.exportedAt)))} | ${fmt(l.netAmount)}${l.paidAt ? '' : ' (to‘lov kutilmoqda)'} | ${fmt(l.feeAmount)} | ${fmt(l.amount)}`,
         );
     }
     const right = { align: 'right' } as const;

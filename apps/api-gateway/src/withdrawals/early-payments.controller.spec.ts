@@ -203,6 +203,10 @@ describe('BE-120 erta to‘lov — gateway', () => {
         payment({ status: 'EXPORTED' }),
       );
       await file.controller.bankFile('12', '8', res());
+      expect(file.finance.send).toHaveBeenCalledWith(
+        { cmd: EARLY_PAYMENT_RPC.BANK_FILE },
+        { id: '12', exportedBy: '8' },
+      );
       expect(audits(file.audit)).toMatchObject([
         {
           action: 'early-payment.bank-file',

@@ -135,7 +135,12 @@ export const OUTSTANDING_DEBT = `
          EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
                   WHERE s.wholesaler_id = $1::text AND s.storage_amount > 0) AS "includesStorage",
          EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
-                  WHERE s.wholesaler_id = $1::text AND s.early_payment_amount > 0) AS "includesEarly"`;
+                  WHERE s.wholesaler_id = $1::text AND s.early_payment_amount > 0) AS "includesEarly",
+         -- BE-120: puli chiqqan, hali muzlatilgan aktda ayirilmagan erta to‘lovlar — "qarz" ga kirmaydi, alohida
+         (SELECT COALESCE(SUM(p.amount), 0) FROM finance.early_payment p
+            LEFT JOIN finance.wholesaler_settlement s ON s.id = p.settlement_id
+           WHERE p.wholesaler_id = $1::text AND p.status IN ('EXPORTED','PAID')
+             AND (s.id IS NULL OR s.status = 'READY'))::text AS "earlyOpen"`;
 
 /** $1 — optovik, $2 — davr oxiri: yetkazilgan, qaytarilmagan, hech bir aktda yo‘q bazaviy yozuvlar. */
 export const NOT_IN_ACT = `

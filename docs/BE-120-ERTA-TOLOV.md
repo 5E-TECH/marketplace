@@ -7,7 +7,9 @@ tovar qaytsa, keyingi haftalik aktdan ayriladi. `[taklif]` — ega, buxgalter yo
 
 1. **Optovik** kabinetda summa so‘raydi. Foiz hozirgi sozlamadan olinadi va so‘rovga muhrlanadi:
    10 000 000 so‘m, 2% → 200 000 platformaga, 9 800 000 optovikka.
-2. **Moliya** tasdiqlaydi yoki rad etadi. 5 mln so‘mdan katta so‘rovga ikki xil xodim kerak.
+2. **Moliya** tasdiqlaydi yoki rad etadi. Optovikning ochiq erta to‘lovlari shu so‘rov bilan 5 mln so‘mdan oshsa, ikki xil
+   xodim kerak. Pul yechishdagi (BE-23) chegara, lekin jami bo‘yicha: u yerda kuniga bitta so‘rov, bu yerda bunday cheklov
+   yo‘q, bo‘lib so‘rash ikkinchi tasdiqni aylanib o‘tardi [taklif].
 3. **Bank fayli** — haftalik akt fayli bilan bir formatda, bitta so‘rovga bitta to‘lov topshiriqnomasi (`ET-000012`).
 4. **«To‘landi»** — ledgerga bitta `EARLY_PAYMENT` jurnali: optovikdan −10 000 000, bankdan 9 800 000, platformaga 200 000.
 5. **Keyingi haftalik akt** 10 000 000 ni ayiradi. Akt, PDF va bank faylida «Erta to‘lov» alohida qator.
@@ -45,7 +47,9 @@ yuborsa, erta to‘lov fayli 409 beradi — bir pul ikki yo‘ldan chiqmaydi. Bu
   aktni kutadi.
 - **Tovar qaytsa:** aktgacha — erta to‘lov qolgan tovardan ayriladi, hammasi qaytgan akt `VOID` bo‘ladi va erta to‘lov keyingi
   tovarli aktga o‘tadi. Aktdan keyin — odatdagi qaytarish qarzi. Foiz qaytarilmaydi [taklif].
-- **Eski haftaning olinmagan akti:** o‘tkaziladigan puli yo‘q bo‘lsa, keyingi fayl paytida yopiladi (BE-118 qoidasi).
+- **Eski haftaning olinmagan akti:** o‘tkaziladigan puli yo‘q bo‘lsa, keyingi fayl paytida yopiladi (BE-118 qoidasi). Puli
+  bor eski aktning fayli kech olinsa, erta to‘lov yangi aktdan eskisiga ko‘chadi — aks holda eski akt to‘liq to‘lanib,
+  ortiqcha pul chiqardi.
 - Ayirish tovar bo‘yicha emas, summa bo‘yicha: erta to‘lov eng yaqin aktdan to‘liq ayriladi, tovarining muddati kelmagan
   bo‘lsa ham [taklif]. Platforma puli shunda eng tez qaytadi.
 
@@ -78,7 +82,9 @@ So‘rov xatolari: `EARLY_PAYMENT_DISABLED`, `EARLY_PAYMENT_REQUEST_OPEN`, `EARL
 `EARLY_PAYMENT_OVER_AVAILABLE`, `EARLY_PAYMENT_TOO_SMALL`.
 
 Mavjud javoblarga qo‘shildi: akt — `earlyPaymentAmount`, `earlyPayments[]`; panel `money.earlyPayments`; komissioner hisoboti —
-`acts[].earlyPaymentAmount`, `totals.earlyPaymentAmount`, `debtIncludesEarlyPayment`.
+`acts[].earlyPaymentAmount`, `totals.earlyPaymentAmount`, `debtIncludesEarlyPayment`, `earlyPaymentsOpen` (puli chiqqan,
+aktda hali ayirilmagan — qarzga kirmaydi, PDF da alohida qator). Sotuv CSV sida (BE-79) o‘tkazmasiz yopilgan akt tovari
+«To‘lanadigan» emas, «Aktda hisoblangan (o‘tkazmasiz)».
 
 Frontend uchun: `terms.enabled` false bo‘lsa bo‘limni yashirsin; eng katta summa — `terms.maxAmount`; foizni o‘zi
 hisoblamasin, javobdagi `feeAmount` va `netAmount` ni ko‘rsatsin. `EXPORTED` dan keyin rad tugmasi yo‘q.
@@ -103,8 +109,9 @@ dan olib, `platform` solishtiruviga alohida qo‘shish kerak (rad to‘lovi kabi
 ## Kirmadi
 
 - Optovikka xabar (tasdiqlandi, rad etildi, to‘landi) — holat kabinetda ko‘rinadi.
+- Optovik so‘rovdan keyin bloklansa, so‘rov o‘zi to‘xtamaydi (yangi so‘rov 403) — moliya rad etadi.
 - Bank rad etgan to‘lovni `EXPORTED` dan qaytarish: haftalik aktda ham yo‘q. Rekvizit tuzatilib, fayl qayta yuklanadi —
-  raqam va summa o‘sha.
+  raqam va summa o‘sha. «To‘landi» bosilmaguncha akt PDF ida «to‘lov kutilmoqda» yoziladi.
 
 ## Baza va deploy
 

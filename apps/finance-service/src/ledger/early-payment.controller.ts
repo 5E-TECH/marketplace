@@ -56,7 +56,7 @@ export class EarlyPaymentController {
   }
 
   @MessagePattern({ cmd: EARLY_PAYMENT_RPC.BANK_FILE })
-  bankFile(@Payload() input: { id: string }) {
+  bankFile(@Payload() input: { id: string; exportedBy: string }) {
     return this.payments.bankFile(input);
   }
 

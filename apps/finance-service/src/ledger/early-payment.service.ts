@@ -48,6 +48,7 @@ interface Row {
   requestedBy: string;
   createdAt: Date;
   exportedAt: Date | null;
+  exportedBy: string | null;
   paidAt: Date | null;
   paidBy: string | null;
   closedAt: Date | null;
@@ -59,7 +60,7 @@ interface Row {
 const SELECT = `SELECT r.id::text, r.wholesaler_id AS "wholesalerId", r.amount::text, r.fee_percent AS "feePercent",
        r.fee_amount::text AS "feeAmount", r.net_amount::text AS "netAmount", r.status,
        r.required_approvals AS "requiredApprovals", r.requested_by AS "requestedBy", r.created_at AS "createdAt",
-       r.exported_at AS "exportedAt", r.paid_at AS "paidAt", r.paid_by AS "paidBy", r.closed_at AS "closedAt",
+       r.exported_at AS "exportedAt", r.exported_by AS "exportedBy", r.paid_at AS "paidAt", r.paid_by AS "paidBy", r.closed_at AS "closedAt",
        r.closed_by AS "closedBy", r.reject_reason AS "rejectReason", r.settlement_id::text AS "settlementId"
   FROM finance.early_payment r`;
 
@@ -82,7 +83,8 @@ function validId(value: unknown, field = 'id'): string {
  * - Pul majburiyati bank faylidan (`EXPORTED`) boshlanadi: haftalik akt (`SettlementService.freeze`) shu ondan ayiradi.
  *   Haftalik fayl oldin olinib, pul o‘sha yerda ketgan bo‘lsa, erta to‘lov fayli 409 — bir pul ikki yo‘ldan chiqmaydi.
  * - «To‘landi» — bitta `EARLY_PAYMENT` jurnali: WHOLESALER −so‘ralgan, COD_CLEARING +o‘tkazilgan, PLATFORM_SERVICE +foiz.
- * - Tasdiq qoidasi pul yechishdagidek (BE-23): 5 mln dan katta — ikki xil xodim.
+ * - Tasdiq (BE-23 qoidasi): optovikning ochiq erta to‘lovlari shu so‘rov bilan 5 mln dan oshsa — ikki xil xodim. Pul
+ *   yechishda kuniga bitta so‘rov, bu yerda bunday cheklov yo‘q — shuning uchun jami bo‘yicha.
  * Qulf tartibi: optovik hisobi (2301) → so‘rov qatori; haftalik akt ham shu tartibda.
  */
 @Injectable()
@@ -170,7 +172,8 @@ export class EarlyPaymentService {
           t.feePercent,
           fee,
           amount - fee,
-          amount > TWO_APPROVALS_ABOVE ? 2 : 1,
+          // bo‘lib so‘rash ikkinchi tasdiqni aylanib o‘tmasin: ochiq erta to‘lovlar bilan birga
+          t.limitUsed + amount > TWO_APPROVALS_ABOVE ? 2 : 1,
           userId,
         ],
       )) as Array<{ id: string }>;
@@ -219,7 +222,7 @@ export class EarlyPaymentService {
     return this.one(this.db.manager, validId(input?.id));
   }
 
-  /** Tasdiq: 5 mln dan katta so‘rovga ikki xil xodim; so‘ragan odam o‘zi tasdiqlamaydi. Summa qayta tekshiriladi. */
+  /** Tasdiq: `required_approvals` ta xil xodim; so‘ragan odam o‘zi tasdiqlamaydi. Summa qayta tekshiriladi. */
   approve(input: { id: string; approverId: string }): Promise<EarlyPaymentDto> {
     const approverId = validId(input?.approverId, 'approverId');
     return this.change(input?.id, async (m, row, accountId) => {
@@ -280,7 +283,11 @@ export class EarlyPaymentService {
    * so‘rovni `EXPORTED` qiladi; qayta yuklash — o‘sha raqam va summa (bank takrorni raqamidan taniydi). «To‘landi» dan
    * keyin fayl berilmaydi. Rekvizit yetishmasa — 409, holat o‘zgarmaydi.
    */
-  async bankFile(input: { id: string }): Promise<SettlementFile> {
+  async bankFile(input: {
+    id: string;
+    exportedBy: string;
+  }): Promise<SettlementFile> {
+    const exportedBy = validId(input?.exportedBy, 'exportedBy');
     const payer = await this.settlements.bankPayer();
     const head = await this.get(input);
     const payees = await this.settlements.payees([head.wholesalerId]);
@@ -293,8 +300,9 @@ export class EarlyPaymentService {
       // boshqa tasdiqlanganlar hisobga olinmaydi: birinchi yuklangani oladi, yetmagani 409
       await this.assertCovered(m, row, accountId, 0);
       await m.query(
-        `UPDATE finance.early_payment SET status = 'EXPORTED', exported_at = now(), updated_at = now() WHERE id = $1`,
-        [row.id],
+        `UPDATE finance.early_payment SET status = 'EXPORTED', exported_at = now(), exported_by = $2, updated_at = now()
+          WHERE id = $1`,
+        [row.id, exportedBy],
       );
     });
     const file = this.settlements.bankDocument(payer, payees, [
@@ -603,6 +611,7 @@ export class EarlyPaymentService {
         .map(({ approvedBy, approvedAt }) => ({ approvedBy, approvedAt })),
       createdAt: r.createdAt,
       exportedAt: r.exportedAt,
+      exportedBy: r.exportedBy,
       paidAt: r.paidAt,
       paidBy: r.paidBy,
       closedAt: r.closedAt,
@@ -619,6 +628,7 @@ export class EarlyPaymentService {
 const forWholesaler = (p: EarlyPaymentDto): EarlyPaymentDto => ({
   ...p,
   approvals: [],
+  exportedBy: null,
   paidBy: null,
   closedBy: null,
 });

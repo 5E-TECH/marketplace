@@ -446,6 +446,13 @@ export class CommissionReportDto {
   debtIncludesEarlyPayment!: boolean;
 
   @ApiProperty({
+    example: 0,
+    description:
+      'BE-120: puli chiqqan, hali muzlatilgan aktda ayirilmagan erta to‘lovlar (hozir); `outstandingDebt` ga kirmaydi',
+  })
+  earlyPaymentsOpen!: number;
+
+  @ApiProperty({
     type: CommissionReportNotInActDto,
     description: 'Davr oxirigacha yetkazilgan, hech bir aktga kirmagan sotuv',
   })

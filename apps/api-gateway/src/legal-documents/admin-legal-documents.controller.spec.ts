@@ -154,6 +154,7 @@ const REPORT = {
   outstandingDebt: 140000,
   debtIncludesStorage: false,
   debtIncludesEarlyPayment: false,
+  earlyPaymentsOpen: 0,
   notInAct: {
     holdItems: 1,
     holdAmount: 140000,
@@ -524,6 +525,7 @@ describe('BE-125 AdminLegalDocumentsController', () => {
           },
           debtIncludesStorage: storageAmount > 0,
           debtIncludesEarlyPayment: true,
+          earlyPaymentsOpen: 70000,
         };
         const file = await controller.commissionReportPdf(
           { ...period, wholesalerId: '501' },
@@ -537,6 +539,8 @@ describe('BE-125 AdminLegalDocumentsController', () => {
           'Erta to‘lov',
           'Aktlardan ayirilgan erta to‘lovlar',
           '200 000 so‘m',
+          'Erta to‘langan, aktda hali ayirilmagan (hozir)',
+          '70 000 so‘m',
           'Oldingi aktlardan qolgan qarz ushlandi',
           storageAmount
             ? 'qaytarish, saqlash va erta to‘lov (hozir)'

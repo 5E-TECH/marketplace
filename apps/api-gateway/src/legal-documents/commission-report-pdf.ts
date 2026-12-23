@@ -197,6 +197,11 @@ export function commissionReportPdf(
           : 'Komitentning ushlanmagan qaytarish qarzi (hozir)',
       som(r.outstandingDebt),
     );
+  if (r.earlyPaymentsOpen)
+    sheet.field(
+      'Erta to‘langan, aktda hali ayirilmagan (hozir)',
+      som(r.earlyPaymentsOpen),
+    );
   const open = r.notInAct;
   if (open.holdItems + open.availableItems)
     sheet.field(

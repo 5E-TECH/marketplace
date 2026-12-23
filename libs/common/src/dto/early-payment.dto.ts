@@ -154,7 +154,8 @@ export class EarlyPaymentDto {
 
   @ApiProperty({
     example: 2,
-    description: '5 mln so‘mdan katta so‘rovga ikki xil xodim tasdig‘i kerak',
+    description:
+      'Optovikning ochiq erta to‘lovlari (shu so‘rov bilan) 5 mln so‘mdan oshsa — ikki xil xodim tasdig‘i',
   })
   requiredApprovals: number;
 
@@ -167,6 +168,13 @@ export class EarlyPaymentDto {
   @ApiProperty({ example: '2027-01-06T07:00:00.000Z' }) createdAt: Date;
   @ApiProperty({ example: null, nullable: true, type: Date })
   exportedAt: Date | null;
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'Bank faylini birinchi olgan xodim; optovikka null',
+  })
+  exportedBy: string | null;
   @ApiProperty({ example: null, nullable: true, type: Date })
   paidAt: Date | null;
   @ApiProperty({
@@ -273,10 +281,17 @@ export class SettlementEarlyPaymentLineDto {
     description: 'Bank fayli olingan vaqt',
   })
   exportedAt: Date;
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: Date,
+    description: '«To‘landi» bosilgan vaqt; null — to‘lov kutilmoqda',
+  })
+  paidAt: Date | null;
   @ApiProperty({ example: 10_000_000, description: 'Aktdan ayriladigan summa' })
   amount: number;
   @ApiProperty({ example: 200_000, description: 'Shundan platforma foizi' })
   feeAmount: number;
-  @ApiProperty({ example: 9_800_000, description: 'Optovikka o‘tkazilgani' })
+  @ApiProperty({ example: 9_800_000, description: 'Optovikka o‘tkaziladigani' })
   netAmount: number;
 }

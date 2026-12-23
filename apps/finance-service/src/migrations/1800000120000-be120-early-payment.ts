@@ -55,6 +55,7 @@ export class Be120EarlyPayment1800000120000 implements MigrationInterface {
         "required_approvals" INTEGER NOT NULL,
         "requested_by" VARCHAR(64) NOT NULL,
         "exported_at" TIMESTAMPTZ,
+        "exported_by" VARCHAR(64),
         "paid_at" TIMESTAMPTZ,
         "paid_by" VARCHAR(64),
         "closed_at" TIMESTAMPTZ,

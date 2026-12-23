@@ -243,6 +243,7 @@ export class LegalDocumentsService {
           amount: string;
           includesStorage: boolean;
           includesEarly: boolean;
+          earlyOpen: string;
         }>
       >(OUTSTANDING_DEBT, [wholesalerId]);
       const [open] = await q<
@@ -361,6 +362,7 @@ export class LegalDocumentsService {
         outstandingDebt: Math.max(0, moneyFromDb(debt.amount)),
         debtIncludesStorage: debt.includesStorage,
         debtIncludesEarlyPayment: debt.includesEarly,
+        earlyPaymentsOpen: moneyFromDb(debt.earlyOpen),
         notInAct: {
           holdItems: open.holdItems,
           holdAmount: moneyFromDb(open.holdAmount),

@@ -23,6 +23,8 @@ import { StorageFeeService } from './storage-fee.service';
 import { TaxWithholdingService } from './tax-withholding.service';
 import { TurnoverTaxService } from './turnover-tax.service';
 import { WholesalerBalanceService } from './wholesaler-balance.service';
+import { WholesalerSalesExportService } from './wholesaler-sales-export.service';
+import { wholesalerPosition } from './early-payment.sql';
 
 const url = process.env.FINANCE_TEST_DATABASE_URL;
 const describePostgres = url ? describe : describe.skip;
@@ -156,7 +158,7 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
   const pay = async (amount: number, wholesalerId = '501') => {
     const { id } = await ask(amount, wholesalerId);
     await approve(id);
-    await svc.bankFile({ id });
+    await svc.bankFile({ id, exportedBy: '8' });
     return svc.markPaid({ id, paidBy: '7' });
   };
   const terms = async (wholesalerId = '501') =>
@@ -301,7 +303,7 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     expect(await terms()).toMatchObject({ available: 2 * M, maxAmount: 0 });
 
     await approve(p.id);
-    const file = await svc.bankFile({ id: p.id });
+    const file = await svc.bankFile({ id: p.id, exportedBy: '8' });
     expect(file.fileName).toBe(`bank-topshiriqnoma_${p.number}.csv`);
     const [row, ...rest] = lines(file);
     expect(rest).toEqual([]);
@@ -502,7 +504,9 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     expect(await terms()).toMatchObject({ available: 0 });
     // ikkala fayl parallel: jami aynan mavjud summa
     await Promise.all(
-      [first, second, first].map(({ id }) => svc.bankFile({ id })),
+      [first, second, first].map(({ id }) =>
+        svc.bankFile({ id, exportedBy: '8' }),
+      ),
     );
     await Promise.all(
       [first, second, first, second].map(({ id }) =>
@@ -542,7 +546,7 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     // yopilgan so‘rov qayta jonlanmaydi
     for (const work of [
       () => svc.approve({ id: b.id, approverId: '8' }),
-      () => svc.bankFile({ id: b.id }),
+      () => svc.bankFile({ id: b.id, exportedBy: '8' }),
       () => svc.markPaid({ id: b.id, paidBy: '7' }),
       () => svc.reject({ id: a.id, rejectedBy: '7', reason: 'yana' }),
     ])
@@ -569,12 +573,27 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
       [1, 2].map(() => svc.approve({ id: big.id, approverId: '7' })),
     );
     expect(twice.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    await expect(svc.bankFile({ id: big.id })).rejects.toMatchObject(
-      code('INVALID_STATE', 409),
-    );
+    await expect(
+      svc.bankFile({ id: big.id, exportedBy: '8' }),
+    ).rejects.toMatchObject(code('INVALID_STATE', 409));
     const done = await svc.approve({ id: big.id, approverId: '8' });
     expect(done.status).toBe('APPROVED');
     expect(done.approvals.map((x) => x.approvedBy)).toEqual(['7', '8']);
+  });
+
+  it('bo‘lib so‘rash ikkinchi tasdiqni aylanib o‘tmaydi: ochiq erta to‘lovlar jami 5 mln dan oshsa — ikki xodim', async () => {
+    await enable();
+    await deliver(12 * M, DUE.week1);
+    expect((await pay(3 * M)).requiredApprovals).toBe(1);
+    expect((await pay(2 * M)).requiredApprovals).toBe(1);
+    const third = await ask(M);
+    expect(third.requiredApprovals).toBe(2);
+    await approve(third.id);
+    // haftalik aktda ayirilgach hisob boshidan
+    await svc.bankFile({ id: third.id, exportedBy: '8' });
+    await weekly(WEEK1);
+    await deliver(5 * M, DUE.week2);
+    expect((await ask(5 * M)).requiredApprovals).toBe(1);
   });
 
   it('takror bank fayli va «To‘landi» — bir marta: hujjat raqami va summa o‘sha, jurnal bitta', async () => {
@@ -585,7 +604,9 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
       code('INVALID_STATE', 409),
     );
     await approve(id);
-    const files = await Promise.all([1, 2, 3].map(() => svc.bankFile({ id })));
+    const files = await Promise.all(
+      [1, 2, 3].map(() => svc.bankFile({ id, exportedBy: '8' })),
+    );
     expect(new Set(files.map((f) => f.base64)).size).toBe(1);
     // fayl olingan — pul ketgan bo‘lishi mumkin: rad ham, bekor ham yo‘q; yangi so‘rovga summa yo‘q
     await expect(
@@ -597,11 +618,12 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     await Promise.all([1, 2, 3].map(() => svc.markPaid({ id, paidBy: '7' })));
     expect(await svc.markPaid({ id, paidBy: '9' })).toMatchObject({
       status: 'PAID',
+      exportedBy: '8',
       paidBy: '7',
     });
     expect(await count('journal', `kind = 'EARLY_PAYMENT'`)).toBe(1);
     expect(await payable()).toBe(0);
-    await expect(svc.bankFile({ id })).rejects.toMatchObject(
+    await expect(svc.bankFile({ id, exportedBy: '8' })).rejects.toMatchObject(
       code('INVALID_STATE', 409),
     );
   });
@@ -612,10 +634,12 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     const { id } = await ask(M);
     await approve(id);
     noDetails.add('501');
-    await expect(svc.bankFile({ id })).rejects.toMatchObject({ status: 409 });
+    await expect(svc.bankFile({ id, exportedBy: '8' })).rejects.toMatchObject({
+      status: 409,
+    });
     expect((await svc.get({ id })).status).toBe('APPROVED');
     noDetails.clear();
-    await svc.bankFile({ id });
+    await svc.bankFile({ id, exportedBy: '8' });
   });
 
   it('foiz so‘rovga muhrlanadi: keyin o‘zgarsa ham, o‘chirilsa ham eski so‘rov o‘zgarmaydi', async () => {
@@ -626,7 +650,7 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     await setting(FEE, 5, '2026-12-02');
     expect(await ask(M)).toMatchObject({ feePercent: 5, feeAmount: 50_000 });
     await setting(FEE, 0, '2026-12-03');
-    const [row] = lines(await svc.bankFile({ id: old.id }));
+    const [row] = lines(await svc.bankFile({ id: old.id, exportedBy: '8' }));
     expect(row).toContain(';980000;');
     expect(await svc.markPaid({ id: old.id, paidBy: '7' })).toMatchObject({
       feePercent: 2,
@@ -653,9 +677,9 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     const a = await ask(4 * M);
     await approve(a.id);
     await giveBack(orderId);
-    await expect(svc.bankFile({ id: a.id })).rejects.toMatchObject(
-      code('INVALID_STATE', 409),
-    );
+    await expect(
+      svc.bankFile({ id: a.id, exportedBy: '8' }),
+    ).rejects.toMatchObject(code('INVALID_STATE', 409));
     await svc.reject({ id: a.id, rejectedBy: '7', reason: 'qaytdi' });
 
     await deliver(6 * M, DUE.week1);
@@ -663,9 +687,9 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     // tasdiqlangan, lekin fayli olinmagan so‘rov haftalik aktni kamaytirmaydi
     await approve(b.id);
     expect((await weekly(WEEK1))[0]).toContain(';6000000;');
-    await expect(svc.bankFile({ id: b.id })).rejects.toMatchObject(
-      code('INVALID_STATE', 409),
-    );
+    await expect(
+      svc.bankFile({ id: b.id, exportedBy: '8' }),
+    ).rejects.toMatchObject(code('INVALID_STATE', 409));
     // haftalik fayl olingan (ledgerda hali yo‘q) — yangi so‘rovga ham summa yo‘q
     await svc.reject({ id: b.id, rejectedBy: '7', reason: 'aktda to‘landi' });
     await expect(ask(M)).rejects.toMatchObject(
@@ -682,7 +706,7 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
       await approve(id);
       await acts.run({ asOf: WEEK1.asOf });
       const [early] = await Promise.allSettled([
-        svc.bankFile({ id }),
+        svc.bankFile({ id, exportedBy: '8' }),
         acts.bankFile({ periodEnd: WEEK1.end }),
       ]);
       const s = await act(WEEK1.end, wholesalerId);
@@ -715,7 +739,7 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     expect((await act(WEEK1.end)).payoutAmount).toBe(9 * M);
     const { id } = await ask(5 * M);
     await approve(id);
-    await svc.bankFile({ id });
+    await svc.bankFile({ id, exportedBy: '8' });
     expect(lines(await acts.bankFile({ periodEnd: WEEK1.end }))[0]).toContain(
       ';4000000;',
     );
@@ -747,6 +771,17 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     expect(text).toContain('Holat: Erta to‘lovga ushlandi, o‘tkazma yo‘q');
     expect(text).toContain('Keyingi aktdan ushlanadigan qarz: 7 000 000 so‘m');
     expect((await report()).outstandingDebt).toBe(7 * M);
+    // sotuv faylida: aktda hisoblangan qator abadiy «To‘lanadigan» emas (BE-79)
+    const sold = await new WholesalerSalesExportService(ds).chunk({
+      wholesalerId: '501',
+      from: '2026-12-01',
+      to: '2027-01-31',
+      until: new Date(Date.now() + 60_000).toISOString(),
+    });
+    expect(sold.rows.map((r) => [r.amount, r.netted, r.paidAt])).toEqual([
+      [8 * M, false, null],
+      [3 * M, true, null],
+    ]);
     // yopilmagan qismi limitni band qiladi
     expect(await terms()).toMatchObject({ available: M, limitUsed: 7 * M });
 
@@ -894,6 +929,58 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     );
   });
 
+  it('ikki hafta akti tayyor, eski haftaning fayli birinchi olinsa ham erta to‘lov undan ayriladi — ortiqcha pul chiqmaydi', async () => {
+    await enable();
+    await deliver(10 * M, DUE.week1);
+    await acts.run({ asOf: WEEK1.asOf }); // fayli olinmadi
+    await deliver(3 * M, DUE.week2);
+    const early = await pay(8 * M);
+    await acts.run({ asOf: WEEK2.asOf });
+    // erta to‘lov yangi aktda turibdi, tovari esa (3 mln) uni qoplamaydi
+    expect((await act(WEEK2.end)).earlyPaymentAmount).toBe(8 * M);
+    expect(lines(await acts.bankFile({ periodEnd: WEEK1.end }))[0]).toContain(
+      ';2000000;',
+    );
+    expect((await svc.get({ id: early.id })).settlement?.id).toBe(
+      (await act(WEEK1.end)).id,
+    );
+    expect(await act(WEEK2.end)).toMatchObject({
+      status: 'READY',
+      earlyPaymentAmount: 0,
+      earlyPayments: [],
+      payoutAmount: 3 * M,
+    });
+    expect(lines(await acts.bankFile({ periodEnd: WEEK2.end }))[0]).toContain(
+      ';3000000;',
+    );
+  });
+
+  it('aktda hali ayirilmagan erta to‘lov hisobotda alohida; tovar qaytib akt bekor bo‘lsa ham ko‘rinadi', async () => {
+    await enable();
+    const orderId = await deliver(6 * M, DUE.week1);
+    const { id } = await ask(6 * M);
+    await approve(id);
+    expect((await report()).earlyPaymentsOpen).toBe(0);
+    await svc.bankFile({ id, exportedBy: '8' });
+    expect(await report()).toMatchObject({
+      earlyPaymentsOpen: 6 * M,
+      outstandingDebt: 0,
+      notInAct: { availableAmount: 6 * M },
+    });
+    await svc.markPaid({ id, paidBy: '7' });
+    await acts.run({ asOf: WEEK1.asOf });
+    await giveBack(orderId);
+    await acts.bankFile({ periodEnd: WEEK1.end }).catch(() => undefined);
+    expect((await act(WEEK1.end)).status).toBe('VOID');
+    expect((await report()).earlyPaymentsOpen).toBe(6 * M);
+    await deliver(7 * M, DUE.week2);
+    await weekly(WEEK2);
+    expect(await report()).toMatchObject({
+      earlyPaymentsOpen: 0,
+      outstandingDebt: 0,
+    });
+  });
+
   it('begona optovik: ro‘yxatda ko‘rinmaydi, bekor qila olmaydi (404); optovikka xodim ID lari berilmaydi', async () => {
     await enable();
     await deliver(8 * M, DUE.week2);
@@ -907,10 +994,12 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
       svc.cancel({ id, wholesalerId: '502', userId: '901' }),
     ).rejects.toMatchObject({ status: 404 });
     await approve(id);
-    await svc.bankFile({ id });
+    await svc.bankFile({ id, exportedBy: '8' });
     await svc.markPaid({ id, paidBy: '7' });
     const { items } = await svc.mine({ wholesalerId: '501' });
-    expect(items).toMatchObject([{ id, approvals: [], paidBy: null }]);
+    expect(items).toMatchObject([
+      { id, approvals: [], exportedBy: null, paidBy: null },
+    ]);
     expect((await svc.list({ query: { wholesalerId: '501' } })).items).toEqual([
       expect.objectContaining({ id, paidBy: '7' }),
     ]);
@@ -973,9 +1062,16 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
     });
   });
 
-  it.each([11, 42, 2027, 31337])(
-    'tasodifiy ketma-ketlik (%i): oxirida bankdan chiqqan pul = qolgan tovar − foiz − saqlash, balans 0',
-    async (seed) => {
+  it.each([
+    [11, true],
+    [42, true],
+    [2027, true],
+    [5004, false],
+    [5011, false],
+    [5013, false],
+  ])(
+    'tasodifiy ketma-ketlik (%i, qaytarish va saqlash: %s): oxirida bankdan chiqqan pul = qolgan tovar − foiz − saqlash, balans 0',
+    async (seed, losses) => {
       await enable(3, 60 * M);
       await setting(STORAGE, 1_000);
       const wholesalerId = String(1_000 + seed);
@@ -998,16 +1094,31 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
       const payAct = async (week: number, all = false) => {
         const monday = 10 + week * 7;
         await acts.run({ asOf: `${day(monday)}T04:00:00.000Z` });
-        if (!all && rnd(4) === 0) return; // fayl bu hafta olinmadi
+        if (!all && rnd(3) === 0) return; // fayl bu hafta olinmadi
         for (let w = 0; w <= week; w++) {
-          if (!all && w < week) continue;
+          if (!all && w < week && rnd(2)) continue; // eski haftaniki ham, tartibi har xil
           const end = day(10 + w * 7 - 1);
           await acts.bankFile({ periodEnd: end }).catch(() => undefined);
+          await assertCovered();
           const s = await act(end, wholesalerId);
           if (s?.status !== WholesalerSettlementStatus.EXPORTED) continue;
           await acts.markPaid({ id: s.id, paidBy: '7' });
           banked += s.exportedTotal!;
         }
+      };
+      /** Qaytarish va saqlash haqi bo‘lmasa, chiqqan pul hech qachon mavjud tovardan oshmaydi. */
+      const assertCovered = async () => {
+        const [account] = (await ds.query(
+          `SELECT id::text FROM finance.account WHERE type = 'WHOLESALER' AND owner_id = $1`,
+          [wholesalerId],
+        )) as Array<{ id: string }>;
+        if (losses || !account) return;
+        const { free } = await wholesalerPosition(ds.manager, {
+          accountId: account.id,
+          wholesalerId,
+          actId: null,
+        });
+        expect(free).toBeGreaterThanOrEqual(0);
       };
       const payEarly = async (id: string) => {
         const p = await svc.markPaid({ id, paidBy: '7' });
@@ -1018,6 +1129,7 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
         for (let step = 0; step < 9; step++) {
           const at = week * 7 + rnd(7);
           const pick = rnd(7);
+          if (!losses && (pick === 2 || pick === 3)) continue;
           if (pick <= 1) {
             const amount = 100_000 + rnd(9) * 777_777;
             const id = await deliver(amount, day(at - 8), { wholesalerId });
@@ -1037,7 +1149,9 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
             if (maxAmount < 100) continue;
             const { id } = await ask(maxAmount - rnd(50), wholesalerId);
             await approve(id);
-            const file = await svc.bankFile({ id }).catch(() => null);
+            const file = await svc
+              .bankFile({ id, exportedBy: '8' })
+              .catch(() => null);
             if (file) open.push(id);
           } else if (open.length) await payEarly(open.shift()!);
         }
@@ -1054,7 +1168,7 @@ describePostgres('BE-120 optovikka erta to‘lov (PostgreSQL)', () => {
         banked: goods - fees - stored,
         balance: 0,
       });
-      expect(Math.min(fees, stored)).toBeGreaterThan(0);
+      expect(fees > 0 && stored > 0 === losses).toBe(true);
     },
     60_000,
   );

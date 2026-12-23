@@ -40,8 +40,8 @@ import { LabelDocument, labelPdf } from '../orders/label-pdf';
 import { writeAudit } from '../admin/audit-write';
 
 /**
- * BE-120 (TZ 6.8 MOL-10): moliya — optovikka erta to‘lov so‘rovlari. Qoidalar pul yechishdagidek (BE-23): ko‘rish —
- * ADMIN ham; tasdiq, rad, bank fayli va «To‘landi» — FINANCE va SUPERADMIN; 5 mln dan katta — ikki xodim.
+ * BE-120 (TZ 6.8 MOL-10): moliya — optovikka erta to‘lov so‘rovlari. Rollar pul yechishdagidek (BE-23): ko‘rish —
+ * ADMIN ham; tasdiq, rad, bank fayli va «To‘landi» — FINANCE va SUPERADMIN.
  * Har amal markaziy auditda (`entityType=EarlyPayment`), eski va yangi holat bilan.
  */
 @ApiTags('admin-finance')
@@ -80,7 +80,8 @@ export class AdminEarlyPaymentsController {
   @ApiOperation({
     summary: 'Tasdiqlash',
     description:
-      '5 mln so‘mdan katta so‘rov ikki xil xodim tasdig‘idan keyin `APPROVED` bo‘ladi. Mavjud summa qayta tekshiriladi.',
+      'Optovikning ochiq erta to‘lovlari shu so‘rov bilan 5 mln so‘mdan oshsa (`requiredApprovals` 2), ikki xil xodim ' +
+      'tasdig‘idan keyin `APPROVED` bo‘ladi. Mavjud summa qayta tekshiriladi.',
   })
   @ApiOkResponse({ type: EarlyPaymentDto })
   @ApiForbiddenResponse({ description: 'So‘rovni yuborgan odamning o‘zi' })
@@ -162,7 +163,7 @@ export class AdminEarlyPaymentsController {
     const file = await sendRpc<LabelDocument>(
       this.finance,
       { cmd: EARLY_PAYMENT_RPC.BANK_FILE },
-      { id },
+      { id, exportedBy: actorId },
     );
     await this.audit('bank-file', actorId, ip, before, await this.get(id));
     return labelPdf(res, file);

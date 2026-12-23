@@ -86,15 +86,27 @@ export async function disputedAmount(
   return moneyFromDb(row.amount);
 }
 
-/** Puli chiqqan, hali aktsiz erta to‘lovlarni aktga biriktiradi; qaytaradi — aktdagi jami. */
+/**
+ * Puli chiqqan erta to‘lovlarni aktga biriktiradi: aktsizlari va keyingi haftalarning muzlatilmagan aktlaridagisi.
+ * Qaytaradi — aktdagi jami. Eski haftaning fayli kech olinsa, pul shu eski aktdan ayriladi: aks holda eski akt to‘liq
+ * to‘lanib, erta to‘lov tovari yetmaydigan keyingi aktda qolardi. Oldingi haftaning aktidan olinmaydi — uni `netOlder` tekshiradi.
+ */
 export async function attachEarlyPayments(
   m: EntityManager,
-  act: { id: string; wholesalerId: string },
+  act: { id: string; wholesalerId: string; periodEnd: string },
 ): Promise<number> {
+  const later = `SELECT id FROM finance.wholesaler_settlement
+                  WHERE wholesaler_id = $1 AND status = 'READY' AND period_end > $2::date`;
   await m.query(
-    `UPDATE finance.early_payment SET settlement_id = $1, updated_at = now()
-      WHERE wholesaler_id = $2 AND settlement_id IS NULL AND status IN ('EXPORTED','PAID')`,
-    [act.id, act.wholesalerId],
+    `UPDATE finance.early_payment SET settlement_id = $3, updated_at = now()
+      WHERE wholesaler_id = $1 AND status IN ('EXPORTED','PAID')
+        AND (settlement_id IS NULL OR settlement_id IN (${later}))`,
+    [act.wholesalerId, act.periodEnd, act.id],
+  );
+  await m.query(
+    `UPDATE finance.wholesaler_settlement SET early_payment_amount = 0, updated_at = now()
+      WHERE early_payment_amount > 0 AND id IN (${later})`,
+    [act.wholesalerId, act.periodEnd],
   );
   return sumOnAct(m, act.id);
 }
@@ -131,13 +143,14 @@ export async function earlyPaymentLines(
 ): Promise<Map<string, SettlementEarlyPaymentLineDto[]>> {
   const rows = (await m.query(
     `SELECT settlement_id::text AS "settlementId", id::text AS id, exported_at AS "exportedAt",
-            amount::text AS amount, fee_amount::text AS "feeAmount", net_amount::text AS "netAmount"
+            paid_at AS "paidAt", amount::text AS amount, fee_amount::text AS "feeAmount", net_amount::text AS "netAmount"
        FROM finance.early_payment WHERE settlement_id = ANY($1::bigint[]) ORDER BY early_payment.id`,
     [settlementIds],
   )) as Array<{
     settlementId: string;
     id: string;
     exportedAt: Date;
+    paidAt: Date | null;
     amount: string;
     feeAmount: string;
     netAmount: string;
@@ -150,6 +163,7 @@ export async function earlyPaymentLines(
         id: row.id,
         number: earlyPaymentNumber(row.id),
         exportedAt: row.exportedAt,
+        paidAt: row.paidAt,
         amount: moneyFromDb(row.amount),
         feeAmount: moneyFromDb(row.feeAmount),
         netAmount: moneyFromDb(row.netAmount),
