@@ -425,6 +425,12 @@ export class CommissionReportDto {
   outstandingDebt!: number;
 
   @ApiProperty({
+    description:
+      'BE-118: optovikda saqlash haqi bo‘lgan — `debtDeducted` va `outstandingDebt` faqat qaytarish qarzi emas',
+  })
+  debtIncludesStorage!: boolean;
+
+  @ApiProperty({
     type: CommissionReportNotInActDto,
     description: 'Davr oxirigacha yetkazilgan, hech bir aktga kirmagan sotuv',
   })

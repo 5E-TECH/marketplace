@@ -6,6 +6,12 @@ import { moneyFromDb, SettlementStorageLineDto } from '@app/common';
  * (`StorageFeeService`), akt esa shu yozilgan kunlarni yig‘adi — summa ikki joyda alohida hisoblanmaydi.
  */
 
+/**
+ * Davrni yopadigan akt (`s`): bank faylida muzlatilgan. Tovarsiz (faqat saqlash) akt bank fayliga hech qachon chiqmaydi,
+ * shuning uchun u muzlatilsa ham davr ochiq — shu haftada boshqa optovikka akt tuzish mumkin.
+ */
+export const CLOSES_PERIOD = `s.status <> 'READY' AND NOT (s.status = 'NETTED' AND s.total_amount = 0)`;
+
 /** Aktga hali kirmagan haqi bor optoviklar. $1 — davr oxiri (yakshanba): undan keyingi kunlar keyingi aktga. */
 export const STORAGE_DUE = `
   SELECT DISTINCT wholesaler_id AS "wholesalerId" FROM finance.storage_charge

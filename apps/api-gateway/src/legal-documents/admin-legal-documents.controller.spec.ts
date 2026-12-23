@@ -149,6 +149,7 @@ const REPORT = {
     readyBase: 140000,
   },
   outstandingDebt: 140000,
+  debtIncludesStorage: false,
   notInAct: {
     holdItems: 1,
     holdAmount: 140000,
@@ -477,6 +478,7 @@ describe('BE-125 AdminLegalDocumentsController', () => {
           debtDeducted: 5000,
           paid: 240000,
         },
+        debtIncludesStorage: true,
       };
       const file = await controller.commissionReportPdf(
         { ...period, wholesalerId: '501' },

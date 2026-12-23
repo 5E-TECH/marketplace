@@ -25,7 +25,10 @@ sozlamasida, kiritilmaguncha o‘chiq. `[taklif]` — ega yoki buxgalter tasdiql
   jurnalning `storage:<optovik>:<kun>` kaliti va `storage_charge` ning (optovik, kun, partiya) kaliti.
 - **O‘tkazib yuborilgan kun** (inventory butun kun ishlamagan) keyingi ishga tushishda to‘ldiriladi, 31 kungacha. 90 kun
   o‘sha kunga nisbatan sanaladi; dona — hozir ham turgani, o‘sha kundan beri qo‘shilgani (qaytgan posilka, qo‘lda kirim)
-  ayirilgan. Hisob faqat kam chiqishi mumkin, ortiq emas. finance yoki RabbitMQ to‘xtasa hodisa navbatda kutadi.
+  ayirilgan. Hisob faqat kam chiqishi mumkin, ortiq emas.
+- **finance yoki RabbitMQ to‘xtasa** hodisa navbatda (outboxda) kutadi. finance ishlab, bazasi 30 soniyadan ko‘p javob
+  bermasa — hodisa DLQ ga tushadi va o‘zi qaytmaydi: `finance_queue_v2.dlq` ni qayta yuborish kerak
+  ([NAVBATCHI 4.4](runbooks/NAVBATCHI.md#44-dlq-osdi)). Takror yuborish xavfsiz.
 
 | Dona | Haq | Sabab |
 | --- | --- | --- |
@@ -43,7 +46,9 @@ sozlamasida, kiritilmaguncha o‘chiq. `[taklif]` — ega yoki buxgalter tasdiql
 - **Haq to‘lovdan katta bo‘lsa** — BE-33 dagi qaytarish qarzi qoidasi: akt `NETTED`, o‘tkazma yo‘q, yopilmagan qismi
   (`carriedDebt`) balansda qarz bo‘lib qoladi va keyingi aktdan ushlanadi. Avval eski qarz, keyin saqlash yopiladi.
 - **Sotuvi yo‘q optovikka** ham akt tuziladi: tovarlar 0, faqat saqlash. Bank rekviziti bo‘lmasa ham boshqalarning bank
-  fayli to‘silmaydi.
+  fayli to‘silmaydi, davr ham yopilmaydi. Shu hafta qayta ishga tushirilsa, kechikkan sotuv shu aktga qo‘shiladi.
+- **Eski haftaning fayli olinmagan bo‘lsa** (faqat saqlash bo‘lgani uchun bo‘sh), uning akti keyingi bank fayli paytida
+  `NETTED` bo‘ladi va qarzi o‘sha to‘lovdan ushlanadi. O‘tkaziladigan puli bor eski aktga tegilmaydi.
 - **Bank faylida** saqlash alohida to‘lov qatori emas: har qator — pul o‘tkazmasi, bank uni optovikka to‘lov deb
   bajarardi. Summa ayirilgan holda chiqadi, to‘lov maqsadida «saqlash xizmati N so‘m ushlangan» yoziladi [taklif].
 - Akt tuzilgandan keyin yozilgan (kechikkan) kun keyingi aktga tushadi. Qaytarish muddati (EQ-10) sozlanmagan bo‘lsa akt
@@ -57,9 +62,10 @@ sozlamasida, kiritilmaguncha o‘chiq. `[taklif]` — ega yoki buxgalter tasdiql
 | --- | --- | --- |
 | `GET /wholesaler/services?settlementId=&from=&to=&page=&limit=` | optovik (faqat o‘ziniki) | Kunlar ro‘yxati: `type: STORAGE`, `day`, `quantity`, `unitPrice`, `amount`, `settlement {id, number}` yoki null, `lots[]`. Yuqorida `unitPrice` (bugungi narx, null — o‘chiq), `amount` (filtr jami), `notInActAmount` |
 | `GET /wholesaler/settlements`, `/{id}`, admin `/admin/finance/settlements`, `/{id}` | avvalgidek | Yangi maydonlar: `storageAmount`, `storage[]`, `payoutAmount`, `carriedDebt` |
+| `GET /wholesaler/stock/stale-lots`, `GET /admin/inventory/stale-lots` | avvalgidek | Yangi `totalOnHand` — haq olinadigan dona. Partiya bir necha yacheykaga bo‘lingan bo‘lsa `onHand` dan katta |
 | `GET /wholesaler/dashboard` | optovik | `money.storageFees` — jami yechilgan; `payable` dan ayirilgan, manfiy bo‘lishi mumkin |
 | `GET/PUT /admin/finance/settings` | o‘zgartirish — SUPERADMIN | Yangi kalit `storage_fee_per_unit_day` |
-| `GET /admin/finance/legal/commission-report` (va PDF) | avvalgidek | `acts[].storageAmount`, `totals.storageAmount` |
+| `GET /admin/finance/legal/commission-report` (va PDF) | avvalgidek | `acts[].storageAmount`, `totals.storageAmount`, `debtIncludesStorage` |
 
 Tekshirish: `GET /wholesaler/services?settlementId=<akt>` dagi `amount` = aktdagi `storageAmount`.
 
@@ -100,6 +106,8 @@ BE-46 `platformShare` (bir sotuvga hissa) ga kirmaydi: u sotuvga bog‘liq emas.
 - **Yurist:** komissiya shartnomasida saqlash haqi va narx o‘zgarishi haqida band bormi. Narx kiritilishidan oldin
   optoviklarni ogohlantirish kerak bo‘lishi mumkin — hozir alohida xabar yo‘q.
 - **Buxgalter:** saqlash xizmati uchun optovikka alohida hisob-faktura (ESF) kerakmi. BE-125 ESF ma’lumotida yo‘q.
+- Yacheykalarga bo‘lingan partiyada (BE-59) `GET /wholesaler/stock/lots` va qaytarib olish so‘rovi faqat bitta bo‘lakni
+  ko‘radi — bu kartadan oldingi kamchilik, bu yerda tuzatilmadi. Saqlash haqi hamma bo‘lakni sanaydi.
 - Xato hisoblangan kunni qaytarish (storno) yo‘li yo‘q: e’tiroz (BE-46) matn bilan hal qilinadi, summa o‘zgarmaydi.
 
 ## Baza va deploy
@@ -140,7 +148,7 @@ Qaytarish muddati (Moliya → Hisob-kitob sozlamalari) kiritilgan bo‘lsin, aks
 ## Testlar
 
 - `apps/finance-service/src/ledger/storage-fee.integration.spec.ts` (PostgreSQL): TC1, TC2, o‘chiq holat, narx
-  o‘zgarishi, takror va parallel, qarz, ikki akt, sotuvsiz optovik, kabinet, BE-104, migratsiya.
+  o‘zgarishi, takror va parallel, qarz, akt tartibi, sotuvsiz optovik, qayta ishga tushirish, kabinet, BE-104, migratsiya.
 - `apps/inventory-service/src/storage-day.integration.spec.ts` (PostgreSQL): 90-kun chegarasi, TC2, bron, qaytarish, brak,
   takror, yarim yiqilgan va o‘tkazib yuborilgan kun, bo‘lingan partiya.
 - `apps/api-gateway/src/wholesaler-cabinet/wholesaler-services.spec.ts`: kirish huquqi va filtr.

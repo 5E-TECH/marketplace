@@ -16,7 +16,10 @@ import { LedgerService } from './ledger.service';
 import { LegalDocumentsService } from './legal-documents.service';
 import { orderEvent } from './order-events.samples';
 import { SettlementResponseService } from './settlement-response.service';
-import { SettlementService } from './settlement.service';
+import {
+  SettlementService,
+  SKIPPED_PERIOD_EXPORTED,
+} from './settlement.service';
 import { StorageFeeService } from './storage-fee.service';
 import { TaxWithholdingService } from './tax-withholding.service';
 import { TurnoverTaxService } from './turnover-tax.service';
@@ -556,6 +559,113 @@ describePostgres('BE-118 pullik saqlash (PostgreSQL)', () => {
     expect([w2.exportedTotal, w2.debtDeducted]).toEqual([130_000, 0]);
     for (const s of [w1, w2]) await acts.markPaid({ id: s.id, paidBy: '7' });
     expect(await payable()).toBe(0);
+  });
+
+  it('eski haftaning fayli olinmagan (faqat saqlash, to‘lanadigani yo‘q) — qarzi baribir keyingi to‘lovdan ushlanadi', async () => {
+    await price(500, '2026-12-01T00:00:00+05:00');
+    await store('2027-01-04', 7, 100); // 350 000, sotuv yo‘q
+    await acts.run({ asOf: WEEK1.asOf });
+    await deliver('501', '2027-01-04');
+    await deliver('501', '2027-01-05');
+    await acts.run({ asOf: WEEK2.asOf });
+    await expect(acts.bankFile({ periodEnd: WEEK2.end })).rejects.toMatchObject(
+      { status: 404 },
+    );
+    expect(await act(WEEK1.end)).toMatchObject({
+      status: WholesalerSettlementStatus.NETTED,
+      carriedDebt: 350_000,
+    });
+    const second = await act(WEEK2.end);
+    expect(second).toMatchObject({
+      status: WholesalerSettlementStatus.NETTED,
+      totalAmount: 280_000,
+      storageAmount: 0,
+      debtDeducted: 280_000,
+      carriedDebt: 70_000,
+    });
+    expect(await payable()).toBe(-70_000);
+    // o‘zida saqlash bo‘lmagan aktda ham qarz manbasi va qoldig‘i ko‘rinadi
+    const pdf = await text(second.id);
+    expect(pdf).toContain(
+      'Oldingi aktlardan qolgan qarz ushlandi: 280 000 so‘m',
+    );
+    expect(pdf).toContain('Keyingi aktdan ushlanadigan qarz: 70 000 so‘m');
+    const report = await new LegalDocumentsService(ds).commissionReport({
+      wholesalerId: '501',
+      from: '2027-01-11',
+      to: '2027-01-17',
+    });
+    expect(report).toMatchObject({
+      outstandingDebt: 70_000,
+      debtIncludesStorage: true,
+      totals: { storageAmount: 0, debtDeducted: 280_000 },
+    });
+  });
+
+  it('eski aktda to‘lanadigan pul bor bo‘lsa — u o‘z fayligacha READY qoladi, qatorlari o‘zgarmaydi', async () => {
+    await price(50, '2026-12-01T00:00:00+05:00');
+    await deliver('501', '2026-12-28');
+    const back = await deliver('501', '2026-12-29');
+    await store('2027-01-04', 7, 100); // 35 000
+    await acts.run({ asOf: WEEK1.asOf });
+    await giveBack(back, '2027-01-12T10:00:00.000Z');
+    await deliver('501', '2027-01-04');
+    await acts.run({ asOf: WEEK2.asOf });
+    expect(await bankLines(WEEK2.end)).toHaveLength(1);
+    expect(await act(WEEK1.end)).toMatchObject({
+      status: WholesalerSettlementStatus.READY,
+      itemsCount: 2,
+    });
+    await acts.bankFile({ periodEnd: WEEK1.end });
+    const [w1, w2] = [await act(WEEK1.end), await act(WEEK2.end)];
+    expect([w1.exportedTotal, w2.exportedTotal]).toEqual([105_000, 140_000]);
+    for (const s of [w1, w2]) await acts.markPaid({ id: s.id, paidBy: '7' });
+    expect(await payable()).toBe(0);
+  });
+
+  it('shu hafta qayta ishga tushirish: Elchi puli keyin kelsa, sotuv faqat saqlashli aktga qo‘shiladi; tovarli aktga — yo‘q (BE-33)', async () => {
+    await price(50, '2026-12-01T00:00:00+05:00');
+    await svc.onDaily(event('2027-01-05', 100)); // 5 000
+    await acts.run({ asOf: WEEK1.asOf });
+    const before = await act(WEEK1.end);
+    await deliver('501', '2026-12-28');
+    expect(await acts.run({ asOf: WEEK1.asOf })).toMatchObject({
+      settlements: 1,
+      items: 1,
+    });
+    expect(await act(WEEK1.end)).toMatchObject({
+      id: before.id,
+      totalAmount: 140_000,
+      storageAmount: 5_000,
+      payoutAmount: 135_000,
+    });
+    await deliver('501', '2026-12-29');
+    expect(await acts.run({ asOf: WEEK1.asOf })).toMatchObject({
+      settlements: 0,
+      items: 0,
+    });
+  });
+
+  it('faqat saqlashli aktlar davrni yopmaydi: fayl chiqmagan (404), boshqa optovik shu haftada akt oladi; haqiqiy fayldan keyin — yopiq', async () => {
+    await price(50, '2026-12-01T00:00:00+05:00');
+    await svc.onDaily(event('2027-01-05', 10, { wholesalerId: '777' }));
+    await acts.run({ asOf: WEEK1.asOf });
+    await expect(acts.bankFile({ periodEnd: WEEK1.end })).rejects.toMatchObject(
+      { status: 404 },
+    );
+    expect((await act(WEEK1.end, '777')).status).toBe(
+      WholesalerSettlementStatus.NETTED,
+    );
+    await deliver('502', '2026-12-28');
+    expect(await acts.run({ asOf: WEEK1.asOf })).toMatchObject({
+      skipped: null,
+      settlements: 1,
+    });
+    expect(await bankLines(WEEK1.end)).toHaveLength(1);
+    await deliver('503', '2026-12-28');
+    expect(await acts.run({ asOf: WEEK1.asOf })).toMatchObject({
+      skipped: SKIPPED_PERIOD_EXPORTED,
+    });
   });
 
   it('sotuvi yo‘q optovikka ham akt; rekviziti yo‘q bo‘lsa boshqalarning bank fayli to‘silmaydi', async () => {

@@ -237,9 +237,9 @@ export class LegalDocumentsService {
       const returnRows = (await q<Row[]>(RETURN_ROWS, scope)).map((r) =>
         toRow(r, EsfRowKind.RETURN),
       );
-      const [debt] = await q<Array<{ amount: string }>>(OUTSTANDING_DEBT, [
-        wholesalerId,
-      ]);
+      const [debt] = await q<
+        Array<{ amount: string; includesStorage: boolean }>
+      >(OUTSTANDING_DEBT, [wholesalerId]);
       const [open] = await q<
         Array<{
           holdItems: number;
@@ -352,6 +352,7 @@ export class LegalDocumentsService {
           ),
         },
         outstandingDebt: Math.max(0, moneyFromDb(debt.amount)),
+        debtIncludesStorage: debt.includesStorage,
         notInAct: {
           holdItems: open.holdItems,
           holdAmount: moneyFromDb(open.holdAmount),

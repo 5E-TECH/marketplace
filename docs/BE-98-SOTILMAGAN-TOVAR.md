@@ -36,7 +36,8 @@ sotuv bo‘lmagan bo‘lsa — qabuldan sanaladi, bo‘lgan bo‘lsa — oxirgi 
 
 Ro‘yxat qatori (`WholesalerStaleLotDto`; admin qatorida `wholesalerId`, `wholesalerName` ham): `id` (postavka qatori),
 `number` (`PS-…`), `stockLotId`, `batch`, `productId`, `productName`, `sku`, `variantId`, `receivedAt`, `lastSaleAt`
-(SKU ning oxirgi sotuvi; yo‘q — null), `daysWithoutSale`, `onHand`, `expiryDate`, `notifiedAt` (partiya kirgan oxirgi
+(SKU ning oxirgi sotuvi; yo‘q — null), `daysWithoutSale`, `onHand`, `totalOnHand` (partiya yacheykalarga bo‘lingan
+bo‘lsa — hamma bo‘lagi; pullik saqlash shu songa, [BE-118](BE-118-PULLIK-SAQLASH.md)), `expiryDate`, `notifiedAt` (partiya kirgan oxirgi
 haftalik xabar), `returnRequest` (ochiq so‘rov `RR-…` yoki null). Javobda `staleDays: 90`.
 
 Qaytarib olish oqimi yangidan yozilmagan: so‘rov `REQUESTED` bo‘ladi, admin `GET /admin/inventory/lot-return-requests`

@@ -49,11 +49,6 @@ export type StaleLot = WholesalerStaleLotDto & {
   wholesalerId: string;
   receivedOn: string;
   lastSaleOn: string | null;
-  /**
-   * BE-118: omborda turgan jami dona. Partiya yacheykalar orasida bo‘linsa (BE-59), bitta postavka qatorida bir necha
-   * `stock_lot` bo‘ladi va `lotItems` har biriga alohida qator beradi: `onHand` — bittasi, `stored` — hammasi.
-   */
-  stored: number;
 };
 
 const fieldError = (field: string, error: string) =>
@@ -258,13 +253,15 @@ export class StaleLotsService {
           lastSaleAt: row.lastSaleAt,
           daysWithoutSale: Number(row.daysWithoutSale),
           onHand: item.onHand,
+          // Partiya yacheykalar orasida bo‘linsa (BE-59) bitta postavka qatorida bir necha `stock_lot` bo‘ladi va
+          // `lotItems` har biriga alohida qator beradi: `onHand` — bittasi, `totalOnHand` — hammasi (BE-118)
+          totalOnHand: parts.reduce((sum, part) => sum + part.onHand, 0),
           expiryDate: item.expiryDate,
           notifiedAt: row.notifiedAt,
           returnRequest: item.returnRequest,
           wholesalerId,
           receivedOn: row.receivedOn,
           lastSaleOn: row.lastSaleOn,
-          stored: parts.reduce((sum, part) => sum + part.onHand, 0),
         });
       }
     }
@@ -397,6 +394,7 @@ function cabinetView(lot: StaleLot): WholesalerStaleLotDto {
     lastSaleAt: lot.lastSaleAt,
     daysWithoutSale: lot.daysWithoutSale,
     onHand: lot.onHand,
+    totalOnHand: lot.totalOnHand,
     expiryDate: lot.expiryDate,
     notifiedAt: lot.notifiedAt,
     returnRequest: lot.returnRequest,

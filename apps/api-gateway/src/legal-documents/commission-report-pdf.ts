@@ -165,7 +165,7 @@ export function commissionReportPdf(
     );
   sheet
     .field(
-      storage
+      r.debtIncludesStorage
         ? 'Oldingi aktlardan qolgan qarz ushlandi'
         : 'Oldingi qaytarishlar qarzi ushlandi',
       som(t.debtDeducted),
@@ -175,7 +175,7 @@ export function commissionReportPdf(
   if (t.readyBase) sheet.field('Hali muzlatilmagan aktlar', som(t.readyBase));
   if (r.outstandingDebt)
     sheet.field(
-      storage
+      r.debtIncludesStorage
         ? 'Komitentning ushlanmagan qarzi — qaytarish va saqlash (hozir)'
         : 'Komitentning ushlanmagan qaytarish qarzi (hozir)',
       som(r.outstandingDebt),

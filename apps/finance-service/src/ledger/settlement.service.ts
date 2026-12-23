@@ -41,6 +41,7 @@ import {
 import { Line, LedgerService } from './ledger.service';
 import {
   attachStorage,
+  CLOSES_PERIOD,
   STORAGE_DUE,
   storageDeferred,
   storageLines,
@@ -412,7 +413,7 @@ export class SettlementService {
       )) as Array<{ cutoff: Date; periodStart: string; periodEnd: string }>;
       // Bank fayli olingan davr (READY dan chiqqan akt — EXPORTED, PAID, NETTED yoki VOID) yopiq
       const [closed] = (await m.query(
-        `SELECT 1 FROM finance.wholesaler_settlement WHERE period_end = $1::date AND status <> 'READY' LIMIT 1`,
+        `SELECT 1 FROM finance.wholesaler_settlement s WHERE s.period_end = $1::date AND ${CLOSES_PERIOD} LIMIT 1`,
         [periodEnd],
       )) as unknown[];
       if (closed)
@@ -479,14 +480,26 @@ export class SettlementService {
             [wholesalerId, periodStart, periodEnd, days],
           ),
         );
-        if (!created.length) continue;
+        // BE-118: tayyor akt hali tovarsiz (faqat saqlash) bo‘lsa, kechikkan sotuv o‘shanga — bir hafta kutib qolmaydi
+        const [act] = created.length
+          ? created
+          : list.length
+            ? ((await m.query(
+                `SELECT s.id::text FROM finance.wholesaler_settlement s
+                  WHERE s.wholesaler_id = $1 AND s.period_end = $2::date AND s.status = 'READY' AND s.storage_amount > 0
+                    AND NOT EXISTS (SELECT 1 FROM finance.wholesaler_settlement_item i WHERE i.settlement_id = s.id)
+                  FOR UPDATE`,
+                [wholesalerId, periodEnd],
+              )) as Array<{ id: string }>)
+            : [];
+        if (!act) continue;
         for (const d of list)
           await m.query(
             `INSERT INTO finance.wholesaler_settlement_item
                (settlement_id, entry_id, order_id, product_id, quantity, amount, delivered_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7)`,
             [
-              created[0].id,
+              act.id,
               d.entryId,
               d.orderId,
               d.productId,
@@ -495,8 +508,9 @@ export class SettlementService {
               d.deliveredAt,
             ],
           );
-        await this.recalc(m, created[0].id);
-        await attachStorage(m, { id: created[0].id, wholesalerId, periodEnd });
+        await this.recalc(m, act.id);
+        if (created.length)
+          await attachStorage(m, { id: act.id, wholesalerId, periodEnd });
         settlements++;
         items += list.length;
       }
@@ -591,12 +605,15 @@ export class SettlementService {
    * balansga qaytarib qo‘shiladi — bu aktdan ushlanmaydi. Tovar puli yetmasa: avval oldingi qarz, keyin saqlash haqi
    * yopiladi, qolgani — `carried_debt`, balansda qarz bo‘lib turadi va keyingi aktda `oldingi qarz` ga tushadi.
    */
-  private async freeze(m: EntityManager, s: Row): Promise<void> {
+  private async freeze(
+    m: EntityManager,
+    s: Row,
+  ): Promise<WholesalerSettlementStatus> {
     const whAcc = await this.lockFor(m, s.wholesalerId);
     const [cur] = (await m.query(`${SELECT} WHERE s.id = $1 FOR UPDATE`, [
       s.id,
     ])) as Row[];
-    if (cur.status !== WholesalerSettlementStatus.READY) return;
+    if (cur.status !== WholesalerSettlementStatus.READY) return cur.status;
     await m.query(
       `DELETE FROM finance.wholesaler_settlement_item i
         USING finance.ledger_entry e
@@ -611,7 +628,7 @@ export class SettlementService {
         `UPDATE finance.wholesaler_settlement SET status = 'VOID', updated_at = now() WHERE id = $1`,
         [s.id],
       );
-      return;
+      return WholesalerSettlementStatus.VOID;
     }
     const [{ available, pending, unpaid, deferred }] = (await m.query(
       `SELECT (SELECT available_balance FROM finance.account WHERE id = $1)::text AS available,
@@ -640,7 +657,7 @@ export class SettlementService {
     const exported = Math.max(0, total - owed);
     const debt = Math.min(total, owed - storage);
     const carried = owed - (total - exported);
-    if (exported > 0)
+    if (exported > 0) {
       await m.query(
         `UPDATE finance.wholesaler_settlement
             SET status = 'EXPORTED', exported_total = $2, debt_deducted = $3, carried_debt = $4,
@@ -648,12 +665,36 @@ export class SettlementService {
           WHERE id = $1`,
         [s.id, exported, debt, carried],
       );
-    else
+      return WholesalerSettlementStatus.EXPORTED;
+    }
+    await m.query(
+      `UPDATE finance.wholesaler_settlement
+          SET status = 'NETTED', debt_deducted = $2, carried_debt = $3, updated_at = now() WHERE id = $1`,
+      [s.id, debt, carried],
+    );
+    return WholesalerSettlementStatus.NETTED;
+  }
+
+  /**
+   * BE-118: optovikning oldingi davrlardagi muzlatilmagan, saqlash haqi tovaridan katta aktlari — shu akt oldidan.
+   * Bunday haftaning fayli bo‘sh (404), uni hech kim olmaydi; muzlatilmasa qarzi keyingi to‘lovdan ushlanmay qolardi.
+   * O‘tkaziladigan puli bor akt o‘z fayligacha tegilmaydi (savepoint qaytariladi): saqlash haqini o‘zi ushlaydi.
+   */
+  private async netOlder(m: EntityManager, s: Row): Promise<void> {
+    const older = (await m.query(
+      `${SELECT} WHERE s.wholesaler_id = $1 AND s.period_end < $2::date AND s.status = 'READY' AND s.storage_amount > 0
+        ORDER BY s.period_end`,
+      [s.wholesalerId, s.periodEnd],
+    )) as Row[];
+    for (const act of older) {
+      await m.query('SAVEPOINT older_act');
+      const status = await this.freeze(m, act);
       await m.query(
-        `UPDATE finance.wholesaler_settlement
-            SET status = 'NETTED', debt_deducted = $2, carried_debt = $3, updated_at = now() WHERE id = $1`,
-        [s.id, debt, carried],
+        status === WholesalerSettlementStatus.EXPORTED
+          ? 'ROLLBACK TO SAVEPOINT older_act'
+          : 'RELEASE SAVEPOINT older_act',
       );
+    }
   }
 
   /**
@@ -702,7 +743,10 @@ export class SettlementService {
             .map((r) => r.wholesalerId),
         ),
       ]);
-      for (const s of ready) await this.freeze(m, s);
+      for (const s of ready) {
+        await this.netOlder(m, s);
+        await this.freeze(m, s);
+      }
       return (await m.query(
         `${SELECT} WHERE s.period_end = $1::date AND s.status = 'EXPORTED' ORDER BY s.id`,
         [periodEnd],
@@ -940,13 +984,16 @@ export class SettlementService {
     doc.moveDown().text(`Tovarlar jami: ${fmt(s.totalAmount)} so‘m`, right);
     if (s.storageAmount > 0)
       doc.text(`Saqlash xizmati: −${fmt(s.storageAmount)} so‘m`, right);
+    // qarzi yo‘q aktda so‘ralmaydi
+    const storageBefore =
+      s.debtDeducted + s.carriedDebt > 0 && (await this.hasStorageBefore(s));
     if (s.debtDeducted > 0)
       doc.text(
-        `${(await this.hasStorageBefore(s)) ? 'Oldingi aktlardan qolgan qarz ushlandi' : 'Oldingi qaytarishlar qarzi ushlandi'}: ${fmt(s.debtDeducted)} so‘m`,
+        `${storageBefore ? 'Oldingi aktlardan qolgan qarz ushlandi' : 'Oldingi qaytarishlar qarzi ushlandi'}: ${fmt(s.debtDeducted)} so‘m`,
         right,
       );
     doc.fontSize(12).text(`O‘tkaziladi: ${fmt(s.payoutAmount)} so‘m`, right);
-    if (s.storageAmount > 0 && s.carriedDebt > 0)
+    if (s.carriedDebt > 0 && (s.storageAmount > 0 || storageBefore))
       doc
         .fontSize(10)
         .text(

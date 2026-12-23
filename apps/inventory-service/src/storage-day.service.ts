@@ -103,7 +103,7 @@ export class StorageDayService {
       : new Map<string, number>();
     const byWholesaler = new Map<string, StorageDailyEventLot[]>();
     for (const lot of stale) {
-      const quantity = lot.stored - (added.get(lot.variantId) ?? 0);
+      const quantity = lot.totalOnHand - (added.get(lot.variantId) ?? 0);
       if (quantity <= 0) continue;
       const lots = byWholesaler.get(lot.wholesalerId) ?? [];
       lots.push({

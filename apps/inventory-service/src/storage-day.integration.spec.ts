@@ -353,5 +353,8 @@ describeWithPostgres('BE-118 saqlash kuni (PostgreSQL)', () => {
     expect((await events())[0].lots).toMatchObject([
       { lotId: lot.id, quantity: 100 },
     ]);
+    // kabinet ro‘yxatida ham haq olinadigan son ko‘rinadi
+    const [item] = (await stale.wholesalerLots({ wholesalerId: A })).items;
+    expect(item.totalOnHand).toBe(100);
   });
 });

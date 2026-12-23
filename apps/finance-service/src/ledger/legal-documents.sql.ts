@@ -1,3 +1,5 @@
+import { CLOSES_PERIOD } from './storage-fee.sql';
+
 /**
  * BE-125: yuridik hujjatlar so‘rovlari — faqat o‘qish. Pul faqat `finance.ledger_entry` dan; akt jadvallari qaysi
  * yozuv qaysi aktga kirganini beradi.
@@ -129,7 +131,9 @@ export const OUTSTANDING_DEBT = `
             WHERE s.wholesaler_id = $1::text AND s.status IN ${FROZEN})
         + (SELECT COALESCE(SUM(s.storage_amount - (s.total_amount - COALESCE(s.exported_total, 0))), 0)
              FROM finance.wholesaler_settlement s
-            WHERE s.wholesaler_id = $1::text AND s.status IN ${FROZEN}))::text AS amount`;
+            WHERE s.wholesaler_id = $1::text AND s.status IN ${FROZEN}))::text AS amount,
+         EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
+                  WHERE s.wholesaler_id = $1::text AND s.storage_amount > 0) AS "includesStorage"`;
 
 /** $1 — optovik, $2 — davr oxiri: yetkazilgan, qaytarilmagan, hech bir aktda yo‘q bazaviy yozuvlar. */
 export const NOT_IN_ACT = `
@@ -158,7 +162,7 @@ export const RETURN_WINDOW_DAYS = `
  */
 export const WEEK_OPEN = `
   SELECT NOT EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
-                      WHERE s.period_end = $1::date AND s.status <> 'READY')
+                      WHERE s.period_end = $1::date AND ${CLOSES_PERIOD})
      AND (EXISTS (SELECT 1 FROM finance.storage_charge c
                    WHERE c.settlement_id IS NULL AND c.day <= $1::date
                      AND ($2::text IS NULL OR c.wholesaler_id = $2::text))
