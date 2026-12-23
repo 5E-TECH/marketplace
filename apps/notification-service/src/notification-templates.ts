@@ -121,6 +121,19 @@ export const NOTIFICATION_TEMPLATES = {
     title: 'Balans tekshiruvida farq: {diffTotal} so‘m',
     body: '{date} kechki tekshiruvda farq {diffTotal} so‘m: {accountCount} ta hisob, {journalCount} ta jurnal. To‘lovlarni o‘tkazishdan oldin tekshiring: Moliya → Hisoblar.',
   },
+  turnover_threshold: {
+    name: 'Yillik tushum QQS chegarasiga yaqin',
+    description:
+      'BE-104 (TZ MOL-8): platforma ulushi yil boshidan ogohlantirish chegarasiga yetdi — moliya va superadminga, yiliga bir marta',
+    variables: {
+      year: 'Yil',
+      revenue: 'Yil boshidan tushum (platforma ulushi), so‘m',
+      percent: 'Tushum chegaraning necha foizi',
+      limit: 'QQS chegarasi, so‘m',
+    },
+    title: '{year}-yil tushumi QQS chegarasining {percent}% iga yetdi',
+    body: '{year}-yil boshidan platforma ulushi {revenue} so‘m — {limit} so‘m chegaraning {percent}% i. Chegaradan oshsa QQS kerak: buxgalter bilan oldindan kelishing. Moliya → Soliq hisoboti.',
+  },
 
   withdrawal_payout_failed: {
     name: 'Pul kartaga o‘tmadi (moliya)',
