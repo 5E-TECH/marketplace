@@ -161,6 +161,13 @@ export const envValidationSchema = Joi.object({
     .allow('')
     .optional(),
 
+  // BE-136: «Qaytganda xabar bering» (SMS kod va xabar) — api-gateway, identity-service va notification-service da bir
+  // xil. Sukut o'chiq: MVP da SMS yo'q.
+  BACK_IN_STOCK_SMS_ENABLED: Joi.string()
+    .valid('on', 'off', 'true', 'false')
+    .allow('')
+    .optional(),
+
   // BE-15: telefoniya provayderi (EQ-02). URL berilmasa qo'ng'iroq tugmasi o'chiq, natija qo'lda (BE-13 dagidek).
   TELEPHONY_API_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })

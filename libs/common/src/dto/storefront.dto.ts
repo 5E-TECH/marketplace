@@ -15,7 +15,12 @@ import {
 import { MAX_MONEY } from '../database/money.transformer';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import { CheckoutDeliveryDestination } from './cart.dto';
-import { LeadDeviceIdField, PHONE_UZ_PATTERN, trimLeadText } from './lead.dto';
+import {
+  IsLeadBigintId,
+  LeadDeviceIdField,
+  PHONE_UZ_PATTERN,
+  trimLeadText,
+} from './lead.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   MarketingConsentFlagField,
@@ -95,6 +100,15 @@ export class StorefrontProductsQueryDto {
   @IsOptional()
   @Matches(/^\d+$/, { message: "categoryId musbat son bo'lishi kerak" })
   categoryId?: string;
+
+  @ApiPropertyOptional({
+    example: '3',
+    description:
+      'BE-136: sayt to‘plami («Hammasini ko‘rish»); boshqa filtrlar bilan birga ishlaydi. Nofaol yoki yo‘q to‘plam — bo‘sh ro‘yxat',
+  })
+  @IsOptional()
+  @IsLeadBigintId('collectionId')
+  collectionId?: string;
 
   @ApiPropertyOptional({ example: 100000, minimum: 0 })
   @IsOptional()

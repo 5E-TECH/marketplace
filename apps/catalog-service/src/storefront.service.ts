@@ -6,8 +6,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
+  BACK_IN_STOCK_AVAILABILITY_LIMIT,
   CartCatalogVariantDto,
   CatalogOfferSnapshot,
+  StorefrontAvailability,
   StorefrontProductDetailsDto,
   StorefrontProductDto,
   StorefrontProductsPageDto,
@@ -104,6 +106,8 @@ export class StorefrontService {
 
   async listProducts(
     query: Partial<StorefrontProductsQueryDto>,
+    /** BE-136: faqat shu mahsulotlar (to‘plam). */
+    only?: ReadonlySet<string>,
   ): Promise<StorefrontProductsPageDto> {
     if (
       query.minPrice !== undefined &&
@@ -124,6 +128,7 @@ export class StorefrontService {
       .filter(isOnSite)
       .filter(
         (offer) =>
+          (!only || only.has(offer.productId)) &&
           (query.minPrice === undefined ||
             offer.approvedPrice >= query.minPrice) &&
           (query.maxPrice === undefined ||
@@ -152,6 +157,21 @@ export class StorefrontService {
       limit,
       totalPages: total === 0 ? 0 : Math.ceil(total / limit),
     };
+  }
+
+  /** BE-136: saytda sotuvdagi mahsulotlar qoldig‘i bor-yo‘qligi; sotuvda bo‘lmagani javobda yo‘q. */
+  async availability(productIds: string[]): Promise<StorefrontAvailability[]> {
+    return (
+      await this.offers.list({
+        productIds: productIds.slice(0, BACK_IN_STOCK_AVAILABILITY_LIMIT),
+      })
+    )
+      .filter(isOnSite)
+      .map((offer) => ({
+        productId: offer.productId,
+        name: offer.name,
+        inStock: toStorefrontProduct(offer).inStock,
+      }));
   }
 
   async getProduct(id: string): Promise<StorefrontProductDetailsDto> {

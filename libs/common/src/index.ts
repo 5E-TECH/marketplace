@@ -239,3 +239,7 @@ export * from './dto/customer-cabinet.dto';
 export * from './security/customer-token.util';
 // BE-84 (SOT-10): Telegram bot — ulash, xabar turlari
 export * from './dto/telegram-bot.dto';
+// BE-136 (SAYT-1, SAYT-2): sayt to‘plamlari va «Qaytganda xabar bering» obunasi
+export * from './dto/collection.dto';
+export * from './dto/back-in-stock.dto';
+export * from './config/back-in-stock';
