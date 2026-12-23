@@ -339,6 +339,29 @@ case "$(env_value BACK_IN_STOCK_SMS_ENABLED)" in
     ;;
 esac
 
+# BE-109: reklama SMS i yoqilgan, lekin SMS yoki havolalar yo'q — kampaniya boshlanmaydi yoki SMS ketmaydi
+case "$(env_value CUSTOMER_MARKETING_SMS_ENABLED)" in
+  '' | off | false) ;;
+  on | true)
+    marketing_missing=''
+    if [ "$sms_provider" = stub ] || [ -z "$sms_provider$(env_value SMS_WEBHOOK_URL)" ]; then
+      marketing_missing='SMS_PROVIDER'
+    fi
+    for key in REPEAT_OFFER_URL MARKETING_UNSUBSCRIBE_URL; do
+      env_value "$key" | grep -Eq '^https://[^[:space:]]+$' || marketing_missing="$marketing_missing $key"
+    done
+    [ -n "$(env_value MARKETING_UNSUBSCRIBE_SECRET)" ] || marketing_missing="$marketing_missing MARKETING_UNSUBSCRIBE_SECRET"
+    if [ -n "$marketing_missing" ]; then
+      printf 'CUSTOMER_MARKETING_SMS_ENABLED yoqilgan, lekin sozlanmagan: %s — docs/BE-109-TAKRORIY-KAMPANIYA.md\n' "$marketing_missing" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    printf 'CUSTOMER_MARKETING_SMS_ENABLED — on yoki off, aks holda servislar ishga tushmaydi\n' >&2
+    exit 1
+    ;;
+esac
+
 # BE-139: telefoniyasiz vaqtincha rejim. Telefoniya ulangach qolib ketsa, uzilishda (TELEPHONY_API_URL bo'shatilganda)
 # raqamlar bilinmasdan yana ochiladi — shuning uchun aytamiz
 case "$(env_value OPERATOR_PHONE_REVEAL)" in
