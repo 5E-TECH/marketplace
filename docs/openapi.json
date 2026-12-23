@@ -19334,7 +19334,7 @@
     },
     "/api/v1/wholesaler/stock/lots": {
       "get": {
-        "description": "Yangisi tepada, 500 tagacha. `id` — postavka qatori ID si, `number` — postavka raqami (PS-…). `onHand`: muddatli — ombor partiyasi (`stockLotId` = admin `GET /admin/inventory/lots` dagi `id`); muddatsiz — SKU qoldig‘i eng yangi qatorlarga taqsimlanadi (eski partiya avval chiqadi). `status`: `ON_SALE`, `WITHDRAWN` (muddatiga < 60 kun — sotuvdan chiqarilgan), `EMPTY`; `COUNTING` chiqmaydi. `expiryWarning` — sotuvdan chiqishiga ≤ 14 kun [taklif]. `returnRequest` — ochiq qaytarib olish so‘rovi (`RR-…`, `REQUESTED`/`SCHEDULED`) yoki null. Boshqa optovik mahsuloti — bo‘sh ro‘yxat.",
+        "description": "Yangisi tepada, 500 tagacha. `id` — postavka qatori ID si, `number` — postavka raqami (PS-…). `onHand`: muddatli — ombor partiyasi (`stockLotId` = admin `GET /admin/inventory/lots` dagi `id`), yacheykalarga bo‘lingan bo‘lsa ham bitta qator va jami dona; muddatsiz — SKU qoldig‘i eng yangi qatorlarga taqsimlanadi (eski partiya avval chiqadi). `status`: `ON_SALE`, `WITHDRAWN` (muddatiga < 60 kun — sotuvdan chiqarilgan), `EMPTY`; `COUNTING` chiqmaydi. `expiryWarning` — sotuvdan chiqishiga ≤ 14 kun [taklif]. `returnRequest` — ochiq qaytarib olish so‘rovi (`RR-…`, `REQUESTED`/`SCHEDULED`) yoki null. Boshqa optovik mahsuloti — bo‘sh ro‘yxat.",
         "operationId": "WholesalerStockController_lots",
         "parameters": [
           {
@@ -42722,7 +42722,7 @@
           "totalOnHand": {
             "type": "number",
             "example": 40,
-            "description": "BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` dan faqat partiya bir necha yacheykaga bo‘linganda katta"
+            "description": "BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` ga teng (u ham hamma yacheykalardagi bo‘laklar yig‘indisi)"
           },
           "expiryDate": {
             "type": "string",
@@ -53381,7 +53381,7 @@
             "type": "string",
             "nullable": true,
             "example": "31",
-            "description": "Ombor partiyasi — admin `GET /admin/inventory/lots` dagi `id`; muddat kuzatilmaydigan qatorda null"
+            "description": "Ombor partiyasi — admin `GET /admin/inventory/lots` dagi `id`; muddat kuzatilmaydigan qatorda null. Partiya yacheykalarga bo‘lingan bo‘lsa — qoldig‘i bor eng eski bo‘lak"
           },
           "batch": {
             "type": "string",
@@ -53425,7 +53425,7 @@
           "onHand": {
             "type": "number",
             "example": 60,
-            "description": "Shu partiyadan omborda qolgani. Muddatli — ombor partiyasining o‘zi; muddatsiz — SKU qoldig‘i (muddatli partiyalardan tashqari) eng yangi qatorlarga taqsimlanadi (har biri ≤ kelgan − brak): eski partiya avval chiqadi"
+            "description": "Shu partiyadan omborda qolgani. Muddatli — ombor partiyasining o‘zi (yacheykalarga bo‘lingan bo‘lsa — hamma bo‘laklar yig‘indisi); muddatsiz — SKU qoldig‘i (muddatli partiyalardan tashqari) eng yangi qatorlarga taqsimlanadi (har biri ≤ kelgan − brak): eski partiya avval chiqadi"
           },
           "status": {
             "type": "string",
@@ -53458,7 +53458,7 @@
             "type": "string",
             "nullable": true,
             "example": "D-01-2",
-            "description": "Qabuldagi yacheyka"
+            "description": "Qabuldagi yacheyka (keyingi ko‘chirishda o‘zgarmaydi)"
           },
           "expiryWarning": {
             "type": "boolean",
@@ -53578,7 +53578,7 @@
           "totalOnHand": {
             "type": "number",
             "example": 40,
-            "description": "BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` dan faqat partiya bir necha yacheykaga bo‘linganda katta"
+            "description": "BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` ga teng (u ham hamma yacheykalardagi bo‘laklar yig‘indisi)"
           },
           "expiryDate": {
             "type": "string",
