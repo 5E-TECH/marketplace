@@ -46,6 +46,12 @@ const report = (
       reversed: 0,
       amount: 0,
     },
+    {
+      lineKind: LedgerLineKind.EARLY_PAYMENT_FEE,
+      accrued: 0,
+      reversed: 0,
+      amount: 0,
+    },
   ],
   base: 10_000_000,
   ratePercent: 4,
@@ -207,6 +213,7 @@ describe('BE-104 aylanma solig‘i — gateway', () => {
     ]);
     // BE-118: saqlash xizmati alohida qator, kodi emas — nomi bilan
     expect(row(c, 'Saqlash xizmati (optoviklardan)')[2]).toBe(0);
+    expect(row(c, 'Erta to‘lov foizi (optoviklardan)')[2]).toBe(0); // BE-120
     expect(row(c, 'Soliq bazasi (platforma ulushi)')[2]).toBe(10_000_000);
     expect(row(c, 'Aylanma solig‘i 4%')[2]).toBe(400_000);
     expect(row(c, 'Ushlangan soliq 1% (TAX hisobi)').slice(0, 3)).toEqual([
