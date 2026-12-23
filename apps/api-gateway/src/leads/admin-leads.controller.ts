@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Inject,
@@ -54,6 +55,7 @@ import {
 import { csvStream } from '../exports/csv-stream';
 import { ExportLinkService } from '../exports/export-link.service';
 import { ParseLeadIdPipe } from './lead-id.pipe';
+import { phoneViewer } from './phone-viewer';
 
 /** Buyurtma qisqachasi kutish vaqti: checkout javob bermasa karta baribir ochiladi [taklif]. */
 const ORDER_TIMEOUT_MS = 1_500;
@@ -226,21 +228,28 @@ export class AdminLeadsController {
   }
 
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store') // BE-139
   @ApiOperation({
     summary: 'Lid kartasi (admin va nazoratchi)',
     description:
-      'Operator kartasi + admin bloklari. IP, qurilma va sub faqat adminga. Qo‘ng‘iroq yozuvi: `attempts[].call` va `POST /calls/{id}/recording-link` (BE-15).',
+      'Operator kartasi + admin bloklari. IP, qurilma va sub faqat adminga. Qo‘ng‘iroq yozuvi: `attempts[].call` va `POST /calls/{id}/recording-link` (BE-15). ' +
+      '`phone` — telefoniyasiz vaqtincha rejimda faqat nazoratchiga, lid o‘z jamoasi operatorida bronda bo‘lsa (BE-139).',
   })
   @ApiOkResponse({ type: AdminLeadCardDto })
   @ApiNotFoundResponse({ description: 'Lid topilmadi' })
   async getCard(
     @Param('id', ParseLeadIdPipe) leadId: string,
     @CurrentUser() user: JwtUser,
+    @Ip() ip: string,
   ): Promise<AdminLeadCardDto> {
     const card = await sendRpc<AdminLeadCardDto>(
       this.lead,
       { cmd: 'lead.admin.card' },
-      { leadId, viewer: viewerOf(user) },
+      {
+        leadId,
+        viewer: viewerOf(user),
+        phoneViewer: phoneViewer(user.sub, user.role, ip),
+      },
     );
     return { ...card, order: await this.orderBrief(card.orderId) };
   }
