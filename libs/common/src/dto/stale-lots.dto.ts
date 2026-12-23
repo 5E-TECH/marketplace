@@ -168,7 +168,7 @@ export class WholesalerStaleLotDto {
   @ApiProperty({
     example: 40,
     description:
-      'BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` dan faqat partiya bir necha yacheykaga bo‘linganda katta',
+      'BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` ga teng (u ham hamma yacheykalardagi bo‘laklar yig‘indisi)',
   })
   totalOnHand: number;
 

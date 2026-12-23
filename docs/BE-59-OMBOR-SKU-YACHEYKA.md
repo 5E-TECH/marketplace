@@ -52,6 +52,23 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
   bilan — partiya ham ko‘chadi, qisman bo‘lsa partiya ikkiga bo‘linadi (partiya raqami, muddat, postavka qatori,
   `notified_at` saqlanadi). Yangi postavka boshqa yacheykaga qabul qilinsa — eski asosiy yacheykadagi dona va partiyalar
   o‘z joyida qoladi (`stock_cell` ga yoziladi), yangi yacheyka asosiy bo‘ladi.
+- **Bo‘lingan partiya optovik uchun — bitta partiya.** `lotId` bilan qisman ko‘chirilgan partiya bir necha `stock_lot`
+  qatorida (bo‘lakda) turadi, postavka qatori esa bitta. `GET /wholesaler/stock/lots`, qaytarib olish so‘rovi, OT-akt,
+  90 kunlik ro‘yxat (BE-98) va saqlash soni (BE-118) bitta hisobdan (`WholesalerStockService.lotItems`) oladi:
+
+  | Maydon | Qoida |
+  | --- | --- |
+  | `onHand` | Hamma bo‘laklar yig‘indisi; so‘rov chegarasi (`1..onHand`) va akt tekshiruvi ham shu |
+  | `status` | Yig‘indi 0 — `EMPTY`; partiya sotuvdan chiqqan — `WITHDRAWN`; aks holda `ON_SALE`. Bitta bo‘lak bo‘shasa — partiya bo‘sh emas |
+  | `expiryDate`, `saleUntil`, `daysLeft`, `expiryWarning` | Partiyaniki: bo‘linishda ko‘chiriladi, hamma bo‘lakda bir xil (farq qilib qolsa — eng yaqini) |
+  | `stockLotId` | Qoldig‘i bor eng eski bo‘lak; hammasi bo‘sh — asl bo‘lak. So‘rovga ham shu yoziladi (faqat ma’lumot uchun) |
+  | `cell` | Qabuldagi yacheyka — ko‘chirishda o‘zgarmaydi. Bo‘laklarning hozirgi joyi — `GET /warehouse/sku/{code}` |
+
+  `LIMIT` (500) partiyalarni sanaydi, bo‘laklarni emas. Admin `GET /admin/inventory/lots` avvalgidek — har bo‘lak alohida.
+- **Bo‘lingan partiyani topshirish** (BE-57): dona asl bo‘lakdan boshlab, `stock_lot.id` tartibida hamma bo‘laklardan
+  kamayadi (so‘rov yozilgandan yoki akt tuzilgandan keyin bo‘lingan bo‘lsa ham). Bo‘lak asosiydan boshqa yacheykada
+  bo‘lsa, olingan dona `stock_cell` dan ham chiqadi; yozuvda kam bo‘lsa (`lotId` siz ko‘chirilgan) — qolgani asosiy
+  yacheykadan. Partiya, `stock_cell` va joylashuv manfiy bo‘lmaydi, jami joylashuv = omborda.
 - **Yig‘ish ro‘yxati** (BE-19, `inventory.variant-cells`): yacheyka ma’lumotnomadan (kod va `zone`); asosiy yacheykada
   dona bo‘lsa — u, bo‘lmasa eng ko‘p dona turgan yacheyka.
 - **SKU yorlig‘i** (mezon 3): Code128 ga yig‘ish skaneri (BE-19 `POST /warehouse/tasks/{id}/scan`) taniydigan kod
@@ -74,6 +91,9 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
 7. Mahsulotda shtrix-kod bo‘lsa ham yorliq chiqadi — Code128 da o‘sha shtrix-kod (aks holda yig‘ish skaneri SKU ni
    tanimaydi: BE-19 shtrix-kod bo‘lsa faqat uni qabul qiladi).
 8. Band qilish yacheyka bo‘yicha emas (SKU bo‘yicha) — ko‘chirishda band dona ham ko‘chishi mumkin.
+9. Bo‘lingan partiya topshirilganda dona asl (eng eski) bo‘lakdan boshlab olinadi — sotuvdagi FEFO tartibi bilan bir xil.
+   Omborchi amalda boshqa yacheykadan olsa, keyin ko‘chirish bilan to‘g‘rilaydi.
+10. Bo‘lingan partiyada `stockLotId` — qoldig‘i bor eng eski bo‘lak, `cell` — qabuldagi yacheyka.
 
 ## Qolgan ishlar va xavflar
 
@@ -83,3 +103,16 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
 - Asosiy yacheykasi yozilmagan qoldiq (admin `POST /admin/inventory/inbound` BE-16 kirimi) yacheykada ko‘rinmaydi va
   ko‘chirilmaydi — qabul orqali yacheyka yozilgach ishlaydi.
 - Katalog shtrix-kodi noyob emas — bir nechta tovarda bo‘lsa skan 409 qaytaradi.
+- **Bo‘linmagan** partiya asosiydan boshqa yacheykada tursa (butunlay ko‘chirilgan yoki keyingi postavka boshqa
+  yacheykaga qabul qilingan), topshirishda `stock_cell` kamaymaydi: 10 dona topshirilsa ham o‘sha yacheykada 10 dona
+  ko‘rinib turadi, asosiysida 10 dona kam. Jami to‘g‘ri. Avvaldan bor kamchilik, xulqi ataylab o‘zgartirilmadi; tuzatish —
+  `writeOffShipmentLot` dagi `parts.length > 1` shartini olib tashlash.
+- Bo‘lingan partiyaga muddat xabari har bo‘lak uchun alohida boradi: bo‘linishda `expiry_warned_at` ko‘chirilmaydi
+  (BE-58 — ogohlantirish berilgan partiya bo‘linsa, ertasi kuni yangi bo‘lak uchun yana xabar), «sotuvdan chiqdi»
+  xabarida ham bo‘laklar alohida qator.
+
+## Testlar
+
+- `warehouse-sku.integration.spec.ts` — skan, ko‘chirish, ma’lumotnoma, yorliq.
+- `split-lot.integration.spec.ts` — bo‘lingan partiya: ro‘yxat, `LIMIT`, so‘rov, akt, topshirish va joylashuv, 90 kunlik
+  ro‘yxat, haftalik xabar, saqlash soni.

@@ -112,6 +112,34 @@ export async function trimPlacements(
   return kept;
 }
 
+/**
+ * Aniq yacheykalardan olib ketilgan dona (`taken`: yacheyka → dona) `stock_cell` dan chiqadi. Asosiy yacheykaning
+ * yozuvi yo‘q (omborda − boshqalar), yozuvda yetmagani ham o‘shandan ketadi — jami joylashuv = omborda. Qoldiq
+ * kamaytirilgandan KEYIN, qulf ostida chaqiriladi.
+ */
+export async function takeFromCells(
+  manager: EntityManager,
+  stock: Pick<Stock, 'id' | 'quantityOnHand'>,
+  taken: ReadonlyMap<string, number>,
+): Promise<void> {
+  const rows = (await manager.query(
+    `SELECT cell_id::text AS "cellId", quantity FROM inventory.stock_cell
+      WHERE stock_id = $1 ORDER BY cell_id FOR UPDATE`,
+    [stock.id],
+  )) as Array<{ cellId: string; quantity: number }>;
+  for (const row of rows) {
+    const take = taken.get(row.cellId) ?? 0;
+    if (take > 0)
+      await setPlacement(
+        manager,
+        stock.id,
+        row.cellId,
+        Number(row.quantity) - take,
+      );
+  }
+  await trimPlacements(manager, stock);
+}
+
 /** Boshqa yacheykadagi donani yozadi (0 — qator o‘chadi). */
 export async function setPlacement(
   manager: EntityManager,

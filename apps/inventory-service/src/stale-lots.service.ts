@@ -229,17 +229,16 @@ export class StaleLotsService {
     const result: StaleLot[] = [];
     for (const group of groups.values()) {
       const { wholesalerId, productId } = group[0];
-      const items = new Map<string, WholesalerStockLotDto[]>();
+      const items = new Map<string, WholesalerStockLotDto>();
       for (const item of await this.stock.lotItems(manager, {
         wholesalerId,
         productId,
       }))
         if (item.status === WholesalerLotStatus.ON_SALE)
-          items.set(item.id, [...(items.get(item.id) ?? []), item]);
+          items.set(item.id, item);
       for (const row of group) {
-        const parts = items.get(row.id);
-        const item = parts?.at(-1);
-        if (!parts || !item) continue;
+        const item = items.get(row.id);
+        if (!item) continue;
         result.push({
           id: row.id,
           number: item.number,
@@ -253,9 +252,8 @@ export class StaleLotsService {
           lastSaleAt: row.lastSaleAt,
           daysWithoutSale: Number(row.daysWithoutSale),
           onHand: item.onHand,
-          // Partiya yacheykalar orasida bo‘linsa (BE-59) bitta postavka qatorida bir necha `stock_lot` bo‘ladi va
-          // `lotItems` har biriga alohida qator beradi: `onHand` — bittasi, `totalOnHand` — hammasi (BE-118)
-          totalOnHand: parts.reduce((sum, part) => sum + part.onHand, 0),
+          // BE-118 kontrakti: `onHand` partiyaning hamma bo‘laklarini (BE-59) qamraydi — ikkalasi teng
+          totalOnHand: item.onHand,
           expiryDate: item.expiryDate,
           notifiedAt: row.notifiedAt,
           returnRequest: item.returnRequest,
