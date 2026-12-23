@@ -763,7 +763,30 @@ describeWithPostgres('BE-109: takroriy xarid kampaniyasi (PostgreSQL)', () => {
     });
   });
 
-  it('oylik chegara: parallel 3 kampaniya — bir mijozga aniq 2 SMS; 31 kundan keyin yana mumkin', async () => {
+  it('oylik chegara: bir mijoz to‘rt kampaniyada, SMS lar bir vaqtda band qilinadi — aniq 2 SMS (qulf)', async () => {
+    for (let round = 1; round <= 5; round++) {
+      await leadDs.query('TRUNCATE lead.repeat_campaign CASCADE');
+      sms.length = 0;
+      // to‘rttala qator bitta partiyada (5 ta parallel) ishlanadi
+      await customer(phoneOf(round));
+      const ids: string[] = [];
+      for (let n = 0; n < 4; n++)
+        ids.push(await start({ segment: { categoryId: '12' } }));
+      await leadDs.query(
+        `UPDATE lead.repeat_campaign_recipient SET status = 'SKIPPED', skip_reason = 'CANCELLED'
+          WHERE consent_id <> (SELECT max(id) FROM lead.marketing_consent)`,
+      );
+      await sender.run();
+      expect(sms.map((message) => message.recipient)).toEqual([
+        phoneOf(round),
+        phoneOf(round),
+      ]);
+      const totals = await Promise.all(ids.map(results));
+      expect(totals.reduce((sum, r) => sum + r.limitReached, 0)).toBe(2);
+    }
+  });
+
+  it('oylik chegara: 3 kampaniya, ikki nusxa bir vaqtda — bir mijozga aniq 2 SMS; 31 kundan keyin yana mumkin', async () => {
     for (let n = 1; n <= 10; n++) await customer(phoneOf(n));
     const ids = [await start(), await start(), await start()];
     // ikki nusxa bir vaqtda (yetakchi qulfisiz ham) va parallel partiyalar
