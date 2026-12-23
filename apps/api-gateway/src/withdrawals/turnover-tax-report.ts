@@ -67,7 +67,7 @@ function turnoverRows(r: TurnoverTaxReportDto): TurnoverRow[] {
       accrued: r.lines.reduce((s, l) => s + l.accrued, 0),
       reversed: r.lines.reduce((s, l) => s + l.reversed, 0),
       amount: r.base,
-      note: 'Yetkazilgan kunda tan olinadi; qaytarish — qaytarilgan oyda ayiriladi',
+      note: '«Yetkazildi» holati yozilgan oyda tan olinadi; qaytarish — qaytarilgan oyda ayiriladi',
       bold: true,
     },
     {
@@ -178,6 +178,13 @@ export function turnoverXlsx(
       r.reconciliation.platform,
     ),
   );
+  if (r.reconciliation.failedOrders)
+    add(
+      [
+        `BAZA TO‘LIQ EMAS: ledgerga yozilmay qolgan buyurtmalar — ${r.reconciliation.failedOrders} ta`,
+      ],
+      true,
+    );
   add([]);
 
   add([`4. Yillik tushum — ${r.year.year}`], true);

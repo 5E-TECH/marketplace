@@ -126,7 +126,16 @@ export class TurnoverTaxReconciliationDto {
     description: '`PLATFORM_SERVICE` hisobi: soliq bazasi + rad to‘lovi',
   })
   platform!: TurnoverTaxCheckDto;
-  @ApiProperty({ example: true, description: 'Ikkalasi ham mos' })
+  @ApiProperty({
+    example: 0,
+    description:
+      'Shu oyda ledgerga yozilmay qolgan (xato bo‘lgan) yetkazildi yoki qaytarildi buyurtmalari — 0 bo‘lmasa baza to‘liq emas',
+  })
+  failedOrders!: number;
+  @ApiProperty({
+    example: true,
+    description: 'Ikkala hisob mos va `failedOrders` 0',
+  })
   ok!: boolean;
 }
 
@@ -184,7 +193,7 @@ export class TurnoverTaxYearDto {
     type: String,
     nullable: true,
     example: null,
-    description: 'Shu yil uchun ogohlantirish xabari yuborilgan vaqt',
+    description: 'Shu yil uchun ogohlantirish yozilgan vaqt (yiliga bir marta)',
   })
   alertedAt!: string | null;
 }
@@ -202,7 +211,10 @@ export class TurnoverTaxReportDto {
       'Soliq bazasi — platforma ulushi (qatorlar jami); qaytarish ko‘p oyda manfiy bo‘lishi mumkin',
   })
   base!: number;
-  @ApiProperty({ example: 4, description: 'Oy oxirida amaldagi stavka, %' })
+  @ApiProperty({
+    example: 4,
+    description: 'Oy oxirida (ochiq oyda — hozir) amaldagi stavka, %',
+  })
   ratePercent!: number;
   @ApiProperty({
     example: 400000,

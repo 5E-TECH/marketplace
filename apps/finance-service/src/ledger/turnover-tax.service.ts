@@ -64,6 +64,24 @@ const ENTRIES = `
      AND j.occurred_at >= $1::timestamptz AND j.occurred_at < $2::timestamptz
    GROUP BY 1, 2`;
 
+/**
+ * Ledgerga yozilmay qolgan yetkazildi va qaytarildi hodisalari (`event_failure`, keyin ham jurnali yo‘q) — buyurtmalar
+ * soni: baza to‘liq emas. `occurredAt` ISO (UTC) matn bo‘lib solishtiriladi: buzilgan qiymat hisobotni yiqitmaydi.
+ */
+const FAILED_ORDERS = `
+  SELECT count(DISTINCT COALESCE(f.payload->>'orderId', f.id::text))::int AS n
+    FROM finance.event_failure f
+   WHERE COALESCE(f.payload->>'occurredAt',
+                  to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) COLLATE "C" >= $1
+     AND COALESCE(f.payload->>'occurredAt',
+                  to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) COLLATE "C" < $2
+     AND ((f.consumer = 'finance.order-status' AND f.payload->>'status' = 'DELIVERED'
+           AND NOT EXISTS (SELECT 1 FROM finance.journal j
+                            WHERE j.order_id = f.payload->>'orderId' AND j.kind = 'ORDER_DELIVERED'))
+       OR (f.consumer = 'finance.order-returned'
+           AND NOT EXISTS (SELECT 1 FROM finance.journal j
+                            WHERE j.order_id = f.payload->>'orderId' AND j.kind = 'ORDER_REVERSAL')))`;
+
 /** MOL-1: hisob keshi va hamma yozuvlari yig‘indisi. */
 const ACCOUNT = `
   SELECT (a.hold_balance + a.available_balance)::text AS balance,
@@ -89,6 +107,7 @@ interface Entry {
   lateAmount: number;
 }
 
+/** Oy (yil) oxirida — ochiq davrda hozir — amaldagi qiymat. */
 type SettingAt = (key: TaxSetting, before: string) => number;
 
 /**
@@ -113,16 +132,18 @@ export function warningAmount(limit: number, percent: number): number {
 }
 
 /**
- * Yil holati: oylar tartib bilan. Chegaradan oshish — «ko‘p» (teng emas), ogohlantirish — «yetdi» (teng ham). Yil ichida
- * bir marta oshgan bo‘lsa, keyingi qaytarishlar `vatRequired` ni o‘chirmaydi.
+ * Yil holati: oylar tartib bilan. Chegaradan oshish — «ko‘p» (teng emas), ogohlantirish — «yetdi» (teng ham). Har oy o‘z
+ * paytidagi chegara bilan solishtiriladi: bir marta oshgan bo‘lsa, keyingi qaytarish ham, chegara oshirilishi ham
+ * `vatRequired` ni o‘chirmaydi.
  */
 export function yearStatus(
   months: Array<Pick<TurnoverTaxMonthDto, 'month' | 'base'>>,
-  limit: number,
+  limitAt: (month: string) => number,
   percent: number,
 ): Pick<
   TurnoverTaxYearDto,
   | 'revenue'
+  | 'limit'
   | 'warningAmount'
   | 'usedPercent'
   | 'status'
@@ -133,11 +154,14 @@ export function yearStatus(
   let exceededMonth: string | null = null;
   for (const m of months) {
     revenue += m.base;
-    if (exceededMonth === null && revenue > limit) exceededMonth = m.month;
+    if (exceededMonth === null && revenue > limitAt(m.month))
+      exceededMonth = m.month;
   }
+  const limit = limitAt(months[months.length - 1].month);
   const warning = warningAmount(limit, percent);
   return {
     revenue,
+    limit,
     warningAmount: warning,
     usedPercent: Math.floor((Math.max(revenue, 0) * 1000) / limit) / 10,
     status: exceededMonth
@@ -177,13 +201,14 @@ export class TurnoverTaxService {
       throw new BadRequestException(TURNOVER_FUTURE_MONTH);
     const year = Number(month.slice(0, 4));
     return readWithTimeout(this.db, async (q) => {
-      const settingAt = await this.settings(q);
+      const settingAt = await this.settings(q, now);
       const yearFrom = yearRange(year).from;
       const platform = await this.entries(q, 'PLATFORM_SERVICE', yearFrom, to);
       const callCenter = await this.entries(q, 'CALL_CENTER', from, to);
       const [account] =
         await q<Array<{ balance: string; entries: string }>>(ACCOUNT);
       const registry = await this.withholding.registryIn(q, month);
+      const [failed] = await q<Array<{ n: number }>>(FAILED_ORDERS, [from, to]);
       const [alert] = await q<Array<{ createdAt: Date }>>(
         `SELECT created_at AS "createdAt" FROM finance.turnover_alert WHERE year = $1`,
         [year],
@@ -221,7 +246,6 @@ export class TurnoverTaxService {
           moneyFromDb(account?.balance) === moneyFromDb(account?.entries),
         ),
       };
-      const limit = settingAt(FinanceSettingKey.VAT_TURNOVER_LIMIT, to);
       const warningPercent = settingAt(
         FinanceSettingKey.VAT_WARNING_PERCENT,
         to,
@@ -248,14 +272,22 @@ export class TurnoverTaxService {
         },
         reconciliation: {
           ...reconciliation,
-          ok: reconciliation.tax.ok && reconciliation.platform.ok,
+          failedOrders: failed.n,
+          ok:
+            reconciliation.tax.ok &&
+            reconciliation.platform.ok &&
+            failed.n === 0,
         },
         year: {
           year: String(year),
           months,
-          limit,
           warningPercent,
-          ...yearStatus(months, limit, warningPercent),
+          ...yearStatus(
+            months,
+            (m) =>
+              settingAt(FinanceSettingKey.VAT_TURNOVER_LIMIT, monthRange(m).to),
+            warningPercent,
+          ),
           alertedAt: alert ? new Date(alert.createdAt).toISOString() : null,
         },
         payerName: registry.payerName,
@@ -302,15 +334,15 @@ export class TurnoverTaxService {
     const { revenue, limit, warningPercent } = await readWithTimeout(
       this.db,
       async (q) => {
-        const settingAt = await this.settings(q);
+        const settingAt = await this.settings(q, now.getTime());
         const entries = await this.entries(q, 'PLATFORM_SERVICE', from, end);
         return {
           revenue: sum(
             entries.filter((e) => BASE_LINES.has(e.lineKind)),
             (e) => e.amount,
           ),
-          limit: settingAt(FinanceSettingKey.VAT_TURNOVER_LIMIT, end),
-          warningPercent: settingAt(FinanceSettingKey.VAT_WARNING_PERCENT, end),
+          limit: settingAt(FinanceSettingKey.VAT_TURNOVER_LIMIT, to),
+          warningPercent: settingAt(FinanceSettingKey.VAT_WARNING_PERCENT, to),
         };
       },
       { budgetMs: WATCH_BUDGET_MS },
@@ -391,12 +423,15 @@ export class TurnoverTaxService {
     });
   }
 
-  /** `before` dan oldin kuchga kirgan oxirgi qiymat: 1-yanvar 00:00 dagi yangi stavka dekabrga ta’sir qilmaydi. */
-  private async settings(q: ReadQuery): Promise<SettingAt> {
+  /**
+   * `before` dan oldin kuchga kirgan oxirgi qiymat: 1-yanvar 00:00 dagi yangi stavka dekabrga ta’sir qilmaydi. Hali kuchga
+   * kirmagan (rejalashtirilgan) qiymat ochiq oyda ham ishlatilmaydi — hisobot va kunlik tekshiruv bir xil ko‘radi.
+   */
+  private async settings(q: ReadQuery, now: number): Promise<SettingAt> {
     const rows = await q<Array<{ key: string; value: string; at: Date }>>(
       `SELECT key, value::text AS value, effective_from AS at FROM finance.setting
-        WHERE key = ANY($1) ORDER BY effective_from DESC`,
-      [Object.keys(DEFAULTS)],
+        WHERE key = ANY($1) AND effective_from <= $2 ORDER BY effective_from DESC`,
+      [Object.keys(DEFAULTS), new Date(now)],
     );
     return (key, before) => {
       const row = rows.find(

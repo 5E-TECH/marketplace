@@ -50,6 +50,7 @@ const report = (
   reconciliation: {
     tax: { report: 23_501, ledger: 23_501, diff: 0, ok: true },
     platform: { report: 9_960_000, ledger: 9_960_000, diff: 0, ok: true },
+    failedOrders: 0,
     ok: true,
   },
   year: {
@@ -220,6 +221,7 @@ describe('BE-104 aylanma solig‘i — gateway', () => {
     expect(row(c, 'Ogohlantirish chegarasidan past')).toBeDefined();
     const text = Object.values(c).join('\n');
     expect(text).not.toContain('OY TUGAMAGAN');
+    expect(text).not.toContain('BAZA TO‘LIQ EMAS');
     expect(text).not.toContain('Oy tugagandan keyin');
   });
 
@@ -234,6 +236,7 @@ describe('BE-104 aylanma solig‘i — gateway', () => {
         reconciliation: {
           tax: { report: 0, ledger: 7, diff: 7, ok: false },
           platform: { report: 1, ledger: 1, diff: 0, ok: false },
+          failedOrders: 3,
           ok: false,
         },
         year: {
@@ -246,6 +249,9 @@ describe('BE-104 aylanma solig‘i — gateway', () => {
     );
     const text = Object.values(c).join('\n');
     expect(text).toContain('OY TUGAMAGAN');
+    expect(text).toContain(
+      'BAZA TO‘LIQ EMAS: ledgerga yozilmay qolgan buyurtmalar — 3 ta',
+    );
     expect(text).toContain('Oy tugagandan keyin yozilgan qatorlar: 2 ta, 900');
     expect(row(c, 'TAX — ushlangan 1%')[3]).toBe('FARQ 7 so‘m');
     expect(

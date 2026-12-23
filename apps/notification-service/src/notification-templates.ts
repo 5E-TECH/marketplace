@@ -131,8 +131,8 @@ export const NOTIFICATION_TEMPLATES = {
       percent: 'Tushum chegaraning necha foizi',
       limit: 'QQS chegarasi, so‘m',
     },
-    title: '{year}-yil tushumi QQS chegarasining {percent}% iga yetdi',
-    body: '{year}-yil boshidan platforma ulushi {revenue} so‘m — {limit} so‘m chegaraning {percent}% i. Chegaradan oshsa QQS kerak: buxgalter bilan oldindan kelishing. Moliya → Soliq hisoboti.',
+    title: '{year}-yil tushumi: QQS chegarasining {percent}% i',
+    body: '{year}-yil boshidan platforma ulushi {revenue} so‘m, QQS chegarasi — {limit} so‘m ({percent}%). Chegaradan oshganda QQS kerak: buxgalter bilan kelishing. Moliya → Soliq hisoboti.',
   },
 
   withdrawal_payout_failed: {

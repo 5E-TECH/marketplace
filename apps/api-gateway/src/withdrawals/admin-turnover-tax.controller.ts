@@ -66,7 +66,7 @@ export class AdminTurnoverTaxController {
     summary:
       'Oylik aylanma solig‘i, ushlangan 1%, ledger solishtiruvi va yillik tushum',
     description:
-      'Baza — platforma ulushi (`PLATFORM_SERVICE` ledger hisobi), tovar aylanmasi emas; yetkazilgan kunda tan olinadi, ' +
+      'Baza — platforma ulushi (`PLATFORM_SERVICE` ledger hisobi), tovar aylanmasi emas; «Yetkazildi» yozilgan kunda tan olinadi, ' +
       'qaytarish qaytarilgan oyda ayiriladi (Toshkent vaqti). Stavka, QQS chegarasi va ogohlantirish foizi — moliya ' +
       'sozlamalarida (`turnover_tax_percent`, `vat_turnover_limit`, `vat_warning_percent`). QQS summasi hisoblanmaydi — ' +
       'faqat `year.vatRequired`. Butun so‘m.',

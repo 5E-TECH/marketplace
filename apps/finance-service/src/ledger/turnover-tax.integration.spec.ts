@@ -54,7 +54,7 @@ describe('yearStatus', () => {
         month: `2026-${String(i + 1).padStart(2, '0')}`,
         base,
       })),
-      LIMIT,
+      () => LIMIT,
       80,
     );
 
@@ -79,6 +79,21 @@ describe('yearStatus', () => {
       status: TurnoverYearStatus.EXCEEDED,
       vatRequired: true,
       exceededMonth: '2026-02',
+    });
+  });
+
+  it('chegara yil o‘rtasida oshirilsa, oldin oshgan oy saqlanadi', () => {
+    const months = [
+      { month: '2026-05', base: LIMIT + 1 },
+      { month: '2026-06', base: 0 },
+    ];
+    expect(
+      yearStatus(months, (m) => (m === '2026-05' ? LIMIT : 2 * LIMIT), 80),
+    ).toMatchObject({
+      limit: 2 * LIMIT,
+      status: TurnoverYearStatus.EXCEEDED,
+      vatRequired: true,
+      exceededMonth: '2026-05',
     });
   });
 
@@ -525,6 +540,99 @@ describePostgres('BE-104 aylanma solig‘i (PostgreSQL)', () => {
     });
   });
 
+  it('yaxlitlash qoldig‘i haqiqiy Elchi o‘tkazmasidan; qaytarilsa ham bazada qoladi (BE-54 ochiq savoli)', async () => {
+    const at = '2026-12-05T10:00:00';
+    const orderId = String(1000 + ++seq);
+    await ledger.onOrderStatusChanged(
+      orderEvent(
+        { eventId: `d-${orderId}`, orderId, occurredAt: tk(at) },
+        {
+          approvedPrice: 262_000,
+          salePrice: 262_000,
+          split: {
+            affiliateFee: 65_000,
+            callCenterFee: 12_000,
+            hiddenDelivery: 11_000,
+          },
+        },
+      ),
+    );
+    clock = new Date();
+    const month = tashkentDate(clock).slice(0, 7);
+    await ledger.onRemittance({
+      schemaVersion: 2,
+      eventId: `rem-${orderId}`,
+      orderId,
+      shipmentId: `s-${orderId}`,
+      elchiStatus: 'paid',
+      collectedFromCustomer: 292_000,
+      elchiFee: 40_000,
+      marketPaidAmount: 252_000,
+      occurredAt: clock.toISOString(),
+    });
+    const rounding = async () =>
+      line(await svc.report({ month }), 'DELIVERY_ROUNDING')?.amount;
+    expect(await rounding()).toBe(1_000);
+    await giveBack(orderId, '2026-12-06T10:00:00');
+    expect(await rounding()).toBe(1_000);
+  });
+
+  it('ledgerga yozilmay qolgan hodisa ko‘rinadi (baza to‘liq emas); keyin yozilsa — yo‘qoladi', async () => {
+    const bad = orderEvent(
+      { eventId: 'bad', orderId: 'bad', occurredAt: tk('2026-12-31T00:00:00') },
+      { split: undefined },
+    );
+    await ledger.onOrderStatusChanged(bad);
+    await ledger.onOrderStatusChanged(bad); // takror xato — bitta buyurtma
+    const returned = await deliver(1_000_000, '2026-11-05T10:00:00');
+    // qisman qaytarish yozilmaydi (SplitError)
+    await ledger.onOrderReturned({
+      eventId: 'part',
+      orderId: returned,
+      returnRequestId: 'part',
+      items: [{ productId: '88', quantity: 2 }],
+      occurredAt: tk('2026-11-30T23:59:59'),
+    } as never);
+    expect(
+      (await svc.report({ month: '2026-12' })).reconciliation,
+    ).toMatchObject({ failedOrders: 1, platform: { ok: true }, ok: false });
+    expect(
+      (await svc.report({ month: '2026-11' })).reconciliation.failedOrders,
+    ).toBe(1);
+    await ledger.onOrderStatusChanged(
+      orderEvent({
+        eventId: 'good',
+        orderId: 'bad',
+        occurredAt: tk('2026-12-31T00:00:00'),
+      }),
+    );
+    expect(await svc.report({ month: '2026-12' })).toMatchObject({
+      base: 34_000,
+      reconciliation: { failedOrders: 0, ok: true },
+    });
+  });
+
+  it('ochiq oy: hali kuchga kirmagan sozlama ishlatilmaydi, kunlik tekshiruv bilan bir xil', async () => {
+    clock = new Date(tk('2026-12-10T12:00:00'));
+    await deliver(1_000_000, '2026-12-05T10:00:00');
+    await ds.query(
+      `INSERT INTO finance.setting (key, value, effective_from, changed_by) VALUES
+         ('turnover_tax_percent', 9, $1, 'user:7'), ('vat_turnover_limit', 1000000, $1, 'user:7')`,
+      [tk('2026-12-11T00:00:00')],
+    );
+    expect(await svc.report({ month: '2026-12' })).toMatchObject({
+      ratePercent: 4,
+      year: { limit: 5_000_000_000, status: 'OK' },
+    });
+    await expect(svc.checkThreshold()).resolves.toEqual([]);
+    clock = new Date(tk('2026-12-11T00:00:00'));
+    expect(await svc.report({ month: '2026-12' })).toMatchObject({
+      ratePercent: 9,
+      year: { limit: 1_000_000, status: 'WARNING' },
+    });
+    await expect(svc.checkThreshold()).resolves.toEqual([2026]);
+  });
+
   describe('TC2: yillik ogohlantirish', () => {
     it('4 mlrd ga yetmaguncha — yo‘q; yetganda bitta hodisa; shu yilda ikkinchisi yo‘q; outboxdan notification ga ketadi', async () => {
       clock = new Date(tk('2026-12-10T08:30:00'));
@@ -597,6 +705,16 @@ describePostgres('BE-104 aylanma solig‘i (PostgreSQL)', () => {
       clock = new Date(tk('2027-01-06T08:30:00'));
       await expect(svc.checkThreshold()).resolves.toEqual([2027]);
       expect((await events()).map((e) => e.year)).toEqual(['2026', '2027']);
+    });
+
+    it('yanvarda o‘tgan yil yil oxiridagi chegara bilan tekshiriladi', async () => {
+      await deliver(1_000_000, '2026-12-05T10:00:00');
+      await ds.query(
+        `INSERT INTO finance.setting (key, value, effective_from, changed_by) VALUES ('vat_turnover_limit', 1000000, $1, 'user:7')`,
+        [tk('2027-01-01T00:00:00')],
+      );
+      clock = new Date(tk('2027-01-02T08:30:00'));
+      await expect(svc.checkThreshold()).resolves.toEqual([]);
     });
 
     it('qaytarilgan tushum hisoblanmaydi; GMV emas — faqat platforma ulushi', async () => {

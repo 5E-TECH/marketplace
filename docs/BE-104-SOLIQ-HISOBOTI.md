@@ -36,7 +36,10 @@ hisobot bilan bitta snapshotda:
 - `platform` — soliq bazasi + rad to‘lovi = `PLATFORM_SERVICE` hisobining shu oydagi hamma yozuvlari; balans = yozuvlar
   yig‘indisi. Bu hisobda hisobotga noma’lum yangi qator turi paydo bo‘lsa, `diff` chiqadi.
 
-`ok: false` bo‘lsa ham hisobot beriladi, Excel’da «FARQ … so‘m» yoziladi.
+Uchinchi belgi — `failedOrders`: shu oyda ledgerga yozilmay qolgan (`finance.event_failure`) yetkazildi yoki qaytarildi
+buyurtmalari soni. Bunday buyurtma ikkala tomonda ham yo‘q, shuning uchun `diff` uni ko‘rsatmaydi.
+
+`ok: false` bo‘lsa ham hisobot beriladi, Excel’da «FARQ … so‘m» yoki «BAZA TO‘LIQ EMAS» yoziladi.
 
 ## Hisob qoidalari
 
@@ -44,24 +47,30 @@ hisobot bilan bitta snapshotda:
   sayt sotuvida platformada qolgan sotuvchi haqi va ustamasi, yetkazish yaxlitlash qoldig‘i.
 - **Kirmaydi, alohida ko‘rsatiladi** (`excluded`): rad etilgan posilka uchun Elchi’ga to‘lov (xarajat — bazani
   kamaytirmaydi) va qo‘ng‘iroq markazi haqi (`CALL_CENTER` — alohida hisob).
-- **Tan olish vaqti — yetkazilgan kun** (`journal.occurred_at`, Toshkent), Elchi o‘tkazmasini kutmaydi. Ledger ham platforma
-  ulushini shu paytda yozadi va BE-46 `platformShare` shunday sanaydi. Yaxlitlash qoldig‘i — Elchi hisob-kitobi kuni.
+- **Tan olish vaqti — «Yetkazildi» holati yozilgan kun** (`journal.occurred_at`, Toshkent), Elchi o‘tkazmasini kutmaydi.
+  Ledger ham platforma ulushini shu paytda yozadi va BE-46 `platformShare` shunday sanaydi. Bu checkout holatni yozgan
+  payt: posilka 31-dekabr 23:55 da topshirilib, Elchi xabari 00:10 da kelsa — yanvarga tushadi.
+- **Yaxlitlash qoldig‘i** — Elchi hisob-kitobi kuni. Buyurtma keyin qaytarilsa ham bazada qoladi (BE-54 ochiq savoli).
 - **Qaytarish** — qaytarilgan oyda minus; yetkazilgan oy o‘zgarmaydi. Qaytarish tushumdan ko‘p oyda baza manfiy, soliq 0.
 - **Yaxlitlash** — butun so‘mgacha **yuqoriga** (BE-23 dagi 1% bilan bir qoida). Oy bazasining jami yaxlitlanadi, har buyurtma emas.
-- **Stavka** — oy oxirida amaldagi qiymat butun oyga. 1-yanvar 00:00 dan yangi stavka dekabrga ta’sir qilmaydi.
-- **Kech kelgan hodisa** o‘zi tegishli oyga yoziladi, shuning uchun oldin yuklangan oy o‘zgarishi mumkin. `lateEntries` — oy
-  tugagandan keyin yozilgan qatorlar soni va summasi; Excel’da ham chiqadi. `closed: false` — oy tugamagan.
+- **Stavka** — oy oxirida (ochiq oyda — hozir) amaldagi qiymat butun oyga. 1-yanvar 00:00 dan yangi stavka dekabrga
+  ta’sir qilmaydi. QQS chegarasi va ogohlantirish foizi ham shunday.
+- **Kech yozilgan qatorlar.** Moliya hodisani kech ishlasa (navbat uzilishi), qator «Yetkazildi» yozilgan oyga tushadi va
+  oldin yuklangan oy o‘zgaradi. `lateEntries` — oy tugagandan keyin yozilgan qatorlar soni va summasi; Excel’da ham
+  chiqadi. `closed: false` — oy tugamagan.
 
 ## Yillik tushum va QQS
 
 - Yillik tushum — yanvardan hisobot oyigacha platforma ulushi (kalendar yil, Toshkent).
 - `year.status`: `OK`; `WARNING` — ogohlantirish summasiga **yetdi** (4 mlrd, teng ham); `EXCEEDED` — chegaradan **oshdi**
-  (5 mlrd dan ko‘p). `vatRequired` oylar oxiri bo‘yicha: bir marta oshgan bo‘lsa, keyingi qaytarishlar o‘chirmaydi.
+  (5 mlrd dan ko‘p). `vatRequired` oylar oxiri bo‘yicha, har oy o‘z paytidagi chegara bilan: bir marta oshgan bo‘lsa, keyingi
+  qaytarish ham, chegaraning oshirilishi ham o‘chirmaydi.
 - **Xabar:** har kuni 08:30 (Toshkent) tekshiriladi; yetgan bo‘lsa faol FINANCE va SUPERADMIN larga `turnover_threshold`
   (panel; sozlangan bo‘lsa e-pochta va SMS). `finance.turnover_alert` da yil — kalit, belgi va outbox hodisasi bitta
   tranzaksiyada: **bitta yilda bir marta**. Yanvarda o‘tgan yil ham tekshiriladi (31-dekabrda oshgan bo‘lsa).
 - Xabar yuborilgandan keyin chegara yoki foiz o‘zgarsa ham shu yilda ikkinchi xabar yo‘q; 100% dan oshganda ham alohida xabar
-  yo‘q — hisobotda ko‘rinadi.
+  yo‘q — hisobotda ko‘rinadi. Faol FINANCE ham, SUPERADMIN ham bo‘lmasa, xabar hech kimga bormaydi (boshqa moliya xabarlari
+  kabi).
 
 ## Sozlamalar
 
@@ -75,7 +84,7 @@ hisobot bilan bitta snapshotda:
 
 ## [taklif]lar — buxgalter tasdiqlashi kerak
 
-1. Tushum yetkazilgan kunda tan olinadi, Elchi pulni o‘tkazganda emas.
+1. Tushum «Yetkazildi» holati yozilgan kunda tan olinadi, Elchi pulni o‘tkazganda emas.
 2. Rad to‘lovi (20 000 so‘m) bazani kamaytirmaydi.
 3. Qo‘ng‘iroq markazi haqi bazaga kirmaydi. Markaz shu yuridik shaxsniki bo‘lsa, bu ham tushum bo‘lishi mumkin — unda baza
    oshadi.
@@ -91,6 +100,8 @@ ma’lumot yo‘q).
 
 - Excel shakli (EQ-31). Moslash joyi: `TURNOVER_COLUMNS` va `turnoverRows`
   (`apps/api-gateway/src/withdrawals/turnover-tax-report.ts`).
+- Firibgarlik sabab bekor qilingan sotuvchi haqi (BE-35) hozir sotuvchi hisobida ushlangan holda turadi va bazaga kirmaydi.
+  Platformaga o‘tkazilsa, bazaga shu paytda qo‘shiladi (ega qarori kerak).
 - QQS: qaysi sanadan, stavkasi, bazasi, hisobga olinadigan summalar. Hozir faqat `vatRequired` belgisi.
 - Chegaradan oshgandan keyingi oylarda aylanma solig‘i to‘xtaydimi. Hisobot hozir 4% ni hisoblashda davom etadi va
   «QQS kerak» deb yozadi.
@@ -108,7 +119,7 @@ Sintetik baza, 450 000 buyurtma (yarim yil, 2,25 mln yozuv), PostgreSQL 16, loka
 ## Testlar
 
 - `apps/finance-service/src/ledger/turnover-tax.integration.spec.ts` (PostgreSQL): TC1, TC2, baza tarkibi, qaytarish, manfiy
-  oy, oy va yil chegarasi, bo‘sh oy, kech yozilgan qator, stavka almashishi, `TAX` va `PLATFORM_SERVICE` solishtiruvi.
+  oy, oy va yil chegarasi, bo‘sh oy, kech yozilgan va yozilmay qolgan hodisa, stavka va chegara almashishi, `TAX` va `PLATFORM_SERVICE` solishtiruvi.
 - `apps/notification-service/src/turnover-threshold-messages.integration.spec.ts` (PostgreSQL): TC2 — kimga, matn, bir marta.
 - `apps/api-gateway/src/withdrawals/turnover-tax.controller.spec.ts`: TC3 (vaqtinchalik shakl), rollar, audit, 503, 403.
 - `apps/api-gateway/src/auth/route-roles.spec.ts`: yo‘llar faqat FINANCE va SUPERADMIN da.

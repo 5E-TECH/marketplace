@@ -117,7 +117,10 @@ describeWithPostgres(
           { id: '71', phone: '+998901110071', email: null },
           { id: '73', phone: '+998901110073', email: 'a@x.uz' },
         ],
-        SUPERADMIN: [{ id: '73', phone: '+998901110073', email: 'a@x.uz' }],
+        SUPERADMIN: [
+          { id: '73', phone: '+998901110073', email: 'a@x.uz' },
+          { id: '75', phone: '+998901110075', email: null },
+        ],
       };
       identityError = null;
       identity.send.mockClear();
@@ -152,13 +155,13 @@ describeWithPostgres(
     it('har faol moliya xodimi va superadminga bitta xabar (ikki rolli — bir marta): yil, tushum, foiz, chegara', async () => {
       await controller.onThreshold(event());
       expect(await rows()).toEqual(
-        ['71', '73'].map((userId) => ({
+        ['71', '73', '75'].map((userId) => ({
           userId,
           type: 'turnover_threshold',
-          title: '2026-yil tushumi QQS chegarasining 82% iga yetdi',
+          title: '2026-yil tushumi: QQS chegarasining 82% i',
           body:
-            '2026-yil boshidan platforma ulushi 4 100 000 000 so‘m — 5 000 000 000 so‘m chegaraning 82% i. ' +
-            'Chegaradan oshsa QQS kerak: buxgalter bilan oldindan kelishing. Moliya → Soliq hisoboti.',
+            '2026-yil boshidan platforma ulushi 4 100 000 000 so‘m, QQS chegarasi — 5 000 000 000 so‘m (82%). ' +
+            'Chegaradan oshganda QQS kerak: buxgalter bilan kelishing. Moliya → Soliq hisoboti.',
           data: { year: '2026', revenue: 4_100_000_000, limit: 5_000_000_000 },
           dedupeKey: `turnover-threshold:2026:user:${userId}`,
         })),
@@ -175,11 +178,11 @@ describeWithPostgres(
         controller.onThreshold(event()),
       ]);
       await controller.onThreshold(event({ revenue: 4_900_000_000 }));
-      expect(await count('notification')).toBe(2);
+      expect(await count('notification')).toBe(3);
       await controller.onThreshold(
         event({ eventId: 'turnover-threshold:2027', year: '2027' }),
       );
-      expect(await count('notification')).toBe(4);
+      expect(await count('notification')).toBe(6);
     });
 
     it('faol xodim yo‘q yoki buzilgan hodisa — xabar yo‘q; identity xatosi — qayta urinish uchun xato', async () => {
