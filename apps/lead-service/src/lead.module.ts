@@ -91,6 +91,7 @@ import {
 import { PhoneNumberController } from './telephony/phone-number.controller';
 import { PhoneNumberScheduler } from './telephony/phone-number.scheduler';
 import { PhoneNumberService } from './telephony/phone-number.service';
+import { PhoneRevealService } from './telephony/phone-reveal.service'; // BE-139
 import { FraudScheduler } from './fraud.scheduler';
 import { AffiliateQualityRatingScheduler } from './affiliate-quality-rating.scheduler';
 import { AffiliateQualityRatingService } from './affiliate-quality-rating.service';
@@ -234,6 +235,7 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
   providers: [
     TelephonyProvider,
     CallService,
+    PhoneRevealService, // BE-139
     LeadAddressService,
     CatalogOfferClient,
     OfferService,

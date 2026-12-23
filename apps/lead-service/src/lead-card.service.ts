@@ -237,6 +237,7 @@ export class LeadCardService {
       source: lead.source,
       customerName: lead.name,
       phoneMasked: maskPhone(lead.phoneE164),
+      phone: null, // BE-139: to‘liq raqamni faqat `PhoneRevealService` qo‘yadi (audit bilan)
       product: {
         id: lead.productId,
         name: offer?.name ?? '',
