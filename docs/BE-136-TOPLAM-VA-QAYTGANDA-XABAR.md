@@ -69,7 +69,7 @@ ombor: qoldiq 0 dan ko‘tarildi → inventory.offer.restocked (outbox) → noti
   provayder SMS ni olib, javobi yo‘qolsa — ikkinchi nusxa ketishi mumkin; 5 urinish ham o‘tmasa (~13 daqiqa) yoki provayder
   matn yo raqamni rad etsa — `FAILED`, obuna ochilmaydi.
 - **Provayder uzilsa** qolgan obunalar sarflanmaydi: shu turdagi SMS qayta urinishda tursa yoki oxirgi soatda rad etilgan bo‘lsa,
-  yangilari kutadi. Ya’ni uzilish yoki Eskizda tasdiqlanmagan matn ko‘pi bilan bitta partiyani (10 ta) yo‘qotadi, soatiga bir marta.
+  yangilari kutadi. Ya’ni uzilish yoki Eskizda tasdiqlanmagan matn odatda bitta partiyani (10 ta) yo‘qotadi, soatiga bir marta.
 - **Hodisa — faqat turtki.** SMS oldidan mahsulot saytda sotuvda va qoldig‘i borligi qayta tekshiriladi. Har 5 daqiqada hamma faol
   obuna ham tekshiriladi: yo‘qolgan hodisa, sotuvga keyin qaytgan mahsulot, kechqurun kelgan postavka.
 - **Vaqt.** 18:00–09:00 (Toshkent) da SMS yo‘q. 09:00 da qoldiq qayta tekshiriladi: tunda sotilib ketgan tovar haqida SMS ketmaydi,

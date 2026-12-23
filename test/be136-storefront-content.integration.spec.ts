@@ -892,6 +892,10 @@ describeWithPostgres('BE-136: to‘plamlar va «Qaytganda xabar bering»', () =>
       );
 
     it('yuborish davomida bekor qilgan mijozga SMS ketmaydi', async () => {
+      // ID lar 95…105: navbat son bo‘yicha (matn bo‘yicha «100» «95» dan oldin turardi) — oxirgi obuna 2-partiyada
+      await sources.notification.query(
+        `SELECT setval(pg_get_serial_sequence('notification.back_in_stock_subscription', 'id'), 94)`,
+      );
       await crowd(10);
       const token = await subscribe(productId);
       await receive(productId);

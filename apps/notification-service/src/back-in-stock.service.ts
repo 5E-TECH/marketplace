@@ -30,7 +30,7 @@ import {
 } from './notification.service';
 import {
   BACK_IN_STOCK_NOTIFICATION_TYPE,
-  SMS_QUIET_HOURS,
+  SMS_QUIET_WINDOWS,
   smsQuietUntil,
 } from './sms-quiet-hours';
 
@@ -155,7 +155,10 @@ export class BackInStockService {
     return (
       backInStockEnabled(this.config) &&
       this.notifications.channelConfigured(NotificationChannel.SMS) &&
-      !smsQuietUntil(this.notifications.clock(), SMS_QUIET_HOURS) &&
+      !smsQuietUntil(
+        this.notifications.clock(),
+        SMS_QUIET_WINDOWS.get(BACK_IN_STOCK_NOTIFICATION_TYPE),
+      ) &&
       !(await this.providerFailing())
     );
   }
@@ -208,8 +211,9 @@ export class BackInStockService {
     const rows = await this.dataSource.query<
       Array<{ id: string; phone: string }>
     >(
-      `SELECT id::text AS id, phone FROM ${TABLE}
-        WHERE product_id = $1 AND status = 'ACTIVE' AND expires_at > now() ORDER BY id`,
+      `SELECT s.id::text AS id, s.phone FROM ${TABLE} s
+        WHERE s.product_id = $1 AND s.status = 'ACTIVE' AND s.expires_at > now()
+        ORDER BY s.id`, // `s.` — aks holda matn bo‘yicha tartiblaydi (id::text)
       [product.productId],
     );
     for (let i = 0; i < rows.length; i += PARALLEL) {
