@@ -33,6 +33,7 @@ import { OtpSmsController } from './otp-sms.controller';
 import { PhoneNumberMessagesController } from './phone-number-messages.controller'; // BE-93
 import { OrderSmsController } from './order-sms.controller';
 import { OrderSmsJournalService } from './order-sms-journal.service';
+import { OrderStatusLinkService } from './order-status-link.service'; // BE-137
 import { SiteOrderSmsController } from './site-order-sms.controller';
 import { NoAnswerSmsController } from './no-answer-sms.controller';
 import { TelegramAdapter } from './adapters/telegram.adapter';
@@ -147,6 +148,7 @@ const entities = NOTIFICATION_DB.entities;
   providers: [
     NotificationService,
     OrderSmsJournalService,
+    OrderStatusLinkService, // BE-137
     NotificationTemplateService,
     BroadcastService,
     // BE-87: ommaviy xabar segmenti — catalog, lead va identity dan

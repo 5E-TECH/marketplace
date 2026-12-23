@@ -42,6 +42,10 @@ hodisalari, buyurtma yaratish so‘rovi, Meta CAPI jurnalidagi telefon xeshi, fi
 yozuvlaridagi raqam. Izoh, sabab va firibgarlik matnlarida telefon raqami `***` bo‘ladi, qolgan matn qoladi (bazadagi
 `pii_scrub_text`); «Manzil noto‘g‘ri» izohi to‘liq yopiladi.
 
+Saytdan kelgan lidsiz shikoyatda (BE-137) ism va raqam shikoyatning o‘zida turadi — yopilganidan (yopilmagan bo‘lsa,
+yozilganidan) muddat o‘tgach ular ham niqoblanadi. Tokensiz shikoyat lidni ko‘pi bilan bitta muddat ushlab turadi: uni begona
+odam ham yubora oladi.
+
 Matn qoidasining chegarasi:
 - mavjud operator yoki shahar kodi bilan boshlangan 9 xonali son (masalan, `901234567` posilka raqami) telefondan
   farqlanmaydi — u ham yopiladi;

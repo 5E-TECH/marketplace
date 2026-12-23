@@ -13,7 +13,8 @@ const KIND_SQL: Record<LeadPiiKind, string> = {
 
 const heldSql = (lead: string) => `(
   EXISTS (SELECT 1 FROM lead.complaint c
-           WHERE c.lead_id = ${lead}.id AND (c.status <> 'CLOSED' OR c.closed_at > $1))
+           WHERE c.lead_id = ${lead}.id AND (c.status <> 'CLOSED' OR c.closed_at > $1)
+             AND (c.verified OR c.created_at > $1))
   OR EXISTS (SELECT 1 FROM lead.call c WHERE c.lead_id = ${lead}.id AND c.dispute_until > $2)
   OR EXISTS (SELECT 1 FROM lead.fraud_incident f
               WHERE (f.status = 'OPEN' OR f.closed_at > $1)
@@ -25,7 +26,8 @@ const heldSql = (lead: string) => `(
 /**
  * Lid (`l`) nizoli yoki ishi tugamagan — niqoblash kutadi, buyurtmasi ham (checkout shu ro‘yxatni so‘raydi). `$1` —
  * chegara (hozir − muddat), `$2` — hozir. Lidning o‘zida yoki unga qo‘shilgan dublikatda:
- * - shikoyat (BE-67) yoki firibgarlik hodisasi (guruh dalilida ham) ochiq yoki chegaradan keyin yopilgan;
+ * - shikoyat (BE-67; saytdan tokensiz kelgani — yozilganidan bitta muddat, begona odam niqoblashni to‘xtatib turolmasin,
+ *   BE-137) yoki firibgarlik hodisasi (guruh dalilida ham) ochiq yoki chegaradan keyin yopilgan;
  * - qo‘ng‘iroq nizoli (BE-52: qaytarish so‘rovi, buyurtma nizosi, Elchi ziddiyati, firibgarlik — 1 yil);
  * - raqam yozilgan hodisa hali yuborilmagan (`lead.confirmed`, SMS).
  */
@@ -153,3 +155,13 @@ export const FRAUD_COPIES_SQL: readonly string[] = [
     WHERE (lead.pii_scrub_text(f.summary) <> f.summary OR lead.pii_scrub_evidence(f.evidence) <> f.evidence)
       AND ${incidentDone}`,
 ];
+
+/**
+ * BE-137: saytdan kelgan lidsiz shikoyat — aloqa ma’lumoti faqat o‘zida. Muddat (`$1` — chegara) yopilgan kundan,
+ * yopilmagan bo‘lsa — yozilgan kundan: qaralmagan spamdagi begona raqam abadiy qolmasin. Niqob ko‘rinadigan raqam bilan bir xil (`****4567`).
+ */
+export const COMPLAINT_CONTACT_SQL = `UPDATE lead.complaint
+    SET contact_name = CASE WHEN contact_name IS NOT NULL THEN '${PII_TEXT_MASK}' END,
+        contact_phone = '****' || right(contact_phone, 4),
+        text = lead.pii_scrub_text(text), close_comment = lead.pii_scrub_text(close_comment)
+  WHERE contact_phone LIKE '+%' AND COALESCE(closed_at, created_at) <= $1`;

@@ -168,6 +168,12 @@ export const envValidationSchema = Joi.object({
     .allow('')
     .optional(),
 
+  // BE-137: mijoz SMS idagi buyurtma holati havolasi (<url>/<token>) va imzo kaliti — lead-service va
+  // notification-service da bir xil. Biri bo'sh yoki yaroqsiz (https emas, 32 belgidan qisqa) — servis to'xtamaydi:
+  // SMS havolasiz ketadi. Shakli deploydan oldin tekshiriladi (scripts/validate-production-env.sh).
+  ORDER_STATUS_URL: Joi.string().allow('').optional(),
+  ORDER_STATUS_SECRET: Joi.string().allow('').optional(),
+
   // BE-109: mijozga reklama SMS i (takroriy xarid kampaniyasi) — lead-service va notification-service da bir xil. Sukut
   // o'chiq: yurist rozilik matnini tasdiqlagach yoqiladi.
   CUSTOMER_MARKETING_SMS_ENABLED: Joi.string()

@@ -119,6 +119,10 @@ import { PiiRetentionController } from './pii/pii-retention.controller';
 import { PiiRetentionSettingService } from './pii/pii-retention-setting.service';
 import { CustomerOrderController } from './customer-order.controller'; // BE-107
 import { CustomerOrderService } from './customer-order.service'; // BE-107
+// BE-137: tokenli buyurtma holati va saytdan shikoyat
+import { OrderStatusService } from './order-status.service';
+import { SiteComplaintService } from './site-complaint.service';
+import { SiteSupportController } from './site-support.controller';
 import { RepeatCampaignController } from './repeat-campaign/repeat-campaign.controller'; // BE-109
 import { RepeatCampaignSender } from './repeat-campaign/repeat-campaign.sender'; // BE-109
 import { RepeatCampaignService } from './repeat-campaign/repeat-campaign.service'; // BE-109
@@ -235,6 +239,7 @@ import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // 
     OperatorShiftController, // BE-88
     PiiRetentionController, // BE-127
     CustomerOrderController, // BE-107
+    SiteSupportController, // BE-137
     RepeatCampaignController, // BE-109
   ],
   providers: [
@@ -306,6 +311,8 @@ import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // 
     LeadPiiMaskService,
     LeadPiiMaskScheduler,
     CustomerOrderService, // BE-107
+    OrderStatusService, // BE-137
+    SiteComplaintService, // BE-137
     // BE-109: takroriy xarid kampaniyasi
     RepeatCampaignService,
     RepeatCampaignSender,
