@@ -32377,6 +32377,307 @@
           "storefront"
         ]
       }
+    },
+    "/api/v1/admin/repeat-campaigns/preview": {
+      "post": {
+        "description": "Segment — oxirgi yetkazilgan xarid kategoriyasi va kuni bo‘yicha. Yuborish o‘chiq bo‘lsa ham ishlaydi.",
+        "operationId": "AdminRepeatCampaignsController_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepeatCampaignPreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatCampaignPreviewResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Segment noto‘g‘ri"
+          },
+          "404": {
+            "description": "Kategoriya topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Segment soni (hech narsa yuborilmaydi)",
+        "tags": [
+          "admin-repeat-campaigns"
+        ]
+      }
+    },
+    "/api/v1/admin/repeat-campaigns": {
+      "post": {
+        "description": "SMS ketmaydi — `POST {id}/start` kerak. SMS = `text` + shaxsiy havola + obunadan chiqish havolasi.",
+        "operationId": "AdminRepeatCampaignsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRepeatCampaignDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatCampaignDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Maydon noto‘g‘ri"
+          },
+          "404": {
+            "description": "Kategoriya topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kampaniya yaratish (DRAFT)",
+        "tags": [
+          "admin-repeat-campaigns"
+        ]
+      },
+      "get": {
+        "operationId": "AdminRepeatCampaignsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatCampaignsPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kampaniyalar va natijalari (yangisi birinchi)",
+        "tags": [
+          "admin-repeat-campaigns"
+        ]
+      }
+    },
+    "/api/v1/admin/repeat-campaigns/{id}": {
+      "get": {
+        "operationId": "AdminRepeatCampaignsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatCampaignDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kampaniya topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bitta kampaniya va natijasi",
+        "tags": [
+          "admin-repeat-campaigns"
+        ]
+      }
+    },
+    "/api/v1/admin/repeat-campaigns/{id}/start": {
+      "post": {
+        "description": "Segment shu paytda qotiriladi. Faqat roziligi bor mijozga, 31 kunda ko‘pi bilan 2 ta reklama SMS, 09:00–18:00 (Toshkent); kechqurun boshlansa SMS lar ertasi 09:00 dan ketadi.",
+        "operationId": "AdminRepeatCampaignsController_start",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatCampaignDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Segment 50 000 mijozdan katta"
+          },
+          "404": {
+            "description": "Kampaniya topilmadi"
+          },
+          "409": {
+            "description": "REPEAT_CAMPAIGN_SENDING_DISABLED — yuborish serverda o‘chiq; REPEAT_CAMPAIGN_INVALID_STATUS — allaqachon boshlangan yoki yakunlangan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kampaniyani boshlash (SMS lar fonda ketadi)",
+        "tags": [
+          "admin-repeat-campaigns"
+        ]
+      }
+    },
+    "/api/v1/admin/repeat-campaigns/{id}/cancel": {
+      "post": {
+        "description": "Navbatdagi mijozlarga SMS ketmaydi; yuborilganlari qaytarilmaydi. Qayta boshlab bo‘lmaydi.",
+        "operationId": "AdminRepeatCampaignsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatCampaignDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kampaniya topilmadi"
+          },
+          "409": {
+            "description": "REPEAT_CAMPAIGN_INVALID_STATUS — allaqachon yakunlangan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kampaniyani to‘xtatish",
+        "tags": [
+          "admin-repeat-campaigns"
+        ]
+      }
+    },
+    "/api/v1/storefront/repeat-offers/{token}/open": {
+      "post": {
+        "description": "Sayt sahifasi (`REPEAT_OFFER_URL/<token>`) ochilganda chaqiradi — kampaniya natijasida «ochildi» (bir mijoz bir marta). Keyin buyurtmada shu token `repeatOfferToken` da yuboriladi (`POST /storefront/orders`).",
+        "operationId": "RepeatOfferController_open",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatOfferDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Havola noto‘g‘ri"
+          },
+          "410": {
+            "description": "REPEAT_OFFER_EXPIRED — «Havola muddati o‘tgan»"
+          }
+        },
+        "summary": "SMS dagi shaxsiy havola ochildi",
+        "tags": [
+          "storefront"
+        ]
+      }
     }
   },
   "info": {
@@ -33828,6 +34129,11 @@
             "minLength": 8,
             "maxLength": 64,
             "description": "Mijoz qurilmasi identifikatori (BE-53, LID-5): brauzerda bir marta yaratiladi va saqlanadi. 8–64 belgi — lotin harfi, raqam, `-`, `_`. Bir qurilmadan qisqa vaqtda ko‘p ariza (sukut: 10 daqiqada 5 tadan ortiq) — ariza tekshiruvga tushadi (`DEVICE_RATE`), yo‘qolmaydi. Bo‘sh yoki yuborilmasa — qurilma qoidasi qo‘llanmaydi"
+          },
+          "repeatOfferToken": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "BE-109: mijoz reklama SMS idagi shaxsiy havoladan kelgan bo‘lsa — havoladagi token (kampaniya natijasi uchun). Noto‘g‘ri yoki muddati o‘tgan token buyurtmani to‘xtatmaydi"
           },
           "website": {
             "type": "string",
@@ -65159,6 +65465,307 @@
         },
         "required": [
           "subscribed"
+        ]
+      },
+      "RepeatCampaignSegmentDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "example": "12",
+            "description": "Oxirgi xarid kategoriyasi: shu kategoriya yoki uning ichki kategoriyalaridagi mahsulot"
+          },
+          "purchasedFrom": {
+            "type": "string",
+            "example": "2026-11-01",
+            "description": "Oxirgi xarid yetkazilgan kun, Toshkent (kiradi)"
+          },
+          "purchasedTo": {
+            "type": "string",
+            "example": "2026-11-01",
+            "description": "Oxirgi xarid yetkazilgan kun, Toshkent (kiradi)"
+          }
+        }
+      },
+      "RepeatCampaignPreviewDto": {
+        "type": "object",
+        "properties": {
+          "segment": {
+            "$ref": "#/components/schemas/RepeatCampaignSegmentDto"
+          }
+        }
+      },
+      "RepeatCampaignPreviewResultDto": {
+        "type": "object",
+        "properties": {
+          "customers": {
+            "type": "number",
+            "example": 120,
+            "description": "Segmentdagi mijozlar"
+          },
+          "noConsent": {
+            "type": "number",
+            "example": 20,
+            "description": "Roziligi yo‘q — SMS ketmaydi"
+          },
+          "limitReached": {
+            "type": "number",
+            "example": 5,
+            "description": "Roziligi bor, lekin oxirgi 31 kunda 2 ta reklama SMS olgan — hozir boshlansa SMS ketmaydi"
+          },
+          "willReceive": {
+            "type": "number",
+            "example": 95,
+            "description": "Hozir boshlansa SMS oladiganlar"
+          },
+          "sendingEnabled": {
+            "type": "boolean",
+            "description": "false — yuborish serverda o‘chiq (sukut): kampaniya yaratiladi, lekin boshlab bo‘lmaydi"
+          },
+          "deferredUntil": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-25T04:00:00.000Z",
+            "description": "Hozir 18:00–09:00 (Toshkent) bo‘lsa — SMS lar keta boshlaydigan vaqt (09:00); kunduzi null"
+          }
+        },
+        "required": [
+          "customers",
+          "noConsent",
+          "limitReached",
+          "willReceive",
+          "sendingEnabled",
+          "deferredUntil"
+        ]
+      },
+      "CreateRepeatCampaignDto": {
+        "type": "object",
+        "properties": {
+          "segment": {
+            "$ref": "#/components/schemas/RepeatCampaignSegmentDto"
+          },
+          "name": {
+            "type": "string",
+            "example": "Qish — maishiy texnika",
+            "maxLength": 120
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "SMS"
+            ],
+            "default": "SMS",
+            "description": "Hozir faqat SMS"
+          },
+          "text": {
+            "type": "string",
+            "example": "Elchi Market: avvalgi xaridingiz uchun rahmat! Siz uchun taklif:",
+            "maxLength": 300,
+            "description": "SMS matni. Shaxsiy havola va obunadan chiqish havolasi oxiriga o‘zi qo‘shiladi"
+          },
+          "linkTtlDays": {
+            "type": "number",
+            "example": 14,
+            "default": 14,
+            "minimum": 1,
+            "maximum": 60,
+            "description": "Shaxsiy havola SMS yuborilgandan keyin necha kun ishlaydi"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ]
+      },
+      "RepeatCampaignResultsDto": {
+        "type": "object",
+        "properties": {
+          "customers": {
+            "type": "number",
+            "example": 120,
+            "description": "Segmentdagi mijozlar"
+          },
+          "noConsent": {
+            "type": "number",
+            "example": 20,
+            "description": "Yuborilmadi: rozilik yo‘q yoki bekor qilingan (SAYT-4)"
+          },
+          "limitReached": {
+            "type": "number",
+            "example": 5,
+            "description": "Yuborilmadi: 31 kunda 2 ta reklama SMS chegarasi"
+          },
+          "pending": {
+            "type": "number",
+            "example": 0,
+            "description": "Navbatda"
+          },
+          "sent": {
+            "type": "number",
+            "example": 94,
+            "description": "Yuborildi"
+          },
+          "failed": {
+            "type": "number",
+            "example": 1,
+            "description": "Yuborib bo‘lmadi (provayder rad etdi yoki natijasi noma’lum)"
+          },
+          "cancelled": {
+            "type": "number",
+            "example": 0,
+            "description": "Kampaniya to‘xtatilgani uchun yuborilmadi"
+          },
+          "opened": {
+            "type": "number",
+            "example": 30,
+            "description": "Havolani ochgan mijozlar"
+          },
+          "orders": {
+            "type": "number",
+            "example": 7,
+            "description": "Havoladan kelgan buyurtmalar (sayt lidlari, dublikatlarsiz)"
+          }
+        },
+        "required": [
+          "customers",
+          "noConsent",
+          "limitReached",
+          "pending",
+          "sent",
+          "failed",
+          "cancelled",
+          "opened",
+          "orders"
+        ]
+      },
+      "RepeatCampaignDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "name": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "SMS"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "SENDING",
+              "DONE",
+              "CANCELLED"
+            ]
+          },
+          "segment": {
+            "$ref": "#/components/schemas/RepeatCampaignSegmentDto"
+          },
+          "text": {
+            "type": "string"
+          },
+          "linkTtlDays": {
+            "type": "number",
+            "example": 14
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true,
+            "description": "Hamma SMS yakunlangan yoki kampaniya to‘xtatilgan vaqt"
+          },
+          "results": {
+            "nullable": true,
+            "description": "Boshlanmagan (DRAFT) kampaniyada null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepeatCampaignResultsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "channel",
+          "status",
+          "segment",
+          "text",
+          "linkTtlDays",
+          "createdBy",
+          "createdAt",
+          "startedAt",
+          "finishedAt",
+          "results"
+        ]
+      },
+      "RepeatCampaignsPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepeatCampaignDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "sendingEnabled": {
+            "type": "boolean",
+            "description": "false — yuborish serverda o‘chiq (sukut), «Boshlash» 409"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "sendingEnabled"
+        ]
+      },
+      "RepeatOfferDto": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "description": "Havola shu vaqtgacha ishlaydi"
+          },
+          "categoryId": {
+            "type": "string",
+            "nullable": true,
+            "example": "12",
+            "description": "Shu kategoriya ko‘rsatiladi; null — bosh sahifa"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "categoryId"
         ]
       }
     }
