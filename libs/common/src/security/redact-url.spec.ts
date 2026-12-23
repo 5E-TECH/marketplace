@@ -30,6 +30,13 @@ describe('redactUrl (BE-15, BE-30)', () => {
     expect(
       redactUrl('/api/v1/storefront/order-status/7001.abcDEF_-0123?x=1'),
     ).toBe('/api/v1/storefront/order-status/[havola]?x=1');
+    // imzo `js-` bilan boshlansa ham fayl nomi deb o‘tkazib yuborilmaydi
+    expect(redactUrl('/api/v1/storefront/order-status/7001.js-DEF_0123')).toBe(
+      '/api/v1/storefront/order-status/[havola]',
+    );
+    expect(redactUrl('at /srv/apps/exports/csv-stream.js:41:7')).toBe(
+      'at /srv/apps/exports/csv-stream.js:41:7',
+    );
     expect(
       redactUrl(
         'Holati: https://elchimarket.uz/buyurtma/holat/7001.abcDEF_-0123',
