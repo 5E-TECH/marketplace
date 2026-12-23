@@ -28,6 +28,11 @@ export enum FinanceSettingKey {
   VAT_TURNOVER_LIMIT = 'vat_turnover_limit',
   /** Chegaraning necha foizida ogohlantiriladi (seed 80 — BE-104). */
   VAT_WARNING_PERCENT = 'vat_warning_percent',
+  /**
+   * BE-118 (OMB-9): 90 kun sotilmagan tovarni saqlash — bir dona, kuniga so‘m. Seed yo‘q: kiritilmaguncha o‘chiq, 0 —
+   * o‘chirish. Kun narxi — o‘sha kun boshida (00:00 Toshkent) amaldagisi: yangi qiymat ertangi kundan.
+   */
+  STORAGE_FEE_PER_UNIT_DAY = 'storage_fee_per_unit_day',
 }
 
 /** Foizdagi sozlamalar; qolganlari — butun so‘m. */
@@ -86,7 +91,8 @@ export class UpdateFinanceSettingDto {
   @ApiProperty({
     example: 20000,
     minimum: 0,
-    description: 'Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100)',
+    description:
+      'Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100); `storage_fee_per_unit_day` — 0–100 000 so‘m (bir dona, kuniga; 0 — o‘chirish)',
   })
   @IsInt()
   @Min(0)

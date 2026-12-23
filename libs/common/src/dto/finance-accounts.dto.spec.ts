@@ -127,8 +127,9 @@ describe('enumlar va RPC nomlari', () => {
       'ELCHI_SETTLEMENT',
       'WITHDRAWAL_PAID',
       'WHOLESALER_PAID',
+      'STORAGE_FEE',
     ]);
-    expect(Object.values(LedgerLineKind)).toHaveLength(15);
+    expect(Object.values(LedgerLineKind)).toHaveLength(16);
   });
 
   it('RPC nomlari takrorlanmaydi', () => {

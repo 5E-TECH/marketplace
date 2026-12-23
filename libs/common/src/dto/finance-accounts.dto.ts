@@ -60,9 +60,11 @@ export enum LedgerJournalKind {
   ELCHI_SETTLEMENT = 'ELCHI_SETTLEMENT',
   WITHDRAWAL_PAID = 'WITHDRAWAL_PAID',
   WHOLESALER_PAID = 'WHOLESALER_PAID',
+  /** BE-118: pullik saqlash — optovik va kun bo‘yicha bitta jurnal, buyurtmasiz. */
+  STORAGE_FEE = 'STORAGE_FEE',
 }
 
-/** Yozuv qatori turi (`chk_finance_entry_line_kind`, 15 ta). */
+/** Yozuv qatori turi (`chk_finance_entry_line_kind`, 16 ta). */
 export enum LedgerLineKind {
   WHOLESALER_BASE = 'WHOLESALER_BASE',
   AFFILIATE_FEE = 'AFFILIATE_FEE',
@@ -80,6 +82,8 @@ export enum LedgerLineKind {
   WITHDRAWAL_TAX = 'WITHDRAWAL_TAX',
   WITHDRAWAL_NET = 'WITHDRAWAL_NET',
   WHOLESALER_PAYOUT = 'WHOLESALER_PAYOUT',
+  /** BE-118 (OMB-9): saqlash xizmati — WHOLESALER −, PLATFORM_SERVICE + */
+  STORAGE_FEE = 'STORAGE_FEE',
 }
 
 /**
