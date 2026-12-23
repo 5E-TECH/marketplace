@@ -123,6 +123,10 @@ import { CustomerOrderService } from './customer-order.service'; // BE-107
 import { OrderStatusService } from './order-status.service';
 import { SiteComplaintService } from './site-complaint.service';
 import { SiteSupportController } from './site-support.controller';
+import { RepeatCampaignController } from './repeat-campaign/repeat-campaign.controller'; // BE-109
+import { RepeatCampaignSender } from './repeat-campaign/repeat-campaign.sender'; // BE-109
+import { RepeatCampaignService } from './repeat-campaign/repeat-campaign.service'; // BE-109
+import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // BE-109
 
 /** Lid xizmati (BE-10). Manzil — BE-38; offer va sahifalar — BE-11; lid qabul qilish — BE-12; operator navbati — BE-13; admin lidlari — BE-42; statistika — BE-28; nazoratchi va firibgarlik — BE-35. */
 @Module({
@@ -236,6 +240,7 @@ import { SiteSupportController } from './site-support.controller';
     PiiRetentionController, // BE-127
     CustomerOrderController, // BE-107
     SiteSupportController, // BE-137
+    RepeatCampaignController, // BE-109
   ],
   providers: [
     TelephonyProvider,
@@ -308,6 +313,10 @@ import { SiteSupportController } from './site-support.controller';
     CustomerOrderService, // BE-107
     OrderStatusService, // BE-137
     SiteComplaintService, // BE-137
+    // BE-109: takroriy xarid kampaniyasi
+    RepeatCampaignService,
+    RepeatCampaignSender,
+    RepeatOfferService,
     // BE-52: yozuv muddati, nizoli yozuv nusxasi (yopiq MinIO)
     CallRecordingRetentionService,
     CallRecordingScheduler,

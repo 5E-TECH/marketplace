@@ -28,7 +28,7 @@
 # Caddy 2.10 bitta maydonga bitta filtr beradi — hamma qoida bitta regexda:
 # havola tokeni | maxfiy parametr | O'zbekiston raqami (oxirgi 4 xona qoladi).
 (log_redacted_url) {
-	{args[0]} regexp `(?i)(/(?:call-recordings|signed-files|exports|marketing-consent/unsubscribe|order-status|holat|tasdiq|webhooks/sms/eskiz)/)[^/?#]+|([?&](?:[\w-]*phone|tel|q|query|search|(?:full_?|customer_?)?name|[\w-]*token|(?:api_?)?key|[\w-]*secret|[\w-]*password|sig|sign|[\w-]*signature|x-amz-credential)=)[^&#]+|(?:\+|%2B)?998\d{5}(\d{4})` "$1$2[yashirildi]$3"
+	{args[0]} regexp `(?i)(/(?:call-recordings|signed-files|exports|marketing-consent/unsubscribe|order-status|holat|repeat-offers|taklif|tasdiq|webhooks/sms/eskiz)/)[^/?#]+|([?&](?:[\w-]*phone|tel|q|query|search|(?:full_?|customer_?)?name|[\w-]*token|(?:api_?)?key|[\w-]*secret|[\w-]*password|sig|sign|[\w-]*signature|x-amz-credential)=)[^&#]+|(?:\+|%2B)?998\d{5}(\d{4})` "$1$2[yashirildi]$3"
 }
 
 {

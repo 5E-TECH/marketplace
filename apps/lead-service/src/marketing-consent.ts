@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { EntityManager } from 'typeorm';
 import {
@@ -104,6 +105,28 @@ export async function revokeMarketingConsent(
     createdAt: input.now,
   });
   return true;
+}
+
+/** Imzo kaliti (`MARKETING_UNSUBSCRIBE_SECRET`); yo‘q yoki qisqa — null. BE-109 shaxsiy havolasi ham shu kalit bilan. */
+export function unsubscribeSecret(
+  config: Pick<ConfigService, 'get'>,
+): string | null {
+  const secret = (
+    config.get<string>('MARKETING_UNSUBSCRIBE_SECRET') ?? ''
+  ).trim();
+  return secret.length >= UNSUBSCRIBE_SECRET_MIN_LENGTH ? secret : null;
+}
+
+/** `MARKETING_UNSUBSCRIBE_URL` (https) + kalit — havola; biri yo‘q bo‘lsa null. */
+export function unsubscribeLinkBuilder(
+  config: Pick<ConfigService, 'get'>,
+): ((consentId: string) => string) | null {
+  const secret = unsubscribeSecret(config);
+  const base = (config.get<string>('MARKETING_UNSUBSCRIBE_URL') ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (!secret || !/^https:\/\/\S+$/.test(base)) return null;
+  return (consentId) => `${base}/${unsubscribeToken(consentId, secret)}`;
 }
 
 function signature(consentId: string, secret: string): string {

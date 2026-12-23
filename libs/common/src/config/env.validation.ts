@@ -122,7 +122,7 @@ export const envValidationSchema = Joi.object({
   OFFER_SCRIPTS_REQUIRED: Joi.string()
     .valid('on', 'off', 'true', 'false', '')
     .optional(),
-  // BE-110 (SAYT-5, EQ-29 — 2 yoki 3 tanlanmagan): takroriy xarid ulushi, % (catalog-service). 0 — o‘chiq (sukut).
+  // BE-110 (SAYT-5): takroriy xarid ulushi, % (catalog-service; ega qarori — 3). 0 — o‘chiq (sukut).
   REPEAT_PURCHASE_SHARE_PERCENT: Joi.number().min(0).less(100).optional(),
 
   // Integratsiya kalitlari shifri (AES)
@@ -173,6 +173,13 @@ export const envValidationSchema = Joi.object({
   // SMS havolasiz ketadi. Shakli deploydan oldin tekshiriladi (scripts/validate-production-env.sh).
   ORDER_STATUS_URL: Joi.string().allow('').optional(),
   ORDER_STATUS_SECRET: Joi.string().allow('').optional(),
+
+  // BE-109: mijozga reklama SMS i (takroriy xarid kampaniyasi) — lead-service va notification-service da bir xil. Sukut
+  // o'chiq: yurist rozilik matnini tasdiqlagach yoqiladi.
+  CUSTOMER_MARKETING_SMS_ENABLED: Joi.string()
+    .valid('on', 'off', 'true', 'false')
+    .allow('')
+    .optional(),
 
   // BE-15: telefoniya provayderi (EQ-02). URL berilmasa qo'ng'iroq tugmasi o'chiq, natija qo'lda (BE-13 dagidek).
   TELEPHONY_API_URL: Joi.string()

@@ -573,6 +573,7 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
         'POST /storefront/complaints', // BE-137
         'POST /storefront/orders',
         'POST /storefront/orders/confirm',
+        'POST /storefront/repeat-offers/:token/open', // BE-109
       ]
         .map((key) => [key, true])
         .sort(),

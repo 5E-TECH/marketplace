@@ -149,6 +149,15 @@ describeWithPostgres('BE-87 kategoriya mahsulotlari (PostgreSQL)', () => {
     await expect(
       categories.segmentProductIds({ categoryId: String(child.id) }),
     ).resolves.toEqual({ productIds: sorted([inChild, inGrandChild]) });
+    // BE-109: mijozning eski xaridi — o‘chirilgan mahsulot ham kategoriyasida qoladi
+    await expect(
+      categories.segmentProductIds({
+        categoryId: String(child.id),
+        includeDeleted: true,
+      }),
+    ).resolves.toEqual({
+      productIds: sorted([inChild, inGrandChild, deleted]),
+    });
     await expect(
       categories.segmentProductIds({ categoryId: String(other.id) }),
     ).resolves.toEqual({ productIds: [inOther] });

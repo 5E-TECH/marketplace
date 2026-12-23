@@ -875,6 +875,8 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `SMS_INBOUND_WEBHOOK_SECRET` | api-gateway | Mijozning STOP javobi qabul qilinmaydi (401) |
 | `MARKETING_UNSUBSCRIBE_URL`, `MARKETING_UNSUBSCRIBE_SECRET` | lead-service | Obunadan chiqish havolasi yo‘q. Roziliksiz raqamga reklama baribir ketmaydi ([BE-108](../BE-108-MIJOZ-ROZILIGI.md)) |
 | `ORDER_STATUS_URL`, `ORDER_STATUS_SECRET` | notification-service; sir lead-service da ham | Mijoz SMS lari buyurtma holati havolasisiz ketadi (sukut), holat sahifasi 404 ([BE-137](../BE-137-BUYURTMA-HOLATI.md)) |
+| `CUSTOMER_MARKETING_SMS_ENABLED` | lead-service, notification-service | Takroriy xarid kampaniyasi SMS lari ketmaydi (sukut). lead-service dagi navbat saqlanadi, yoqilsa davom etadi; berib bo‘lingan SMS lar ketmaydi ([BE-109](../BE-109-TAKRORIY-KAMPANIYA.md)) |
+| `REPEAT_OFFER_URL` | lead-service | Kampaniyani boshlab bo‘lmaydi |
 | `no_answer_sms` (admin → lid qoidalari) | lead-service | Javob bermagan mijozga SMS yo‘q (sukut) |
 | `SITE_ORDER_CONFIRM_URL` | lead-service | Sayt buyurtmasi SMS bilan emas, operator bilan tasdiqlanadi |
 | `LANDING_REVALIDATE_URL` | api-gateway | To‘xtatilgan sahifa landingda 2 daqiqagacha ochiq ko‘rinadi |

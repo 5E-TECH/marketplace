@@ -35,7 +35,11 @@ import {
 } from './marketing-consent.gate';
 import { SMS_QUIET_WINDOWS, smsQuietUntil } from './sms-quiet-hours';
 import { SmsJournalService } from './sms/sms-journal.service';
-import { isPermanentSmsError, SMS_RETRY_DELAYS_MS } from './sms/sms-provider';
+import {
+  isPermanentSmsError,
+  isSmsRejection,
+  SMS_RETRY_DELAYS_MS,
+} from './sms/sms-provider';
 
 /** Qayta urinish ishi bir vaqtda shuncha xabar yuboradi [taklif]. */
 const RETRY_PARALLEL = 10;
@@ -89,6 +93,8 @@ export const EVENT_CONSUMERS = {
   // BE-136: obuna hodisasi (`identity.back-in-stock.confirmed`) va obunaga bitta SMS (`back-in-stock:<obuna ID>`)
   BACK_IN_STOCK_SUBSCRIBE: 'notification.back-in-stock.subscribe',
   BACK_IN_STOCK_SMS: 'notification.back-in-stock.sms',
+  // BE-109: kampaniya SMS i — `repeat-campaign:<qabul qiluvchi ID>` bo‘yicha bir marta
+  CUSTOMER_MARKETING_SMS: 'notification.customer-marketing-sms',
 } as const;
 
 interface CreateNotificationInput {
@@ -494,11 +500,9 @@ export class NotificationService {
         return;
       }
     }
-    if (
-      notification.type === CUSTOMER_MARKETING_NOTIFICATION_TYPE &&
-      !(await this.marketingAllowed(delivery))
-    )
-      return;
+    const marketing =
+      notification.type === CUSTOMER_MARKETING_NOTIFICATION_TYPE;
+    if (marketing && !(await this.marketingAllowed(delivery))) return;
     const adapter = this.adapters.find(
       (item) => item.channel === delivery.channel,
     );
@@ -512,6 +516,7 @@ export class NotificationService {
       });
       return;
     }
+    if (marketing && !(await this.claimMarketing(delivery))) return;
     const attempts = delivery.attempts + 1;
     try {
       const receipt = await adapter.send({
@@ -534,10 +539,19 @@ export class NotificationService {
         });
     } catch (error) {
       // BE-71: provayder xabarning o‘zini rad etdi (raqam, matn) — takrorlash foydasiz
-      const failed = attempts >= this.maxAttempts || isPermanentSmsError(error);
+      // BE-109: javobsiz qolgan reklama SMS i ketgan bo‘lishi mumkin — ikkinchi marta yuborilmaydi (FAILED); provayder
+      // olmagani aniq bo‘lsa — SKIPPED: mijozning oylik chegarasida sanalmaydi
+      const rejected = marketing && isSmsRejection(error);
+      const failed =
+        attempts >= this.maxAttempts ||
+        isPermanentSmsError(error) ||
+        (marketing && !rejected);
+      const finalStatus = rejected
+        ? DeliveryStatus.SKIPPED
+        : DeliveryStatus.FAILED;
       const message = (error as Error).message.slice(0, 2000);
       await this.deliveries.update(delivery.id, {
-        status: failed ? DeliveryStatus.FAILED : DeliveryStatus.RETRY,
+        status: failed ? finalStatus : DeliveryStatus.RETRY,
         attempts,
         nextRetryAt: failed ? null : this.nextRetry(attempts, delivery.channel),
         lastError: message,
@@ -546,6 +560,26 @@ export class NotificationService {
         `${delivery.channel} delivery ${delivery.id} urinishi ${attempts} xato: ${message}`,
       );
     }
+  }
+
+  /**
+   * BE-109: reklama SMS i ko‘pi bilan bir marta ketadi. Provayderga berishdan OLDIN qator FAILED qilib yoziladi: jarayon
+   * shu payt to‘xtasa SMS ketgan-ketmagani noma’lum, qayta urinish ishi uni olmaydi. Natija kelgach holat to‘g‘rilanadi.
+   * `attempts` bo‘yicha shart — bir vaqtdagi ikkinchi urinish (qayta urinish ishi) yubormaydi.
+   */
+  private async claimMarketing(
+    delivery: NotificationDelivery,
+  ): Promise<boolean> {
+    const claimed = await this.deliveries.update(
+      { id: delivery.id, attempts: delivery.attempts },
+      {
+        status: DeliveryStatus.FAILED,
+        attempts: delivery.attempts + 1,
+        nextRetryAt: null,
+        lastError: 'Yuborish natijasi noma’lum — takror yuborilmaydi',
+      },
+    );
+    return !!claimed.affected;
   }
 
   /**
@@ -569,6 +603,11 @@ export class NotificationService {
       await skip('Reklama roziligi tekshiruvi sozlanmagan');
       return false;
     }
+    // BE-109: yuborish o‘chirilsa navbatda turgan reklama SMS lari ham ketmaydi
+    if (!this.consentGate.enabled()) {
+      await skip('Reklama SMS o‘chiq (CUSTOMER_MARKETING_SMS_ENABLED)');
+      return false;
+    }
     let allowed: boolean;
     try {
       allowed = await this.consentGate.allows(delivery.recipient);
@@ -576,7 +615,7 @@ export class NotificationService {
       const attempts = delivery.attempts + 1;
       const failed = attempts >= this.maxAttempts;
       await this.deliveries.update(delivery.id, {
-        status: failed ? DeliveryStatus.FAILED : DeliveryStatus.RETRY,
+        status: failed ? DeliveryStatus.SKIPPED : DeliveryStatus.RETRY,
         attempts,
         nextRetryAt: failed ? null : this.nextRetry(attempts),
         lastError:
