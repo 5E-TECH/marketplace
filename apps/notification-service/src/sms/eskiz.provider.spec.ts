@@ -126,7 +126,10 @@ describe('BE-71: Eskiz adapteri (soxta HTTP server)', () => {
   it('login 5xx — keyingi SMS darhol qayta login qiladi', async () => {
     const sms = adapter();
     eskiz.loginReply = { status: 503, body: 'texnik ishlar' };
-    expect((await failure(sms.send(message()))).retryable).toBe(true);
+    expect(await failure(sms.send(message()))).toMatchObject({
+      retryable: true,
+      outcomeUnknown: false,
+    });
     eskiz.loginReply = null;
     await sms.send(message());
     expect(eskiz.sent).toHaveLength(1);
@@ -160,6 +163,10 @@ describe('BE-71: Eskiz adapteri (soxta HTTP server)', () => {
     eskiz.failNext({ status, body });
     const caught = await failure(adapter().send(message()));
     expect(caught.retryable).toBe(retryable);
+    // BE-109: 5xx va JSON bo‘lmagan 200 — SMS ketgan bo‘lishi mumkin
+    expect(caught.outcomeUnknown).toBe(
+      typeof body === 'string' || status >= 500,
+    );
     expect(caught.message).toContain(`eskiz HTTP ${status}`);
     expect(eskiz.requests).toBe(1);
   });
