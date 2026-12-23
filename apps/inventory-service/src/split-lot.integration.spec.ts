@@ -551,6 +551,32 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
     expect(Object.values(byCell).reduce((sum, qty) => sum + qty, 0)).toBe(11);
   });
 
+  it('bo‘linmagan partiya asosiydan boshqa yacheykada: topshirishda `stock_cell` o‘sha yacheykadan kamayadi', async () => {
+    // butunlay ko‘chirilgan (asosiy — A-01)
+    const moved = await receive('11', 10, { expiryInDays: 200 });
+    await receive('11', 50, { expiryInDays: 100 });
+    await split('11', moved, { 'B-02': 10 });
+    expect(await partQty(moved)).toEqual([['B-02', 10]]);
+    const act = await createAct([(await request(moved, 7)).id]);
+    await handover(act.id, '11', 7);
+    expect(await placement('11')).toEqual({ 'A-01': 50, 'B-02': 3 });
+    expect(await stockCells()).toEqual([['B-02', 3]]);
+
+    // ko‘chirishsiz: keyingi postavka boshqa yacheykaga keldi — asosiy endi C-03, eskisi A-01 da qoldi
+    const older = await receive('12', 10, { expiryInDays: 200 });
+    await receive('12', 50, { expiryInDays: 100, cell: 'C-03' });
+    const olderAct = await createAct([(await request(older, 10)).id]);
+    await handover(olderAct.id, '12', 10);
+    expect(await placement('12')).toEqual({ 'C-03': 50 });
+
+    // asosiy yacheykadagi partiya — avvalgidek, boshqa yacheykadagi dona tegilmaydi
+    const plain = await receive('13', 10, { expiryInDays: 200 });
+    await move('13', 4, 'A-01', 'B-02'); // `lotId` siz: partiya A-01 da
+    const plainAct = await createAct([(await request(plain, 5)).id]);
+    await handover(plainAct.id, '13', 5);
+    expect(await placement('13')).toEqual({ 'A-01': 1, 'B-02': 4 });
+  });
+
   it('90 kunlik ro‘yxat, haftalik xabar va saqlash soni: bo‘lingan partiya bitta, dona ikki marta sanalmaydi', async () => {
     const itemId = await receive('11', 100, {
       expiryInDays: 400,

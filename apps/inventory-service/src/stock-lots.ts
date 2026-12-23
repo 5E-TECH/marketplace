@@ -146,9 +146,8 @@ export async function writeOffLots(
 
 /**
  * Postavka qatori partiyasidan hisobdan chiqarish (BE-57 topshirish): bo‘lingan bo‘lsa (BE-59) — hamma bo‘laklaridan,
- * asl bo‘lakdan boshlab (ID tartibi). Bo‘lak asosiydan boshqa yacheykada bo‘lsa, olingan dona
- * `stock_cell` dan ham chiqadi — joylashuv partiyalar bilan mos qoladi. Bo‘linmagan partiyada joy avvalgidek: o‘zgarish
- * asosiy yacheykaga tushadi. Qoldiq (`quantityOnHand`) kamaytirilgandan KEYIN, qulf ostida chaqiriladi.
+ * asl bo‘lakdan boshlab (ID tartibi). Partiya (yoki bo‘lagi) asosiydan boshqa yacheykada bo‘lsa, olingan
+ * dona `stock_cell` dan ham chiqadi — joylashuv partiyalar bilan mos qoladi. Qoldiq (`quantityOnHand`) kamaytirilgandan KEYIN, qulf ostida chaqiriladi.
  */
 export async function writeOffShipmentLot(
   manager: EntityManager,
@@ -179,7 +178,7 @@ export async function writeOffShipmentLot(
   }
   // tranzaksiya bekor bo‘ladi — qisman kamayish qolmaydi
   if (remaining > 0) throw new LotTooSmallError();
-  if (parts.length > 1) await takeFromCells(manager, stock, taken);
+  await takeFromCells(manager, stock, taken);
   await trimLots(manager, stock);
 }
 

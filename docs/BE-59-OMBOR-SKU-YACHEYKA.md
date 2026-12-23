@@ -66,8 +66,10 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
 
   `LIMIT` (500) partiyalarni sanaydi, bo‘laklarni emas. Admin `GET /admin/inventory/lots` avvalgidek — har bo‘lak alohida.
 - **Bo‘lingan partiyani topshirish** (BE-57): dona asl bo‘lakdan boshlab, `stock_lot.id` tartibida hamma bo‘laklardan
-  kamayadi (so‘rov yozilgandan yoki akt tuzilgandan keyin bo‘lingan bo‘lsa ham). Bo‘lak asosiydan boshqa yacheykada
-  bo‘lsa, olingan dona `stock_cell` dan ham chiqadi; yozuvda kam bo‘lsa (`lotId` siz ko‘chirilgan) — qolgani asosiy
+  kamayadi (so‘rov yozilgandan yoki akt tuzilgandan keyin bo‘lingan bo‘lsa ham).
+- **Topshirilgan dona partiya turgan yacheykadan chiqadi** (bo‘lingan ham, bo‘linmagan ham): partiya yoki bo‘lagi
+  asosiydan boshqa yacheykada bo‘lsa — butunlay ko‘chirilgan yoki keyingi postavka boshqa yacheykaga qabul qilingan
+  bo‘lsa ham — olingan dona `stock_cell` dan ayiriladi; yozuvda kam bo‘lsa (`lotId` siz ko‘chirilgan) — qolgani asosiy
   yacheykadan. Partiya, `stock_cell` va joylashuv manfiy bo‘lmaydi, jami joylashuv = omborda.
 - **Yig‘ish ro‘yxati** (BE-19, `inventory.variant-cells`): yacheyka ma’lumotnomadan (kod va `zone`); asosiy yacheykada
   dona bo‘lsa — u, bo‘lmasa eng ko‘p dona turgan yacheyka.
@@ -79,7 +81,8 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
 ## [taklif]lar (ega tasdiqlaydi)
 
 1. Joylashuv modeli: asosiy yacheyka + boshqa yacheykalar (`stock_cell`). Chiqim, tuzatish, hisobdan chiqarish va
-   qaytish joyni bilmaydi — o‘zgarish asosiy yacheykaga tushadi; boshqa yacheykalar jami qoldiqdan oshsa, `cell_id`
+   qaytish joyni bilmaydi — o‘zgarish asosiy yacheykaga tushadi (muddatli partiyani optovikka topshirish bundan
+   mustasno — yuqoridagi qoida); boshqa yacheykalar jami qoldiqdan oshsa, `cell_id`
    tartibida oxirgilari kesiladi (o‘qishda va keyingi ko‘chirish/qabulda bazada).
 2. Bir xil kod ham yacheyka, ham SKU bo‘lsa — `type` siz skanda yacheyka ustun; `?type=sku` bilan SKU.
 3. Qabulda noma’lum yacheyka avtomatik ma’lumotnomaga qo‘shiladi (BE-17 oqimi buzilmasin); zona — kod prefiksi
@@ -103,10 +106,6 @@ Boshqa rollar (masalan `AFFILIATE`) — 403 (global `RolesGuard`, `route-roles.s
 - Asosiy yacheykasi yozilmagan qoldiq (admin `POST /admin/inventory/inbound` BE-16 kirimi) yacheykada ko‘rinmaydi va
   ko‘chirilmaydi — qabul orqali yacheyka yozilgach ishlaydi.
 - Katalog shtrix-kodi noyob emas — bir nechta tovarda bo‘lsa skan 409 qaytaradi.
-- **Bo‘linmagan** partiya asosiydan boshqa yacheykada tursa (butunlay ko‘chirilgan yoki keyingi postavka boshqa
-  yacheykaga qabul qilingan), topshirishda `stock_cell` kamaymaydi: 10 dona topshirilsa ham o‘sha yacheykada 10 dona
-  ko‘rinib turadi, asosiysida 10 dona kam. Jami to‘g‘ri. Avvaldan bor kamchilik, xulqi ataylab o‘zgartirilmadi; tuzatish —
-  `writeOffShipmentLot` dagi `parts.length > 1` shartini olib tashlash.
 - Bo‘lingan partiyaga muddat xabari har bo‘lak uchun alohida boradi: bo‘linishda `expiry_warned_at` ko‘chirilmaydi
   (BE-58 — ogohlantirish berilgan partiya bo‘linsa, ertasi kuni yangi bo‘lak uchun yana xabar), «sotuvdan chiqdi»
   xabarida ham bo‘laklar alohida qator.
