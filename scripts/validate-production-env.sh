@@ -52,7 +52,7 @@ JWT_REGISTRATION_SECRET:1:rad OTP_HASH_SECRET:1:rad TWO_FACTOR_TOKEN_SECRET:1:ra
 TWO_FACTOR_SECRET_KEY:32:rad PAYOUT_SECRET_KEY:32:ha CALL_RECORDING_ENCRYPTION_KEY:44:ha MARKETING_UNSUBSCRIBE_SECRET:32:ha
 CREATIVE_UPLOAD_ACCESS_KEY:1:ha CREATIVE_UPLOAD_SECRET_KEY:1:ha SEED_ADMIN_PASSWORD:4:rad TUNNEL_TOKEN:1:ha BACKUP_SSH_KEY:1:ha
 TELEPHONY_API_TOKEN:1:ha PAYOUT_API_TOKEN:1:ha SMS_WEBHOOK_URL:1:rad EMAIL_WEBHOOK_URL:1:rad TELEGRAM_BOT_TOKEN:1:ha
-CAPTCHA_SECRET_KEY:1:ha LANDING_REVALIDATE_SECRET:32:ha
+CAPTCHA_SECRET_KEY:1:ha LANDING_REVALIDATE_SECRET:32:ha ORDER_STATUS_SECRET:32:ha
 ELCHI_WEBHOOK_SECRET:16:rad TELEPHONY_WEBHOOK_SECRET:16:ha PAYOUT_WEBHOOK_SECRET:16:ha SMS_INBOUND_WEBHOOK_SECRET:16:ha
 TELEGRAM_WEBHOOK_SECRET:32:ha ESKIZ_PASSWORD:1:ha ESKIZ_CALLBACK_SECRET:32:ha
 MONITOR_TOKEN:16:rad MONITOR_OPS_TOKEN:16:ha ALERT_WEBHOOK_URL:1:ha GRAFANA_ADMIN_PASSWORD:1:ha
@@ -335,6 +335,24 @@ case "$(env_value BACK_IN_STOCK_SMS_ENABLED)" in
     ;;
   *)
     printf 'BACK_IN_STOCK_SMS_ENABLED — on yoki off, aks holda servislar ishga tushmaydi\n' >&2
+    exit 1
+    ;;
+esac
+
+# BE-137: buyurtma holati havolasi mijoz SMS ida — ikkalasi birga ishlaydi; chala bo'lsa SMS havolasiz ketaveradi
+case "$(env_value ORDER_STATUS_URL)" in
+  '')
+    if [ -n "$(env_value ORDER_STATUS_SECRET)" ]; then
+      printf 'OGOHLANTIRISH: ORDER_STATUS_URL yo‘q — SMS da buyurtma holati havolasi bo‘lmaydi (docs/BE-137-BUYURTMA-HOLATI.md)\n' >&2
+    fi
+    ;;
+  https://?*/holat | https://?*/holat/)
+    if [ -z "$(env_value ORDER_STATUS_SECRET)" ]; then
+      printf 'OGOHLANTIRISH: ORDER_STATUS_SECRET yo‘q — SMS da buyurtma holati havolasi bo‘lmaydi (docs/BE-137-BUYURTMA-HOLATI.md)\n' >&2
+    fi
+    ;;
+  *)
+    printf 'ORDER_STATUS_URL=https://<sayt>/…/holat bo‘lsin: jurnallarda token shu yo‘l bo‘yicha yashiriladi (docs/BE-137-BUYURTMA-HOLATI.md)\n' >&2
     exit 1
     ;;
 esac

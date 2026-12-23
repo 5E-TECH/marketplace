@@ -28831,7 +28831,7 @@
         ]
       },
       "get": {
-        "description": "Yangi birinchi. Har qatorda sotuvchi, sahifa (oqim), kreativ va choralar; mijoz raqami niqoblangan (****4567).",
+        "description": "Yangi birinchi. Har qatorda sotuvchi, sahifa (oqim), kreativ va choralar; mijoz raqami niqoblangan (****4567). Sayt formasidan kelgani (`SITE_FORM`, BE-137) lidsiz yoki sotuvchisiz bo‘lishi mumkin — `leadId`, `affiliateId`, `productId`, `createdBy` null; `verified: false` — kim yuborgani tasdiqlanmagan.",
         "operationId": "AdminComplaintsController_list",
         "parameters": [
           {
@@ -28879,6 +28879,19 @@
             }
           },
           {
+            "name": "verified",
+            "required": false,
+            "in": "query",
+            "description": "`true` — xodim yozgan yoki havola tokeni bilan kelgan; `false` — saytdan tokensiz (ochiq forma, BE-137)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
             "name": "from",
             "required": false,
             "in": "query",
@@ -28916,7 +28929,7 @@
             "bearer": []
           }
         ],
-        "summary": "Shikoyatlar ro‘yxati: holat, sotuvchi va sana bo‘yicha",
+        "summary": "Shikoyatlar ro‘yxati: holat, sotuvchi, tasdiqlangani va sana bo‘yicha",
         "tags": [
           "admin-complaints"
         ]
@@ -29039,7 +29052,7 @@
             }
           },
           "400": {
-            "description": "Izoh yo‘q; COMPLAINT_MEASURE_NOT_APPLICABLE — kreativsiz shikoyatda «Kreativni o‘chirish»"
+            "description": "Izoh yo‘q; COMPLAINT_MEASURE_NOT_APPLICABLE — kreativsiz shikoyatda «Kreativni o‘chirish» yoki sotuvchisiz shikoyatda istalgan chora (BE-137)"
           },
           "404": {
             "description": "Shikoyat topilmadi"
@@ -32476,6 +32489,86 @@
           }
         },
         "summary": "Obunani bekor qilish",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/storefront/order-status/{token}": {
+      "get": {
+        "description": "Faqat shu buyurtma: holat, tovarlar, summa va Elchi treki (og‘ir buyurtmada ikkita posilka). Telefon niqoblangan; ism, manzil va sotuvchi yo‘q. Havola 90 kun ishlaydi.",
+        "operationId": "OrderSupportController_status",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderStatusDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Havola noto‘g‘ri, begona yoki eskirgan (hammasida javob bir xil)"
+          }
+        },
+        "summary": "Buyurtma holati — SMS dagi havola bilan",
+        "tags": [
+          "storefront"
+        ]
+      }
+    },
+    "/api/v1/storefront/complaints": {
+      "post": {
+        "description": "Admin shikoyatlar ro‘yxatiga tushadi (`source: SITE_FORM`). Holat sahifasidan — `orderToken` bilan, boshqa joydan — `phone` bilan. Javob har doim bir xil: raqam yoki buyurtma topilgani aytilmaydi. Bitta IP dan 10 daqiqada 5 ta so‘rov.",
+        "operationId": "OrderSupportController_complain",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteComplaintDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteComplaintAcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Maydon noto‘g‘ri; errorCode CAPTCHA_INVALID — captcha tokeni yaroqsiz"
+          },
+          "404": {
+            "description": "Havola noto‘g‘ri, begona yoki eskirgan (hammasida javob bir xil)"
+          },
+          "428": {
+            "description": "errorCode CAPTCHA_REQUIRED — captcha yoqilgan, `captchaToken` kerak (`orderToken` bilan so‘ralmaydi)"
+          },
+          "429": {
+            "description": "RATE_LIMITED — IP chegarasi; `Retry-After`"
+          }
+        },
+        "summary": "Saytdan shikoyat yuborish",
         "tags": [
           "storefront"
         ]
@@ -61949,16 +62042,31 @@
           },
           "leadId": {
             "type": "string",
-            "example": "1242"
+            "example": "1242",
+            "nullable": true,
+            "description": "null — faqat saytdan (SITE_FORM): forma ma’lumoti bo‘yicha lid topilmadi yoki bir nechta"
           },
           "orderId": {
             "type": "string",
             "example": "8801",
             "nullable": true
           },
+          "verified": {
+            "type": "boolean",
+            "example": true,
+            "description": "false — saytdan havola tokenisiz yuborilgan: kim yozgani tasdiqlanmagan, lid telefon bo‘yicha topilgan. Bunday shikoyat firibgarlik signaliga kirmaydi (BE-137)"
+          },
+          "claimedOrderNumber": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Mijoz sayt formasida yozgan buyurtma raqami (tekshirilmagan)"
+          },
           "customerName": {
             "type": "string",
-            "example": "Aziza"
+            "example": "Aziza",
+            "nullable": true,
+            "description": "Liddagi ism; lidsiz shikoyatda — formadagi (yozilmagan — null)"
           },
           "customerPhone": {
             "type": "string",
@@ -61967,7 +62075,9 @@
           },
           "productId": {
             "type": "string",
-            "example": "501"
+            "example": "501",
+            "nullable": true,
+            "description": "null — lidsiz shikoyat"
           },
           "productName": {
             "type": "string",
@@ -61977,7 +62087,8 @@
           "affiliateId": {
             "type": "string",
             "example": "42",
-            "description": "Sotuvchi — har shikoyatda bor"
+            "nullable": true,
+            "description": "Sotuvchi. null — faqat saytdan (SITE_FORM): asosiy sayt buyurtmasi yoki lidsiz shikoyat; sotuvchiga choralar qo‘llanmaydi (400 COMPLAINT_MEASURE_NOT_APPLICABLE)"
           },
           "affiliateName": {
             "type": "string",
@@ -62002,7 +62113,8 @@
           "createdBy": {
             "type": "string",
             "example": "41",
-            "description": "Kim yozdi"
+            "nullable": true,
+            "description": "Kim yozdi; null — mijozning o‘zi, sayt formasidan"
           },
           "createdByName": {
             "type": "string",
@@ -62071,6 +62183,8 @@
           "text",
           "leadId",
           "orderId",
+          "verified",
+          "claimedOrderNumber",
           "customerName",
           "customerPhone",
           "productId",
@@ -65937,6 +66051,174 @@
         },
         "required": [
           "subscribed"
+        ]
+      },
+      "OrderStatusItemDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "example": "Simsiz quloqchin X1",
+            "description": "null — nom hozir olinmadi (faqat `orderNumber` null bo‘lganda)"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 1
+          },
+          "unitPrice": {
+            "type": "number",
+            "example": 249000,
+            "description": "Bir dona narxi, so‘m"
+          },
+          "lineTotal": {
+            "type": "number",
+            "example": 249000
+          }
+        },
+        "required": [
+          "name",
+          "quantity",
+          "unitPrice",
+          "lineTotal"
+        ]
+      },
+      "OrderStatusDto": {
+        "type": "object",
+        "properties": {
+          "orderNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "L-1284",
+            "description": "Buyurtma raqami (SMS dagi); null — buyurtma hali ochilmagan"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-22T10:00:00.000Z"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "PREPARING",
+              "IN_TRANSIT",
+              "DELIVERED",
+              "RETURN_REQUESTED",
+              "RETURNED",
+              "CANCELLED",
+              "NO_CONTACT"
+            ],
+            "example": "IN_TRANSIT"
+          },
+          "itemsAmount": {
+            "type": "number",
+            "example": 249000,
+            "description": "Tovarlar jami, so‘m (yetkazishsiz)"
+          },
+          "deliveryFee": {
+            "type": "number",
+            "nullable": true,
+            "example": 30000,
+            "description": "Yetkazish, so‘m; null — buyurtma hali ochilmagan"
+          },
+          "totalAmount": {
+            "type": "number",
+            "nullable": true,
+            "example": 279000,
+            "description": "Jami to‘lanadigan summa, so‘m; null — buyurtma hali ochilmagan"
+          },
+          "parcels": {
+            "description": "Posilkalar (og‘ir buyurtmada ikkita bo‘lishi mumkin); buyurtma ochilmagan bo‘lsa bo‘sh",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerOrderParcelDto"
+            }
+          },
+          "statusText": {
+            "type": "string",
+            "example": "Yo‘lda",
+            "description": "`status` ning mijozga ko‘rsatiladigan o‘zbekcha matni"
+          },
+          "phoneMasked": {
+            "type": "string",
+            "example": "****4567",
+            "description": "Buyurtma raqami — niqoblangan"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderStatusItemDto"
+            }
+          }
+        },
+        "required": [
+          "orderNumber",
+          "createdAt",
+          "status",
+          "itemsAmount",
+          "deliveryFee",
+          "totalAmount",
+          "parcels",
+          "statusText",
+          "phoneMasked",
+          "items"
+        ]
+      },
+      "SiteComplaintDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "example": "Mahsulot saytdagidan kichik keldi",
+            "maxLength": 2000
+          },
+          "orderToken": {
+            "type": "string",
+            "example": "7001.Zk3vQ1n8xT0aBcDeFgHiJk",
+            "maxLength": 64,
+            "description": "Buyurtma holati havolasidagi token. Berilsa shikoyat shu buyurtmaga bog‘lanadi, `phone`, `name` va `orderNumber` e’tiborga olinmaydi"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901234567",
+            "description": "Aloqa raqami. `orderToken` berilmasa — majburiy"
+          },
+          "name": {
+            "type": "string",
+            "example": "Aziza",
+            "maxLength": 100
+          },
+          "orderNumber": {
+            "type": "string",
+            "example": "L-1284",
+            "description": "Buyurtma yoki ariza raqami, mijoz bilsa. Topilgan-topilmagani javobda aytilmaydi"
+          },
+          "captchaToken": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Captcha tokeni (BE-86). Captcha yoqilgan va `orderToken` yo‘q bo‘lsa — majburiy (aks holda 428)"
+          },
+          "website": {
+            "type": "string",
+            "description": "Yashirin maydon (bot himoyasi): to‘ldirilsa shikoyat yozilmaydi, javob baribir 201"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "SiteComplaintAcceptedDto": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "accepted"
         ]
       },
       "RepeatCampaignSegmentDto": {

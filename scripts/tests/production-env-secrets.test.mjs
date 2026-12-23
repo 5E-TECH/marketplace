@@ -95,6 +95,25 @@ test('BE-130: qisqa kalit va namuna qiymat (URL ichida ham) o‘tmaydi', (t) => 
   }
 });
 
+test('BE-137: ORDER_STATUS_URL https va /holat bilan; chala sozlama faqat ogohlantiradi', (t) => {
+  const url = 'https://sayt.test/buyurtma/holat';
+  assert.doesNotMatch(run(t, {}).stderr, /ORDER_STATUS_(URL|SECRET) yo‘q —/);
+  const full = run(t, { ORDER_STATUS_URL: url, ORDER_STATUS_SECRET: LONG });
+  assert.equal(full.status, 0, full.stderr);
+  assert.doesNotMatch(full.stderr, /havolasi bo‘lmaydi/);
+  for (const half of [
+    { ORDER_STATUS_URL: `${url}/` },
+    { ORDER_STATUS_SECRET: LONG },
+  ]) {
+    const result = run(t, half);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /havolasi bo‘lmaydi/);
+  }
+  for (const bad of ['http://sayt.test/holat', 'https://sayt.test/buyurtma'])
+    assert.notEqual(run(t, { ORDER_STATUS_URL: bad }).status, 0, bad);
+  assert.notEqual(run(t, { ORDER_STATUS_SECRET: 'qisqa' }).status, 0);
+});
+
 test('BE-130: compose e’tibor bermaydigan bo‘shliq va izoh deployni to‘xtatmaydi', (t) => {
   for (const [key, value] of [
     ['PAYOUT_SECRET_KEY', ' '],

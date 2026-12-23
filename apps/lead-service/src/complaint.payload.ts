@@ -63,6 +63,8 @@ export function createPayload(input: unknown): ComplaintCreateInput {
 export interface ComplaintListFilter {
   status?: ComplaintStatus;
   affiliateId?: string;
+  /** BE-137: `false` — saytdan tokensiz kelgan. */
+  verified?: boolean;
   from?: string;
   to?: string;
   page: number;
@@ -87,6 +89,10 @@ export function listPayload(input: unknown): ComplaintListFilter {
         ? undefined
         : enumOf(q.status, Object.values(ComplaintStatus), 'status'),
     affiliateId: optionalBigintId(q.affiliateId, 'affiliateId'),
+    verified:
+      q.verified === undefined || q.verified === null
+        ? undefined
+        : enumOf(q.verified, ['true', 'false'], 'verified') === 'true',
     from,
     to,
     page: pageOf(q.page),

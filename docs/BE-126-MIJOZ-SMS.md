@@ -88,6 +88,9 @@ N ta tovar»); tovar yo‘q bo‘lsa — qavssiz. Narx yo‘q: SMS qisqa. Yakuni
 
 Matnlar kodda: `apps/notification-service/src/customer-order-sms.ts`.
 
+«Tasdiqlandi» va «Yo‘lda» SMS iga buyurtma holati havolasi qo‘shilishi mumkin — sukutda o‘chiq
+([BE-137](BE-137-BUYURTMA-HOLATI.md)).
+
 ## Ochiq bandlar
 
 1. **«Olish punktida» — Elchi hodisasi yo‘q.** Elchi webhook holatlari (`ELCHI_WEBHOOK_STATUSES`):

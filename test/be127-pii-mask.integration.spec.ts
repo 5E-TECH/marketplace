@@ -1388,20 +1388,21 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     const { orderId } = await addOrder('SETTLED', 900);
     await enable();
     await night();
+    await lead.undoLastMigration(); // saytdan shikoyat (BE-137)
     await expect(lead.undoLastMigration()).rejects.toThrow(/niqoblangan lid/);
     await expect(checkout.undoLastMigration()).rejects.toThrow(
       /niqoblangan buyurtma/,
     );
     expect((await orderRow(orderId)).pii_masked_at).not.toBeNull();
-    for (const [db, schema] of [
-      [lead, 'lead'],
-      [checkout, 'checkout'],
+    for (const [db, schema, undone] of [
+      [lead, 'lead', 2], // BE-137 yuqorida qaytarilgan
+      [checkout, 'checkout', 1],
     ] as const) {
       await db.query(
         `TRUNCATE ${(await tablesOf(db, schema)).join(', ')} RESTART IDENTITY CASCADE`,
       );
       await db.undoLastMigration();
-      expect(await db.runMigrations()).toHaveLength(1);
+      expect(await db.runMigrations()).toHaveLength(undone);
     }
   });
 });
