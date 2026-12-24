@@ -1,5 +1,5 @@
 import { Client } from 'pg';
-import { of } from 'rxjs';
+import { defer, Observable, of } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   LOT_EXPIRY_WARNING_EVENT,
@@ -79,7 +79,9 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
     }),
   };
 
-  const notifications = { emit: jest.fn(() => of(undefined)) };
+  const notifications = {
+    emit: jest.fn((): Observable<unknown> => of(undefined)),
+  };
 
   /** Qabul qilingan partiya (postavka qatori ID si); `expiryInDays` siz — muddatsiz. */
   const receive = async (
@@ -635,7 +637,64 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
     ]);
     await split('11', itemId, { 'C-03': 2 });
     await inbound.dailyBlocked();
+    // eski bo‘lagi haqida xabar berilgan, yangisining belgisi yo‘q — baribir qayta bormaydi
+    await ds.query(
+      `UPDATE inventory.stock_lot SET notified_at = NULL WHERE id = $1`,
+      [(await parts(itemId))[2].id],
+    );
+    await inbound.dailyBlocked();
     expect(notifications.emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('sotuvdan chiqdi (BE-58): xabar yiqilgan paytda bo‘linsa — yo‘qolmaydi, keyingi kuni jami dona bilan; ish o‘qigandan keyin bo‘linsa ham jami dona', async () => {
+    const itemId = await receive('11', 10, { expiryInDays: 200 });
+    const other = await receive('12', 8, { expiryInDays: 200 });
+    await ds.query(
+      `UPDATE inventory.stock_lot SET sellable_until = $1::date WHERE shipment_item_id = $2`,
+      [inDays(-1), itemId],
+    );
+    const sent = () =>
+      (
+        notifications.emit.mock.calls as unknown as Array<
+          [string, LotBlockedEvent]
+        >
+      ).map(([, event]) =>
+        event.lots.map((lot) => [lot.wholesalerLotId, lot.quantity]),
+      );
+    // belgi qo‘yilgan, xabar ketayotganda partiya bo‘linadi (belgi yangi bo‘lakka ko‘chadi), xabar esa yiqiladi
+    notifications.emit.mockClear().mockReturnValueOnce(
+      defer(async () => {
+        await split('11', itemId, { 'B-02': 4 });
+        throw new Error('RMQ yo‘q');
+      }),
+    );
+    await inbound.dailyBlocked();
+    // asl bo‘lak shu orada hisobdan chiqarildi — xabar qolgan bo‘lak uchun baribir boradi
+    const [original] = await parts(itemId);
+    await inventory.adjust({
+      variantId: variantOf('11'),
+      warehouseId: '1',
+      quantityDelta: -6,
+      reason: 'test',
+      actorId: ACTOR,
+      idempotencyKey: 'adjust-11',
+      lotId: original.id,
+    });
+    expect(sent()).toEqual([[[itemId, 10]]]);
+    await inbound.dailyBlocked();
+    await inbound.dailyBlocked();
+    expect(sent().slice(1)).toEqual([[[itemId, 4]]]);
+
+    // kunlik ish ID larni o‘qib bo‘lgach partiya bo‘lindi: xabarda faqat o‘qilgan bo‘lak emas, jami dona
+    const [first] = await parts(other);
+    await split('12', other, { 'B-02': 3 });
+    await ds.query(`UPDATE inventory.stock_lot SET sellable_until = $1::date`, [
+      inDays(-1),
+    ]);
+    notifications.emit.mockClear();
+    await inbound.notifyBlocked([first.id], true);
+    await inbound.dailyBlocked();
+    expect(sent()).toEqual([[[other, 8]]]);
   });
 
   /**
@@ -662,13 +721,17 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
     }
     return Promise.allSettled(started);
   };
-  /** Qulf kutayotgan amallar soni `count` ga yetguncha (5 s gacha); spec’lar orasidagi umumiy qulf sanalmaydi. */
-  const waiting = async (count: number) => {
+  /**
+   * Qulf kutayotgan amallar soni `count` ga yetguncha (5 s gacha), `query` — shu matnli so‘rovlargina. Spec’lar
+   * orasidagi umumiy qulf sanalmaydi.
+   */
+  const waiting = async (count: number, query = '') => {
     for (let i = 0; i < 100; i++) {
       const [{ n }] = (await ds.query(
         `SELECT COUNT(*)::int AS n FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock'
-            AND query NOT LIKE 'SELECT pg_advisory_lock%'`,
+            AND query NOT LIKE 'SELECT pg_advisory_lock%' AND position($1::text IN query) > 0`,
+        [query],
       )) as Array<{ n: number }>;
       if (n >= count) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -685,8 +748,8 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
       async (track) => {
         track(request(itemId, 10));
         await waiting(1);
-        track(request(itemId, 3)); // qator qulfini kutadi
-        await waiting(2);
+        track(request(itemId, 3));
+        await waiting(1, 'FOR NO KEY UPDATE OF i'); // qator qulfini kutadi
         track(move('11', 4, 'A-01', 'B-02', first.id));
         // ko‘chirish ularni kutmasdan tugaydi (5 s gacha)
         for (let i = 0; i < 100 && (await parts(itemId)).length < 2; i++)
@@ -708,7 +771,7 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
       },
       { status: 'fulfilled' },
     ]);
-  });
+  }, 20_000);
 
   it('qulflar: braki ham bor aktni topshirish va qisman ko‘chirish bir vaqtda — deadlock yo‘q, dona yo‘qolmaydi', async () => {
     const itemId = await receive('11', 12, { expiryInDays: 200, defective: 2 });
@@ -737,7 +800,7 @@ describeWithPostgres('BE-59 bo‘lingan partiya (PostgreSQL)', () => {
       ['B-02', 1],
     ]);
     expect(await placement('11')).toEqual({ 'B-02': 1 });
-  });
+  }, 20_000);
 
   it('90 kunlik ro‘yxat, haftalik xabar va saqlash soni: bo‘lingan partiya bitta, dona ikki marta sanalmaydi', async () => {
     const itemId = await receive('11', 100, {

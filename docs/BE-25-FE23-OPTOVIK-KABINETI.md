@@ -230,7 +230,7 @@ Mavjud yo‘lga qo‘shilgan maydon: `GET /wholesaler/stock/lots` qatorida `retu
   (404 «Partiya topilmadi» — yo‘q, noto‘g‘ri ID, qabul qilinmagan yoki boshqa optovikniki) → qoldiq (409 «Partiyada
   qoldiq yo‘q») → ochiq so‘rov (409 «Bu partiya bo‘yicha so‘rov allaqachon yuborilgan») → `quantity` 1…qoldiq (400
   `details[quantity]`) → `comment` ≤ 500 (400 `details[comment]`).
-- Bir vaqtdagi so‘rovlardan bittasi o‘tadi: qator `FOR UPDATE` bilan qulflanadi, qisman noyob indeks ikkinchi himoya.
+- Bir vaqtdagi so‘rovlardan bittasi o‘tadi: qator `FOR NO KEY UPDATE` bilan qulflanadi, qisman noyob indeks ikkinchi himoya.
 - So‘rov zaxirani o‘zgartirmaydi va hech narsani band qilmaydi — ombor keyin ko‘rib chiqadi (OMB-6, M2). BE-57: admin
   kun belgilaydi yoki rad etadi, ombor OT-akt bilan topshiradi (`docs/BE-57-OPTOVIKKA-QAYTARISH.md`).
 - Adminlarga (ADMIN, SUPERADMIN) ilova ichida xabar boradi (`inventory.lot.return-requested`, outbox orqali). Audit
