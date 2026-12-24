@@ -1,13 +1,21 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { of } from 'rxjs';
-import { Role, ROLES_KEY, RolesGuard } from '@app/common';
+import { REMOTE_ACCESS_RPC, Role, ROLES_KEY, RolesGuard } from '@app/common';
 import { AdminTeamController } from './admin-team.controller';
 
 describe('AdminTeamController (C6.1)', () => {
   function setup() {
     const send = jest.fn(() => of({}));
-    return { send, controller: new AdminTeamController({ send } as never) };
+    const leadSend = jest.fn(() => of({ released: 1 }));
+    return {
+      send,
+      leadSend,
+      controller: new AdminTeamController(
+        { send } as never,
+        { send: leadSend } as never,
+      ),
+    };
   }
 
   it('TC1/TC2/TC3: barcha amallar identity servisiga actor bilan uzatiladi', async () => {
@@ -48,6 +56,26 @@ describe('AdminTeamController (C6.1)', () => {
       [
         { cmd: 'identity.admin-team.delete' },
         { actorId: '1', memberId: '7', ip: '1.2.3.4' },
+      ],
+    ]);
+  });
+
+  it('rol lid bilan ishlamaydigan rolga almashsa — bronlar navbatga; operator, nazoratchi, superadminda — tegilmaydi', async () => {
+    const { leadSend, controller } = setup();
+    const actor = { sub: '1', role: Role.SUPERADMIN } as never;
+    for (const role of [Role.OPERATOR_LEAD, Role.SUPERVISOR, Role.SUPERADMIN])
+      await controller.updateRole(actor, '7', { role } as never, '1.2.3.4');
+    expect(leadSend).not.toHaveBeenCalled();
+    await controller.updateRole(
+      actor,
+      '7',
+      { role: Role.WAREHOUSE },
+      '1.2.3.4',
+    );
+    expect(leadSend.mock.calls).toEqual([
+      [
+        { cmd: REMOTE_ACCESS_RPC.RELEASE_OPERATOR },
+        { operatorId: '7', actorId: '1', reason: 'ROLE_CHANGED' },
       ],
     ]);
   });
