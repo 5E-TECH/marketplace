@@ -282,12 +282,13 @@ export class AdminModerationListsController {
   @ApiOperation({
     summary: 'Reklama qoidasini tahrirlash (FE-45 §2)',
     description:
-      '`reason` majburiy — auditga. Tizim qoidasining `badOnly` i o‘zgarmaydi (409).',
+      '`reason` majburiy — auditga. Tizim qoidasining `badOnly` i o‘zgarmaydi va `places` ida `PRODUCT` qoladi (409).',
   })
   @ApiOkResponse({ type: AdRuleDto })
   @ApiNotFoundResponse({ description: 'Qoida topilmadi' })
   @ApiConflictResponse({
-    description: 'O‘chirilgan qoida yoki tizim qoidasining doirasi',
+    description:
+      'O‘chirilgan qoida; tizim qoidasining doirasi yoki `places` idan `PRODUCT` ni olish',
   })
   async updateAdRule(
     @Param('id', ParseLeadIdPipe) id: string,

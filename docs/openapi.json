@@ -30308,7 +30308,7 @@
     },
     "/api/v1/admin/moderation/ad-rules/{id}": {
       "patch": {
-        "description": "`reason` majburiy — auditga. Tizim qoidasining `badOnly` i o‘zgarmaydi (409).",
+        "description": "`reason` majburiy — auditga. Tizim qoidasining `badOnly` i o‘zgarmaydi va `places` ida `PRODUCT` qoladi (409).",
         "operationId": "AdminModerationListsController_updateAdRule",
         "parameters": [
           {
@@ -30365,7 +30365,7 @@
             "description": "Qoida topilmadi"
           },
           "409": {
-            "description": "O‘chirilgan qoida yoki tizim qoidasining doirasi"
+            "description": "O‘chirilgan qoida; tizim qoidasining doirasi yoki `places` idan `PRODUCT` ni olish"
           }
         },
         "security": [

@@ -35,7 +35,8 @@ bilan beradi va har o‘zgarishga sabab so‘raydi. `[taklif]` — ega tasdiqlas
 - Frontend taklifidagi qolgan 3 tizim qoidasi (`CURE`, `REVIEWS`, `DISCOUNT`) qo‘shilmadi: BE-64 qarori — ro‘yxat
   mazmuni yuristdan (EQ-10), hech narsa to‘qib qo‘yilmaydi. Admin ularni `POST /admin/moderation/ad-rules` bilan qo‘shadi.
 - Toifa topilmasa — 404 (FE-45 shartnomasi; BE-64 yo‘li 400 beradi).
-- Tizim qoidasi o‘chirilmaydi va `badOnly` i o‘zgarmaydi — 409 (BE-64 qoidasi).
+- Tizim qoidasi o‘chirilmaydi, `badOnly` i o‘zgarmaydi va `places` idan `PRODUCT` olib tashlanmaydi — 409 (BE-64
+  qoidasi: «Dori vositasi emas» BAD mahsulot tasdig‘ida doim majburiy).
 - Eski BE-64 yo‘llari (`banned`, `checklist`) o‘z holicha ishlaydi, javobga `scope`, `places`, `createdBy` qo‘shildi.
 
 ## Audit

@@ -417,6 +417,17 @@ describeWithPostgres(
       const original = await ds
         .getRepository(ModerationCheckItem)
         .findOneByOrFail({ id });
+      // PRODUCT siz band BAD tasdig‘ida majburiy bo‘lmay qolardi
+      await expect(
+        rules.updateCheck(id, { places: [ModerationRulePlace.CREATIVE] }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        rules.updateCheck(id, {
+          places: [ModerationRulePlace.PRODUCT, ModerationRulePlace.LANDING],
+        }),
+      ).resolves.toMatchObject({
+        places: [ModerationRulePlace.PRODUCT, ModerationRulePlace.LANDING],
+      });
       await expect(
         rules.updateCheck(id, {
           title: 'Sahifada «Dori vositasi emas» yozuvi',
