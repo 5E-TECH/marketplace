@@ -60,7 +60,8 @@ sudo BACKUP_AGE_IDENTITY_FILE=/run/elchi-restore/key.txt sh scripts/db-restore-t
    RabbitMQ konteyneriga doimiy `hostname`.
 2. `.env.production` da `DB_NAME=elchi_marketplace_v2`.
 3. Deploy (3 repo va sotuvchi sahifasi konteyneri birga). Servislar ishga tushishda migratsiyalarni o‘zi yurgizadi
-   (`DB_AUTO_MIGRATE`), HQ ombor va narx/tarif sukutlari migratsiyalarda, SUPERADMIN — seed.
+   (`DB_AUTO_MIGRATE`), HQ ombor va narx/tarif sukutlari migratsiyalarda, SUPERADMIN — seed. Deploy yashil — hamma servis
+   tayyor, zaxira tiklab ko‘rilgan; qizil bo‘lsa — [C4.6](C4.6-RUNBOOK.md), «Prod deploy nimani tekshiradi».
 4. **TC2:** `docker compose exec api-gateway node scripts/migrate.mjs check --dist` — «yangi migratsiya yo‘q» va
    «hamma jadval va ustun migratsiyada bor» (lokal 2026-11-22: 10 servis, ikkinchi yurgizish o‘zgarishsiz).
 5. **TC1:** SUPERADMIN bilan kirish (`POST /api/v1/auth/login`); bazada eski foydalanuvchi, do‘kon va mahsulot yo‘q:

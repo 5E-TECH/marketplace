@@ -72,6 +72,8 @@ test('failed dump is not published; successful backup has checksum and restores 
       calls,
       new RegExp(`SELECT count\\(\\*\\) FROM ${table.replace('.', '\\.')};`),
     );
+  // soket bo'yicha «tayyor» initdb paytidagi vaqtinchalik serverda ham chiqadi — faqat TCP
+  assert.match(calls, /pg_isready -h 127\.0\.0\.1 /);
   // -v: nomsiz volume (bazaning ochiq nusxasi) ham o'chadi
   assert.match(calls, /rm -fv marketplace-restore-test-/);
   assert.notEqual(
