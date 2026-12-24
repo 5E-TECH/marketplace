@@ -1329,7 +1329,7 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       ]);
     });
 
-    it('kirish raqami: YaTT operator PATCH /auth/profile bilan almashtira olmaydi (403, SMS o‘chiq — 409); o‘sha raqam va shtatdagi operator — avvalgidek', async () => {
+    it('kirish raqami: YaTT operator PATCH /auth/profile bilan almashtira olmaydi (403, SMS o‘chiq — 409); o‘sha raqam — mumkin; shtatdagi operator — hozirgi parol bilan', async () => {
       const { token, phone } = await approved();
       const patch = (bearer: string, body: object) =>
         call('PATCH', '/auth/profile', { token: bearer, body });
@@ -1350,9 +1350,15 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       });
       const staff = await addStaff(Role.OPERATOR_LEAD);
       expect(await patch(staff.token, { phone: foreign })).toMatchObject({
-        status: 200,
-        body: { data: { phone: foreign } },
+        status: 400,
+        body: { details: [{ field: 'currentPassword' }] },
       });
+      expect(
+        await patch(staff.token, {
+          phone: foreign,
+          currentPassword: STAFF_PASSWORD,
+        }),
+      ).toMatchObject({ status: 200, body: { data: { phone: foreign } } });
     });
 
     it('parol: YaTT operator sessiyasining o‘zi bilan qo‘yib bo‘lmaydi — PATCH /auth/profile 400, POST /auth/password/change 409 (SMS yoqiq) yoki 400 (SMS o‘chiq)', async () => {

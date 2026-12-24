@@ -21,8 +21,8 @@ type Queryable = Pick<DataSource, 'query'>;
  * bilinmaydi). Oxirgi urinishdan 15 daqiqa o‘tsa hisob boshidan. Qaytaradi: 0 — tekshirish mumkin, aks holda blok
  * tugashigacha qolgan soniya.
  *
- * `key` (`otp_state.phone` ustuni): LOGIN — telefon raqami, CHANGE — foydalanuvchi ID si: xodim raqamini o‘zi
- * almashtira oladi, raqam bo‘yicha hisob har almashtirishda boshidan ketardi.
+ * `key` (`otp_state.phone` ustuni): LOGIN — telefon raqami, CHANGE (parol va kirish raqamini almashtirish) —
+ * foydalanuvchi ID si: xodim raqamini o‘zi almashtira oladi, raqam bo‘yicha hisob har almashtirishda boshidan ketardi.
  */
 export async function reservePasswordAttempt(
   db: Queryable,

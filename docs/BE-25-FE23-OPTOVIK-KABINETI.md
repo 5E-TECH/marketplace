@@ -314,7 +314,8 @@ null, kalit doim bor). Kabinetda `PENDING` yoki 30 kun ichidagi `REJECTED` (`not
 (gateway va identity). `name`, `avatar` o‘zgarmadi; `password` — 2026-12-24 dan hamma rolga yopiq
 ([BE-140](BE-140-PAROL-BILAN-KIRISH.md)). Sotuvchi va YaTT operator ham (2026-12-24): hozirgisidan
 boshqa `phone` — 403 «Kirish raqami hozircha almashtirilmaydi — administratorga murojaat qiling», `SMS_LOGIN=off` da 409
-`SMS_LOGIN_DISABLED`; o‘sha raqam yuborilsa — xato yo‘q. Xodim rollari o‘zgarmadi.
+`SMS_LOGIN_DISABLED`; o‘sha raqam yuborilsa — xato yo‘q. Xodim (2026-12-24): boshqa `phone` — faqat `currentPassword`
+bilan ([BE-140](BE-140-PAROL-BILAN-KIRISH.md)).
 
 ### Rekvizit va bank so‘rovi
 

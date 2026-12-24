@@ -105,10 +105,26 @@ export class UpdateProfileDto {
   @MaxLength(255)
   name?: string;
 
-  @ApiPropertyOptional({ example: '+998901234567' })
+  @ApiPropertyOptional({
+    example: '+998901234567',
+    description:
+      'Kirish raqami. Hozirgisidan boshqa bo‘lsa — `currentPassword` shart (xodim); hozirgisi bilan bir xil — ' +
+      'o‘zgarish emas, parol so‘ralmaydi',
+  })
   @IsOptional()
   @Matches(PHONE_REGEX, PHONE_MSG)
   phone?: string;
+
+  @ApiPropertyOptional({
+    example: 'Xodim-Parol-2026',
+    maxLength: 255,
+    description:
+      'Hozirgi parol — faqat `phone` hozirgisidan boshqa bo‘lsa kerak; qolgan hollarda e’tiborsiz (tekshirilmaydi)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  currentPassword?: string;
 
   @ApiPropertyOptional({ example: 'https://cdn.example.com/avatar.jpg' })
   @IsOptional()
