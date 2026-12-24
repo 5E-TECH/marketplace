@@ -13,6 +13,7 @@ import {
 } from '@app/common';
 import { Lead } from './entities';
 import { tashkentDayStart } from './lead-schedule';
+import { OperatorBonusEmploymentService } from './operator-bonus-employment.service';
 
 /** Yetkazilgandan keyin qaytarilgan buyurtma: bonus bekor (BE-44 qaytarish tasdiqlangach). */
 export const RETURNED_AFTER_DELIVERY = new Set<LeadOrderStatus>([
@@ -64,7 +65,8 @@ export interface OperatorBonusTotals {
  * Davr hisobi — operator statistikasi (`GET /operator/stats`) va oylik hisobot (`GET /admin/finance/operator-bonuses`)
  * shu bitta so‘rovdan o‘qiydi (qabul mezoni: hisobot summasi statistikadagi bilan bir xil). Davrda yozilganlar
  * (`earned_at`) va davrda bekor qilinganlar (`cancelled_at`) alohida: bonus qaysi davrda yozilganidan qat’i nazar
- * bekor qilingan davrda ayiriladi — o‘tgan (to‘langan) davr keyin o‘zgarmaydi (BE-45 qoidasi, TC3).
+ * bekor qilingan davrda ayiriladi — o‘tgan (to‘langan) davr keyin o‘zgarmaydi (BE-45 qoidasi, TC3). BE-81: egasining
+ * ish turi hali aniqlanmagan bonus kirmaydi.
  */
 export async function bonusTotals(
   db: Queryable,
@@ -87,7 +89,7 @@ export async function bonusTotals(
             coalesce(sum(amount) FILTER (WHERE ${C} AND cancel_reason = 'FRAUD'), 0)::text AS "cancelledFraud",
             operator_id::text AS "operatorId"
        FROM lead.operator_bonus
-      WHERE ((${E}) OR (${C}))${operatorId ? ' AND operator_id = $3' : ''}
+      WHERE employment_checked AND ((${E}) OR (${C}))${operatorId ? ' AND operator_id = $3' : ''}
       GROUP BY operator_id
       ORDER BY operator_id`,
     params,
@@ -306,6 +308,7 @@ export async function revokeOperatorBonuses(
  * - Ish haqi bilan to‘lanadi (TZ 2.5) — tizim faqat hisoblab ko‘rsatadi (operator statistikasi, oylik hisobot). Davr
  *   hisobi: o‘sha davrda yozilgan bonuslar minus o‘sha davrda bekor qilinganlari — o‘tgan (to‘langan) davr keyin
  *   o‘zgarmaydi, qaytarish qaytarilgan davrda ayiriladi.
+ * - BE-81: YaTT operatorga ikkala bonus ham yo‘q (`OperatorBonusEmploymentService`).
  */
 @Injectable()
 export class OperatorBonusService {
@@ -313,7 +316,14 @@ export class OperatorBonusService {
     private readonly db: DataSource,
     // BE-51: hisobotda operator va qaror qilgan admin ismi; yo‘q bo‘lsa `#ID`
     @Optional() private readonly names?: UserNamesClient,
+    // BE-81: bonus egasi YaTT emasmi; yo‘q bo‘lsa (testlar) — tekshirilmaydi
+    @Optional() private readonly employment?: OperatorBonusEmploymentService,
   ) {}
+
+  /** BE-81: lidning yangi bonuslari — YaTT operatorniki o‘chadi. Tranzaksiya yopilgandan keyin chaqiriladi. */
+  async resolveEmployment(leadId: string): Promise<void> {
+    await this.employment?.resolve(leadId);
+  }
 
   async settings(): Promise<OperatorBonusSettingsDto> {
     const [row] = (await this.db.query(
@@ -373,26 +383,26 @@ export class OperatorBonusService {
       // BE-51: egasi — tasdiqlagan operator; SMS bilan tasdiqlangan sayt buyurtmasida (`confirmed_by` bo‘sh) — yo‘q
       const inserted = (await manager.query(
         `INSERT INTO lead.operator_bonus
-           (kind, lead_id, lead_item_id, operator_id, product_id, order_id, amount, earned_at)
-         SELECT 'SALE', l.id, NULL, l.confirmed_by, l.product_id, $2, $3, $4
+           (kind, lead_id, lead_item_id, operator_id, product_id, order_id, amount, earned_at, employment_checked)
+         SELECT 'SALE', l.id, NULL, l.confirmed_by, l.product_id, $2, $3, $4, $5
            FROM lead.lead l
           WHERE l.id = $1 AND l.confirmed_by IS NOT NULL AND ${notRevoked('l.confirmed_by')}
          ON CONFLICT (lead_id) WHERE kind = 'SALE' DO NOTHING
          RETURNING id`,
-        [lead.id, lead.orderId, sale, at],
+        [lead.id, lead.orderId, sale, at, !this.employment],
       )) as unknown[];
       written += inserted.length;
     }
     if (upsell > 0) {
       const inserted = (await manager.query(
         `INSERT INTO lead.operator_bonus
-           (kind, lead_id, lead_item_id, operator_id, product_id, order_id, amount, earned_at)
-         SELECT 'UPSELL', i.lead_id, i.id, i.added_by, i.product_id, $2, $3, $4
+           (kind, lead_id, lead_item_id, operator_id, product_id, order_id, amount, earned_at, employment_checked)
+         SELECT 'UPSELL', i.lead_id, i.id, i.added_by, i.product_id, $2, $3, $4, $5
            FROM lead.lead_item i JOIN lead.lead l ON l.id = i.lead_id
           WHERE i.lead_id = $1 AND i.is_upsell AND i.added_by IS NOT NULL AND ${notRevoked('i.added_by')}
          ON CONFLICT (kind, lead_item_id) DO NOTHING
          RETURNING id`,
-        [lead.id, lead.orderId, upsell, at],
+        [lead.id, lead.orderId, upsell, at, !this.employment],
       )) as unknown[];
       written += inserted.length;
     }
@@ -444,7 +454,7 @@ export class OperatorBonusService {
          FROM lead.operator_bonus b
          JOIN lead.lead l ON l.id = b.lead_id
          LEFT JOIN lead.fraud_incident i ON i.id = b.cancel_incident_id
-        WHERE b.operator_id = $1 AND b.cancelled_at >= $2 AND b.cancelled_at < $3
+        WHERE b.operator_id = $1 AND b.employment_checked AND b.cancelled_at >= $2 AND b.cancelled_at < $3
         ORDER BY b.cancelled_at DESC, b.id DESC
         LIMIT ${BONUS_CANCELLATIONS_LIMIT}`,
       [operatorId, start, end],

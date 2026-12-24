@@ -80,6 +80,7 @@ import { CreateOfferContent1794873600000 } from './migrations/1794873600000-crea
 import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-review';
 import { CreateLeadTables1794787200000 } from './migrations/1794787200000-create-lead-tables';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
+import { Be81BonusEmployment1800000140081 } from './migrations/1800000140081-be81-bonus-employment';
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
@@ -156,6 +157,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         OfferScriptRu1800000010090, // BE-90: offer_content.call_script_ru
         PostbackTestDetail1800000010310, // BE-25 / FE-28
         OperatorSaleBonus1800000010651, // BE-51: operator statistikasi sotuv bonusini o‘qiydi
+        Be81BonusEmployment1800000140081, // BE-81: bonus hisobidagi `employment_checked`
         LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
         DeliveryTest1800000010760, // BE-102: Lead entity’dagi sinov va `platform_income` ustunlari
         Be108MarketingConsent1800000010808, // BE-108: TRUNCATE LEAD_ENTITIES va lid qabulidagi rozilik jadvali
