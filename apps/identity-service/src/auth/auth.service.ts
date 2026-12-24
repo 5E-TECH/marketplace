@@ -70,6 +70,7 @@ import {
   isFreelanceOperator,
   maySignIn,
 } from '../operator-application/freelance-operator'; // BE-80
+import { assertSuperadminRemains } from '../team/last-superadmin';
 
 const BCRYPT_ROUNDS = 10;
 const SMS_RESET_DISABLED_MESSAGE =
@@ -220,12 +221,14 @@ export class AuthService {
 
   /** Foydalanuvchini faollashtiradi/o'chiradi (admin approve/reject). */
   async setActive(userId: string, isActive: boolean) {
-    const saved = await this.changeLocked({ id: userId }, (user) => {
+    const saved = await this.changeLocked({ id: userId }, async (user, m) => {
       // BE-80: YaTT operatorni faqat ariza qarori yoqadi va o‘chiradi (`OperatorReviewService`)
       if (isFreelanceOperator(user))
         throw BusinessException.invalidState(
           'YaTT operator ariza orqali tasdiqlanadi',
         );
+      if (!isActive && user.role === Role.SUPERADMIN)
+        await assertSuperadminRemains(m, user.id);
       user.isActive = isActive;
     });
     if (!saved) throw BusinessException.conflict('Foydalanuvchi topilmadi');
@@ -483,6 +486,7 @@ export class AuthService {
    * blokdan chiqarilgach yangi sessiya ochardi. Firibgarlik markazidagi blok ham shu RPC dan o‘tadi.
    * Bloklanmagan foydalanuvchini «blokdan chiqarish» hech narsani o‘zgartirmaydi: `authVersion` oshsa, `refresh`
    * endi uni tekshirgani uchun faol foydalanuvchi bekorga tizimdan chiqib ketardi.
+   * Oxirgi kira oladigan superadmin bloklanmaydi — 409 (`assertSuperadminRemains`).
    */
   async setBlocked(actorId: string, userId: string, blocked: boolean) {
     if (blocked && String(actorId) === String(userId)) {
@@ -507,6 +511,8 @@ export class AuthService {
         }
       }
       if (!blocked && !user.isBlocked) return user;
+      if (blocked && user.role === Role.SUPERADMIN)
+        await assertSuperadminRemains(manager, user.id, actorId);
 
       user.isBlocked = blocked;
       user.authVersion = (user.authVersion ?? 1) + 1;

@@ -276,13 +276,14 @@ describe('AdminUsersController (C1.29)', () => {
     ).resolves.toEqual(operator);
 
     leadSend.mockClear();
+    const refused = jest.fn(() =>
+      throwError(() => ({ statusCode: 409, message: 'x' })),
+    );
     await expect(
-      makeController(
-        jest.fn(() => throwError(() => ({ statusCode: 409, message: 'x' }))),
-        leadSend as never,
-      ).block(admin, '1', ''),
+      makeController(refused, leadSend as never).block(admin, '1', ''),
     ).rejects.toMatchObject({ status: 409 });
     expect(leadSend).not.toHaveBeenCalled();
+    expect(refused).toHaveBeenCalledTimes(1); // `user.block` auditi ham yozilmaydi
   });
 
   it('BE-25 (FE-15 §5): blok sababi audit `meta.reason` ga; audit javobdan oldin yoziladi (karta uni ko‘rsin), xatosi yutiladi', async () => {
