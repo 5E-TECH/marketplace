@@ -31,6 +31,7 @@ import {
   AFFILIATE_DOCUMENTS,
   publishedAffiliateDocuments,
 } from './account-gate';
+import { neverActivated } from './never-activated';
 import {
   clearPasswordAttempts,
   PASSWORD_ATTEMPT,
@@ -85,6 +86,9 @@ export class AccountService {
    * Optovik hisobi, 1-qadam: raqamga WHOLESALER foydalanuvchisi — hali parolsiz, shuning uchun keyingi qadam (catalog
    * bog‘lashi) o‘tmasa ham hech kim kira olmaydi va shu raqam bilan qayta urinish mumkin. Raqam boshqa roldagi yoki
    * hisobi allaqachon ochilgan foydalanuvchiniki — 409.
+   *
+   * `ownerUserId` — optovikning egasi allaqachon bor: faqat shu raqamdagi, hali ochilmagan hisob bo‘lsa davom etadi
+   * (bog‘lash yozilib, parol qadami o‘tmay qolgan yoki SMS davrida bog‘langan), aks holda 409.
    */
   async prepareWholesaler(
     input: PrepareWholesalerAccountInput,
@@ -92,6 +96,22 @@ export class AccountService {
     assertSmsLoginDisabled(this.config);
     await this.assertSuperadmin(this.dataSource.manager, input?.actorId);
     this.assertPhone(input?.phone);
+    if (input.ownerUserId) {
+      const owner = await this.dataSource
+        .getRepository(User)
+        .findOne({ where: { id: String(input.ownerUserId) } });
+      if (
+        owner?.phone !== input.phone ||
+        owner.role !== Role.WHOLESALER ||
+        owner.isDeleted ||
+        !(await neverActivated(this.dataSource, owner))
+      )
+        throw new ConflictException(
+          'Optovikning kabinet egasi allaqachon bor — parolni uning kartasidan tiklang',
+        );
+      assertOpenable(owner);
+      return { userId: String(owner.id), created: false };
+    }
     const prepared = await this.affiliateAuth.ensureWholesalerUser({
       phone: input.phone,
       name: input.name,

@@ -64,6 +64,20 @@ export function passwordClosed(
   return smsLogin && SMS_LOGIN_ROLES.has(user.role) && !!user.smsOffPasswordAt;
 }
 
+/**
+ * SMS yoqiq rejimda vaqtinchalik parol bilan ochilgan sessiya ham yopiq. Parol tiklanganda hamma sessiya bekor bo‘ladi,
+ * demak belgi turganda ochiq sessiya faqat shu parol bilan ochilgan; SMS kod bilan kirish belgini olib tashlaydi. Aks
+ * holda parolni bilgan odam (masalan admin) rejim almashgach parolni almashtirmasdan to‘liq sessiyaga ega bo‘lardi.
+ */
+export function temporarySessionClosed(
+  user: Pick<User, 'role' | 'mustChangePassword'>,
+  smsLogin: boolean,
+): boolean {
+  return (
+    smsLogin && SMS_LOGIN_ROLES.has(user.role) && !!user.mustChangePassword
+  );
+}
+
 /** Vaqtinchalik parol almashtirilishi shartmi. Faqat SMS o‘chiq rejimda: SMS bilan kirganda parol so‘ralmaydi. */
 export function passwordChangeRequired(
   user: Pick<User, 'role' | 'mustChangePassword'>,

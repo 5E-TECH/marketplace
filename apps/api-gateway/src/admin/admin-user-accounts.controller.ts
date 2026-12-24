@@ -39,7 +39,8 @@ import { linkWholesalerOwner } from '../wholesaler-cabinet/link-owner';
 /**
  * BE-140 (ega qarori 2026-12-23): SMS kod o‘chiq rejimda superadmin sotuvchi va optovik hisobini ochadi. Vaqtinchalik
  * parol faqat shu javobda. Optovik tartibi: catalog (egasi yo‘qmi) → identity (parolsiz foydalanuvchi) → catalog
- * (bog‘lash) → identity (parol) — o‘rtada to‘xtasa ham parolli, lekin bog‘lanmagan hisob qolmaydi.
+ * (bog‘lash) → identity (parol) — o‘rtada to‘xtasa ham parolli, lekin bog‘lanmagan hisob qolmaydi va shu so‘rovni
+ * takrorlash davom ettiradi.
  */
 @ApiTags('admin-users')
 @Controller()
@@ -110,7 +111,7 @@ export class AdminUserAccountsController {
     const { userId, wholesaler } = await linkWholesalerOwner(
       this.catalog,
       wholesalerId,
-      () =>
+      (ownerUserId) =>
         sendRpc<{ userId: string }>(
           this.identity,
           { cmd: ACCOUNT_RPC.PREPARE_WHOLESALER },
@@ -118,6 +119,7 @@ export class AdminUserAccountsController {
             actorId: admin.sub,
             phone: dto.phone,
             name: dto.name,
+            ownerUserId,
           } satisfies PrepareWholesalerAccountInput,
         ),
     );

@@ -18,6 +18,7 @@ import {
 } from '@app/common';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
+import { neverActivated } from '../password-login/never-activated';
 import { clearPasswordAttempts } from '../password-login/password-attempts';
 import { replacePassword } from '../password-login/replace-password';
 import { SMS_LOGIN_ROLES, smsLoginEnabled } from '../password-login/sms-login';
@@ -198,7 +199,8 @@ export class UserSecurityService {
    * uni adminga bir marta ko‘rsatadi [taklif]. Parol auditga yozilmaydi.
    *
    * BE-140: sotuvchi va optovik — faqat `SMS_LOGIN=off` da, birinchi kirishda parolni almashtirishi shart; SMS yoqiq
-   * bo‘lsa 409 (vaqtinchalik parol ularga ikkinchi kirish yo‘lini ochib qo‘yardi).
+   * bo‘lsa 409 (vaqtinchalik parol ularga ikkinchi kirish yo‘lini ochib qo‘yardi). Hali ochilmagan hisobga birinchi
+   * parolni faqat superadmin beradi (403).
    */
   async resetPassword(
     actorId: string,
@@ -218,12 +220,20 @@ export class UserSecurityService {
         throw new ConflictException(
           'Sotuvchi va optovik SMS kod bilan kiradi — parol tiklanmaydi',
         );
+      // BE-140: kabinetga hali biror marta kirilmagan hisobga (`POST /admin/wholesalers/:id/owner`, rol almashtirish)
+      // birinchi parol — hisob ochish, uni faqat superadmin qiladi
+      const opening = smsRole && (await neverActivated(m, user));
+      if (opening && actor.role !== Role.SUPERADMIN)
+        throw new ForbiddenException(
+          'Bu hisob hali ochilmagan — birinchi parolni faqat superadmin beradi',
+        );
       const password = temporaryPassword();
       const count = await replacePassword(m, user.id, {
         passwordHash: await hashPassword(password),
         ...(smsRole
           ? { mustChangePassword: true, smsOffPasswordAt: new Date() }
           : {}),
+        ...(opening ? { accountOpenedAt: new Date() } : {}),
       });
       // noto‘g‘ri parollar bloki ham olinadi — yangi parol bilan darhol kirsin
       await clearPasswordAttempts(m, user.phone);
@@ -232,6 +242,7 @@ export class UserSecurityService {
         delivery: requested,
         smsSent,
         sessionsRevoked: count,
+        ...(opening ? { opened: true } : {}),
         ip: ip ?? null,
       });
       return { temporaryPassword: password, smsSent };

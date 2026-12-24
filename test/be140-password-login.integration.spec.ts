@@ -109,6 +109,7 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
   const issued: string[] = [];
   let customer: CustomerAuthService;
   let cabinet: WholesalerCabinetService;
+  let profiles: AffiliateAuthService;
   let superadmin: string;
   let admin: string;
   let next = 0;
@@ -300,6 +301,7 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
       ds,
       notifications,
     );
+    profiles = affiliate;
     customer = new CustomerAuthService(otp, jwt, config, ds, notifications);
     const identity = new RpcRouter().add(
       new AuthController(auth),
@@ -880,7 +882,50 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
         const answer = await open(repeat);
         expect(answer.status).toBe(409);
         expect(JSON.stringify(answer.body)).not.toContain('temporaryPassword');
+        if (repeat.phone !== body.phone)
+          expect(
+            await row('SELECT 1 FROM identity.users WHERE phone = $1', [
+              repeat.phone,
+            ]),
+          ).toBeUndefined();
       }
+    });
+
+    it('bog‘langan, lekin hali ochilmagan optovik (`/owner` yoki chala qolgan so‘rov): birinchi parolni faqat superadmin beradi', async () => {
+      const link = async (phone: string) => {
+        const wholesalerId = await addWholesaler(`Chala ${next} MChJ`);
+        const answer = await call(
+          'POST',
+          `/admin/wholesalers/${wholesalerId}/owner`,
+          { token: admin, body: { phone, name: 'Optovik' } },
+        );
+        expect(answer.status).toBe(200);
+        return { wholesalerId, id: answer.body.data.ownerUserId as string };
+      };
+      const phone = freshPhone();
+      const { wholesalerId, id } = await link(phone);
+      // ADMIN bog‘lash va parolni tiklash orqali hisob ocha olmaydi
+      expect((await reset(id)).status).toBe(403);
+      expect(
+        (await call('GET', `/admin/users/${id}`, { token: admin })).status,
+      ).toBe(200);
+      // superadmin o‘sha raqam bilan so‘rovni davom ettiradi; boshqa raqam — 409
+      const body = { role: 'WHOLESALER', name: 'Optovik', wholesalerId };
+      expect((await open({ ...body, phone: freshPhone() })).status).toBe(409);
+      const opened = await open({ ...body, phone });
+      expect(opened).toMatchObject({ status: 201, body: { data: { id } } });
+      expect(await audits('user.account.open', id)).toHaveLength(1);
+      expect((await open({ ...body, phone })).status).toBe(409);
+      // ochilgach ADMIN ham tiklaydi
+      expect((await reset(id)).status).toBe(200);
+
+      // superadmin tiklash bilan ham ochadi — keyin ADMIN tiklay oladi
+      const second = await link(freshPhone());
+      expect((await reset(second.id, superadmin)).status).toBe(200);
+      expect(await audits('user.password.reset', second.id)).toMatchObject([
+        { meta: { opened: true } },
+      ]);
+      expect((await reset(second.id)).status).toBe(200);
     });
 
     it('bloklangan hisob: to‘g‘ri parol bilan ham kirmaydi, ochiq token 401; faol bo‘lmagani ham', async () => {
@@ -955,6 +1000,49 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
       expect((await login(staff.phone, STAFF_PASSWORD)).status).toBe(201);
       const renewed = (await reset(id)).body.data.temporaryPassword;
       expect((await login(seller, renewed)).status).toBe(201);
+    });
+
+    it('parol tiklash paytida parallel profil saqlash eski parolni va eski sessiyani qaytarib qo‘ymaydi', async () => {
+      const phone = freshPhone();
+      const { id, temporaryPassword } = (
+        await open({ role: 'AFFILIATE', phone, name: 'S' })
+      ).body.data;
+      let password: string = temporaryPassword;
+      let token = (
+        await change(
+          await tokenOf(phone, password),
+          password,
+          (password = NEW_PASSWORD),
+        )
+      ).body.accessToken;
+      await acceptOffer(token);
+      for (let round = 0; round < 8; round++) {
+        let running = true;
+        const old = token;
+        const writers = [0, 1, 2, 3].map(async (n) => {
+          for (let i = 0; running; i++)
+            await (n % 2
+              ? call('PATCH', '/auth/profile', {
+                  token: old,
+                  body: { name: `Ism ${i}` },
+                })
+              : profiles.updateProfile(id, {
+                  firstName: `Ism ${n}${i}`,
+                  lastName: 'T',
+                }));
+        });
+        const fresh = (await reset(id)).body.data.temporaryPassword;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        running = false;
+        await Promise.all(writers);
+        expect((await call('GET', '/auth/me', { token: old })).status).toBe(
+          401,
+        );
+        expect((await login(phone, password)).status).toBe(401);
+        password = `${NEW_PASSWORD}-${round}`;
+        token = (await change(await tokenOf(phone, fresh), fresh, password))
+          .body.accessToken;
+      }
     });
 
     it('parolni almashtirish: hozirgi parol noto‘g‘ri, qisqa yoki bir xil — 400; poygada bittasi o‘tadi; PATCH /auth/profile bilan — 400', async () => {
@@ -1104,6 +1192,52 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
       expect((await call('GET', '/affiliate/streams', { token })).status).toBe(
         200,
       );
+    });
+
+    it('vaqtinchalik parol bilan ochilgan sessiya SMS yoqilgach to‘liq sessiyaga aylanmaydi (raqami tasdiqlangan sotuvchi)', async () => {
+      smsLogin('on');
+      const phone = freshPhone();
+      const { id } = (
+        await call('GET', '/auth/me', { token: await registerBySms(phone) })
+      ).body.data;
+      smsLogin('off');
+      const password = (await reset(id)).body.data.temporaryPassword;
+      const entered = await login(phone, password);
+      const stolen = entered.body.accessToken;
+      const refreshToken = decodeURIComponent(
+        /refreshToken=([^;]+)/.exec(
+          entered.headers.getSetCookie().join('\n'),
+        )![1],
+      );
+
+      smsLogin('on');
+      const mine = () => call('GET', '/auth/me', { token: stolen });
+      expect((await mine()).status).toBe(401);
+      expect(
+        (
+          await call('PATCH', '/auth/profile', {
+            token: stolen,
+            body: { password: 'Begona-parol-1' },
+          })
+        ).status,
+      ).toBe(401);
+      const own = (await loginBySms(phone)).body.accessToken;
+      expect(
+        (await call('GET', '/affiliate/streams', { token: own })).status,
+      ).toBe(200);
+      // egasi SMS bilan kirdi — begona sessiya va vaqtinchalik parol o‘ldi, rejim yana almashsa ham
+      for (const mode of ['on', 'off'] as const) {
+        smsLogin(mode);
+        expect((await mine()).status).toBe(401);
+        expect(
+          (await call('POST', '/auth/refresh', { body: { refreshToken } }))
+            .status,
+        ).toBe(401);
+        expect((await login(phone, password)).status).toBe(401);
+        expect(
+          (await call('GET', '/affiliate/streams', { token: own })).status,
+        ).toBe(200);
+      }
     });
 
     it('ofertasiz eski sotuvchi (rol almashtirilgan) SMS o‘chiq rejimda ofertani tasdiqlaydi, SMS yoqiq rejimda — avvalgidek', async () => {

@@ -149,6 +149,8 @@ export interface PrepareWholesalerAccountInput {
   actorId: string;
   phone: string;
   name: string;
+  /** Optovikning hozirgi egasi (catalog); yo‘q — null. */
+  ownerUserId: string | null;
 }
 
 /** Ichki: `identity.account.open`. Optovik — avval tayyorlangan va catalog da bog‘langan foydalanuvchi. */

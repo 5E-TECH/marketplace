@@ -207,11 +207,12 @@ export class AffiliateAuthService {
       });
     // Telefoni SMS bilan birinchi marta tasdiqlanmoqda (hisob eski parol yo‘li bilan ochilgan bo‘lishi mumkin):
     // parol almashtiriladi, eski sessiyalar yopiladi — raqam egasi bo‘lmagan odam kirib qolmasin.
+    // BE-140: admin bergan, hali almashtirilmagan vaqtinchalik parol ham shunday — uni admin biladi.
     const rotated = (await this.dataSource.query(
       `UPDATE identity.users
           SET password_hash = $2, auth_version = auth_version + 1, phone_verified_at = now(), updated_at = now(),
               must_change_password = false, sms_off_password_at = NULL
-        WHERE id = $1 AND phone_verified_at IS NULL
+        WHERE id = $1 AND (phone_verified_at IS NULL OR must_change_password)
         RETURNING id`,
       [
         user.id,
@@ -646,10 +647,15 @@ export class AffiliateAuthService {
     const lastName = String(dto?.lastName ?? '').trim();
     if (!firstName || !lastName)
       throw new BadRequestException('Ism va familiya majburiy');
-    user.firstName = firstName;
-    user.lastName = lastName;
-    user.name = `${firstName} ${lastName}`.slice(0, 255);
-    await this.users.save(user);
+    // faqat shu ustunlar: `save(user)` parallel parol tiklash yoki blokni eski qiymat bilan qaytarib qo‘yardi (BE-140)
+    await this.users.update(
+      { id: user.id },
+      {
+        firstName,
+        lastName,
+        name: `${firstName} ${lastName}`.slice(0, 255),
+      },
+    );
     return this.profile(userId);
   }
 

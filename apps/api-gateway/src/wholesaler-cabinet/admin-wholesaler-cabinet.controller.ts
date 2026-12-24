@@ -222,12 +222,18 @@ export class AdminWholesalerCabinetController {
     const { userId, wholesaler } = await linkWholesalerOwner(
       this.catalog,
       id,
-      () =>
-        sendRpc<{ userId: string }>(
+      async (ownerUserId) => {
+        // egasi boshqa bo‘lsa foydalanuvchi yaratilmasin
+        if (ownerUserId)
+          throw new ConflictException(
+            'Optovikning kabinet egasi allaqachon bor',
+          );
+        return sendRpc<{ userId: string }>(
           this.identity,
           { cmd: RPC.ENSURE_USER },
           dto,
-        ),
+        );
+      },
     );
     this.audit(admin.sub, 'wholesaler.owner.link', id, ip, {
       ownerUserId: userId,

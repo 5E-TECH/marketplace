@@ -183,7 +183,8 @@ export class AdminUserSecurityController {
   })
   @ApiForbiddenResponse({
     description:
-      'O‘z paroli («Mening profilim»da) yoki admin/superadmin paroli (faqat superadmin)',
+      'O‘z paroli («Mening profilim»da) yoki admin/superadmin paroli (faqat superadmin); hali ochilmagan sotuvchi yoki ' +
+      'optovik hisobiga birinchi parol — faqat superadmin (BE-140)',
     type: AuthErrorResponseDto,
   })
   @ApiConflictResponse({
