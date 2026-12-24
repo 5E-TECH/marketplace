@@ -188,7 +188,8 @@ export class AdminUserSecurityController {
   })
   @ApiConflictResponse({
     description:
-      'Sotuvchi yoki optovik — SMS kod bilan kiradi, parol tiklanmaydi',
+      'Sotuvchi yoki optovik SMS kod yoqiq rejimda — SMS bilan kiradi, parol tiklanmaydi. SMS o‘chiq rejimda (BE-140) ' +
+      'tiklanadi, birinchi kirishda parolni almashtirishi shart',
     type: AuthErrorResponseDto,
   })
   resetPassword(

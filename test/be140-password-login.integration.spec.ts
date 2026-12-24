@@ -1,0 +1,1269 @@
+import {
+  Global,
+  INestApplication,
+  Module,
+  ValidationPipe,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
+import { Test } from '@nestjs/testing';
+import * as bcrypt from 'bcryptjs';
+import { Client } from 'pg';
+import { DataSource } from 'typeorm';
+import {
+  ActivityLog,
+  ActivityLogService,
+  AllExceptionsFilter,
+  WholesalerDocumentKind,
+  JwtAuthGuard,
+  LEAD_CATALOG_RPC,
+  RmqClient,
+  Role,
+  RolesGuard,
+  TransformInterceptor,
+} from '@app/common';
+import { AdminUserAccountsController } from '../apps/api-gateway/src/admin/admin-user-accounts.controller';
+import { AdminUserSecurityController } from '../apps/api-gateway/src/admin/admin-user-security.controller';
+import { AdminUsersController } from '../apps/api-gateway/src/admin/admin-users.controller';
+import { AffiliateProfileController } from '../apps/api-gateway/src/affiliate-account/affiliate-profile.controller';
+import { AuthController as GatewayAuthController } from '../apps/api-gateway/src/auth/auth.controller';
+import { CurrentRoleGuard } from '../apps/api-gateway/src/auth/current-role.guard';
+import { AffiliateStreamsController } from '../apps/api-gateway/src/leads/affiliate-streams.controller';
+import { AdminWholesalerCabinetController } from '../apps/api-gateway/src/wholesaler-cabinet/admin-wholesaler-cabinet.controller';
+import { SignedLinkService } from '../apps/api-gateway/src/wholesaler-cabinet/signed-link';
+import { WholesalerCabinetController } from '../apps/api-gateway/src/wholesaler-cabinet/wholesaler-cabinet.controller';
+import { WholesalerProfileChangesController } from '../apps/api-gateway/src/wholesaler-cabinet/wholesaler-profile-changes.controller';
+import { CATALOG_DB } from '../apps/catalog-service/src/database';
+import { Product } from '../apps/catalog-service/src/entities/product.entity';
+import { Shop } from '../apps/catalog-service/src/entities/shop.entity';
+import { WholesalerCabinetController as CatalogCabinetController } from '../apps/catalog-service/src/wholesaler-cabinet/wholesaler-cabinet.controller';
+import { WholesalerCabinetService } from '../apps/catalog-service/src/wholesaler-cabinet/wholesaler-cabinet.service';
+import { WholesalerChangeRequestController } from '../apps/catalog-service/src/wholesaler-cabinet/wholesaler-change-request.controller';
+import { WholesalerChangeRequestService } from '../apps/catalog-service/src/wholesaler-cabinet/wholesaler-change-request.service';
+import { WholesalerController } from '../apps/catalog-service/src/wholesaler.controller';
+import { WholesalerService } from '../apps/catalog-service/src/wholesaler.service';
+import { AccountChangeController } from '../apps/identity-service/src/account-change/account-change.controller';
+import { AccountChangeService } from '../apps/identity-service/src/account-change/account-change.service';
+import { AdminUserAccessController } from '../apps/identity-service/src/admin-user-access/admin-user-access.controller';
+import { AdminUserAccessService } from '../apps/identity-service/src/admin-user-access/admin-user-access.service';
+import { AffiliateAuthController } from '../apps/identity-service/src/affiliate-auth/affiliate-auth.controller';
+import { AffiliateAuthService } from '../apps/identity-service/src/affiliate-auth/affiliate-auth.service';
+import { OtpGuardService } from '../apps/identity-service/src/affiliate-auth/otp-guard.service';
+import { AuditController } from '../apps/identity-service/src/audit/audit.controller';
+import { AuthController } from '../apps/identity-service/src/auth/auth.controller';
+import { AuthService } from '../apps/identity-service/src/auth/auth.service';
+import { CustomerAuthService } from '../apps/identity-service/src/customer-auth/customer-auth.service';
+import { IDENTITY_DB } from '../apps/identity-service/src/database';
+import { AuthSession } from '../apps/identity-service/src/entities/auth-session.entity';
+import { User } from '../apps/identity-service/src/entities/user.entity';
+import { AccountController } from '../apps/identity-service/src/password-login/account.controller';
+import { AccountService } from '../apps/identity-service/src/password-login/account.service';
+import { UserSecurityController } from '../apps/identity-service/src/user-security/user-security.controller';
+import { UserSecurityService } from '../apps/identity-service/src/user-security/user-security.service';
+import { CatalogOfferClient } from '../apps/lead-service/src/catalog-offer.client';
+import { LEAD_DB } from '../apps/lead-service/src/database';
+import { Click, Lead, Stream } from '../apps/lead-service/src/entities';
+import { LeadOfferController } from '../apps/lead-service/src/lead-offer.controller';
+import { StreamService } from '../apps/lead-service/src/stream.service';
+import { RpcRouter } from './rpc-router';
+
+const url = process.env.TEST_DATABASE_URL;
+const describeWithPostgres = url ? describe : describe.skip;
+/** Sxema qulflari — har servis integratsion testlari bilan bir xil; o‘sish tartibida olinadi. */
+const SCHEMAS = [
+  ['lead', 2_304_002],
+  ['identity', 2_304_003],
+  ['catalog', 2_304_004],
+] as const;
+
+const STAFF_PASSWORD = 'Xodim-Parol-2026';
+const NEW_PASSWORD = 'Sotuvchi-Yangi-2026';
+const WRONG = { status: 401, message: 'Telefon yoki parol xato' };
+
+interface Answer {
+  status: number;
+  body: any;
+  headers: Headers;
+}
+
+/**
+ * BE-140: gateway HTTP (JwtAuthGuard → CurrentRoleGuard → RolesGuard, validatsiya, xato filtri) → identity, catalog va
+ * lead haqiqiy PostgreSQL da. Offer, moliya, ombor va fayl — namuna. `SMS_LOGIN` test ichida almashtiriladi.
+ */
+describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
+  let lock: Client | undefined;
+  let app: INestApplication;
+  let base: string;
+  const sources: Record<string, DataSource> = {};
+  const jwt = new JwtService({ secret: 'be140-test-secret-16' });
+  const settings: Record<string, string> = {
+    JWT_SECRET: 'be140-test-secret-16',
+    JWT_REFRESH_SECRET: 'be140-test-refresh-16',
+    LEAD_PHONE_OPERATOR_CODES: '90,91,93,94,97,99,33,88,77,95,98',
+  };
+  const config = new ConfigService(settings);
+  const sms: Array<{ phone: string; code: string }> = [];
+  const written: string[] = [];
+  /** Testda berilgan hamma vaqtinchalik parol — jurnal va bazada ochiq ko‘rinmasin. */
+  const issued: string[] = [];
+  let customer: CustomerAuthService;
+  let cabinet: WholesalerCabinetService;
+  let superadmin: string;
+  let admin: string;
+  let next = 0;
+
+  const smsLogin = (value: 'on' | 'off' | undefined) => {
+    if (value === undefined) delete settings.SMS_LOGIN;
+    else settings.SMS_LOGIN = value;
+  };
+  const freshPhone = () => `+99890140${String(++next).padStart(4, '0')}`;
+  const lastCode = (phone: string) =>
+    [...sms].reverse().find((row) => row.phone === phone)!.code;
+
+  const call = async (
+    method: string,
+    path: string,
+    options: { token?: string; body?: unknown } = {},
+  ): Promise<Answer> => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+      },
+      ...(options.body !== undefined
+        ? { body: JSON.stringify(options.body) }
+        : {}),
+    });
+    const text = await response.text();
+    return {
+      status: response.status,
+      body: text ? JSON.parse(text) : null,
+      headers: response.headers,
+    };
+  };
+  const login = (phone: string, password: string) =>
+    call('POST', '/auth/login', { body: { phone, password } });
+  const tokenOf = async (phone: string, password: string): Promise<string> => {
+    const answer = await login(phone, password);
+    expect(answer).toMatchObject({ status: 201 });
+    return answer.body.accessToken;
+  };
+  const open = async (body: Record<string, unknown>, token = superadmin) => {
+    const answer = await call('POST', '/admin/users', { token, body });
+    if (answer.body?.data?.temporaryPassword)
+      issued.push(answer.body.data.temporaryPassword);
+    return answer;
+  };
+  const reset = async (userId: string, token = admin) => {
+    const answer = await call('POST', `/admin/users/${userId}/password/reset`, {
+      token,
+      body: { delivery: 'SHOW' },
+    });
+    if (answer.body?.data?.temporaryPassword)
+      issued.push(answer.body.data.temporaryPassword);
+    return answer;
+  };
+  const change = (
+    token: string,
+    currentPassword: string,
+    newPassword: string,
+  ) =>
+    call('POST', '/auth/password/change', {
+      token,
+      body: { currentPassword, newPassword },
+    });
+  const acceptOffer = async (token: string) => {
+    for (const type of ['affiliate-offer', 'personal-data-consent'])
+      expect(
+        await call('POST', '/affiliate/agreements', {
+          token,
+          body: { type, version: '0.9' },
+        }),
+      ).toMatchObject({ status: 201 });
+  };
+  const addStaff = async (role: Role, extra: Partial<User> = {}) => {
+    const repo = sources.identity.getRepository(User);
+    const user = await repo.save(
+      repo.create({
+        name: role,
+        phone: freshPhone(),
+        passwordHash: await bcrypt.hash(STAFF_PASSWORD, 4),
+        role,
+        isActive: true,
+        ...extra,
+      }),
+    );
+    return { id: String(user.id), phone: user.phone };
+  };
+  const addWholesaler = async (name: string): Promise<string> => {
+    const n = String(++next).padStart(3, '0');
+    const shop = await new WholesalerService(
+      sources.catalog.getRepository(Shop),
+    ).create({
+      name,
+      legalType: 'LEGAL_ENTITY',
+      tin: `305140${n}`,
+      bankName: 'Kapitalbank',
+      bankAccount: `20208000900140000${n}`,
+      bankMfo: '01158',
+      contractNumber: `K-140/${n}`,
+      contractDate: '2026-12-01',
+    } as never);
+    return String(shop.id);
+  };
+  const row = async (sql: string, params: unknown[] = []) =>
+    (await sources.identity.query(sql, params))[0];
+  const audits = (action: string, entityId: string) =>
+    sources.identity.query(
+      `SELECT actor_id::text AS "actorId", meta FROM identity.activity_log
+        WHERE action = $1 AND entity_id = $2 ORDER BY id`,
+      [action, entityId],
+    ) as Promise<Array<{ actorId: string; meta: Record<string, unknown> }>>;
+  const code = (answer: Answer) => [answer.status, answer.body.errorCode];
+
+  /** SMS yoqiq: BE-06 yo‘li bilan o‘zi ro‘yxatdan o‘tgan sotuvchi. */
+  const registerBySms = async (phone: string): Promise<string> => {
+    await call('POST', '/auth/otp/send', {
+      body: { phone, purpose: 'REGISTER' },
+    });
+    const verified = await call('POST', '/auth/otp/verify', {
+      body: { phone, purpose: 'REGISTER', code: lastCode(phone) },
+    });
+    const answer = await call('POST', '/auth/register/affiliate', {
+      body: {
+        registrationToken: verified.body.data.registrationToken,
+        offerVersion: '0.9',
+        consentVersion: '0.9',
+      },
+    });
+    expect(answer.status).toBe(201);
+    return answer.body.accessToken;
+  };
+  const loginBySms = async (phone: string): Promise<Answer> => {
+    await call('POST', '/auth/otp/send', { body: { phone, purpose: 'LOGIN' } });
+    return call('POST', '/auth/otp/verify', {
+      body: { phone, purpose: 'LOGIN', code: lastCode(phone) },
+    });
+  };
+
+  beforeAll(async () => {
+    if (!new URL(url!).pathname.toLowerCase().includes('test'))
+      throw new Error('TEST_DATABASE_URL nomida "test" bo‘lishi kerak');
+    lock = new Client({ connectionString: url });
+    await lock.connect();
+    for (const [schema, key] of SCHEMAS) {
+      await lock.query('SELECT pg_advisory_lock($1)', [key]);
+      await lock.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await lock.query(`CREATE SCHEMA ${schema}`);
+    }
+    await Promise.all(
+      [LEAD_DB, IDENTITY_DB, CATALOG_DB].map(async (definition) => {
+        sources[definition.schema] = await new DataSource({
+          type: 'postgres',
+          url,
+          schema: definition.schema,
+          entities: definition.entities as never,
+          migrations: definition.migrations as never,
+          migrationsRun: true,
+          synchronize: false,
+          logging: false,
+        }).initialize();
+      }),
+    );
+
+    const ds = sources.identity;
+    const users = ds.getRepository(User);
+    const notifications = {
+      emit: (_: string, data: { phone: string; code: string }) => {
+        if (data.code) sms.push(data);
+        return { subscribe: () => undefined };
+      },
+    } as never;
+    const otp = new OtpGuardService(config);
+    const auth = new AuthService(
+      users,
+      ds.getRepository(AuthSession),
+      jwt,
+      config,
+      ds,
+      notifications,
+      otp,
+    );
+    const affiliate = new AffiliateAuthService(
+      users,
+      auth,
+      otp,
+      jwt,
+      config,
+      ds,
+      notifications,
+    );
+    customer = new CustomerAuthService(otp, jwt, config, ds, notifications);
+    const identity = new RpcRouter().add(
+      new AuthController(auth),
+      new AffiliateAuthController(affiliate),
+      new AccountController(new AccountService(ds, config, auth, affiliate)),
+      new UserSecurityController(new UserSecurityService(ds, config)),
+      new AdminUserAccessController(new AdminUserAccessService(ds, config)),
+      new AccountChangeController(
+        new AccountChangeService(ds, otp, config, notifications),
+      ),
+      new AuditController(
+        new ActivityLogService(ds.getRepository(ActivityLog)),
+        users,
+      ),
+    );
+
+    const shops = sources.catalog.getRepository(Shop);
+    cabinet = new WholesalerCabinetService(
+      shops,
+      sources.catalog.getRepository(Product),
+      sources.catalog,
+      {} as never,
+      {} as never,
+    );
+    const catalog = new RpcRouter().add(
+      new WholesalerController(new WholesalerService(shops)),
+      new CatalogCabinetController(cabinet),
+      new WholesalerChangeRequestController(
+        new WholesalerChangeRequestService(
+          sources.catalog,
+          new WholesalerService(shops),
+          notifications,
+        ),
+      ),
+    );
+    const offer = new RpcRouter().on(
+      LEAD_CATALOG_RPC.OFFER_GET,
+      ({ productId }: { productId: string }) => ({
+        productId,
+        name: 'Simsiz quloqchin',
+        images: [],
+        cpaAvailable: true,
+        withdrawn: false,
+        approvedPrice: 250_000,
+        maxSalePrice: null,
+        affiliateFee: 65_000,
+        stock: 40,
+        creatives: [{ id: '1', type: 'VIDEO', url: 'https://cdn.uz/v.mp4' }],
+      }),
+    );
+    const lead = new RpcRouter().add(
+      new LeadOfferController(
+        {} as never,
+        new StreamService(
+          sources.lead.getRepository(Stream),
+          sources.lead.getRepository(Click),
+          sources.lead.getRepository(Lead),
+          new CatalogOfferClient(offer as never),
+          config,
+        ),
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
+    );
+    const finance = new RpcRouter();
+
+    @Global()
+    @Module({
+      providers: [
+        { provide: ConfigService, useValue: config },
+        { provide: JwtService, useValue: jwt },
+      ],
+      exports: [ConfigService, JwtService],
+    })
+    class TestConfigModule {}
+    const module = await Test.createTestingModule({
+      imports: [TestConfigModule],
+      controllers: [
+        GatewayAuthController,
+        AdminUsersController,
+        AdminUserAccountsController,
+        AdminUserSecurityController,
+        AffiliateProfileController,
+        AffiliateStreamsController,
+        AdminWholesalerCabinetController,
+        WholesalerCabinetController,
+        WholesalerProfileChangesController,
+      ],
+      providers: [
+        SignedLinkService,
+        { provide: RmqClient.IDENTITY, useValue: identity },
+        { provide: RmqClient.CATALOG, useValue: catalog },
+        { provide: RmqClient.LEAD, useValue: lead },
+        { provide: RmqClient.FINANCE, useValue: finance },
+        { provide: RmqClient.INVENTORY, useValue: finance },
+        { provide: RmqClient.FILE, useValue: finance },
+      ],
+    }).compile();
+    app = module.createNestApplication({ logger: ['error', 'warn', 'log'] });
+    app.setGlobalPrefix('api/v1');
+    const reflector = new Reflector();
+    app.useGlobalGuards(
+      new JwtAuthGuard(jwt, reflector),
+      new CurrentRoleGuard(reflector, identity as never),
+      new RolesGuard(reflector),
+    );
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: true,
+      }),
+    );
+    app.useGlobalInterceptors(new TransformInterceptor());
+    app.useGlobalFilters(new AllExceptionsFilter());
+    await app.listen(0, '127.0.0.1');
+    base = `${await app.getUrl()}/api/v1`;
+
+    for (const stream of [process.stdout, process.stderr])
+      jest.spyOn(stream, 'write').mockImplementation(((chunk: unknown) => {
+        written.push(String(chunk));
+        return true;
+      }) as never);
+
+    smsLogin('off');
+    superadmin = await tokenOf(
+      (await addStaff(Role.SUPERADMIN)).phone,
+      STAFF_PASSWORD,
+    );
+    admin = await tokenOf((await addStaff(Role.ADMIN)).phone, STAFF_PASSWORD);
+  }, 300_000);
+
+  afterAll(async () => {
+    jest.restoreAllMocks();
+    await app?.close();
+    for (const ds of Object.values(sources))
+      if (ds.isInitialized) {
+        await ds.query(
+          `DROP SCHEMA IF EXISTS ${(ds.options as { schema: string }).schema} CASCADE`,
+        );
+        await ds.destroy();
+      }
+    await lock?.end();
+  });
+
+  beforeEach(() => smsLogin('off'));
+
+  it('oferta e’lon qilinmaguncha sotuvchi hisobi ochilmaydi — 409 OFFER_NOT_ACCEPTED, foydalanuvchi yaratilmaydi', async () => {
+    const phone = freshPhone();
+    expect(
+      code(await open({ role: 'AFFILIATE', phone, name: 'Sotuvchi' })),
+    ).toEqual([409, 'OFFER_NOT_ACCEPTED']);
+    expect(
+      await row('SELECT 1 FROM identity.users WHERE phone = $1', [phone]),
+    ).toBeUndefined();
+    // ofertaning «0.9 — sinov» versiyasi
+    const section = JSON.stringify([
+      { id: 's1', title: 'Sinov', body: 'Sinov matni' },
+    ]);
+    for (const type of ['affiliate-offer', 'personal-data-consent'])
+      await sources.identity.query(
+        `INSERT INTO identity.legal_document (type, version, sections) VALUES ($1, '0.9', $2::jsonb)`,
+        [type, section],
+      );
+  });
+
+  describe('SMS o‘chiq', () => {
+    it('TC1: superadmin sotuvchi hisobini ochadi → parol bilan kiradi, parolni almashtiradi, ofertani tasdiqlaydi, sahifa yaratadi', async () => {
+      const phone = freshPhone();
+      const opened = await open({ role: 'AFFILIATE', phone, name: ' Jasur ' });
+      expect(opened.status).toBe(201);
+      expect(opened.headers.get('cache-control')).toBe('no-store');
+      expect(opened.body.data).toEqual({
+        id: expect.any(String),
+        role: 'AFFILIATE',
+        name: 'Jasur',
+        phone,
+        createdAt: expect.any(String),
+        temporaryPassword: expect.stringMatching(/^[A-Za-z0-9_-]{16}$/),
+        mustChangePassword: true,
+        wholesaler: null,
+      });
+      const { id, temporaryPassword } = opened.body.data;
+
+      // kirish: sessiya bor, lekin faqat parolni almashtirish ochiq
+      const first = await login(phone, temporaryPassword);
+      expect(first).toMatchObject({
+        status: 201,
+        body: { accessToken: expect.any(String), mustChangePassword: true },
+      });
+      const temporary = first.body.accessToken;
+      expect(
+        (await call('GET', '/auth/me', { token: temporary })).body.data,
+      ).toMatchObject({ id, role: 'AFFILIATE', mustChangePassword: true });
+      for (const [method, path] of [
+        ['GET', '/affiliate/profile'],
+        ['POST', '/affiliate/agreements'],
+        ['POST', '/affiliate/streams'],
+        ['PATCH', '/auth/profile'],
+        ['GET', '/auth/sessions'],
+      ])
+        expect([
+          path,
+          ...code(
+            await call(method, path, {
+              token: temporary,
+              body: method === 'GET' ? undefined : {},
+            }),
+          ),
+        ]).toEqual([path, 403, 'PASSWORD_CHANGE_REQUIRED']);
+
+      // parol almashdi: eski token 401, yangi token shu javobda
+      const changed = await change(temporary, temporaryPassword, NEW_PASSWORD);
+      expect(changed).toMatchObject({
+        status: 200,
+        body: { accessToken: expect.any(String) },
+      });
+      expect((await call('GET', '/auth/me', { token: temporary })).status).toBe(
+        401,
+      );
+      expect((await login(phone, temporaryPassword)).status).toBe(401);
+      const token = changed.body.accessToken;
+      expect((await login(phone, NEW_PASSWORD)).body).toEqual({
+        accessToken: expect.any(String),
+      });
+
+      // oferta tasdiqlanmaguncha — faqat profil va tasdiq
+      const createStream = () =>
+        call('POST', '/affiliate/streams', {
+          token,
+          body: { productId: '501' },
+        });
+      expect(code(await createStream())).toEqual([403, 'OFFER_NOT_ACCEPTED']);
+      expect(
+        code(
+          await call('PATCH', '/affiliate/profile', {
+            token,
+            body: { firstName: 'Jasur', lastName: 'T' },
+          }),
+        ),
+      ).toEqual([403, 'OFFER_NOT_ACCEPTED']);
+      const profile = await call('GET', '/affiliate/profile', { token });
+      expect(profile.body.data.pendingAgreements).toEqual([
+        { type: 'affiliate-offer', version: '0.9' },
+        { type: 'personal-data-consent', version: '0.9' },
+      ]);
+      // yarim tasdiq yetmaydi
+      await call('POST', '/affiliate/agreements', {
+        token,
+        body: { type: 'affiliate-offer', version: '0.9' },
+      });
+      expect(code(await createStream())).toEqual([403, 'OFFER_NOT_ACCEPTED']);
+      await acceptOffer(token);
+
+      const stream = await createStream();
+      expect(stream).toMatchObject({
+        status: 201,
+        body: { data: { productId: '501', code: expect.any(String) } },
+      });
+      expect(
+        await sources.lead.query(
+          'SELECT affiliate_id::text AS id FROM lead.stream WHERE code = $1',
+          [stream.body.data.code],
+        ),
+      ).toEqual([{ id }]);
+    });
+
+    it('TC2: optovik hisobi katalogdagi optovikka bog‘lanadi → parol bilan kabinetiga kiradi', async () => {
+      const wholesalerId = await addWholesaler('Gadget Savdo MChJ');
+      const phone = freshPhone();
+      const opened = await open({
+        role: 'WHOLESALER',
+        phone,
+        name: 'Akmal Karimov',
+        wholesalerId,
+      });
+      expect(opened).toMatchObject({
+        status: 201,
+        body: {
+          data: {
+            role: 'WHOLESALER',
+            phone,
+            temporaryPassword: expect.any(String),
+            wholesaler: {
+              id: wholesalerId,
+              name: 'Gadget Savdo MChJ',
+              status: 'ACTIVE',
+            },
+          },
+        },
+      });
+      const { id, temporaryPassword } = opened.body.data;
+      const temporary = await tokenOf(phone, temporaryPassword);
+      expect(
+        code(await call('GET', '/wholesaler/profile', { token: temporary })),
+      ).toEqual([403, 'PASSWORD_CHANGE_REQUIRED']);
+      const token = (await change(temporary, temporaryPassword, NEW_PASSWORD))
+        .body.accessToken;
+      // optovikda oferta darvozasi yo‘q — shartnoma kabinetda (BE-30)
+      const profile = await call('GET', '/wholesaler/profile', { token });
+      expect(profile).toMatchObject({
+        status: 200,
+        body: { data: { id: wholesalerId, ownerUserId: id } },
+      });
+      expect(profile.body.data.cabinet).toMatchObject({
+        phone,
+        invitedAt: expect.any(String),
+      });
+      // boshqa rol yo‘llari yopiq
+      expect((await call('GET', '/affiliate/profile', { token })).status).toBe(
+        403,
+      );
+    });
+
+    it('TC3: SMS kirish, SMS ro‘yxat va SMS bilan tiklash yopiq — hamma raqamga bir xil 409, SMS ketmaydi', async () => {
+      const known = freshPhone();
+      await open({ role: 'AFFILIATE', phone: known, name: 'S' });
+      const before = sms.length;
+      expect((await call('GET', '/auth/login-methods')).body.data).toEqual({
+        smsLogin: false,
+      });
+      const registrationToken = jwt.sign(
+        { sub: known, purpose: 'affiliate-registration' },
+        { secret: `${settings.JWT_SECRET}:affiliate-registration` },
+      );
+      for (const phone of [known, '+998901409999'])
+        for (const [path, body] of [
+          ['/auth/otp/send', { phone, purpose: 'LOGIN' }],
+          ['/auth/otp/send', { phone, purpose: 'REGISTER' }],
+          ['/auth/otp/verify', { phone, purpose: 'LOGIN', code: '123456' }],
+          ['/auth/otp/verify', { phone, purpose: 'REGISTER', code: '123456' }],
+          [
+            '/auth/register/affiliate',
+            { registrationToken, offerVersion: '0.9', consentVersion: '0.9' },
+          ],
+          ['/auth/forgot-password', { phone }],
+          [
+            '/auth/reset-password',
+            { phone, code: '123456', newPassword: NEW_PASSWORD },
+          ],
+        ] as Array<[string, object]>) {
+          const answer = await call('POST', path, { body });
+          expect([path, ...code(answer)]).toEqual([
+            path,
+            409,
+            'SMS_LOGIN_DISABLED',
+          ]);
+          expect(answer.body.message).toMatch(/SMS kod vaqtincha o‘chiq/);
+        }
+      expect(
+        code(
+          await call('POST', '/auth/register/wholesaler', {
+            body: {
+              registrationToken,
+              contractVersion: '0.9',
+              consentVersion: '0.9',
+              name: 'X MChJ',
+              legalType: 'LEGAL_ENTITY',
+              tin: '305140999',
+              bankName: 'Kapitalbank',
+              bankAccount: '20208000900140000999',
+              bankMfo: '01158',
+            },
+          }),
+        ),
+      ).toEqual([409, 'SMS_LOGIN_DISABLED']);
+      expect(sms).toHaveLength(before);
+
+      // mijoz kirishi (BE-107) — alohida yo‘l, o‘zgarmaydi
+      const buyer = freshPhone();
+      await customer.sendOtp({ phone: buyer });
+      await expect(
+        customer.verifyOtp({ phone: buyer, code: lastCode(buyer) }),
+      ).resolves.toMatchObject({ accessToken: expect.any(String) });
+    });
+
+    it('TC5: parol tiklandi → eski sessiyalar yopiladi, vaqtinchalik parol bilan kirish va yana almashtirish; audit', async () => {
+      const phone = freshPhone();
+      const { id, temporaryPassword } = (
+        await open({ role: 'AFFILIATE', phone, name: 'S' })
+      ).body.data;
+      const token = (
+        await change(
+          await tokenOf(phone, temporaryPassword),
+          temporaryPassword,
+          NEW_PASSWORD,
+        )
+      ).body.accessToken;
+      await acceptOffer(token);
+      expect((await call('GET', '/affiliate/streams', { token })).status).toBe(
+        200,
+      );
+
+      const answer = await reset(id);
+      expect(answer).toMatchObject({
+        status: 200,
+        body: {
+          data: { temporaryPassword: expect.any(String), smsSent: false },
+        },
+      });
+      expect((await call('GET', '/auth/me', { token })).status).toBe(401);
+      expect(
+        await row(
+          'SELECT count(*)::int AS open FROM identity.auth_session WHERE user_id = $1 AND revoked_at IS NULL',
+          [id],
+        ),
+      ).toEqual({ open: 0 });
+      expect((await login(phone, NEW_PASSWORD)).status).toBe(401);
+      const again = await login(phone, answer.body.data.temporaryPassword);
+      expect(again.body.mustChangePassword).toBe(true);
+      // oferta bir marta tasdiqlangan — parol almashgach darhol ishlaydi
+      const renewed = await change(
+        again.body.accessToken,
+        answer.body.data.temporaryPassword,
+        `${NEW_PASSWORD}!`,
+      );
+      expect(
+        (
+          await call('GET', '/affiliate/streams', {
+            token: renewed.body.accessToken,
+          })
+        ).status,
+      ).toBe(200);
+
+      const superId = (jwt.decode(superadmin) as { sub: string }).sub;
+      const adminId = (jwt.decode(admin) as { sub: string }).sub;
+      expect(await audits('user.account.open', id)).toEqual([
+        {
+          actorId: superId,
+          meta: {
+            role: 'AFFILIATE',
+            phoneLast4: phone.slice(-4),
+            ip: expect.any(String),
+          },
+        },
+      ]);
+      expect(await audits('user.password.reset', id)).toEqual([
+        {
+          actorId: adminId,
+          meta: {
+            delivery: 'SHOW',
+            smsSent: false,
+            sessionsRevoked: 1,
+            ip: expect.any(String),
+          },
+        },
+      ]);
+      expect(await audits('user.password.change', id)).toMatchObject([
+        { actorId: id, meta: { temporary: true } },
+        { actorId: id, meta: { temporary: true } },
+      ]);
+    });
+
+    it('band raqam, noto‘g‘ri maydonlar va ruxsatsiz rollar', async () => {
+      const taken = await addStaff(Role.OPERATOR_LEAD);
+      const wholesalerId = await addWholesaler('Band raqam MChJ');
+      for (const body of [
+        { role: 'AFFILIATE', phone: taken.phone, name: 'S' },
+        { role: 'WHOLESALER', phone: taken.phone, name: 'S', wholesalerId },
+      ])
+        expect(code(await open(body))).toEqual([
+          409,
+          'PHONE_ALREADY_REGISTERED',
+        ]);
+      const phone = freshPhone();
+      for (const body of [
+        { role: 'ADMIN', phone, name: 'S' },
+        { role: 'WHOLESALER', phone, name: 'S' }, // optoviksiz
+        { role: 'AFFILIATE', phone, name: 'S', wholesalerId },
+        { role: 'AFFILIATE', phone: '901234567', name: 'S' },
+        { role: 'AFFILIATE', phone: '+998201234567', name: 'S' }, // operator kodi
+        { role: 'AFFILIATE', phone, name: '  ' },
+        { role: 'AFFILIATE', phone, name: 'S', password: 'o‘zim-tanladim' },
+      ])
+        expect([body, (await open(body)).status]).toEqual([body, 400]);
+      expect(
+        (
+          await open({
+            role: 'WHOLESALER',
+            phone,
+            name: 'S',
+            wholesalerId: '999999',
+          })
+        ).status,
+      ).toBe(404);
+
+      for (const role of Object.values(Role).filter(
+        (r) => r !== Role.SUPERADMIN,
+      )) {
+        const staff = await addStaff(role);
+        const { auth_version: version } = await row(
+          'SELECT auth_version FROM identity.users WHERE id = $1',
+          [staff.id],
+        );
+        const token = jwt.sign({ sub: staff.id, role, authVersion: version });
+        expect([
+          role,
+          (await open({ role: 'AFFILIATE', phone, name: 'S' }, token)).status,
+        ]).toEqual([role, 403]);
+      }
+      expect((await call('POST', '/admin/users', { body: {} })).status).toBe(
+        401,
+      );
+      expect(
+        await row('SELECT 1 FROM identity.users WHERE phone = $1', [phone]),
+      ).toBeUndefined();
+    });
+
+    it('bitta raqam yoki bitta optovik — parallel so‘rovlardan faqat bittasi parol oladi; ikkinchi hisob ochilmaydi', async () => {
+      const phone = freshPhone();
+      const sellers = await Promise.all(
+        [1, 2, 3].map(() => open({ role: 'AFFILIATE', phone, name: 'S' })),
+      );
+      expect(sellers.map((a) => a.status).sort()).toEqual([201, 409, 409]);
+      expect(
+        await row(
+          'SELECT count(*)::int AS n FROM identity.users WHERE phone = $1',
+          [phone],
+        ),
+      ).toEqual({ n: 1 });
+
+      // bitta optovikka turli raqamlar
+      const wholesalerId = await addWholesaler('Poyga MChJ');
+      const phones = [freshPhone(), freshPhone()];
+      const owners = await Promise.all(
+        phones.map((p) =>
+          open({ role: 'WHOLESALER', phone: p, name: 'O', wholesalerId }),
+        ),
+      );
+      expect(owners.map((a) => a.status).sort()).toEqual([201, 409]);
+      const winner = owners.find((a) => a.status === 201)!.body.data;
+      expect(
+        await sources.catalog.query(
+          'SELECT owner_user_id::text AS id FROM catalog.shop WHERE id = $1',
+          [wholesalerId],
+        ),
+      ).toEqual([{ id: winner.id }]);
+      // yutqazgan raqam parolsiz qoladi: kira olmaydi, boshqa optovikka shu raqam bilan qayta ochiladi
+      const loser = phones.find((p) => p !== winner.phone)!;
+      expect(
+        await row(
+          `SELECT account_opened_at, sms_off_password_at FROM identity.users WHERE phone = $1`,
+          [loser],
+        ),
+      ).toEqual({ account_opened_at: null, sms_off_password_at: null });
+      expect(
+        (
+          await open({
+            role: 'WHOLESALER',
+            phone: loser,
+            name: 'O',
+            wholesalerId: await addWholesaler('Ikkinchi MChJ'),
+          })
+        ).status,
+      ).toBe(201);
+
+      // bitta optovik va bitta raqam (ikki marta bosildi)
+      const twice = await addWholesaler('Ikki bosish MChJ');
+      const body = {
+        role: 'WHOLESALER',
+        phone: freshPhone(),
+        name: 'O',
+        wholesalerId: twice,
+      };
+      const double = await Promise.all([open(body), open(body)]);
+      expect(double.map((a) => a.status).sort()).toEqual([201, 409]);
+      const password = double.find((a) => a.status === 201)!.body.data
+        .temporaryPassword;
+      expect((await login(body.phone, password)).status).toBe(201);
+
+      // ketma-ket takror: parol qaytmaydi; boshqa optovikka shu hisob — 409, egasi bor optovikka yangi raqam — 409
+      for (const repeat of [
+        body,
+        { ...body, wholesalerId: await addWholesaler('Uchinchi MChJ') },
+        { ...body, phone: freshPhone() },
+      ]) {
+        const answer = await open(repeat);
+        expect(answer.status).toBe(409);
+        expect(JSON.stringify(answer.body)).not.toContain('temporaryPassword');
+      }
+    });
+
+    it('bloklangan hisob: to‘g‘ri parol bilan ham kirmaydi, ochiq token 401; faol bo‘lmagani ham', async () => {
+      const phone = freshPhone();
+      const { id, temporaryPassword } = (
+        await open({ role: 'AFFILIATE', phone, name: 'S' })
+      ).body.data;
+      const token = await tokenOf(phone, temporaryPassword);
+      expect(
+        (
+          await call('POST', `/admin/users/${id}/block`, {
+            token: admin,
+            body: {},
+          })
+        ).status,
+      ).toBe(201);
+      expect((await call('GET', '/auth/me', { token })).status).toBe(401);
+      expect(await login(phone, temporaryPassword)).toMatchObject({
+        status: 401,
+        body: { message: 'Hisobingiz bloklangan' },
+      });
+      // blokdagi raqamga yangi hisob ochilmaydi; parolni tiklash blokni ochmaydi
+      expect((await open({ role: 'AFFILIATE', phone, name: 'S' })).status).toBe(
+        409,
+      );
+      const renewed = (await reset(id)).body.data.temporaryPassword;
+      expect((await login(phone, renewed)).status).toBe(401);
+      await call('POST', `/admin/users/${id}/unblock`, {
+        token: admin,
+        body: {},
+      });
+      expect((await login(phone, renewed)).status).toBe(201);
+      await sources.identity.query(
+        'UPDATE identity.users SET is_active = false WHERE id = $1',
+        [id],
+      );
+      expect((await login(phone, renewed)).status).toBe(401);
+    });
+
+    it('noto‘g‘ri parol: 10 xatodan keyin 429 — bor va yo‘q raqamga bir xil; admin tiklasa blok ochiladi; xodim blokda ham kiradi', async () => {
+      const seller = freshPhone();
+      const { id, temporaryPassword } = (
+        await open({ role: 'AFFILIATE', phone: seller, name: 'S' })
+      ).body.data;
+      const staff = await addStaff(Role.WAREHOUSE);
+      const answers: Record<string, unknown[]> = {};
+      for (const phone of [seller, '+998901408888', staff.phone]) {
+        // parallel urinishlar ham chegaradan oshmaydi
+        const tries = await Promise.all(
+          Array.from({ length: 12 }, () => login(phone, 'Notogri-parol')),
+        );
+        expect(tries.filter((a) => a.status === 401)).toHaveLength(10);
+        const blocked = await login(phone, 'Notogri-parol');
+        expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(800);
+        answers[phone] = [
+          tries.find((a) => a.status === 401)!.body,
+          { ...blocked.body, retryAfterSeconds: 0 },
+        ];
+      }
+      const [first, ...rest] = Object.values(answers);
+      expect(first).toEqual([
+        expect.objectContaining({
+          statusCode: 401,
+          message: WRONG.message,
+        }),
+        expect.objectContaining({ statusCode: 429, errorCode: 'RATE_LIMITED' }),
+      ]);
+      for (const other of rest) expect(other).toEqual(first);
+
+      // sotuvchi blokda to‘g‘ri parol bilan ham kutadi, xodimni begona odam qulflab qo‘ya olmaydi
+      expect((await login(seller, temporaryPassword)).status).toBe(429);
+      expect((await login(staff.phone, STAFF_PASSWORD)).status).toBe(201);
+      const renewed = (await reset(id)).body.data.temporaryPassword;
+      expect((await login(seller, renewed)).status).toBe(201);
+    });
+
+    it('parolni almashtirish: hozirgi parol noto‘g‘ri, qisqa yoki bir xil — 400; poygada bittasi o‘tadi; PATCH /auth/profile bilan — 400', async () => {
+      const phone = freshPhone();
+      const { id, temporaryPassword } = (
+        await open({ role: 'AFFILIATE', phone, name: 'S' })
+      ).body.data;
+      const token = await tokenOf(phone, temporaryPassword);
+      for (const [current, next_, field] of [
+        ['Notogri-parol', NEW_PASSWORD, 'currentPassword'],
+        [temporaryPassword, temporaryPassword, 'newPassword'],
+        [temporaryPassword, 'ш'.repeat(40), 'newPassword'], // 80 bayt
+      ]) {
+        const answer = await change(token, current, next_);
+        expect(answer).toMatchObject({
+          status: 400,
+          body: { details: [{ field }] },
+        });
+      }
+      expect((await change(token, temporaryPassword, 'qisqa')).status).toBe(
+        400,
+      );
+      const race = await Promise.all([
+        change(token, temporaryPassword, `${NEW_PASSWORD}-1`),
+        change(token, temporaryPassword, `${NEW_PASSWORD}-2`),
+      ]);
+      const won = race.filter((a) => a.status === 200);
+      expect(won).toHaveLength(1);
+      const fresh = won[0].body.accessToken;
+      await acceptOffer(fresh);
+      expect(
+        await call('PATCH', '/auth/profile', {
+          token: fresh,
+          body: { password: '1234' },
+        }),
+      ).toMatchObject({
+        status: 400,
+        body: { details: [{ field: 'password' }] },
+      });
+      // parolsiz maydonlar avvalgidek
+      expect(
+        (
+          await call('PATCH', '/auth/profile', {
+            token: fresh,
+            body: { name: 'Yangi ism' },
+          })
+        ).status,
+      ).toBe(200);
+      // xodim uchun yo‘l yopiq, xodim paroli avvalgidek profilda
+      const staff = await addStaff(Role.WAREHOUSE);
+      const staffToken = await tokenOf(staff.phone, STAFF_PASSWORD);
+      expect(
+        (await change(staffToken, STAFF_PASSWORD, NEW_PASSWORD)).status,
+      ).toBe(403);
+      expect(
+        (
+          await call('PATCH', '/auth/profile', {
+            token: staffToken,
+            body: { password: 'xodim-yangi' },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await login(staff.phone, 'xodim-yangi')).body).toEqual({
+        accessToken: expect.any(String),
+      });
+      expect(id).toBeTruthy();
+    });
+
+    it('optovik: SMS kod kerak bo‘lgan bank hisobi va raqam almashtirish — 409 va kimga murojaat; so‘rov osilib qolmaydi', async () => {
+      const wholesalerId = await addWholesaler('Rekvizit MChJ');
+      const phone = freshPhone();
+      const { id, temporaryPassword } = (
+        await open({ role: 'WHOLESALER', phone, name: 'O', wholesalerId })
+      ).body.data;
+      const token = (
+        await change(
+          await tokenOf(phone, temporaryPassword),
+          temporaryPassword,
+          NEW_PASSWORD,
+        )
+      ).body.accessToken;
+      const before = sms.length;
+      const document = await cabinet.addDocument({
+        ownerUserId: id,
+        kind: WholesalerDocumentKind.KYC,
+        objectKey: `private/wholesaler/${wholesalerId}/bank.pdf`,
+        fileName: 'bank.pdf',
+        contentType: 'application/pdf',
+        size: 1000,
+      });
+      for (const [path, body] of [
+        ['phone-change', { phone: freshPhone() }],
+        [
+          'bank-change',
+          {
+            bankName: 'Ipotekabank',
+            bankMfo: '00873',
+            bankAccount: '20208000405128739001',
+            documentId: document.id,
+          },
+        ],
+      ] as Array<[string, object]>) {
+        const answer = await call('POST', `/wholesaler/profile/${path}`, {
+          token,
+          body,
+        });
+        expect([path, ...code(answer)]).toEqual([
+          path,
+          409,
+          'SMS_LOGIN_DISABLED',
+        ]);
+        expect(answer.body.message).toMatch(/administrator/);
+      }
+      expect(sms).toHaveLength(before);
+      expect(
+        await row(
+          'SELECT count(*)::int AS n FROM identity.phone_change_request',
+        ),
+      ).toEqual({ n: 0 });
+      // kod kutayotgan bank so‘rovi bekor — keyingi so‘rovni to‘smaydi
+      expect(
+        await sources.catalog.query(
+          'SELECT status FROM catalog.wholesaler_change_request WHERE shop_id = $1',
+          [wholesalerId],
+        ),
+      ).toEqual([{ status: 'CANCELLED' }]);
+    });
+  });
+
+  describe('rejim almashishi', () => {
+    it('ilgari SMS bilan ochilgan sotuvchi: parolsiz kira olmaydi; admin tiklagach kiradi, oferta qayta so‘ralmaydi', async () => {
+      smsLogin('on');
+      const phone = freshPhone();
+      const old = await registerBySms(phone);
+      const { id } = (await call('GET', '/auth/me', { token: old })).body.data;
+      smsLogin('off');
+      // SMS bilan ochilgan sessiya ishlayveradi
+      expect(
+        (await call('GET', '/affiliate/streams', { token: old })).status,
+      ).toBe(200);
+      expect((await login(phone, NEW_PASSWORD)).status).toBe(401);
+      const password = (await reset(id)).body.data.temporaryPassword;
+      expect((await call('GET', '/auth/me', { token: old })).status).toBe(401);
+      const token = (
+        await change(await tokenOf(phone, password), password, NEW_PASSWORD)
+      ).body.accessToken;
+      expect((await call('GET', '/affiliate/streams', { token })).status).toBe(
+        200,
+      );
+    });
+
+    it('ofertasiz eski sotuvchi (rol almashtirilgan) SMS o‘chiq rejimda ofertani tasdiqlaydi, SMS yoqiq rejimda — avvalgidek', async () => {
+      const user = await addStaff(Role.AFFILIATE);
+      const token = jwt.sign({
+        sub: user.id,
+        role: Role.AFFILIATE,
+        authVersion: 1,
+      });
+      expect(code(await call('GET', '/affiliate/streams', { token }))).toEqual([
+        403,
+        'OFFER_NOT_ACCEPTED',
+      ]);
+      smsLogin('on');
+      expect((await call('GET', '/affiliate/streams', { token })).status).toBe(
+        200,
+      );
+    });
+
+    it('SMS qayta yoqildi: SMS o‘chiq paytda berilgan parol ishlamaydi; birinchi SMS kirishda parol yo‘qoladi, oferta baribir shart', async () => {
+      const seller = freshPhone();
+      const { id, temporaryPassword } = (
+        await open({ role: 'AFFILIATE', phone: seller, name: 'S' })
+      ).body.data;
+      const changedPhone = freshPhone();
+      const other = (
+        await open({ role: 'AFFILIATE', phone: changedPhone, name: 'S' })
+      ).body.data;
+      await change(
+        await tokenOf(changedPhone, other.temporaryPassword),
+        other.temporaryPassword,
+        NEW_PASSWORD,
+      );
+
+      smsLogin('on');
+      for (const [phone, password] of [
+        [seller, temporaryPassword],
+        [changedPhone, NEW_PASSWORD],
+      ])
+        expect(await login(phone, password)).toMatchObject({
+          status: 401,
+          body: { message: WRONG.message },
+        });
+      const entered = await loginBySms(seller);
+      expect(entered.status).toBe(200);
+      const token = entered.body.accessToken;
+      // SMS bilan kirganda parol so‘ralmaydi, lekin oferta hali tasdiqlanmagan
+      expect(
+        (await call('GET', '/auth/me', { token })).body.data.mustChangePassword,
+      ).toBe(false);
+      expect(code(await call('GET', '/affiliate/streams', { token }))).toEqual([
+        403,
+        'OFFER_NOT_ACCEPTED',
+      ]);
+      await acceptOffer(token);
+      expect((await call('GET', '/affiliate/streams', { token })).status).toBe(
+        200,
+      );
+
+      smsLogin('off');
+      expect((await login(seller, temporaryPassword)).status).toBe(401);
+      expect(
+        await row(
+          'SELECT must_change_password AS must, sms_off_password_at AS at FROM identity.users WHERE id = $1',
+          [id],
+        ),
+      ).toEqual({ must: false, at: null });
+    });
+  });
+
+  describe('TC4: SMS yoqiq — avvalgi tartib', () => {
+    it.each([undefined, 'on' as const])(
+      'SMS_LOGIN=%s: sotuvchi parol bilan kira olmaydi, tiklash 409, hisob ochish 409; SMS ro‘yxat va kirish ishlaydi',
+      async (value) => {
+        smsLogin(value);
+        expect((await call('GET', '/auth/login-methods')).body.data).toEqual({
+          smsLogin: true,
+        });
+        const phone = freshPhone();
+        const token = await registerBySms(phone);
+        const me = (await call('GET', '/auth/me', { token })).body.data;
+        expect(me).toMatchObject({ phone, mustChangePassword: false });
+        expect(
+          (await call('GET', '/affiliate/streams', { token })).status,
+        ).toBe(200);
+        // ichki belgilar javobga chiqmaydi
+        expect(me).not.toHaveProperty('accountOpenedAt');
+        expect(me).not.toHaveProperty('smsOffPasswordAt');
+        expect(await login(phone, NEW_PASSWORD)).toMatchObject({
+          status: 401,
+          body: { message: WRONG.message },
+        });
+        expect(await reset(me.id)).toMatchObject({
+          status: 409,
+          body: {
+            errorCode: 'CONFLICT',
+            message:
+              'Sotuvchi va optovik SMS kod bilan kiradi — parol tiklanmaydi',
+          },
+        });
+        expect((await loginBySms(phone)).status).toBe(200);
+        expect(code(await change(token, 'x', NEW_PASSWORD))).toEqual([
+          409,
+          'SMS_LOGIN_ENABLED',
+        ]);
+        const wholesalerId = await addWholesaler(`SMS yoqiq ${next} MChJ`);
+        const opened = freshPhone();
+        for (const body of [
+          { role: 'AFFILIATE', phone: opened, name: 'S' },
+          { role: 'WHOLESALER', phone: opened, name: 'S', wholesalerId },
+        ])
+          expect(code(await open(body))).toEqual([409, 'SMS_LOGIN_ENABLED']);
+        expect(
+          await row('SELECT 1 FROM identity.users WHERE phone = $1', [opened]),
+        ).toBeUndefined();
+        // BE-30: optovikka kabinet egasi — avvalgidek, SMS kod bilan kiradi
+        expect(
+          (
+            await call('POST', `/admin/wholesalers/${wholesalerId}/owner`, {
+              token: admin,
+              body: { phone: opened, name: 'Optovik' },
+            })
+          ).status,
+        ).toBe(200);
+        const owner = await loginBySms(opened);
+        expect(
+          (
+            await call('GET', '/wholesaler/profile', {
+              token: owner.body.accessToken,
+            })
+          ).body.data,
+        ).toMatchObject({ id: wholesalerId });
+        // parol urinishlari hisoblanmaydi (blok faqat SMS o‘chiq rejimda)
+        for (let i = 0; i < 11; i++)
+          expect((await login(phone, 'Notogri')).status).toBe(401);
+      },
+    );
+  });
+
+  it('vaqtinchalik parol hech qayerda ochiq yozilmagan: jurnal, audit, outbox, foydalanuvchi qatori', async () => {
+    expect(issued.length).toBeGreaterThan(10);
+    const stored = JSON.stringify(
+      await Promise.all(
+        [
+          'users',
+          'activity_log',
+          'outbox_event',
+          'login_attempt',
+          'otp_state',
+        ].map((table) =>
+          sources.identity.query(
+            `SELECT t::text AS r FROM identity.${table} t`,
+          ),
+        ),
+      ),
+    );
+    const logs = written.join('');
+    for (const secret of [...issued, NEW_PASSWORD]) {
+      expect(stored).not.toContain(secret);
+      expect(logs).not.toContain(secret);
+    }
+  });
+});

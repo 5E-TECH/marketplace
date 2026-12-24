@@ -45,6 +45,7 @@ import {
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 import { isRejected } from './dispute-uploads';
+import { linkWholesalerOwner } from './link-owner';
 import { SignedLinkService } from './signed-link';
 import { publicDocument } from './wholesaler-cabinet.controller';
 import { adminWholesaler } from './wholesaler-views';
@@ -203,6 +204,9 @@ export class AdminWholesalerCabinetController {
   @ApiOperation({
     summary:
       'Admin kiritgan optovikka kabinet: shu raqamga optovik foydalanuvchisi (SMS kod bilan kiradi)',
+    description:
+      'Foydalanuvchi parolsiz yaratiladi. SMS kod o‘chiq rejimda (BE-140) hisobni superadmin `POST /admin/users` bilan ' +
+      'ochadi — parol o‘sha javobda; shu yo‘l bilan bog‘langan bo‘lsa, parol `POST /admin/users/{id}/password/reset` bilan.',
   })
   @ApiOkResponse({ type: WholesalerProfileDto })
   @ApiConflictResponse({
@@ -215,28 +219,20 @@ export class AdminWholesalerCabinetController {
     @CurrentUser() admin: JwtUser,
     @Ip() ip: string,
   ): Promise<WholesalerProfileDto> {
-    // egasi boshqa bo‘lsa foydalanuvchi yaratilmasin
-    const current = await sendRpc<WholesalerProfileDto>(
+    const { userId, wholesaler } = await linkWholesalerOwner(
       this.catalog,
-      { cmd: 'catalog.wholesaler.admin-get' },
-      { id },
-    );
-    if (current.ownerUserId)
-      throw new ConflictException('Optovikning kabinet egasi allaqachon bor');
-    const { userId } = await sendRpc<{ userId: string }>(
-      this.identity,
-      { cmd: RPC.ENSURE_USER },
-      dto,
-    );
-    const result = await sendRpc<WholesalerRecord>(
-      this.catalog,
-      { cmd: RPC.LINK_OWNER },
-      { wholesalerId: id, ownerUserId: userId },
+      id,
+      () =>
+        sendRpc<{ userId: string }>(
+          this.identity,
+          { cmd: RPC.ENSURE_USER },
+          dto,
+        ),
     );
     this.audit(admin.sub, 'wholesaler.owner.link', id, ip, {
       ownerUserId: userId,
     });
-    return adminWholesaler(this.identity, result);
+    return adminWholesaler(this.identity, wholesaler);
   }
 
   @Get(':id/documents')
