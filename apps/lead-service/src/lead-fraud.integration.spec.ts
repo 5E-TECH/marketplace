@@ -1,4 +1,5 @@
 import { Client } from 'pg';
+import { GatewayTimeoutException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
@@ -18,6 +19,7 @@ import {
   OperatorWorkState,
   OutboxEvent,
   RedListReason,
+  Role,
 } from '@app/common';
 import {
   LEAD_ENTITIES,
@@ -28,6 +30,7 @@ import {
   OperatorState,
   Stream,
 } from './entities';
+import type { DistributionIdentityClient } from './distribution-identity.client';
 import { FraudService } from './fraud.service';
 import { LeadCardService } from './lead-card.service';
 import { LeadAddressService } from './lead-address.service';
@@ -91,7 +94,13 @@ describeWithPostgres('BE-35 nazoratchi va firibgarlik (PostgreSQL)', () => {
       return phones.get(id) ?? null;
     }),
   };
-  const supervisor = () => new LeadSupervisorService(db, catalogFake as never);
+  const supervisor = (identity?: Pick<DistributionIdentityClient, 'user'>) =>
+    new LeadSupervisorService(
+      db,
+      catalogFake as never,
+      undefined,
+      identity as never,
+    );
   const fraud = () => new FraudService(db, identityFake as never);
   /** Lid `created_at` baza soatida (mikrosoniya) — `now` (millisoniya) undan 1 ms orqada qolib, lid ko‘rinmay qolmasin. */
   const soon = () => new Date(Date.now() + 1_000);
@@ -379,6 +388,54 @@ describeWithPostgres('BE-35 nazoratchi va firibgarlik (PostgreSQL)', () => {
       await new LeadQueueService(db, {} as never).sweep(
         new Date(now.getTime() + 11 * MIN),
       );
+      expect(await reload(lead.id)).toMatchObject({
+        status: LeadStatus.NEW,
+        operatorId: null,
+      });
+    });
+
+    it.each(Object.values(Role))(
+      'o‘tkazish: «Ishda» bo‘lib qolgan %s — faqat «Keyingi lid» ola oladigan rolga, qolganiga 409 va lid joyida',
+      async (role) => {
+        await operator('43', OperatorWorkState.ONLINE);
+        const lead = await addLead();
+        const transfer = supervisor({
+          user: async () => ({ role, isActive: true }),
+        }).transfer('7', lead.id, { operatorId: '43' });
+        // gateway «operator/leads» yo‘llari shu rollarga ochiq — boshqasi lidni ocholmaydi
+        if (
+          [Role.OPERATOR_LEAD, Role.SUPERVISOR, Role.SUPERADMIN].includes(role)
+        ) {
+          await expect(transfer).resolves.toMatchObject({ toOperatorId: '43' });
+          return;
+        }
+        await expect(transfer).rejects.toMatchObject({
+          status: 409,
+          response: {
+            errorCode: LeadErrorCode.OPERATOR_OFFLINE,
+            message: expect.stringContaining('lid bilan ishlamaydi'),
+          },
+        });
+        expect(await reload(lead.id)).toMatchObject({
+          status: LeadStatus.NEW,
+          operatorId: null,
+        });
+        expect(
+          await db.getRepository(LeadHistory).countBy({ leadId: lead.id }),
+        ).toBe(0);
+      },
+    );
+
+    it('o‘tkazish: identity javob bermasa — xato o‘zi qaytadi, lid joyida', async () => {
+      await operator('43', OperatorWorkState.ONLINE);
+      const lead = await addLead();
+      await expect(
+        supervisor({
+          user: async () => {
+            throw new GatewayTimeoutException('identity javob bermadi');
+          },
+        }).transfer('7', lead.id, { operatorId: '43' }),
+      ).rejects.toMatchObject({ status: 504 });
       expect(await reload(lead.id)).toMatchObject({
         status: LeadStatus.NEW,
         operatorId: null,

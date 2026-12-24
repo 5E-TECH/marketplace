@@ -14,6 +14,7 @@ import {
 } from 'class-validator';
 import { CheckoutDeliveryDestination } from './cart.dto';
 import { LeadAttemptCallDto } from './lead-attempt-call.dto';
+import { Role } from '../enums';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import {
   IsLeadBigintId,
@@ -30,6 +31,16 @@ import { OperatorBonusCancellationDto } from './operator-bonus.dto';
 // Real kod: BE-13 (navbat, natija), BE-38 (manzil), BE-42 (ro‘yxat, mijoz tarixi), BE-28 (statistika).
 // Rollar (BE-05): operator ish joyi — OPERATOR_LEAD va SUPERVISOR; navbat xulosasi — SUPERVISOR va admin.
 // S1/S3 varianti hech bir javobda yo‘q (sinov-s1-s3.md «Ko‘r sinov»).
+
+/**
+ * «Keyingi lid» ola oladigan va o‘z lidlari bilan ishlay oladigan rollar (TZ 3; superadmin — hamma amal). Bitta qoida:
+ * gateway `operator/leads` yo‘llari ham, nazoratchi o‘tkazadigan operator tekshiruvi ham shu ro‘yxatdan.
+ */
+export const LEAD_WORK_ROLES: readonly Role[] = [
+  Role.OPERATOR_LEAD,
+  Role.SUPERVISOR,
+  Role.SUPERADMIN,
+];
 
 /** Operator natijasi (OPR-3, TZ 5-bo‘lim). Nomlar [taklif]. */
 export enum LeadOutcome {

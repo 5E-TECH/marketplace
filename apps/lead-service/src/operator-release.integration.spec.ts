@@ -153,7 +153,7 @@ describeWithPostgres(
       });
     });
 
-    it('BE-80: tasdig‘i qaytarilgan operator — tarixda sababi APPROVAL_REVOKED; noma’lum sabab — sukut', async () => {
+    it('BE-80: tasdig‘i qaytarilgan yoki roli almashgan operator — tarixda sababi; noma’lum sabab — sukut', async () => {
       const rpc = new OperatorReleaseController(new OperatorReleaseService(db));
       const reasonOf = async (reason?: string) => {
         const lead = await seed();
@@ -168,6 +168,7 @@ describeWithPostgres(
         return (newValue as { reason: string }).reason;
       };
       expect(await reasonOf('APPROVAL_REVOKED')).toBe('APPROVAL_REVOKED');
+      expect(await reasonOf('ROLE_CHANGED')).toBe('ROLE_CHANGED');
       expect(await reasonOf('boshqa')).toBe('REMOTE_REVOKED');
       expect(await reasonOf()).toBe('REMOTE_REVOKED');
     });

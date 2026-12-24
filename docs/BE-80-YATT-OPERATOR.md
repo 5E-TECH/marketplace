@@ -20,7 +20,8 @@ superadmin avvalgidek `POST /admin/team` bilan qo‘shadi.
 yo‘llari, `GET /auth/me`, `POST /auth/password/change`, chiqishdan boshqa har yo‘lni 403 `OPERATOR_NOT_APPROVED` qiladi: navbat, bron,
 karta (BE-139 to‘liq raqami ham), statistika, qo‘ng‘iroq, holat. Yangi qo‘shilgan yo‘l ham sukutda yopiq — `route-roles.spec.ts`
 hammasini tekshiradi. «Faol operator» so‘raydigan joylar (sotuvchi tanlaydigan ro‘yxat, xabarlar) uni ko‘rmaydi; nazoratchi
-unga lid o‘tkaza olmaydi: o‘tkazishda hisob faolligi ham tekshiriladi (bloklangan operatorga ham 409 `OPERATOR_OFFLINE`).
+unga lid o‘tkaza olmaydi: o‘tkazishda hisob faolligi va roli ham tekshiriladi (bloklangan yoki roli lid bilan ishlamaydigan rolga
+almashgan operatorga ham 409 `OPERATOR_OFFLINE`). Lid bilan ishlaydigan rollar — `LEAD_WORK_ROLES`, «Keyingi lid» yo‘li bilan bir xil.
 
 | Holat | Ma’nosi | Keyin |
 |---|---|---|
@@ -119,8 +120,10 @@ Migratsiyaning `down` i ham shu sababdan YaTT operator bor bazada to‘xtaydi (o
 6. Tasdiqlanmagan operator arizani telefondan ham yuboradi. Tasdiqdan keyin telefondan ishlashga alohida ruxsat kerak (BE-78).
 7. YaTT operator — SMS bilan kiradigan foydalanuvchi: admin unga parol bermaydi. `SMS_LOGIN=off` da ilgari ro‘yxatdan o‘tgani uchun parol
    tiklanadi va birinchi kirishda almashtiriladi (BE-140).
-8. Superadmin rolini almashtirsa ariza yopiladi, hisob STAFF bo‘lib faollashadi. Tasdiqlanmaganlar `GET /admin/team` da ko‘rinmaydi;
-   ro‘yxatdan o‘tib ariza yubormagani faqat `GET /admin/users` da (`isActive: false`).
+8. Superadmin rolini almashtirsa ariza yopiladi, hisob STAFF bo‘lib faollashadi. Yangi rol lid bilan ishlamasa (shtatdagi operatorda ham)
+   bronlari navbatga qaytadi, holati «chiqdi» — tasdiq qaytarilgandagi o‘tish, lid tarixida `ROLE_CHANGED`: mijoz aytgan qayta
+   qo‘ng‘iroq egasida qoladi va vaqtidan 15 daqiqa keyin boshqalarga beriladi. Lead-service javob bermasa rol baribir almashadi —
+   shu rol bilan takror so‘rov bronlarni qaytaradi. Tasdiqlanmaganlar `GET /admin/team` da ko‘rinmaydi; ro‘yxatdan o‘tib ariza yubormagani faqat `GET /admin/users` da (`isActive: false`).
 9. 24 soatda 10 ta ariza; almashtirilgan guvohnomalar tarix uchun saqlanadi.
 
 ## Ega uchun savollar

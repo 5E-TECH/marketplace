@@ -30,6 +30,7 @@ import {
   AddLeadItemDto,
   CurrentUser,
   LEAD_UPSELL_RPC,
+  LEAD_WORK_ROLES,
   LeadCardDto,
   LeadPriceDto,
   LeadPriceQuoteDto,
@@ -62,7 +63,7 @@ import { RemoteMobileGuard } from '../remote-access/remote-mobile.guard';
  * navbat xulosasi — nazoratchi, admin va superadmin.
  */
 @ApiTags('operator')
-@Roles(Role.OPERATOR_LEAD, Role.SUPERVISOR, Role.SUPERADMIN)
+@Roles(...LEAD_WORK_ROLES)
 @ApiBearerAuth()
 @Controller('operator')
 export class OperatorLeadsController {

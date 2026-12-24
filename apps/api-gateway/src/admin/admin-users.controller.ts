@@ -41,6 +41,7 @@ import {
   UserLanguage,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
+import { releaseRoleChanged } from './release-role-changed';
 
 /**
  * C1.29 — Admin foydalanuvchilar boshqaruvi. Global JwtAuthGuard + RolesGuard,
@@ -125,7 +126,11 @@ export class AdminUsersController {
   @Patch('admin/users/:id/role')
   @Roles(Role.SUPERADMIN)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Foydalanuvchi rolini o‘zgartirish' })
+  @ApiOperation({
+    summary: 'Foydalanuvchi rolini o‘zgartirish',
+    description:
+      'Yangi rol lid bilan ishlamasa (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN dan boshqa) bronlari navbatga qaytadi, holati «chiqdi».',
+  })
   @ApiOkResponse({
     description: 'Yangilangan foydalanuvchi (qisqa ko‘rinish)',
     schema: {
@@ -143,17 +148,23 @@ export class AdminUsersController {
     },
   })
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
-  updateRole(
+  async updateRole(
     @CurrentUser() admin: JwtUser,
     @Param('id', ParseLeadIdPipe) id: string,
     @Body() dto: UpdateUserRoleDto,
     @Ip() ip: string,
   ) {
-    return sendRpc(
+    const res = await sendRpc(
       this.identity,
       { cmd: 'identity.user.role.update' },
       { actorId: admin.sub, userId: id, dto, ip },
     );
+    await releaseRoleChanged(this.lead, {
+      userId: id,
+      role: dto.role,
+      actorId: admin.sub,
+    });
+    return res;
   }
 
   /**

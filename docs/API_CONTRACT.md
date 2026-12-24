@@ -517,7 +517,7 @@ doim bugundan keyin): DAILY — ertaga, WEEKLY — dushanba, MONTHLY — oyning 
 **`POST /admin/users/:id/block` · ADMIN** — `{ "reason":"..." }` → `isActive=false` (kira olmaydi). O'zini bloklab bo'lmaydi → `409`.
 **`POST /admin/users/:id/unblock` · ADMIN** → `isActive=true`.
 **`POST /admin/users/:id/reset-password` · ADMIN ◻︎** → vaqtinchalik parol / reset havola.
-**`PATCH /admin/users/:id/role` · SUPERADMIN ✅ C6.5** — `{ "role":"ADMIN" }`. `authVersion` oshiriladi, eski access tokenlar va faol refresh sessiyalar darhol bekor qilinadi; oxirgi SUPERADMIN pasaymaydi → `409`; audit atomar yoziladi.
+**`PATCH /admin/users/:id/role` · SUPERADMIN ✅ C6.5** — `{ "role":"ADMIN" }`. `authVersion` oshiriladi, eski access tokenlar va faol refresh sessiyalar darhol bekor qilinadi; oxirgi SUPERADMIN pasaymaydi → `409`; audit atomar yoziladi. Yangi rol lid bilan ishlamasa (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN dan boshqa) bronlari navbatga qaytadi, holati «chiqdi»; lead-service javob bermasa ham `200` — so'rovni shu rol bilan takrorlash bronni qayta qaytaradi.
 
 ### 8.3 Do'konlar (shops) ⭐
 **`GET /admin/shops` · ADMIN** — pagination. Query: `status(ShopStatus)?, search?`.
@@ -750,7 +750,7 @@ Bu qiymatlarni hozir hech qaysi servis hisobda ishlatmaydi (`BE-138-ESKI-KOD.md`
 ### 8.14 Admin jamoa ✅ C6.1
 **`GET /admin/team` · SUPERADMIN** · **`POST /admin/team` · SUPERADMIN** — `{ name, phone, role, password? }`. Parol berilmasa bir martalik `temporaryPassword` yaratiladi.
 **`PATCH /admin/team/:id/role` · SUPERADMIN** · **`DELETE /admin/team/:id` · SUPERADMIN** — oxirgi SUPERADMIN himoyalangan.
-Rol o'zgartirish va o'chirish faol refresh sessiyalarni bekor qiladi. Har o'zgarish oldingi/yangi qiymat va IP bilan auditga shu DB tranzaksiyasida yoziladi.
+Rol o'zgartirish va o'chirish faol refresh sessiyalarni bekor qiladi. Rol o'zgarganda bronlar — 8.2 dagi `PATCH /admin/users/:id/role` bilan bir xil. Har o'zgarish oldingi/yangi qiymat va IP bilan auditga shu DB tranzaksiyasida yoziladi.
 
 ### 8.15 Audit log
 - ⭐ **Yozish:** har xavfli admin amali `activity-log` (libs/common) ga yoziladi (kim, nima, resurs, eski→yangi, IP, vaqt).
