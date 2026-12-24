@@ -6,6 +6,7 @@ import {
   AddLeadItemDto,
   CatalogOfferSnapshot,
   CheckoutDeliveryDestination,
+  DeliveryDisplayMode,
   LEAD_EVENTS,
   LeadOrderStatus,
   LeadConfirmedEvent,
@@ -25,10 +26,12 @@ import {
 } from './entities';
 import { LeadAddressService } from './lead-address.service';
 import { LeadCardService } from './lead-card.service';
+import { LeadQueueController } from './lead-queue.controller';
 import { LeadQueueService } from './lead-queue.service';
 import { LeadStatsService } from './lead-stats.service';
 import { LeadOrderService } from './lead-order.service';
 import { OperatorBonusService } from './operator-bonus.service';
+import { LeadOrderService as CheckoutLeadOrderService } from '../../checkout-service/src/lead-order.service';
 import { orderEvent } from '../../finance-service/src/ledger/order-events.samples';
 import { tashkentParts } from './lead-schedule';
 import {
@@ -661,13 +664,15 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
       expect(await rowsOf(free.id)).toEqual([]);
 
       // sinov qiymati (summa — superadmin sozlamasidan, TZ da raqam yo‘q)
-      await expect(bonus().updateSettings('1', 10_000)).resolves.toMatchObject({
+      await expect(
+        bonus().updateSettings('1', { upsellBonus: 10_000 }),
+      ).resolves.toMatchObject({
         upsellBonus: 10_000,
         updatedBy: '1',
       });
       const first = await upsold('61', ['512']);
       await status(first, LeadOrderStatus.DELIVERED, new Date());
-      await bonus().updateSettings('1', 15_000);
+      await bonus().updateSettings('1', { upsellBonus: 15_000 });
       const second = await upsold('61', ['516']);
       await status(second, LeadOrderStatus.DELIVERED, new Date());
       expect(await rowsOf(first.id)).toEqual([
@@ -686,11 +691,11 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
           cancelled: false,
         },
       ]);
-      await bonus().updateSettings('1', 0);
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
 
     it('2 ta qo‘shimcha tovarli buyurtma yetkazildi → 20 000; rad etilgan va qaytarilgan — bonus yo‘q; har qo‘shilgan tovarga bitta', async () => {
-      await bonus().updateSettings('1', 10_000); // sinov qiymati
+      await bonus().updateSettings('1', { upsellBonus: 10_000 }); // sinov qiymati
       offers['516'] = offer('516', { name: 'Kabel', approvedPrice: 20_000 });
       const now = new Date();
       const a = await upsold('62', ['512']);
@@ -727,45 +732,63 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
         upsellBonus: 20_000,
         upsellBonusCount: 2,
       });
-      await bonus().updateSettings('1', 0);
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
 
     it('sozlama 0 da yetkazilgan, summa keyin oshirilgan — keyingi holat («Pul o‘tkazildi») orqa sana bilan bonus yozmaydi', async () => {
       const lead = await upsold('65', ['512']);
       await status(lead, LeadOrderStatus.DELIVERED, new Date());
-      await bonus().updateSettings('1', 10_000); // sinov qiymati
+      await bonus().updateSettings('1', { upsellBonus: 10_000 }); // sinov qiymati
       await status(lead, LeadOrderStatus.REMITTED, new Date());
       await status(lead, LeadOrderStatus.RETURN_REQUESTED, new Date());
       await status(lead, LeadOrderStatus.DELIVERED, new Date());
       expect(await rowsOf(lead.id)).toEqual([]);
-      await bonus().updateSettings('1', 0);
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
 
     it('o‘tgan davr o‘zgarmaydi: oldingi kunda yozilgan bonus bugun qaytarilsa — bugun ayiriladi; REMITTED oldin kelsa kun — yetkazilgan kun', async () => {
-      await bonus().updateSettings('1', 10_000); // sinov qiymati
+      await bonus().updateSettings('1', { upsellBonus: 10_000 }); // sinov qiymati
       const lead = await upsold('66', ['512']);
       const dayMs = 24 * 3600_000;
       const yesterday = new Date(Date.now() - dayMs);
+      // BE-51: bonus kuni oldingi (yopilgan) oyga ko‘chirilmaydi — oyning 1-kunida «kecha» o‘tgan oy
+      const tashkentMonth = (d: Date) =>
+        new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent' })
+          .format(d)
+          .slice(0, 7);
+      const sameMonth = tashkentMonth(yesterday) === today().slice(0, 7);
       // «Pul o‘tkazildi» birinchi ishlandi, «yetkazildi» (bir kun oldin) keyin keldi
-      await status(lead, LeadOrderStatus.REMITTED, new Date());
+      const remittedAt = new Date();
+      await status(lead, LeadOrderStatus.REMITTED, remittedAt);
       await status(lead, LeadOrderStatus.DELIVERED, yesterday);
       const [row] = (await db.query(
         `SELECT earned_at AS "earnedAt" FROM lead.operator_bonus WHERE lead_id = $1`,
         [lead.id],
       )) as Array<{ earnedAt: Date }>;
-      expect(new Date(row.earnedAt).getTime()).toBe(yesterday.getTime());
+      expect(new Date(row.earnedAt).getTime()).toBe(
+        (sameMonth ? yesterday : remittedAt).getTime(),
+      );
       await status(lead, LeadOrderStatus.RETURN_REQUESTED, new Date());
       await status(lead, LeadOrderStatus.RETURNING, new Date());
-      expect(await statsOf('66')).toMatchObject({
-        upsellBonus: -10_000,
-        upsellBonusCount: -1,
-        upsellBonusCancelled: 10_000,
-      });
-      await bonus().updateSettings('1', 0);
+      expect(await statsOf('66')).toMatchObject(
+        sameMonth
+          ? {
+              upsellBonus: -10_000,
+              upsellBonusCount: -1,
+              upsellBonusCancelled: 10_000,
+            }
+          : // yozilish ham, bekor qilish ham bugun (shu oy)
+            {
+              upsellBonus: 0,
+              upsellBonusCount: 0,
+              upsellBonusCancelled: 10_000,
+            },
+      );
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
 
     it('qaytarish hodisasi «yetkazildi» dan oldin kelsa — bonus yozilmaydi', async () => {
-      await bonus().updateSettings('1', 10_000); // sinov qiymati
+      await bonus().updateSettings('1', { upsellBonus: 10_000 }); // sinov qiymati
       const lead = await upsold('64', ['512']);
       const t0 = new Date();
       await status(
@@ -775,7 +798,183 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
       );
       await status(lead, LeadOrderStatus.DELIVERED, t0);
       expect(await rowsOf(lead.id)).toEqual([]);
-      await bonus().updateSettings('1', 0);
+      await bonus().updateSettings('1', { upsellBonus: 0 });
     });
+  });
+
+  /**
+   * BE-102 + BE-45: karta, `/quote` va checkout katalogga bir xil qatorlarni yuboradi — operator aytgan jami summa
+   * buyurtmaniki bilan teng. Buyurtma tomoni — haqiqiy `LeadOrderService` (lead.confirmed hodisasidan).
+   */
+  describe('sinovdagi lid: karta, /quote va buyurtma summasi bir xil', () => {
+    type Line = {
+      productId: string;
+      quantity: number;
+      deliveryMode?: DeliveryDisplayMode;
+    };
+    const FEE = { SEPARATE: 40_000, PARTIAL: 30_000, FREE: 0 };
+    /** Namuna katalog: rejimsiz qator — sukut (PARTIAL); posilkada eng qimmat ko‘rinadigan yetkazish. */
+    const parcel = (items: Line[]) => {
+      const modes = items.map((i) => i.deliveryMode ?? 'PARTIAL');
+      const [mode] = modes.sort((a, b) => FEE[b] - FEE[a]);
+      return {
+        items: items.map(({ productId }) => ({
+          productId,
+          variantId: `9${productId}`,
+          cpaAvailable: true,
+          approvedPrice: offers[productId].approvedPrice,
+          platformService: 10_000,
+          weightGrams: offers[productId].weightGrams,
+        })),
+        delivery: { mode, shown: FEE[mode] },
+      };
+    };
+    const single = jest.fn((data: Line) =>
+      of({
+        deliveryFee: FEE[data.deliveryMode ?? 'PARTIAL'],
+        deliveryMode: data.deliveryMode ?? 'PARTIAL',
+      }),
+    );
+    let defaultParcel: ReturnType<
+      typeof catalogFake.orderSnapshotMany.getMockImplementation
+    >;
+    beforeEach(() => {
+      single.mockClear();
+      defaultParcel = catalogFake.orderSnapshotMany.getMockImplementation();
+      catalogFake.orderSnapshotMany.mockClear();
+      catalogFake.orderSnapshotMany.mockImplementation(
+        async (items) => parcel(items) as never,
+      );
+    });
+    afterEach(() => {
+      catalogFake.orderSnapshotMany.mockImplementation(defaultParcel);
+    });
+
+    const modeCards = () =>
+      new LeadCardService(
+        db.getRepository(Lead),
+        db.getRepository(LeadAttempt),
+        db.getRepository(LeadHistory),
+        db.getRepository(OfferContent),
+        catalogFake as never,
+        { send: (_: unknown, data: Line) => single(data) } as never,
+        { send: () => of([]) } as never,
+      );
+    const quote = (leadId: string, quantity: number) =>
+      new LeadQueueController(
+        {} as never,
+        modeCards(),
+        {} as never,
+        {} as never,
+        {} as never,
+      ).quote({
+        operatorId: '41',
+        leadId,
+        quantity,
+        whereDeliver: CheckoutDeliveryDestination.CENTER,
+      });
+    /** Buyurtmaning mijoz to‘laydigan summasi va katalogga yuborilgan so‘rov. */
+    const orderOf = async (leadId: string) => {
+      const [event] = await confirmedEvents(leadId);
+      const requests: any[] = [];
+      const checkout = new CheckoutLeadOrderService(
+        {} as never,
+        {} as never,
+        {} as never,
+        {
+          send: (_: unknown, data: { items?: Line[] } & Line) => {
+            requests.push(data);
+            const many = parcel(data.items ?? [data]);
+            return of(
+              data.items ? many : { ...many.items[0], delivery: many.delivery },
+            );
+          },
+        } as never,
+        { send: () => of({}) } as never,
+      ) as any;
+      checkout.create = jest.fn(async () => undefined);
+      await checkout.process({
+        id: '1',
+        orderId: '1',
+        leadId,
+        payload: event,
+        attempts: 0,
+      });
+      const [, parts, delivery] = checkout.create.mock.calls[0];
+      return {
+        request: requests[0],
+        total: parts.reduce(
+          (sum: number, { line }: any) => sum + line.salePrice * line.quantity,
+          delivery.shown,
+        ),
+      };
+    };
+    const confirm = (leadId: string) =>
+      queue().submitResult('41', leadId, {
+        outcome: LeadOutcome.CONFIRMED,
+        quantity: 2,
+      } as never);
+
+    it.each([
+      // qo‘shimcha tovar sukut rejimida (PARTIAL): FREE sinovida ham posilka bepul emas
+      [DeliveryDisplayMode.SEPARATE, 40_000],
+      [DeliveryDisplayMode.FREE, 30_000],
+      [null, 30_000],
+    ])(
+      'lid + qo‘shimcha tovar, sinov rejimi %s → yetkazish %i',
+      async (mode, deliveryFee) => {
+        const lead = await mkLead({ quantity: 2, deliveryTestMode: mode });
+        await upsell().add('41', lead.id, '512', 1);
+        catalogFake.orderSnapshotMany.mockClear();
+
+        const card = await modeCards().forOperator('41', lead.id);
+        const quoted = await quote(lead.id, 2);
+        await confirm(lead.id);
+        const order = await orderOf(lead.id);
+
+        const totalAmount = 2 * 189_000 + 85_000 + deliveryFee;
+        expect(order.total).toBe(totalAmount);
+        expect(card.price).toMatchObject({ deliveryFee, totalAmount });
+        expect(quoted).toMatchObject({ deliveryFee, totalAmount });
+        const items = [
+          {
+            productId: '501',
+            quantity: 2,
+            ...(mode ? { deliveryMode: mode } : {}),
+          },
+          { productId: '512', quantity: 1 },
+        ];
+        expect(order.request.items).toStrictEqual(items);
+        const calls = catalogFake.orderSnapshotMany.mock.calls;
+        expect(calls).toHaveLength(3); // karta; /quote — kartani ochish va summa
+        for (const [sent] of calls) expect(sent).toStrictEqual(items);
+      },
+    );
+
+    it.each([
+      [DeliveryDisplayMode.SEPARATE, 40_000],
+      [DeliveryDisplayMode.FREE, 0],
+      [null, 30_000],
+    ])(
+      'bitta tovarli lid, sinov rejimi %s → avvalgidek %i',
+      async (mode, deliveryFee) => {
+        const lead = await mkLead({ quantity: 2, deliveryTestMode: mode });
+        const card = await modeCards().forOperator('41', lead.id);
+        const quoted = await quote(lead.id, 2);
+        await confirm(lead.id);
+        const totalAmount = 2 * 189_000 + deliveryFee;
+        expect((await orderOf(lead.id)).total).toBe(totalAmount);
+        expect(card.price).toMatchObject({ deliveryFee, totalAmount });
+        expect(quoted).toMatchObject({ deliveryFee, totalAmount });
+        expect(catalogFake.orderSnapshotMany).not.toHaveBeenCalled();
+        for (const [sent] of single.mock.calls)
+          expect(sent).toStrictEqual({
+            productId: '501',
+            quantity: 2,
+            whereDeliver: 'CENTER',
+            ...(mode ? { deliveryMode: mode } : {}),
+          });
+      },
+    );
   });
 });

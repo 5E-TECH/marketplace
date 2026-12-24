@@ -161,7 +161,7 @@ describeWithPostgres('BE-48 lid qoidalari sozlamalari (PostgreSQL)', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it('migratsiya: 12 kalit, boshlang‘ich qiymat — TZ dagi (kod sukuti), kim — migratsiya', async () => {
+  it('migratsiya: 12 kalit, boshlang‘ich qiymat — TZ dagi (kod sukuti), kim — migratsiya; BE-50 kaliti — qatorsiz, kod sukuti', async () => {
     const list = await settings.list();
     expect(list.map((s) => [s.key, s.value, s.current?.value])).toEqual([
       [K.RETRY_1_MINUTES, 15, 15],
@@ -176,6 +176,9 @@ describeWithPostgres('BE-48 lid qoidalari sozlamalari (PostgreSQL)', () => {
       [K.BOOKING_MINUTES, 10, 10],
       [K.MAX_NEW_BOOKINGS, 5, 5],
       [K.REMINDER_MINUTES, 5, 5],
+      [K.FINISHED_ORDER_NEW_LEAD, 1, undefined],
+      [K.NO_ANSWER_SMS, 0, undefined],
+      [K.LATE_THRESHOLD_MINUTES, 10, undefined], // BE-88
     ]);
     expect(list.find((s) => s.key === K.BOOKING_MINUTES)).toMatchObject({
       rule: 5,

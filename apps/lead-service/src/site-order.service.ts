@@ -14,9 +14,9 @@ import {
   LEAD_EVENTS,
   LeadConfirmedVia,
   LeadErrorCode,
-  LeadReviewReason,
   LeadSource,
   LeadStatus,
+  MarketingConsentSource,
   OutboxEvent,
   SITE_ORDER_MAX_LINES,
   SiteConfirmMode,
@@ -29,20 +29,33 @@ import {
 import { CatalogOfferClient } from './catalog-offer.client';
 import { Lead, LeadHistory, LeadItem } from './entities';
 import { LeadAddressService } from './lead-address.service';
+import {
+  formMarketingConsentVersion,
+  grantMarketingConsent,
+  unsubscribeSecret,
+} from './marketing-consent';
+import { recordRepeatOfferOrder } from './repeat-campaign/repeat-offer.service';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
+import { recordOrderReasked } from './order-reasked';
 import {
   HONEYPOT_LEAD_ID,
   LeadIntakeService,
+  LOCK_SPACE_DEVICE,
   LOCK_SPACE_IP,
   LOCK_SPACE_LEAD,
 } from './lead-intake.service';
 import {
   contactDeadline,
+  deviceWindowStart,
   duplicateDecision,
+  DuplicateDecision,
+  FinishedOrderLink,
   ipWindowStart,
   isHoneypotFilled,
-  LEAD_RULES,
+  leadDeviceId,
   phoneOperatorAllowed,
+  rateReview,
+  rateReviewNote,
 } from './lead-rules';
 
 /**
@@ -96,7 +109,12 @@ export class SiteOrderService {
     lines: SiteOrderLine[];
     ip: string | null;
     userAgent: string | null;
-  }): Promise<SiteOrderCreatedDto> {
+    /**
+     * BE-107 «Qayta buyurtma»: saytda savat bo‘shatilgani takror yuborishni to‘xtatadi, bu yerda savat yo‘q — aynan shu
+     * tarkibli faol sayt lidi bo‘lsa (ikki marta bosish, javobsiz qolgan so‘rov) o‘sha qaytadi.
+     */
+    reuseActive?: boolean;
+  }): Promise<SiteOrderCreatedDto & { reused?: boolean }> {
     const dto = input.order;
     if (isHoneypotFilled(dto.website))
       return { leadId: HONEYPOT_LEAD_ID, confirmMode: SiteConfirmMode.CALL };
@@ -105,6 +123,8 @@ export class SiteOrderService {
         message: ['phone O‘zbekiston operator kodi bilan bo‘lishi kerak'],
       });
     const lines = this.normalize(input.lines);
+    // BE-108: ixtiyoriy reklama roziligi — noma’lum versiya buyurtma yozilishidan oldin 400
+    const marketingConsentVersion = formMarketingConsentVersion(dto);
 
     const offers = new Map(
       (
@@ -142,16 +162,23 @@ export class SiteOrderService {
       }
     const now = new Date();
 
-    // 2-qoida aloqa oynasi — ariza paytida kuchga kirgan sozlama (BE-48)
-    const contactDays = await this.intake.contactWindowDays(now);
+    // 2-qoida aloqa oynasi va 9-qoida yakunlangan buyurtma tarmog‘i (BE-50) — ariza paytida kuchga kirgan sozlama (BE-48)
+    const rules = await this.intake.leadRules(now);
+    const contactDays = rules.contactWindowDays;
     return this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
       const history = manager.getRepository(LeadHistory);
-      // Qulflar tartibi sotuvchi sahifasidagidek: IP, keyin raqam + mahsulot
+      // Qulflar tartibi sotuvchi sahifasidagidek: IP, qurilma (BE-53), keyin raqam + mahsulot
       if (input.ip)
         await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
           LOCK_SPACE_IP,
           input.ip,
+        ]);
+      const deviceId = leadDeviceId(dto.deviceId);
+      if (deviceId)
+        await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
+          LOCK_SPACE_DEVICE,
+          deviceId,
         ]);
       const [first] = priced;
       // Raqam + har mahsulot (sotuvchi sahifasi bilan bir xil kalit; tartiblangan — o‘zaro kutish yo‘q)
@@ -160,6 +187,11 @@ export class SiteOrderService {
           LOCK_SPACE_LEAD,
           `${dto.phone}:${productId}`,
         ]);
+      // Bitta tovarda takrorni 9-qoida ushlaydi; ko‘p tovarli savat esa birlashtirilmaydi (pastda)
+      if (input.reuseActive && priced.length > 1) {
+        const same = await this.sameActiveLead(manager, dto.phone, priced);
+        if (same) return { ...same, reused: true };
+      }
       const decisionOf = async (productId: string) => {
         const previous = await this.intake.previousLead(
           manager,
@@ -175,11 +207,22 @@ export class SiteOrderService {
               previous.status === LeadStatus.REJECTED
                 ? await this.intake.rejectedAt(manager, previous)
                 : null,
+            orderId: previous.orderId,
+            orderStatus: previous.orderStatus,
           },
           now,
+          { finishedOrderNewLead: rules.finishedOrderNewLead },
         );
       };
+      // BE-50: buyurtmasi yakunlangan avvalgi lid(lar) — yangi lid tarixida havola (savatda har tovar bo‘yicha)
+      const afterOrders: FinishedOrderLink[] = [];
+      const linkAfterOrder = (found: DuplicateDecision) => {
+        const link = found.kind === 'NEW' ? found.afterOrder : undefined;
+        if (link && !afterOrders.some((l) => l.leadId === link.leadId))
+          afterOrders.push(link);
+      };
       const firstDecision = await decisionOf(first.productId);
+      linkAfterOrder(firstDecision);
       // Ko‘p tovarli savatda biror tovar bo‘yicha faol yoki yaqindagi lid bor — birlashtirilmaydi (yangi tovarlar
       // yo‘qolmasin): yangi lid, faqat qo‘ng‘iroq, operator dublikatni o‘zi belgilaydi (LID-4) [taklif]
       const related: string[] = [];
@@ -191,6 +234,7 @@ export class SiteOrderService {
           const found =
             line === first ? firstDecision : await decisionOf(line.productId);
           if (found.kind !== 'NEW') relate(found.rootId);
+          else linkAfterOrder(found);
         }
       // boshqa ko‘p tovarli sayt lidida shu tovar qatori bor (lid mahsuloti emas) — o‘sha lid faol bo‘lsa
       for (const line of priced) {
@@ -223,18 +267,39 @@ export class SiteOrderService {
           LIMIT 1`,
         [dto.phone],
       )) as unknown[];
+      // BE-65: bir IP (BE-53: va bir qurilma) chegarasi va qora ro‘yxat rad soni — firibgarlik sozlamasidan
+      const fraudRules = await this.intake.fraudRules(now);
       const ipLeads = input.ip
         ? await leads.count({
             where: {
               ip: input.ip,
-              createdAt: MoreThanOrEqual(ipWindowStart(now)),
+              createdAt: MoreThanOrEqual(
+                ipWindowStart(now, fraudRules.spamIpWindowMinutes),
+              ),
             },
           })
         : 0;
-      const heldForReview = ipLeads >= LEAD_RULES.ipMaxLeads;
+      // BE-53: bir qurilmadan — sotuvchi sahifasi arizalari bilan birga sanaladi
+      const deviceLeads = deviceId
+        ? await leads.count({
+            where: {
+              deviceId,
+              createdAt: MoreThanOrEqual(
+                deviceWindowStart(now, fraudRules.spamDeviceWindowMinutes),
+              ),
+            },
+          })
+        : null;
+      const review = rateReview({
+        ipLeads,
+        ipMaxLeads: fraudRules.spamIpMaxLeads,
+        deviceLeads,
+        deviceMaxLeads: fraudRules.spamDeviceMaxLeads,
+      });
+      const heldForReview = review.reason !== null;
       const blacklisted =
         (await this.intake.rejectionsOf(manager, dto.phone)) >=
-        LEAD_RULES.blacklistRejections;
+        fraudRules.blacklistRejections;
       const sms =
         dto.confirmMode === SiteConfirmMode.SMS &&
         !!confirmUrl &&
@@ -268,9 +333,10 @@ export class SiteOrderService {
         salePrice: String(first.salePrice),
         ip: input.ip,
         userAgent: input.userAgent,
+        deviceId,
         consentVersion: dto.consentVersion,
         consentAt: now,
-        reviewReason: heldForReview ? LeadReviewReason.IP_RATE : null,
+        reviewReason: review.reason,
         confirmMode: sms ? SiteConfirmMode.SMS : SiteConfirmMode.CALL,
         smsTokenHash: token ? tokenHash(token) : null,
         smsExpiresAt,
@@ -293,7 +359,7 @@ export class SiteOrderService {
             toStatus: LeadStatus.NEW,
             note: [
               summary,
-              heldForReview ? 'tekshiruvga: bir IP dan ko‘p ariza' : null,
+              rateReviewNote(review),
               related.length
                 ? `shu raqamda boshqa lid bor: ${related.map((id) => `#${id}`).join(', ')} — dublikatni operator belgilaydi`
                 : null,
@@ -302,6 +368,8 @@ export class SiteOrderService {
               .join('. '),
           }),
         );
+        // BE-50: avvalgi lid buyurtmasi yakunlangan — ikkala lid tarixida havola
+        await this.intake.linkAfterOrder(manager, resultLead, afterOrders);
         target = resultLead;
       } else {
         const root = await leads.findOneOrFail({
@@ -330,7 +398,7 @@ export class SiteOrderService {
           const from = root.status;
           const wasSpam = root.reviewReason !== null;
           root.status = LeadStatus.NEW;
-          root.reviewReason = heldForReview ? LeadReviewReason.IP_RATE : null;
+          root.reviewReason = review.reason;
           root.attempts = 0;
           root.nextAttemptAt = now;
           root.expiresAt = contactDeadline(now, contactDays);
@@ -376,6 +444,25 @@ export class SiteOrderService {
           expiresAt: smsExpiresAt!,
         });
       await this.intake.markBlacklisted(manager, dto.phone, target);
+      // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
+      await recordOrderReasked(manager, dto.phone, resultLead, now);
+      // BE-108: reklama roziligi buyurtma (lid) bilan bir tranzaksiyada; tekshiruvga tushgan arizadan yozilmaydi [taklif]
+      if (marketingConsentVersion && !heldForReview)
+        await grantMarketingConsent(manager, {
+          phone: dto.phone,
+          source: MarketingConsentSource.SITE,
+          textVersion: marketingConsentVersion,
+          leadId: resultLead.id,
+          now,
+        });
+      // BE-109: reklama SMS idagi shaxsiy havoladan — manba «takroriy», kampaniya natijasiga
+      if (dto.repeatOfferToken)
+        await recordRepeatOfferOrder(manager, {
+          token: dto.repeatOfferToken,
+          lead: resultLead,
+          secret: unsubscribeSecret(this.config),
+          now,
+        });
       return {
         leadId: resultLead.id,
         confirmMode: sms ? SiteConfirmMode.SMS : SiteConfirmMode.CALL,
@@ -439,6 +526,25 @@ export class SiteOrderService {
       });
       return { status: 'CONFIRMED' as const };
     });
+  }
+
+  /** Shu raqamning tovarlari va soni aynan bir xil faol sayt lidi (operator qo‘shgan tovar hisobga olinmaydi). */
+  private async sameActiveLead(
+    manager: EntityManager,
+    phone: string,
+    lines: SiteOrderLine[],
+  ): Promise<SiteOrderCreatedDto | null> {
+    const [same] = (await manager.query(
+      `SELECT l.id::text AS "leadId", l.confirm_mode AS "confirmMode" FROM lead.lead l
+        WHERE l.phone_e164 = $1 AND l.source = 'SITE' AND l.status IN ('NEW', 'BOOKED', 'CALLBACK')
+          AND l.merged_into_id IS NULL AND NOT l.is_deleted
+          AND (SELECT array_agg(i.line ORDER BY i.line COLLATE "C")
+                 FROM (SELECT product_id || ':' || quantity AS line FROM lead.lead_item
+                        WHERE lead_id = l.id AND NOT is_upsell) i) = $2::text[]
+        ORDER BY l.id DESC LIMIT 1`,
+      [phone, lines.map((line) => `${line.productId}:${line.quantity}`).sort()],
+    )) as SiteOrderCreatedDto[];
+    return same ?? null;
   }
 
   /** Savat qatorlari: bir xil mahsulot birlashadi; 1…SITE_ORDER_MAX_LINES qator, 1…1000 dona (BE-18 chegarasi). */

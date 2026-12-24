@@ -17,6 +17,8 @@ export const AFFILIATE_MEASURES_RPC = {
   HISTORY: 'lead.affiliate.measures',
   /** Joriy jazo, ushlangan haq va sahifalar sifati. */
   OVERVIEW: 'lead.affiliate.measures-overview',
+  /** BE-65: sotuvchi sifati — davr bo‘yicha yaroqli %, tasdiq %, ogohlantirishlar va oxirgi choralar. */
+  QUALITY: 'lead.affiliate.quality',
 } as const;
 
 /** Sotuvchiga ko‘rinadigan choralar: jazolar va ularning bekor qilinishi (ichki tekshiruvlar — yo‘q). */
@@ -31,8 +33,14 @@ export const AFFILIATE_VISIBLE_MEASURES = [
 export type AffiliateVisibleMeasure =
   (typeof AFFILIATE_VISIBLE_MEASURES)[number];
 
-/** Overview ro‘yxatlari chegarasi: sahifalar va ushlangan lidlar. */
-export const AFFILIATE_MEASURES_LIMITS = { streams: 100, heldLeads: 50 };
+/** Overview ro‘yxatlari chegarasi: sahifalar va ushlangan lidlar. BE-65: `quality` dagi oxirgi choralar. */
+export const AFFILIATE_MEASURES_LIMITS = {
+  streams: 100,
+  heldLeads: 50,
+  qualityMeasures: 10,
+  /** BE-83: `GET /affiliate/quality` dagi kunlik reyting tarixi, kun [taklif]. */
+  ratingHistoryDays: 30,
+};
 
 export class AffiliateMeasuresQueryDto {
   @ApiPropertyOptional({ default: 1, minimum: 1 })
@@ -204,6 +212,85 @@ export class AffiliateQualityRulesDto {
   @ApiProperty({ example: 50 }) minLeads: number;
   @ApiProperty({ example: 60 }) validPercent: number;
   @ApiProperty({ example: 25 }) confirmPercent: number;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: Number,
+    description:
+      'BE-83: sotilish % chegarasi; null — chegara yo‘q (sukut, superadmin kiritsagina ishlaydi)',
+  })
+  salePercent: number | null;
+}
+
+/** BE-83: kunlik reyting nega past — yaroqli %, tasdiq % yoki sotilish % chegaradan past. */
+export enum AffiliateQualityLowReason {
+  VALID = 'VALID',
+  CONFIRM = 'CONFIRM',
+  SALE = 'SALE',
+}
+
+/**
+ * BE-83 (SOT-8): sotuvchining bir kunlik sifat reytingi (kunlik jarayon yozadi, keyin o‘zgarmaydi). Davr — shu kun
+ * oxirigacha `rules.windowDays` kun; lid, yaroqli va tasdiq — `detectQuality` ta’rifi; sotilish % — yetkazilgan /
+ * (yetkazilgan + rad), davrdagi yetkazish va rad sanasi bo‘yicha (BE-46 bilan bir xil).
+ */
+export class AffiliateQualityDayDto {
+  @ApiProperty({ example: '2027-01-14', description: 'Kun (Toshkent)' })
+  day: string;
+
+  @ApiProperty({ example: '2027-01-07T19:00:00.000Z' }) from: Date;
+
+  @ApiProperty({ example: '2027-01-14T19:00:00.000Z' }) to: Date;
+
+  @ApiProperty({ example: 120, description: 'Natijasi bor lidlar' })
+  leads: number;
+
+  @ApiProperty({ example: 80 }) validLeads: number;
+
+  @ApiProperty({ example: 26 }) confirmed: number;
+
+  @ApiProperty({ example: 18, description: 'Davrda yetkazilgan buyurtmalar' })
+  delivered: number;
+
+  @ApiProperty({ example: 6, description: 'Davrda rad etilgan buyurtmalar' })
+  refused: number;
+
+  @ApiProperty({ example: 67, nullable: true, type: Number })
+  validRate: number | null;
+
+  @ApiProperty({ example: 33, nullable: true, type: Number })
+  confirmRate: number | null;
+
+  @ApiProperty({
+    example: 75,
+    nullable: true,
+    type: Number,
+    description: 'Sotilish %: yetkazilgan / (yetkazilgan + rad); yo‘q — null',
+  })
+  saleRate: number | null;
+
+  @ApiProperty({
+    enum: AdminSellerQuality,
+    description:
+      'NOT_RATED — «hisoblanmagan» (lid chegaradan kam); LOW — past; OK — yaxshi',
+  })
+  quality: AdminSellerQuality;
+
+  @ApiProperty({
+    enum: AffiliateQualityLowReason,
+    isArray: true,
+    description: 'Past bo‘lsa — qaysi ko‘rsatkich chegaradan past',
+  })
+  lowReasons: AffiliateQualityLowReason[];
+
+  @ApiProperty({
+    type: () => AffiliateQualityRulesDto,
+    description: 'Hisob paytidagi chegaralar',
+  })
+  rules: AffiliateQualityRulesDto;
+
+  @ApiProperty({ example: '2027-01-15T00:20:00.000Z' }) computedAt: Date;
 }
 
 export class AffiliateMeasuresOverviewDto {
@@ -221,6 +308,124 @@ export class AffiliateMeasuresOverviewDto {
 
   @ApiProperty({ type: () => AffiliateQualityRulesDto })
   rules: AffiliateQualityRulesDto;
+}
+
+export class AffiliateQualityWarningsDto {
+  @ApiProperty({ example: 2, description: 'Hamma ogohlantirishlar (WARN)' })
+  total: number;
+
+  @ApiProperty({
+    example: 1,
+    description: 'Sifat davri ichidagi ogohlantirishlar (`from` dan)',
+  })
+  inPeriod: number;
+
+  @ApiProperty({
+    example: '2027-01-11T11:05:00.000Z',
+    nullable: true,
+    type: String,
+    description: 'Oxirgi ogohlantirish vaqti',
+  })
+  lastAt: Date | null;
+}
+
+export class AffiliateHeldFeesSummaryDto {
+  @ApiProperty({ example: 2, description: 'Haqi ushlangan lidlar' })
+  count: number;
+
+  @ApiProperty({
+    example: 130000,
+    description: 'Ushlangan lidlarning kutilgan haqi jami, so‘m',
+  })
+  amount: number;
+}
+
+/**
+ * BE-65 `GET /affiliate/quality`: sotuvchining sifat ko‘rsatkichi (hamma sahifalari birga, firibgarlik qoidasi
+ * davri va ta’rifi), ogohlantirishlar va oxirgi choralar. Mijoz raqami, ismi, manzili va dalil yo‘q; sahifalar
+ * bo‘yicha tafsilot — `GET /affiliate/measures/overview`, to‘liq tarix — `GET /affiliate/measures`.
+ */
+export class AffiliateQualityDto {
+  @ApiProperty({
+    example: '2027-01-08T00:00:00.000Z',
+    description: 'Davr boshi: hozirdan `rules.windowDays` kun oldin',
+  })
+  from: Date;
+
+  @ApiProperty({ example: '2027-01-15T00:00:00.000Z', description: 'Hozir' })
+  to: Date;
+
+  @ApiProperty({
+    type: () => AffiliateQualityRulesDto,
+    description: 'Amaldagi chegaralar (superadmin sozlamasi, BE-65)',
+  })
+  rules: AffiliateQualityRulesDto;
+
+  @ApiProperty({
+    example: 120,
+    description: 'Davrdagi natijasi bor lidlar (tekshiruvdagilar kirmaydi)',
+  })
+  leads: number;
+
+  @ApiProperty({ example: 80, description: 'Lidlar − yaroqsiz − dublikat' })
+  validLeads: number;
+
+  @ApiProperty({ example: 26 }) confirmed: number;
+
+  @ApiProperty({
+    example: 67,
+    nullable: true,
+    type: Number,
+    description: 'Yaroqli %, butun; lid yo‘q — null',
+  })
+  validRate: number | null;
+
+  @ApiProperty({
+    example: 33,
+    nullable: true,
+    type: Number,
+    description: 'Tasdiq % (yaroqlidan), butun; yaroqli yo‘q — null',
+  })
+  confirmRate: number | null;
+
+  @ApiProperty({
+    enum: AdminSellerQuality,
+    description:
+      'NOT_RATED — lid chegaradan kam; LOW — yaroqli yoki tasdiq chegaradan past; OK — yaxshi',
+  })
+  quality: AdminSellerQuality;
+
+  @ApiProperty({ type: () => AffiliateQualityWarningsDto })
+  warnings: AffiliateQualityWarningsDto;
+
+  @ApiProperty({ type: () => AffiliateSanctionDto, nullable: true })
+  sanction: AffiliateSanctionDto | null;
+
+  @ApiProperty({ type: () => AffiliateHeldFeesSummaryDto })
+  heldFees: AffiliateHeldFeesSummaryDto;
+
+  @ApiProperty({
+    type: [AffiliateMeasureDto],
+    description: 'Oxirgi choralar (yangisi oldin, ko‘pi bilan 10)',
+  })
+  measures: AffiliateMeasureDto[];
+
+  @ApiProperty({ example: 4, description: 'Hamma choralar soni' })
+  measuresTotal: number;
+
+  @ApiProperty({
+    type: () => AffiliateQualityDayDto,
+    nullable: true,
+    description:
+      'BE-83: oxirgi kunlik reyting (har kuni yangilanadi); hali hisoblanmagan bo‘lsa — null',
+  })
+  rating: AffiliateQualityDayDto | null;
+
+  @ApiProperty({
+    type: [AffiliateQualityDayDto],
+    description: 'BE-83: kunlik reyting tarixi (oxirgi 30 kun, yangisi oldin)',
+  })
+  ratingHistory: AffiliateQualityDayDto[];
 }
 
 /** RPC kirishi (gateway → lead): sotuvchi ID si tokendan. */

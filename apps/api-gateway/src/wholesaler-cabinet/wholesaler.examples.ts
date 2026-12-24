@@ -28,6 +28,7 @@ import {
   WholesalerProductReturnState,
   WholesalerProductSalesDto,
   WholesalerRequisitesChangeViewDto,
+  WholesalerStaleLotsDto,
   WholesalerStockDefectsDto,
   WholesalerStockInProgressDto,
   WholesalerStockLotsDto,
@@ -229,6 +230,58 @@ export const WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE: WholesalerLotReturnRequestRe
     createdAt: new Date('2026-12-07T09:15:00.000Z'),
     comment: 'Keyingi hafta olib ketamiz',
   };
+
+/**
+ * BE-98 (OMB-8): 90 kundan beri sotilmagan partiyalar — birinchisi hali sotilmagan (qabuldan 121 kun), ikkinchisining
+ * SKU si oxirgi marta 95 kun oldin sotilgan va qaytarib olish so‘rovi yuborilgan.
+ */
+export const WHOLESALER_STALE_LOTS_EXAMPLE: WholesalerStaleLotsDto = {
+  staleDays: 90,
+  items: [
+    {
+      id: '348',
+      number: 'PS-000120',
+      stockLotId: null,
+      batch: null,
+      productId: '511',
+      productName: 'Termos 1 l',
+      sku: 'TRM-1L',
+      variantId: '1311',
+      receivedAt: new Date('2026-08-20T06:40:00.000Z'),
+      lastSaleAt: null,
+      daysWithoutSale: 121,
+      onHand: 40,
+      totalOnHand: 40,
+      expiryDate: null,
+      notifiedAt: new Date('2026-12-14T04:00:00.000Z'),
+      returnRequest: null,
+    },
+    {
+      id: '352',
+      number: 'PS-000124',
+      stockLotId: '31',
+      batch: 'VD-2026',
+      productId: '42',
+      productName: 'Vitamin D3',
+      sku: 'VIT-D3-60',
+      variantId: '842',
+      receivedAt: new Date('2026-06-02T07:10:00.000Z'),
+      lastSaleAt: new Date('2026-09-15T11:20:00.000Z'),
+      daysWithoutSale: 95,
+      onHand: 12,
+      totalOnHand: 12,
+      expiryDate: '2027-11-30',
+      notifiedAt: new Date('2026-12-14T04:00:00.000Z'),
+      returnRequest: {
+        id: 'RR-000007',
+        quantity: 12,
+        status: LotReturnRequestStatus.REQUESTED,
+        createdAt: new Date('2026-12-15T08:30:00.000Z'),
+        pickupDate: null,
+      },
+    },
+  ],
+};
 
 /** BE-25 (FE-23 §9): brak — qabuldagi va qaytgan posilkadagi; `returnAct` — imzo kutayotgan OT-akt (BE-57), yo‘q — null. */
 export const WHOLESALER_STOCK_DEFECTS_EXAMPLE: WholesalerStockDefectsDto = {

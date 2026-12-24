@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
@@ -12,8 +13,17 @@ import {
   ValidateBy,
   ValidationOptions,
 } from 'class-validator';
+import { blankAsMissing } from './blank-as-missing';
 import { CheckoutDeliveryDestination } from './cart.dto';
+import {
+  LeadCaptchaTokenField,
+  LeadCaptchaUnavailableField,
+} from './lead-captcha-fields';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
+import {
+  MarketingConsentFlagField,
+  MarketingConsentVersionField,
+} from './marketing-consent-fields';
 
 // Lid-sotuv: sotuvchi sahifasi (oqim), klik va lid qabul qilish (BE-25 shartnomasi).
 // Real kod: BE-10 (lead-service), BE-11 (sahifa va klik), BE-12 (POST /leads), BE-38 (manzil).
@@ -21,9 +31,16 @@ import { DeliveryDisplayMode } from '../pricing/price-calculator';
 // `/regions` javobidagi `satoCode` qiymatlari, Elchi ID emas.
 // Yetkazish turi — mavjud CheckoutDeliveryDestination (CENTER = markazgacha, ADDRESS = eshikkacha).
 
-/** Tekshiruvga tushish sababi (BE-12 bot himoyasi). IP_RATE — bir IP dan 10 daqiqada 5 tadan ortiq. */
+/**
+ * Tekshiruvga tushish sababi (BE-12 bot himoyasi, LID-5). Chegaralar — firibgarlik sozlamasida (BE-65, BE-53).
+ * Ikkala qoida bir arizada oshsa — `IP_RATE` (eski qoida ustun; qurilma ham oshgani lid tarixida va firibgarlik
+ * markazida alohida hodisa bo‘lib ko‘rinadi) [taklif, EQ-17].
+ */
 export enum LeadReviewReason {
+  /** Bir IP dan `spam_ip_window_minutes` ichida `spam_ip_max_leads` tadan ortiq (sukut: 10 daqiqada 5). */
   IP_RATE = 'IP_RATE',
+  /** BE-53: bir qurilmadan (`deviceId`) `spam_device_window_minutes` ichida `spam_device_max_leads` tadan ortiq. */
+  DEVICE_RATE = 'DEVICE_RATE',
 }
 
 /** S1/S3 sinovi varianti (LID-8). Operator, sotuvchi va admin javoblarida ko‘rsatilmaydi. */
@@ -104,6 +121,40 @@ export function IsLeadBigintId(
 /** Bo‘shliqdan iborat qiymat «bo‘sh» hisoblanadi (namuna: product.dto.ts HideProductDto). */
 export const trimLeadText = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
+
+/**
+ * BE-53 (LID-5): mijoz qurilmasi identifikatori formati [taklif]. Sahifa yoki sayt uni brauzerda bir marta yaratib
+ * saqlaydi (masalan `crypto.randomUUID()` yoki barmoq izi kutubxonasining `visitorId` si): 8–64 belgi — lotin harfi,
+ * raqam, `-` yoki `_`. 64 — firibgarlik choralari jurnalidagi `target_id` sig‘imi.
+ */
+export const LEAD_DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * `deviceId` maydoni (`POST /leads`, `POST /storefront/orders`): ixtiyoriy; bo‘sh — yuborilmagan; noto‘g‘ri format —
+ * 400 maydon nomi bilan. Yuborilmasa qurilma qoidasi qo‘llanmaydi (TC2), IP qoidasi esa ishlaydi.
+ */
+export function LeadDeviceIdField(): PropertyDecorator {
+  return applyDecorators(
+    ApiPropertyOptional({
+      type: String,
+      example: '3f9c2b7e-8d41-4c6a-9e0f-52a1d7b4c3e8',
+      pattern: LEAD_DEVICE_ID_PATTERN.source,
+      minLength: 8,
+      maxLength: 64,
+      description:
+        'Mijoz qurilmasi identifikatori (BE-53, LID-5): brauzerda bir marta yaratiladi va saqlanadi. 8–64 belgi — ' +
+        'lotin harfi, raqam, `-`, `_`. Bir qurilmadan qisqa vaqtda ko‘p ariza (sukut: 10 daqiqada 5 tadan ortiq) — ' +
+        'ariza tekshiruvga tushadi (`DEVICE_RATE`), yo‘qolmaydi. Bo‘sh yoki yuborilmasa — qurilma qoidasi qo‘llanmaydi',
+    }),
+    Transform(blankAsMissing),
+    IsOptional(),
+    IsString({ message: 'deviceId satr bo‘lishi kerak' }),
+    Matches(LEAD_DEVICE_ID_PATTERN, {
+      message:
+        'deviceId 8–64 belgidan iborat bo‘lishi kerak: lotin harfi, raqam, - yoki _',
+    }),
+  );
+}
 
 /** Sotuvchi sahifasidagi kreativ (rasm yoki video). */
 export class LandingPageCreativeDto {
@@ -214,6 +265,12 @@ export class LandingPagePriceDto {
     description: 'Eshikkacha yetkazish, so‘m (BE-09)',
   })
   addressDeliveryFee: number;
+  @ApiPropertyOptional({
+    enum: DeliveryDisplayMode,
+    description:
+      'BE-102: sahifa yetkazish rejimi sinovida bo‘lsa — shu sahifaning rejimi (narx va yetkazish shunga mos); sinovsiz — maydon yo‘q',
+  })
+  deliveryMode?: DeliveryDisplayMode;
 }
 
 /** GET /landing/:code — sotuvchi sahifasi uchun ochiq javob (BE-11). Bazaviy narx, haq va optovik ma’lumoti yo‘q. */
@@ -328,6 +385,21 @@ export class CreateLandingClickDto extends LeadTrackingDto {
   @IsString()
   @MaxLength(255)
   fbc?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'TikTok klik ID si: sahifa havolasidagi `ttclid` parametri (BE-111)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  ttclid?: string;
+
+  @ApiPropertyOptional({ description: 'TikTok `_ttp` cookie (BE-111)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  ttp?: string;
 }
 
 export class LandingClickCreatedDto {
@@ -406,6 +478,12 @@ export class CreateLeadDto extends LeadTrackingDto {
   @MaxLength(32)
   consentVersion: string;
 
+  @MarketingConsentFlagField()
+  marketingConsent?: boolean;
+
+  @MarketingConsentVersionField()
+  marketingConsentVersion?: string;
+
   @ApiPropertyOptional({
     enum: ['CALL', 'SMS'],
     description:
@@ -420,6 +498,15 @@ export class CreateLeadDto extends LeadTrackingDto {
   @IsOptional()
   @IsLeadBigintId('clickId')
   clickId?: string;
+
+  @LeadDeviceIdField()
+  deviceId?: string;
+
+  @LeadCaptchaTokenField()
+  captchaToken?: string;
+
+  @LeadCaptchaUnavailableField()
+  captchaUnavailable?: boolean;
 
   @ApiPropertyOptional({
     type: String,
@@ -588,7 +675,10 @@ export const LEAD_CATALOG_RPC = {
    * katalog faqat sotuvchilarga ochiqlarini qaytarishi mumkin; lead-service baribir qayta saralaydi.
    */
   OFFER_LIST: 'catalog.offer.list',
-  /** { productId, quantity, whereDeliver } → { deliveryFee } — og‘irlikka qarab ko‘rinadigan yetkazish (BE-09; FE-09 TC3) */
+  /**
+   * { productId, quantity, whereDeliver, deliveryMode? } → { deliveryFee } — og‘irlikka qarab ko‘rinadigan yetkazish
+   * (BE-09; FE-09 TC3); `deliveryMode` — BE-102 sinovidagi lid rejimi.
+   */
   OFFER_QUOTE: 'catalog.offer.quote',
 } as const;
 
@@ -634,7 +724,21 @@ export interface CatalogOfferSnapshot {
   }>;
   /** BE-45: admin belgilagan upsell juftligi (operator qo‘ng‘iroqda taklif qiladi); yo‘q — null. Eski katalogda yo‘q. */
   upsellProductId?: string | null;
+  /**
+   * BE-102: yetkazish rejimi sinovi uchun har rejimda sahifa qiymatlari (narx tasdiqlangan bo‘lsa). `priceAdd` — tovar
+   * narxiga qo‘shiladigan farq (yashirilgan yetkazish o‘zgargani, manfiy bo‘lishi mumkin). Eski katalogda yo‘q.
+   */
+  deliveryModes?: Partial<
+    Record<DeliveryDisplayMode, CatalogDeliveryModeView>
+  > | null;
   createdAt: string;
+}
+
+/** BE-102: bitta rejimdagi sahifa qiymatlari (bir dona). */
+export interface CatalogDeliveryModeView {
+  priceAdd: number;
+  centerDeliveryFee: number;
+  addressDeliveryFee: number;
 }
 
 export interface CatalogOfferListQuery {

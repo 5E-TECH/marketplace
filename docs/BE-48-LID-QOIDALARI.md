@@ -43,12 +43,15 @@ Chegaralar [taklif] — TZ da yo‘q. `MINUTE_OF_DAY` — Toshkent kuni boshidan
 | `booking_minutes` | 5 | daqiqa | 10 | 1–60 (kartadagi taklif; FE-14 hujjatida 1–120) |
 | `max_new_bookings` | 6 | ta | 5 | 1–50 |
 | `reminder_minutes` | 8 | daqiqa | 5 | 1–120 |
+| `finished_order_new_lead` (BE-50) | 9 | `FLAG`: 0 — o‘chiq, 1 — yoqiq | 1 | 0–1 |
+| `no_answer_sms` (BE-49) | 13 | `FLAG`: 0 — o‘chiq, 1 — yoqiq | 0 | 0–1 |
 
 Qo‘ng‘iroq oynasi (3-qoida): boshi oxiridan oldin — o‘zgarish vaqtidan **va** keyingi rejalashtirilgan o‘zgarishlarda
 ham tekshiriladi (bekor qilishda ham). 10:00–20:00 ga o‘tish — ikkita `PUT` (`call_window_start` 600,
 `call_window_end` 1200), tartib muhim emas.
 
-Qo‘shilmagan: 9, 10-qoidalar (`duplicate_window_days`, `rejected_reopen_days`) va 13–16-qoidalar — EQ-04 javobini kutadi;
+Qo‘shilmagan: 9, 10-qoidalar raqamlari (`duplicate_window_days`, `rejected_reopen_days`) va 13–16-qoidalar — EQ-04
+javobini kutadi (9-qoidadan faqat BE-50 ning «buyurtmasi yakunlangan» tarmog‘i kaliti bor — `docs/BE-50-YANGI-LID.md`);
 12-qoida (qo‘shimcha taklif oynasi) — EQ-14 bo‘yicha qo‘llanmaydi. IP chegarasi (BE-12) va qora ro‘yxat (2 rad) — 5-bo‘lim
 raqamlari emas, kodda.
 

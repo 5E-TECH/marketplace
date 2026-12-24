@@ -154,26 +154,54 @@ export class LeadUpsellDto {
   declinedAt: string | null;
 }
 
-/** BE-45 TC6: operator bonusi sozlamasi (ega qarori 2026-11-28). */
+/** BE-45 TC6: operator bonusi sozlamasi (ega qarori 2026-11-28). BE-51: sotuv bonusi va oylik hisobot. */
 export const OPERATOR_BONUS_RPC = {
   SETTINGS_GET: 'lead.operator-bonus.settings.get',
   SETTINGS_SET: 'lead.operator-bonus.settings.set',
+  /** BE-51: oylik bonus hisoboti (moliya, superadmin) — JSON. */
+  REPORT: 'lead.operator-bonus.report',
+  /** BE-51: xuddi shu hisobot CSV da. */
+  REPORT_CSV: 'lead.operator-bonus.report-csv',
 } as const;
 
-/** PUT /admin/operator-bonus — superadmin. */
+/**
+ * PUT /admin/operator-bonus — superadmin. BE-51: `upsellBonus` va `saleBonus` dan kamida bittasi; yuborilmagani
+ * o‘zgarmaydi.
+ */
 export class UpdateOperatorBonusSettingsDto {
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: 10000,
     minimum: 0,
     description:
       'Har qo‘shilgan boshqa tovar uchun operatorga bonus, so‘m; 0 — bonus hisoblanmaydi. Mijoz tovarni olganda, shu paytdagi ' +
-      'summa bilan yoziladi (keyin o‘zgartirilsa eski bonuslar o‘zgarmaydi). Ish haqi bilan to‘lanadi (TZ 2.5)',
+      'summa bilan yoziladi (keyin o‘zgartirilsa eski bonuslar o‘zgarmaydi). Ish haqi bilan to‘lanadi (TZ 2.5). ' +
+      '`saleBonus` yuborilmasa — majburiy',
   })
+  // yuborilgan bo‘lsa yoki `saleBonus` ham yo‘q bo‘lsa tekshiriladi (ikkalasi yo‘q — 400)
+  @ValidateIf(
+    (o: UpdateOperatorBonusSettingsDto) =>
+      o.upsellBonus !== undefined || o.saleBonus === undefined,
+  )
   @Type(() => Number)
   @IsInt()
   @Min(0)
   @Max(MAX_MONEY)
-  upsellBonus: number;
+  upsellBonus?: number;
+
+  @ApiPropertyOptional({
+    example: 5000,
+    minimum: 0,
+    description:
+      'BE-51 (14-qoida): buyurtmani tasdiqlagan operatorga sotuv bonusi, so‘m; 0 — hisoblanmaydi [taklif: TZ summa bermaydi, ' +
+      'sukut 0]. Mijoz buyurtmani birinchi marta olganda, shu paytdagi summa bilan yoziladi; rad etilgan buyurtmada yo‘q, ' +
+      'yetkazilgandan keyin qaytarilsa — bekor',
+  })
+  @ValidateIf((o: UpdateOperatorBonusSettingsDto) => o.saleBonus !== undefined)
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_MONEY)
+  saleBonus?: number;
 
   @ApiProperty({
     example: 'Superadmin so‘rovi (Shodiyor, 2026-12-19): bonus 10 000 so‘m',
@@ -189,6 +217,11 @@ export class UpdateOperatorBonusSettingsDto {
 
 export class OperatorBonusSettingsDto {
   @ApiProperty({ example: 10000 }) upsellBonus: number;
+  @ApiProperty({
+    example: 5000,
+    description: 'BE-51: sotuv bonusi, so‘m (14-qoida); 0 — hisoblanmaydi',
+  })
+  saleBonus: number;
   @ApiProperty({ example: '17', nullable: true, type: String })
   updatedBy: string | null;
   @ApiProperty({

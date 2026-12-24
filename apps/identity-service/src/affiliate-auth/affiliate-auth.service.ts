@@ -21,6 +21,8 @@ import {
   ErrorCode,
   LegalDocumentDto,
   LegalDocumentType,
+  LoginMethod,
+  LoginOutcome,
   OTP_TTL_SECONDS,
   OtpPurpose,
   OtpSendResultDto,
@@ -38,6 +40,7 @@ import {
 } from '@app/common';
 import { User } from '../entities/user.entity';
 import { AuthService } from '../auth/auth.service';
+import { recordLoginAttempt } from '../user-security/login-attempts';
 import { legalDocumentPdf } from './legal-document-pdf';
 import { OtpGuardService } from './otp-guard.service';
 import {
@@ -48,12 +51,11 @@ import {
   isAllowedOperatorPhone,
   PHONE_OPERATOR_INVALID_MESSAGE,
 } from './phone-operator';
+import {
+  assertSmsLoginEnabled,
+  SMS_LOGIN_ROLES,
+} from '../password-login/sms-login';
 
-/** SMS kod bilan kira oladigan rollar (FE-04: «sotuvchi va optovik kirishi»); xodim parol bilan kiradi. */
-const OTP_LOGIN_ROLES: ReadonlySet<Role> = new Set([
-  Role.AFFILIATE,
-  Role.WHOLESALER,
-]);
 /** Ro‘yxat tokeni: kod tasdiqlangandan oferta qadamigacha [taklif, BE-06 savol 3]. */
 const REGISTRATION_TOKEN_TTL = '30m';
 const REGISTRATION_PURPOSE = 'affiliate-registration';
@@ -65,6 +67,7 @@ type LegalPdf = Awaited<ReturnType<typeof legalDocumentPdf>>;
  * BE-06 (TZ 6.1 SOT-1, T9-9): sotuvchi telefon va SMS kod bilan ro‘yxatdan o‘tadi va kiradi, ofertani qabul qiladi.
  * Kod qoidasi `OtpGuardService` da (randomInt, HMAC, 5 daqiqa); telefon va maqsad bo‘yicha 3 xato → 15 daqiqa
  * blok (hisob yangi kod so‘ralganda ham saqlanadi). Kod notification-service ga hodisa bilan ketadi (SMS — BE-24).
+ * BE-140: `SMS_LOGIN=off` bo‘lsa SMS kod, kirish va ro‘yxat yo‘llari 409 `SMS_LOGIN_DISABLED`.
  */
 @Injectable()
 export class AffiliateAuthService {
@@ -88,6 +91,7 @@ export class AffiliateAuthService {
   // ------------------------------------------------------------------ SMS kod
 
   async sendOtp(dto: SendOtpDto): Promise<OtpSendResultDto> {
+    assertSmsLoginEnabled(this.config); // BE-140
     const phone = String(dto?.phone ?? '');
     const purpose = this.purposeOf(dto?.purpose);
     if (!this.operatorAllowed(phone))
@@ -108,7 +112,7 @@ export class AffiliateAuthService {
     if (
       purpose === OtpPurpose.LOGIN &&
       (!user ||
-        !OTP_LOGIN_ROLES.has(user.role) ||
+        !SMS_LOGIN_ROLES.has(user.role) ||
         user.isBlocked ||
         !user.isActive)
     )
@@ -143,12 +147,18 @@ export class AffiliateAuthService {
     return { expiresIn: OTP_TTL_SECONDS, delivery: 'SENT' };
   }
 
+  /**
+   * BE-25 (FE-15 §7): kirish (LOGIN) natijasi kirishlar jurnaliga — usul `SMS`: noto‘g‘ri kod `WRONG_CODE`, bloklangan
+   * hisob `BLOCKED`, muvaffaqiyat `SUCCESS` (faqat raqam ro‘yxatdagi sotuvchi yoki optovikniki bo‘lsa). `client`
+   * (IP, User-Agent) — gateway qo‘shadi, sessiyaga ham yoziladi.
+   */
   async verifyOtp(
-    dto: VerifyOtpDto,
+    dto: VerifyOtpDto & { client?: unknown },
   ): Promise<
     | { registrationToken: string }
     | Awaited<ReturnType<AuthService['buildAuthResult']>>
   > {
+    assertSmsLoginEnabled(this.config); // BE-140
     const phone = String(dto?.phone ?? '');
     const purpose = this.purposeOf(dto?.purpose);
     const code = String(dto?.code ?? '');
@@ -156,6 +166,8 @@ export class AffiliateAuthService {
     const result = await this.dataSource.transaction((m) =>
       this.otp.check(m, phone, purpose, code),
     );
+    if (result.kind === 'invalid' && purpose === OtpPurpose.LOGIN)
+      await this.journalLogin(phone, LoginOutcome.WRONG_CODE, dto?.client);
     this.otp.throwUnlessOk(result);
 
     if (purpose === OtpPurpose.REGISTER) {
@@ -173,17 +185,34 @@ export class AffiliateAuthService {
     });
     if (
       !user ||
-      !OTP_LOGIN_ROLES.has(user.role) ||
+      !SMS_LOGIN_ROLES.has(user.role) ||
       user.isBlocked ||
       !user.isActive
-    )
+    ) {
+      if (user && SMS_LOGIN_ROLES.has(user.role) && user.isBlocked)
+        await recordLoginAttempt(this.dataSource, {
+          userId: user.id,
+          outcome: LoginOutcome.BLOCKED,
+          method: LoginMethod.SMS,
+          client: dto?.client,
+        });
       throw new UnauthorizedException('Hisob faol emas');
+    }
+    const success = () =>
+      recordLoginAttempt(this.dataSource, {
+        userId: user.id,
+        outcome: LoginOutcome.SUCCESS,
+        method: LoginMethod.SMS,
+        client: dto?.client,
+      });
     // Telefoni SMS bilan birinchi marta tasdiqlanmoqda (hisob eski parol yo‘li bilan ochilgan bo‘lishi mumkin):
     // parol almashtiriladi, eski sessiyalar yopiladi — raqam egasi bo‘lmagan odam kirib qolmasin.
+    // BE-140: admin bergan, hali almashtirilmagan vaqtinchalik parol ham shunday — uni admin biladi.
     const rotated = (await this.dataSource.query(
       `UPDATE identity.users
-          SET password_hash = $2, auth_version = auth_version + 1, phone_verified_at = now(), updated_at = now()
-        WHERE id = $1 AND phone_verified_at IS NULL
+          SET password_hash = $2, auth_version = auth_version + 1, phone_verified_at = now(), updated_at = now(),
+              must_change_password = false, sms_off_password_at = NULL
+        WHERE id = $1 AND (phone_verified_at IS NULL OR must_change_password)
         RETURNING id`,
       [
         user.id,
@@ -194,9 +223,36 @@ export class AffiliateAuthService {
     if ((changed as unknown[]).length) {
       await this.auth.logout(String(user.id));
       const fresh = await this.users.findOneByOrFail({ id: user.id });
-      return this.auth.buildAuthResult(fresh);
+      const session = await this.auth.buildAuthResult(fresh, {
+        client: dto?.client,
+      });
+      await success();
+      return session;
     }
-    return this.auth.buildAuthResult(user);
+    const session = await this.auth.buildAuthResult(user, {
+      client: dto?.client,
+    });
+    await success();
+    return session;
+  }
+
+  /** BE-25: SMS kod bilan kirish urinishi — raqam sotuvchi yoki optovikniki bo‘lsa jurnalga (noma’lum raqam — yo‘q). */
+  private async journalLogin(
+    phone: string,
+    outcome: LoginOutcome,
+    client: unknown,
+  ): Promise<void> {
+    const user = await this.users.findOne({
+      where: { phone, isDeleted: false },
+      select: { id: true, role: true },
+    });
+    if (user && SMS_LOGIN_ROLES.has(user.role))
+      await recordLoginAttempt(this.dataSource, {
+        userId: user.id,
+        outcome,
+        method: LoginMethod.SMS,
+        client,
+      });
   }
 
   // ------------------------------------------------------------------ ro‘yxat
@@ -348,8 +404,8 @@ export class AffiliateAuthService {
   /**
    * BE-25 (FE-23 §1, FE-25 §4): optovik kabineti — kirish raqami (foydalanuvchining o‘z raqami), admin taklif qilgan
    * vaqt (audit `wholesaler.owner.link` — shu optovik va shu egaga birinchi yozuv; o‘zi ro‘yxatdan o‘tganda yo‘q →
-   * null [taklif]), birinchi va oxirgi kirish (`auth_session`: har kirish va token yangilanishi yangi qator, «nomidan
-   * kirish» sessiya ochmaydi). Bir so‘rovda `WHOLESALER_CABINET_INFO_LIMIT` tagacha; WHOLESALER bo‘lmagan yoki
+   * null [taklif]), birinchi va oxirgi kirish (`auth_session`: har kirish va token yangilanishi yangi qator).
+   * Bir so‘rovda `WHOLESALER_CABINET_INFO_LIMIT` tagacha; WHOLESALER bo‘lmagan yoki
    * topilmagan foydalanuvchi — qator yo‘q.
    */
   async wholesalerCabinetInfo(
@@ -407,6 +463,7 @@ export class AffiliateAuthService {
       wrongVersion: string;
     },
   ): Promise<Awaited<ReturnType<AuthService['buildAuthResult']>>> {
+    assertSmsLoginEnabled(this.config); // BE-140
     let phone: string;
     try {
       const payload = this.jwt.verify<{ sub: string; purpose: string }>(
@@ -590,10 +647,15 @@ export class AffiliateAuthService {
     const lastName = String(dto?.lastName ?? '').trim();
     if (!firstName || !lastName)
       throw new BadRequestException('Ism va familiya majburiy');
-    user.firstName = firstName;
-    user.lastName = lastName;
-    user.name = `${firstName} ${lastName}`.slice(0, 255);
-    await this.users.save(user);
+    // faqat shu ustunlar: `save(user)` parallel parol tiklash yoki blokni eski qiymat bilan qaytarib qo‘yardi (BE-140)
+    await this.users.update(
+      { id: user.id },
+      {
+        firstName,
+        lastName,
+        name: `${firstName} ${lastName}`.slice(0, 255),
+      },
+    );
     return this.profile(userId);
   }
 

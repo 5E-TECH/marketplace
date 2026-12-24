@@ -13,6 +13,9 @@ import { ProductStatusHistory1800000000200 } from './migrations/1800000000200-pr
 import { WholesalerChangeRequest1800000000900 } from './migrations/1800000000900-wholesaler-change-request';
 import { ModerationRules1800000006400 } from './migrations/1800000006400-moderation-rules';
 import { CatalogOutbox1800000006800 } from './migrations/1800000006800-catalog-outbox';
+import { BasePriceRequest1800000010000 } from './migrations/1800000010000-base-price-request';
+import { PricePolicySchedule1800000010350 } from './migrations/1800000010350-price-policy-schedule';
+import { BasePriceRequest } from './entities/base-price-request.entity';
 import { OutboxEvent } from '@app/common';
 import {
   BannedItem,
@@ -25,6 +28,7 @@ import {
   ElchiTariffEntity,
   PriceDecision,
   PricePolicy,
+  PricePolicySchedule,
 } from './entities/pricing.entity';
 import { CreateCatalogTables1721736000000 } from './migrations/1721736000000-create-catalog-tables';
 import { DefaultProductActive1724414400000 } from './migrations/1724414400000-default-product-active';
@@ -40,9 +44,13 @@ import { Shop } from './entities/shop.entity';
 import { Category } from './entities/category.entity';
 import { Product } from './entities/product.entity';
 import { ProductVariant } from './entities/product-variant.entity';
-import { Favorite } from './entities/favorite.entity';
-import { Review } from './entities/review.entity';
 import { Banner } from './entities/banner.entity';
+// BE-70: eski xaridor sevimlilari va sharhlari
+import { DropLegacyFavoriteReview1800000011702 } from './migrations/1800000011702-drop-legacy-favorite-review';
+// BE-136: asosiy sayt to‘plamlari
+import { Be136Collections1800000136000 } from './migrations/1800000136000-be136-collections';
+import { Collection } from './entities/collection.entity';
+import { CollectionItem } from './entities/collection-item.entity';
 
 /**
  * catalog-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`catalog.module.ts`) va migratsiya CLI
@@ -55,8 +63,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     Category,
     Product,
     ProductVariant,
-    Favorite,
-    Review,
     Banner,
     PricePolicy,
     ElchiTariffEntity,
@@ -68,6 +74,13 @@ export const CATALOG_DB: DatabaseDefinition = {
     ProductModerationCheck,
     // BE-68: hodisalar outbox orqali
     OutboxEvent,
+    // BE-100: bazaviy narxni o‘zgartirish so‘rovi
+    BasePriceRequest,
+    // BE-25 (FE-14): rejalashtirilgan narx sozlamasi
+    PricePolicySchedule,
+    // BE-136
+    Collection,
+    CollectionItem,
   ],
   migrations: [
     CreateCatalogTables1721736000000,
@@ -95,5 +108,10 @@ export const CATALOG_DB: DatabaseDefinition = {
     WholesalerChangeRequest1800000000900,
     ModerationRules1800000006400,
     CatalogOutbox1800000006800,
+    BasePriceRequest1800000010000,
+    PricePolicySchedule1800000010350,
+    // BE-70
+    DropLegacyFavoriteReview1800000011702,
+    Be136Collections1800000136000, // BE-136
   ],
 };

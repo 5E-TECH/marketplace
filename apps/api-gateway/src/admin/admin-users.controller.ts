@@ -24,19 +24,21 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
+  AdminTwoFactorResetDto,
   AdminUserBlockDto,
   AdminUserDto,
   AdminUsersQueryDto,
   AffiliateStreamStatus,
   AuthErrorResponseDto,
   CurrentUser,
-  ImpersonationResultDto,
   JwtUser,
   Role,
   Roles,
   RmqClient,
   sendRpc,
+  UpdateUserLanguageDto,
   UpdateUserRoleDto,
+  UserLanguage,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
 
@@ -77,6 +79,7 @@ export class AdminUsersController {
             isBlocked: false,
             authVersion: 1,
             totpEnabledAt: null,
+            language: 'uz',
             team: {
               id: '3',
               supervisorId: '15',
@@ -153,24 +156,44 @@ export class AdminUsersController {
     );
   }
 
-  @Post('admin/users/:id/impersonate')
-  @HttpCode(HttpStatus.OK)
-  @Roles(Role.SUPERADMIN)
+  /**
+   * BE-90 (OPR-10): operator profil tilini admin ham almashtiradi (operator o‘zi — `PATCH /auth/profile`). Keyingi lid
+   * kartasidagi offer skripti shu tilda. Audit: `user.language.update` (eski va yangi til).
+   */
+  @Patch('admin/users/:id/language')
+  @Roles(Role.ADMIN, Role.SUPERADMIN)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: 'Foydalanuvchi nomidan 15 daqiqalik vaqtinchalik kirish',
+    summary: 'Foydalanuvchi profil tilini almashtirish (uz | ru)',
   })
-  @ApiOkResponse({ type: ImpersonationResultDto })
+  @ApiOkResponse({
+    description: 'Yangilangan foydalanuvchi (qisqa ko‘rinish) va tili',
+    schema: {
+      example: {
+        id: '42',
+        name: 'Dilnoza',
+        phone: '+998901112233',
+        email: null,
+        role: 'OPERATOR_LEAD',
+        isActive: true,
+        isBlocked: false,
+        createdAt: '2026-11-20T08:00:00.000Z',
+        updatedAt: '2026-12-19T09:00:00.000Z',
+        language: UserLanguage.RU,
+      },
+    },
+  })
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
-  impersonate(
+  updateLanguage(
     @CurrentUser() admin: JwtUser,
     @Param('id', ParseLeadIdPipe) id: string,
+    @Body() dto: UpdateUserLanguageDto,
     @Ip() ip: string,
   ) {
     return sendRpc(
       this.identity,
-      { cmd: 'identity.user.impersonate' },
-      { actorId: admin.sub, userId: id, ip },
+      { cmd: 'identity.user.language.update' },
+      { actorId: admin.sub, userId: id, language: dto.language, ip },
     );
   }
 
@@ -200,8 +223,9 @@ export class AdminUsersController {
       { cmd: 'identity.user.set-blocked' },
       { actorId: admin.sub, userId: id, blocked: true },
     );
-    // audit sahifalardan oldin: lead-service xato bersa ham blok auditda qoladi
-    this.audit(admin.sub, 'user.block', 'User', id, ip, dto?.reason);
+    // audit sahifalardan oldin: lead-service xato bersa ham blok auditda qoladi. BE-25 (FE-15 §5): kutiladi —
+    // kartadagi `block` (vaqt, kim, sabab) shu yozuvdan, javobdan keyingi karta so‘rovi uni ko‘rsin (xato — yutiladi)
+    await this.audit(admin.sub, 'user.block', 'User', id, ip, dto?.reason);
     // BE-27 (BE-11 TC11): bloklangan sotuvchining hamma sahifasi to‘xtaydi — lid qabul qilinmaydi
     await this.affiliateStreams(res, AffiliateStreamStatus.STOPPED);
     return res;
@@ -225,7 +249,7 @@ export class AdminUsersController {
       { actorId: admin.sub, userId: id, blocked: false },
     );
     // audit sahifalardan oldin: lead-service xato bersa ham blok auditda qoladi
-    this.audit(admin.sub, 'user.unblock', 'User', id, ip);
+    void this.audit(admin.sub, 'user.unblock', 'User', id, ip);
     // BE-27: blokdan chiqsa sahifalari qayta ochiladi (firibgarlik sababli to‘xtatilgani — yo‘q, BE-35)
     await this.affiliateStreams(res, AffiliateStreamStatus.ACTIVE);
     return res;
@@ -248,7 +272,10 @@ export class AdminUsersController {
     );
   }
 
-  /** BE-26: xodimning 2FA sini nolga tushirish (telefon va tiklash kodlari yo‘qolgan) — sessiyalari yopiladi. */
+  /**
+   * BE-26: xodimning 2FA sini nolga tushirish (telefon va tiklash kodlari yo‘qolgan) — sessiyalari yopiladi.
+   * BE-25 (FE-15 §9): ixtiyoriy `{reason}` — audit `user.2fa.reset` `meta.reason`.
+   */
   @Post('admin/users/:id/2fa/reset')
   @HttpCode(HttpStatus.OK)
   @Roles(Role.SUPERADMIN)
@@ -264,21 +291,26 @@ export class AdminUsersController {
     },
   })
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
+  @ApiBody({ type: AdminTwoFactorResetDto, required: false })
   async resetTwoFactor(
     @CurrentUser() admin: JwtUser,
     @Param('id', ParseLeadIdPipe) id: string,
     @Ip() ip: string,
+    @Body() dto?: AdminTwoFactorResetDto,
   ) {
     const res = await sendRpc(
       this.identity,
       { cmd: 'identity.2fa.reset' },
       { actorId: admin.sub, userId: id },
     );
-    this.audit(admin.sub, 'user.2fa.reset', 'User', id, ip);
+    void this.audit(admin.sub, 'user.2fa.reset', 'User', id, ip, dto?.reason);
     return res;
   }
 
-  /** C1.31 — audit sink'ga best-effort yozadi (xatoda amalни buzmaydi). BE-55: sabab bo‘lsa `meta.reason`. */
+  /**
+   * C1.31 — audit sink'ga best-effort yozadi (xatoda amalni buzmaydi). BE-55: sabab bo‘lsa `meta.reason`.
+   * Promise hech qachon rad etilmaydi: kutish ham (blok), kutmaslik ham (`void`) mumkin.
+   */
   private audit(
     actorId: string,
     action: string,
@@ -286,12 +318,15 @@ export class AdminUsersController {
     entityId: string,
     ip?: string,
     reason?: string,
-  ): void {
+  ): Promise<void> {
     const meta = reason ? { reason, ip: ip ?? null } : { ip: ip ?? null };
-    void sendRpc(
+    return sendRpc(
       this.identity,
       { cmd: 'identity.audit.log' },
       { actorId, action, entityType, entityId, meta },
-    ).catch(() => undefined);
+    ).then(
+      () => undefined,
+      () => undefined,
+    );
   }
 }

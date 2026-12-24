@@ -206,6 +206,31 @@ describe('BE-46 TC3: Elchi tekshiruvi — posilka solishtiruvi', () => {
     ).toEqual([]);
   });
 
+  it('BE-69 «Yopildi»: Elchi «to‘landi» yoki «yopildi» — mos, o‘tkazma yozuvi baribir tekshiriladi; boshqasi — STATUS', () => {
+    for (const status of ['paid', 'closed'])
+      expect(
+        compareElchiShipment(parcel(S.SETTLED), elchi(status, PAID), recorded())
+          .reasons,
+      ).toEqual([]);
+    expect(
+      compareElchiShipment(
+        parcel(S.SETTLED),
+        elchi('paid', { ...PAID, marketPaidAmount: 260_000 }),
+        recorded(),
+      ).reasons,
+    ).toEqual([R.MARKET_PAID]);
+    for (const status of [
+      'sold',
+      'cancelled',
+      'on the road',
+      'returned_to_market',
+    ])
+      expect(
+        compareElchiShipment(parcel(S.SETTLED), elchi(status), recorded())
+          .reasons,
+      ).toContain(R.STATUS);
+  });
+
   it('noma’lum Elchi holati → UNKNOWN_STATUS', () => {
     expect(
       compareElchiShipment(parcel(S.IN_TRANSIT), elchi('teleported'), null)

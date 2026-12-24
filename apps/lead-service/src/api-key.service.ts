@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpException,
   HttpStatus,
   Inject,
@@ -15,6 +16,7 @@ import {
   AffiliateApiKeyDto,
   ErrorCode,
   SharedRateLimiter,
+  tashkentDate,
 } from '@app/common';
 import { AffiliateApiKey } from './entities';
 
@@ -25,6 +27,8 @@ const KEY_PREFIX = 'elk_';
 const KEY_BODY = 32;
 const SHOWN_PREFIX = 8;
 const MINUTE_MS = 60_000;
+/** FE-28 §6: kalit nomi uzunligi. */
+const NAME_MAX = 60;
 
 /** BE-36: lid API kaliti chegarasi hisoblagichi (lead.module — `REDIS_URL` bilan umumiy). */
 export const API_KEY_RATE_LIMITER = Symbol('API_KEY_RATE_LIMITER');
@@ -36,6 +40,7 @@ export const hashApiKey = (key: string) =>
  * Sotuvchining lid API kaliti (BE-43, SOT-6). Bazada faqat xesh; bekor qilingan kalit darhol ishlamaydi.
  * Daqiqasiga so‘rovlar chegarasi — `rate_limit_per_minute` (sukut 60, SOT-6). BE-36: `REDIS_URL` berilsa hisob
  * Redis’da (lead-service bir nechta nusxada ham umumiy), berilmasa yoki Redis uzilsa — shu nusxa xotirasida.
+ * FE-28 §6: kalit nomi, oxirgi 4 belgisi (to‘liq kalit emas) va bugungi 429 sanog‘i.
  */
 @Injectable()
 export class ApiKeyService {
@@ -53,16 +58,26 @@ export class ApiKeyService {
       new SharedRateLimiter({ prefix: 'mp:rl:apikey:', name: 'lead-service' });
   }
 
-  async create(affiliateId: string): Promise<AffiliateApiKeyCreatedDto> {
+  async create(
+    affiliateId: string,
+    name?: string | null,
+  ): Promise<AffiliateApiKeyCreatedDto> {
     const bytes = randomBytes(KEY_BODY);
     let body = '';
     for (const b of bytes) body += ALPHABET[b % ALPHABET.length];
     const key = `${KEY_PREFIX}${body}`;
+    const title = typeof name === 'string' ? name.trim() : '';
+    if (title.length > NAME_MAX)
+      throw new BadRequestException({
+        message: [`name ${NAME_MAX} belgidan oshmasin`],
+      });
     const row = await this.keys.save(
       this.keys.create({
         affiliateId,
         keyHash: hashApiKey(key),
         keyPrefix: key.slice(0, SHOWN_PREFIX),
+        keyLast4: key.slice(-4),
+        name: title || null,
       }),
     );
     return { ...this.toDto(row), key };
@@ -118,7 +133,8 @@ export class ApiKeyService {
       0,
       now.getTime(),
     );
-    if (hit.isBlocked)
+    if (hit.isBlocked) {
+      await this.countThrottled(row, now);
       throw new HttpException(
         {
           message: `Daqiqasiga ${row.rateLimitPerMinute} tadan ortiq so‘rov`,
@@ -126,9 +142,29 @@ export class ApiKeyService {
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );
+    }
   }
 
-  private toDto(r: AffiliateApiKey): AffiliateApiKeyDto {
+  /**
+   * FE-28 §6: 429 sanog‘i Toshkent kuni bo‘yicha (yangi kun — 1 dan). Bitta atomar UPDATE — qabul qilingan so‘rovdagi
+   * `last_used_at` yozuvidan og‘ir emas. Xato bo‘lsa ham 429 javobi o‘zgarmaydi.
+   */
+  private async countThrottled(row: AffiliateApiKey, now: Date) {
+    try {
+      await this.keys.query(
+        `UPDATE lead.affiliate_api_key
+            SET throttled_count = CASE WHEN throttled_day = $2::date THEN throttled_count + 1 ELSE 1 END,
+                throttled_day = $2::date,
+                last_throttled_at = $3
+          WHERE id = $1`,
+        [row.id, tashkentDate(now), now],
+      );
+    } catch {
+      // sanoq — ma’lumot uchun; chegara baribir ishlaydi
+    }
+  }
+
+  private toDto(r: AffiliateApiKey, now = new Date()): AffiliateApiKeyDto {
     return {
       id: r.id,
       prefix: r.keyPrefix,
@@ -136,6 +172,13 @@ export class ApiKeyService {
       createdAt: r.createdAt,
       lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
       revokedAt: r.revokedAt?.toISOString() ?? null,
+      name: r.name ?? null,
+      last4: r.keyLast4 ?? null,
+      throttledToday:
+        r.throttledDay && r.throttledDay === tashkentDate(now)
+          ? r.throttledCount
+          : 0,
+      lastThrottledAt: r.lastThrottledAt?.toISOString() ?? null,
     };
   }
 }

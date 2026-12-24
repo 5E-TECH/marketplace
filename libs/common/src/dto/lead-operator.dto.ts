@@ -17,11 +17,14 @@ import { LeadAttemptCallDto } from './lead-attempt-call.dto';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import {
   IsLeadBigintId,
+  LeadReviewReason,
   LeadSource,
   LeadStatus,
   trimLeadText,
 } from './lead.dto';
 import { LeadOrderStatus } from './order-events.dto';
+import { UserLanguage } from './user-names.dto';
+import { OperatorBonusCancellationDto } from './operator-bonus.dto';
 
 // Lid-sotuv: operator ish joyi, nazoratchi va admin lidlar ro‘yxati (BE-25 shartnomasi).
 // Real kod: BE-13 (navbat, natija), BE-38 (manzil), BE-42 (ro‘yxat, mijoz tarixi), BE-28 (statistika).
@@ -66,6 +69,10 @@ export enum LeadErrorCode {
   ADDRESS_NOT_CONFIRMED = 'ADDRESS_NOT_CONFIRMED',
   /** POST /leads: sotuvchi sahifasi hozir ariza qabul qilmaydi (holat OPEN emas) — 409 (BE-12, SF-02 TC8). */
   LANDING_NOT_OPEN = 'LANDING_NOT_OPEN',
+  /** POST /leads: shubhali ariza (IP yoki qurilma chegarasi) captcha’siz — 428, lid yozilmaydi (BE-86). */
+  CAPTCHA_REQUIRED = 'CAPTCHA_REQUIRED',
+  /** POST /leads: captcha tokeni soxta, eskirgan yoki ishlatilgan — 400 (BE-86). */
+  CAPTCHA_INVALID = 'CAPTCHA_INVALID',
   /** O‘tkazish: lid navbatda yoki operatorda emas (yopilgan, tekshiruvda, dublikat) — 409 (BE-35). */
   LEAD_NOT_TRANSFERABLE = 'LEAD_NOT_TRANSFERABLE',
   /** POST /storefront/orders: savatdagi mahsulot saytda sotuvda emas (narxi tasdiqlanmagan, olib tashlangan) — 409 (BE-34). */
@@ -94,6 +101,10 @@ export enum LeadErrorCode {
   STREAM_FRAUD_STOPPED = 'STREAM_FRAUD_STOPPED',
   /** Qayta ochish: sotuvchi bloklangan yoki o‘chirilgan — 409 (BE-55). */
   AFFILIATE_BLOCKED = 'AFFILIATE_BLOCKED',
+  /** BE-102: shu mahsulotda davri kesishadigan yetkazish rejimi sinovi bor — 409. */
+  DELIVERY_TEST_OVERLAP = 'DELIVERY_TEST_OVERLAP',
+  /** BE-102: sinov allaqachon tugagan yoki to‘xtatilgan — 409. */
+  DELIVERY_TEST_CLOSED = 'DELIVERY_TEST_CLOSED',
 }
 
 /** Operator holati (T4 operator_state). BREAK — yangi lid berilmaydi. */
@@ -375,9 +386,20 @@ export class LeadCardDto {
 
   @ApiProperty({
     example: '****4567',
-    description: 'Operatorga to‘liq raqam ko‘rsatilishi EQ-02 qaroriga bog‘liq',
+    description: 'Yashirin raqam — har doim bor',
   })
   phoneMasked: string;
+
+  @ApiProperty({
+    example: '+998901234567',
+    nullable: true,
+    type: String,
+    description:
+      'BE-139 (telefoniyasiz MVP, vaqtincha): mijozning to‘liq raqami (E.164). Faqat bron davomida, lidni bron qilgan ' +
+      'operatorga (yoki nazoratchiga) va shu operator jamoasining nazoratchisiga; har berilish auditda. Qolgan hollarda ' +
+      '— sozlama o‘chiq, telefoniya ulangan, bron tugagan, boshqa rol, audit yozilmadi — null',
+  })
+  phone: string | null;
 
   @ApiProperty({ type: LeadProductRefDto }) product: LeadProductRefDto;
   @ApiProperty({ example: 1, description: 'Miqdor (OPR-4)' }) quantity: number;
@@ -411,7 +433,8 @@ export class LeadCardDto {
     nullable: true,
     description:
       'Joriy miqdor va yetkazish turi bo‘yicha server hisobi (FE-09). Bo‘sh — yetkazish turi hali yo‘q ' +
-      '(faqat manzilsiz API lidi): avval PATCH leads/:id/address yoki POST leads/:id/quote',
+      '(faqat manzilsiz API lidi): avval PATCH leads/:id/address yoki POST leads/:id/quote. Yetkazish turi bor, lekin ' +
+      'bo‘sh — katalog narxni bermadi (bepul yetkazish emas): summani POST leads/:id/quote bilan qayta so‘rang',
   })
   price: LeadPriceDto | null;
 
@@ -427,9 +450,30 @@ export class LeadCardDto {
     example: null,
     nullable: true,
     type: String,
-    description: 'Offerdagi suhbat skripti (OPR-2, BE-11)',
+    description:
+      'Offerdagi suhbat skripti (OPR-2, BE-11). BE-90 (OPR-10): lid operatorining profil tilida; rus skripti bo‘sh — ' +
+      'o‘zbekcha. Qaysi tilda ekani — `callScriptLanguage`',
   })
   callScript: string | null;
+
+  @ApiProperty({
+    enum: UserLanguage,
+    example: UserLanguage.RU,
+    nullable: true,
+    description:
+      'BE-90: `callScript` qaysi tilda qaytdi; skript yo‘q — null. `operatorLanguage` dan farq qilsa — rus skripti ' +
+      'yozilmagan, o‘zbekchasi berildi',
+  })
+  callScriptLanguage: UserLanguage | null;
+
+  @ApiProperty({
+    enum: UserLanguage,
+    example: UserLanguage.RU,
+    description:
+      'BE-90: lid operatorining profil tili (skript shu bo‘yicha tanlanadi); operatorsiz lid yoki identity javob ' +
+      'bermasa — uz',
+  })
+  operatorLanguage: UserLanguage;
 
   @ApiProperty({
     example: false,
@@ -712,7 +756,7 @@ export class LeadStatsPeriodQueryDto {
   to: string;
 }
 
-/** Operator statistikasi (OPR-7, BE-28). Bonus (14-qoida) EQ-04 dan keyin. */
+/** Operator statistikasi (OPR-7, BE-28). BE-45: upsell bonusi; BE-51: sotuv bonusi (14-qoida). */
 export class OperatorStatsDto {
   @ApiProperty({ example: 38 }) attempts: number;
   @ApiProperty({ example: 9 }) confirmed: number;
@@ -771,9 +815,58 @@ export class OperatorStatsDto {
   @ApiProperty({
     example: 0,
     description:
-      'Shu davrda qaytarish sababli bekor qilingan bonuslar, so‘m (`upsellBonus` dan ayirilgan)',
+      'Shu davrda bekor qilingan upsell bonuslari, so‘m (`upsellBonus` dan ayirilgan): qaytarish sababli yoki BE-51 dan ' +
+      'firibgarlik qarori (REVOKE_BONUS) bilan',
   })
   upsellBonusCancelled: number;
+
+  @ApiProperty({
+    example: 15000,
+    description:
+      'BE-51 (14-qoida): sotuv bonusi, so‘m — shu davrda mijoz olgan, shu operator tasdiqlagan (`lead.confirmed_by`, lid ' +
+      'avval boshqa operatorda bo‘lgan bo‘lsa ham) buyurtmalar uchun yozilganlar (bir buyurtmaga bitta, summa sozlamadan) ' +
+      'minus shu davrda bekor qilinganlar (qaytarish yoki firibgarlik qarori). O‘tgan davr keyin o‘zgarmaydi; manfiy ' +
+      'bo‘lishi mumkin. Oylik hisobot (`GET /admin/finance/operator-bonuses`) bilan bir xil hisob',
+  })
+  salesBonus: number;
+
+  @ApiProperty({
+    example: 3,
+    description:
+      'Shu davrda sotuv bonusi yozilgan buyurtmalar soni minus bekor qilinganlari',
+  })
+  salesBonusCount: number;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'Shu davrda bekor qilingan sotuv bonuslari, so‘m (`salesBonus` dan ayirilgan)',
+  })
+  salesBonusCancelled: number;
+
+  @ApiProperty({
+    type: [OperatorBonusCancellationDto],
+    description:
+      'BE-51: shu davrda bekor qilingan bonuslar (ikkala tur, yangisi birinchi, ko‘pi bilan 100) — «Bonus qaytarib ' +
+      'olindi» oynasi: buyurtma, tasdiq vaqti, sabab, kim qaror qildi, summa',
+  })
+  bonusCancellations: OperatorBonusCancellationDto[];
+
+  @ApiPropertyOptional({
+    example: 86.5,
+    nullable: true,
+    type: Number,
+    description:
+      'BE-89 (TEL-12): qo‘ng‘iroq sifati — shu davrda yozilgan baholarning o‘rtacha umumiy balli (0–100); baho yo‘q — ' +
+      'bo‘sh. Reytingga shu qo‘shiladi [taklif]',
+  })
+  qualityScore?: number | null;
+
+  @ApiPropertyOptional({
+    example: 5,
+    description: 'BE-89: shu davrda yozilgan qo‘ng‘iroq baholari soni',
+  })
+  qualityReviews?: number;
 }
 
 /**
@@ -996,6 +1089,25 @@ export class AdminLeadListItemDto {
     description: 'Qurilma: faqat admin va faqat tekshiruvdagi arizada',
   })
   device: string | null;
+
+  @ApiProperty({
+    enum: LeadReviewReason,
+    example: null,
+    nullable: true,
+    description:
+      'Tekshiruv sababi (BE-53): IP_RATE — bir IP dan, DEVICE_RATE — bir qurilmadan ko‘p ariza. Ikkalasi oshgan ' +
+      'bo‘lsa — IP_RATE. Faqat admin va faqat tekshiruvdagi arizada',
+  })
+  reviewReason: LeadReviewReason | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'Qurilma identifikatori (`deviceId`, BE-53): faqat admin va faqat tekshiruvdagi arizada; yuborilmagan — null',
+  })
+  deviceId: string | null;
 }
 
 /**

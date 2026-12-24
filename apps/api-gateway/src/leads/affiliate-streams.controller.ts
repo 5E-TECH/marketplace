@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Inject,
   Param,
   Patch,
@@ -19,11 +21,17 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import {
   AffiliateApiKeyCreatedDto,
   AffiliateApiKeyDto,
   AffiliateCapiDeliveriesPageDto,
+  AffiliateCapiDeliveriesQueryDto,
+  AffiliateDeliveryDetailDto,
+  AffiliateDeliveryJournalQueryDto,
+  AffiliatePostbackDto,
+  AffiliatePostbackTestDto,
   AffiliateLeadsPageDto,
   AffiliateLeadsQueryDto,
   AffiliateOffersPageDto,
@@ -35,6 +43,8 @@ import {
   AffiliateStatsQueryDto,
   AffiliateStreamDto,
   AffiliateStreamsPageDto,
+  AffiliateTiktokDeliveriesPageDto,
+  CreateAffiliateApiKeyDto,
   CreateAffiliateStreamDto,
   CurrentUser,
   RmqClient,
@@ -45,6 +55,26 @@ import {
   AffiliateOfferDetailDto,
 } from '@app/common';
 import { ParseLeadIdPipe } from './lead-id.pipe';
+
+/**
+ * «Sinov postback» RPC kutishi (FE-28 §1): lead-service da treker 10 s gacha kutiladi, ustiga baza va RMQ — umumiy
+ * 10 s (`RPC_TIMEOUT_MS`) yetmaydi.
+ */
+export const POSTBACK_TEST_RPC_TIMEOUT_MS = 15_000;
+
+/** Jurnal filtrlari RPC ga faqat ma’lum maydonlar bilan (FE-28 §5). */
+const journalQuery = (
+  query: AffiliateDeliveryJournalQueryDto & { event?: string },
+) => ({
+  page: query.page,
+  limit: query.limit,
+  streamId: query.streamId,
+  event: query.event,
+  status: query.status,
+  from: query.from,
+  to: query.to,
+  leadId: query.leadId,
+});
 
 /**
  * Sotuvchi (AFFILIATE) kabineti API si (BE-25 shartnomasi).
@@ -186,23 +216,74 @@ export class AffiliateStreamsController {
   @ApiOperation({
     summary:
       'Meta CAPI yuborish jurnali: Lead va Purchase, holat va xato sababi (BE-31)',
+    description:
+      'FE-28 §5: `event`, `status` (SKIPPED — urinishsiz FAILED), `from`/`to` (Toshkent kuni), `leadId` filtrlari; ' +
+      '`summary` — holatlar sanog‘i `status` filtrisiz.',
   })
   @ApiOkResponse({ type: AffiliateCapiDeliveriesPageDto })
   capiDeliveries(
     @CurrentUser('sub') affiliateId: string,
-    @Query() query: AffiliatePostbacksQueryDto,
+    @Query() query: AffiliateCapiDeliveriesQueryDto,
   ): Promise<AffiliateCapiDeliveriesPageDto> {
     return sendRpc(
       this.lead,
       { cmd: 'lead.capi.journal' },
-      {
-        affiliateId,
-        query: {
-          page: query.page,
-          limit: query.limit,
-          streamId: query.streamId,
-        },
-      },
+      { affiliateId, query: journalQuery(query) },
+    );
+  }
+
+  @Get('capi-deliveries/:id')
+  @ApiOperation({
+    summary: 'Meta CAPI qatori tafsiloti (FE-28 §2)',
+    description:
+      'Urinishlar (vaqt, javob kodi, xato), yuborilgan so‘rov (token yo‘q, telefon faqat xeshlangan, mijoz IP si ' +
+      'yashirilgan) va Meta javobi (1 KB gacha). Faqat o‘z sahifasining qatori.',
+  })
+  @ApiOkResponse({ type: AffiliateDeliveryDetailDto })
+  @ApiNotFoundResponse({ description: 'Yozuv yo‘q yoki boshqa sotuvchiniki' })
+  capiDelivery(
+    @CurrentUser('sub') affiliateId: string,
+    @Param('id', ParseLeadIdPipe) id: string,
+  ): Promise<AffiliateDeliveryDetailDto> {
+    return sendRpc(this.lead, { cmd: 'lead.capi.detail' }, { affiliateId, id });
+  }
+
+  @Get('tiktok-deliveries')
+  @ApiOperation({
+    summary:
+      'TikTok Events API yuborish jurnali: Lead va Purchase, holat va xato sababi (BE-111)',
+    description:
+      'Filtrlar va `summary` — `GET /affiliate/capi-deliveries` niki bilan bir xil.',
+  })
+  @ApiOkResponse({ type: AffiliateTiktokDeliveriesPageDto })
+  tiktokDeliveries(
+    @CurrentUser('sub') affiliateId: string,
+    @Query() query: AffiliateCapiDeliveriesQueryDto,
+  ): Promise<AffiliateTiktokDeliveriesPageDto> {
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.tiktok.journal' },
+      { affiliateId, query: journalQuery(query) },
+    );
+  }
+
+  @Get('tiktok-deliveries/:id')
+  @ApiOperation({
+    summary: 'TikTok Events API qatori tafsiloti (BE-111)',
+    description:
+      'Urinishlar (vaqt, javob kodi, xato), yuborilgan so‘rov (token yo‘q, mijoz IP si va telefon xeshi yashirilgan) va ' +
+      'TikTok javobi (1 KB gacha). Faqat o‘z sahifasining qatori.',
+  })
+  @ApiOkResponse({ type: AffiliateDeliveryDetailDto })
+  @ApiNotFoundResponse({ description: 'Yozuv yo‘q yoki boshqa sotuvchiniki' })
+  tiktokDelivery(
+    @CurrentUser('sub') affiliateId: string,
+    @Param('id', ParseLeadIdPipe) id: string,
+  ): Promise<AffiliateDeliveryDetailDto> {
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.tiktok.detail' },
+      { affiliateId, id },
     );
   }
 
@@ -210,6 +291,9 @@ export class AffiliateStreamsController {
   @ApiOperation({
     summary:
       'Yuborilganlar jurnali: postback hodisalari va javob kodlari (BE-14)',
+    description:
+      'FE-28 §4–§5: qatorda `lastError`; `event` (sinov — `test`), `status` (SKIPPED — urinishsiz FAILED), ' +
+      '`from`/`to` (Toshkent kuni), `leadId` filtrlari; `summary` — holatlar sanog‘i `status` filtrisiz.',
   })
   @ApiOkResponse({ type: AffiliatePostbacksPageDto })
   postbacks(
@@ -219,14 +303,78 @@ export class AffiliateStreamsController {
     return sendRpc(
       this.lead,
       { cmd: 'lead.postback.journal' },
-      {
-        affiliateId,
-        query: {
-          page: query.page,
-          limit: query.limit,
-          streamId: query.streamId,
-        },
-      },
+      { affiliateId, query: journalQuery(query) },
+    );
+  }
+
+  @Get('postbacks/:id')
+  @ApiOperation({
+    summary: 'Postback qatori tafsiloti (FE-28 §2)',
+    description:
+      'Urinishlar (vaqt, javob kodi, xato), so‘rov (makrolar almashgan manzil, User-Agent, X-Elchi-Timestamp, ' +
+      'X-Elchi-Signature — imzo, sir emas) va treker javobi (1 KB gacha). So‘rov yuborilmagan qatorda `request` bo‘sh. ' +
+      'Faqat o‘z sahifasining qatori.',
+  })
+  @ApiOkResponse({ type: AffiliateDeliveryDetailDto })
+  @ApiNotFoundResponse({ description: 'Yozuv yo‘q yoki boshqa sotuvchiniki' })
+  postback(
+    @CurrentUser('sub') affiliateId: string,
+    @Param('id', ParseLeadIdPipe) id: string,
+  ): Promise<AffiliateDeliveryDetailDto> {
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.postback.detail' },
+      { affiliateId, id },
+    );
+  }
+
+  @Post('postbacks/:id/retry')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: '«Qayta yuborish» (FE-28 §3)',
+    description:
+      'Faqat 5 urinishdan keyin «Xato» bo‘lgan postback: yangi 5 urinish, birinchisi keyingi navbat aylanishida ' +
+      '(30 soniyagacha), imzo yangi vaqt bilan. Javob — PENDING, attempts 0.',
+  })
+  @ApiOkResponse({ type: AffiliatePostbackDto })
+  @ApiNotFoundResponse({ description: 'Yozuv yo‘q yoki boshqa sotuvchiniki' })
+  @ApiConflictResponse({
+    description:
+      'Qator «Xato» emas (SENT, PENDING), «O‘tkazib yuborildi», «Sinov» yoki postback manzili o‘chirilgan',
+  })
+  retryPostback(
+    @CurrentUser('sub') affiliateId: string,
+    @Param('id', ParseLeadIdPipe) id: string,
+  ): Promise<AffiliatePostbackDto> {
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.postback.retry' },
+      { affiliateId, id },
+    );
+  }
+
+  @Post('streams/:id/postback-test')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: '«Sinov postback» (FE-28 §1)',
+    description:
+      'Lidsiz «test» hodisasi: `{status}` = test, `{lead_id}` va `{click_id}` bo‘sh, sub — sahifa sozlamasidan. ' +
+      'Birinchi urinish shu so‘rov ichida (10 soniya), o‘tmasa — odatdagi navbat (1, 2, 4, 8 daqiqa). Jurnalga yoziladi. ' +
+      'Ichki manzilga so‘rov yuborilmaydi (SSRF, BE-14). Sahifaga daqiqasiga 5, soatiga 30 ta [taklif].',
+  })
+  @ApiOkResponse({ type: AffiliatePostbackTestDto })
+  @ApiNotFoundResponse({ description: 'Sahifa bu sotuvchiniki emas' })
+  @ApiConflictResponse({ description: 'Postback manzili saqlanmagan' })
+  @ApiTooManyRequestsResponse({ description: 'Sinov juda tez-tez' })
+  testPostback(
+    @CurrentUser('sub') affiliateId: string,
+    @Param('id', ParseLeadIdPipe) streamId: string,
+  ): Promise<AffiliatePostbackTestDto> {
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.postback.test' },
+      { affiliateId, streamId },
+      POSTBACK_TEST_RPC_TIMEOUT_MS,
     );
   }
 
@@ -243,13 +391,19 @@ export class AffiliateStreamsController {
   @ApiOperation({
     summary: 'Yangi lid API kaliti',
     description:
-      'To‘liq kalit faqat shu javobda ko‘rsatiladi; bazada faqat xeshi saqlanadi.',
+      'To‘liq kalit faqat shu javobda ko‘rsatiladi; bazada faqat xeshi va oxirgi 4 belgisi saqlanadi. ' +
+      'FE-28 §6: ixtiyoriy `name` (1–60 belgi); tanasiz so‘rov — nomsiz kalit.',
   })
   @ApiCreatedResponse({ type: AffiliateApiKeyCreatedDto })
   createApiKey(
     @CurrentUser('sub') affiliateId: string,
+    @Body() dto: CreateAffiliateApiKeyDto = {},
   ): Promise<AffiliateApiKeyCreatedDto> {
-    return sendRpc(this.lead, { cmd: 'lead.api-key.create' }, { affiliateId });
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.api-key.create' },
+      { affiliateId, name: dto?.name || null },
+    );
   }
 
   @Delete('api-keys/:id')

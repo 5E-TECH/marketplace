@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
+import { RequestContext } from '../context/request-context';
 import { errorDetailsOf, errorExtraOf } from '../exceptions/business.exception';
 import {
   catchError,
@@ -29,15 +30,22 @@ const INTERNAL_MESSAGE = 'Ichki xato. Birozdan so‘ng qayta urinib ko‘ring';
  * servis o'chiq bo'lsa RMQ ning "no matching message handler" xabari) — uning
  * matni mijozga ketmaydi: 4xx faqat ataylab qo'yilgan xabarni olib o'tadi,
  * qolgani umumiy xabarga almashtiriladi.
+ *
+ * `timeoutMs` — faqat ichida tashqi so'rov kutadigan RPC uchun (FE-28 «Sinov postback»: treker 10 s, ustiga baza).
  */
 export function sendRpc<T = unknown>(
   client: ClientProxy,
   pattern: unknown,
   data: unknown,
+  timeoutMs: number = RPC_TIMEOUT_MS,
 ): Promise<T> {
+  // BE-73: javob soketdan keladi — xato logi shu so‘rovning ID si bilan chiqsin
+  const logError = RequestContext.bind((message: string, stack?: string) =>
+    logger.error(message, stack),
+  );
   return firstValueFrom(
     client.send<T>(pattern as any, data as any).pipe(
-      timeout(RPC_TIMEOUT_MS),
+      timeout(timeoutMs),
       catchError((err: any) => {
         if (err instanceof TimeoutError) {
           return throwError(
@@ -58,7 +66,7 @@ export function sendRpc<T = unknown>(
             : HttpStatus.INTERNAL_SERVER_ERROR;
         const clientFacing = status < HttpStatus.INTERNAL_SERVER_ERROR;
         if (!clientFacing) {
-          logger.error(
+          logError(
             `${JSON.stringify(pattern)} → ${status}: ${String(
               err?.message ?? err,
             )}`,

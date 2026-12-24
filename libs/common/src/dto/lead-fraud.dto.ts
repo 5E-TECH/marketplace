@@ -167,7 +167,10 @@ export enum FraudRule {
   COURIER_CASH = 'COURIER_CASH',
   /** Aldovli reklama. */
   MISLEADING_AD = 'MISLEADING_AD',
-  /** Raqobatchidan spam lid: bir IP dan ko‘p ariza. */
+  /**
+   * Raqobatchidan spam lid: bir IP dan ko‘p ariza (`subjectKey` `ip:<ip>`) yoki BE-53 dan bir qurilmadan ko‘p ariza
+   * (`device:<deviceId>`, `evidence.match = DEVICE`). FE-21: «Bir qurilma yoki IP dan ko‘p lid» — bitta qoida.
+   */
   SPAM_IP = 'SPAM_IP',
 }
 
@@ -187,8 +190,9 @@ export enum FraudActionType {
   HOLD_FEE = 'HOLD_FEE',
   RELEASE_FEE = 'RELEASE_FEE',
   BLOCK_AFFILIATE = 'BLOCK_AFFILIATE',
+  /** Operator bonusini bekor qilish (BE-51: sotuv va upsell bonuslari haqiqatan bekor qilinadi). */
   REVOKE_BONUS = 'REVOKE_BONUS',
-  /** Tizim: bir IP dan ko‘p ariza — lidlar tekshiruvga olindi (BE-12). */
+  /** Tizim: bir IP (BE-12) yoki bir qurilmadan (BE-53) ko‘p ariza — lidlar tekshiruvga olindi. */
   REVIEW_HOLD = 'REVIEW_HOLD',
   /** Admin qarori: tekshiruvdagi ariza navbatga qo‘yildi (LID-5). */
   REVIEW_QUEUE = 'REVIEW_QUEUE',
@@ -348,7 +352,15 @@ export class CreateFraudIncidentDto {
 }
 
 export class FraudDecisionDto {
-  @ApiProperty({ enum: FRAUD_DECISIONS })
+  @ApiProperty({
+    enum: FRAUD_DECISIONS,
+    description:
+      'BE-51: `REVOKE_BONUS` operator bonuslarini (sotuv va upsell) haqiqatan bekor qiladi: lid hodisasida — shu lidning ' +
+      'bonuslari; operator hodisasida (FAKE_CONFIRM) — dalildagi davrda (`evidence.from`–`evidence.to`; qo‘lda ochilganda — ' +
+      'hodisadan `fake_confirm_window_days` oldin — qarorgacha) tasdiqlangan buyurtmalari bonuslari. Hali yozilmagani ' +
+      '(yetkazilmagan) keyin ham yozilmaydi. Bekor qilish qaror oyida ayiriladi; choralar tarixida (`evidence.bonuses`) ' +
+      'va lid tarixida ko‘rinadi',
+  })
   @IsEnum(Object.fromEntries(FRAUD_DECISIONS.map((a) => [a, a])))
   action: FraudDecision;
 
@@ -374,7 +386,7 @@ export class FraudActionDto {
   @ApiProperty({
     example: 'STREAM',
     description:
-      'AFFILIATE, STREAM, LEAD, OPERATOR, PHONE, IP yoki CREATIVE (BE-67)',
+      'AFFILIATE, STREAM, LEAD, OPERATOR, PHONE, IP, DEVICE (BE-53) yoki CREATIVE (BE-67)',
   })
   targetType: string;
 

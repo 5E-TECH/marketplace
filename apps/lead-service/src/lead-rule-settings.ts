@@ -9,18 +9,27 @@ import { QUEUE_RULES, QueueRules } from './lead-schedule';
  */
 
 const K = LeadRuleSettingKey;
+/** BE-88: kechikish chegarasi sukuti, daqiqa [taklif]. */
+export const LATE_THRESHOLD_DEFAULT_MINUTES = 10;
 const U = LeadRuleSettingUnit;
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
 
-/** Kuchga kirgan qoidalar: navbat (1–6, 8-qoidalar) va aloqa oynasi kuni (2-qoida). */
+/**
+ * Kuchga kirgan qoidalar: navbat (1–6, 8-qoidalar), aloqa oynasi kuni (2-qoida), 9-qoidaning yakunlangan buyurtma
+ * tarmog‘i (BE-50) va 13-qoida SMS i (BE-49).
+ */
 export interface LeadRules extends QueueRules {
   contactWindowDays: number;
+  finishedOrderNewLead: boolean;
+  noAnswerSms: boolean;
 }
 
 export const DEFAULT_LEAD_RULES: Readonly<LeadRules> = Object.freeze({
   ...QUEUE_RULES,
   contactWindowDays: LEAD_RULES.contactWindowDays,
+  finishedOrderNewLead: LEAD_RULES.finishedOrderNewLead,
+  noAnswerSms: LEAD_RULES.noAnswerSms,
 });
 
 export interface LeadRuleSettingDef {
@@ -136,6 +145,33 @@ export const LEAD_RULE_SETTINGS: readonly LeadRuleSettingDef[] = Object.freeze([
     max: 120,
     defaultValue: QUEUE_RULES.reminderMinutes,
   },
+  {
+    // BE-50 (EQ-04 [taklif]): 1 — yakunlangan buyurtmadan keyingi ariza yangi lid; 0 — avvalgi lidga qo‘shiladi
+    key: K.FINISHED_ORDER_NEW_LEAD,
+    rule: 9,
+    unit: U.FLAG,
+    min: 0,
+    max: 1,
+    defaultValue: LEAD_RULES.finishedOrderNewLead ? 1 : 0,
+  },
+  {
+    // BE-49 (13-qoida): 1 — ikkinchi muvaffaqiyatsiz urinishdan keyin mijozga SMS; 0 — yo‘q (sukut, ega qarori)
+    key: K.NO_ANSWER_SMS,
+    rule: 13,
+    unit: U.FLAG,
+    min: 0,
+    max: 1,
+    defaultValue: LEAD_RULES.noAnswerSms ? 1 : 0,
+  },
+  {
+    // BE-88 (OPR-9): smena kechikish chegarasi — navbat qoidasi emas (`rule: 0`), smena hisobotida o‘qiladi
+    key: K.LATE_THRESHOLD_MINUTES,
+    rule: 0,
+    unit: U.MINUTES,
+    min: 0,
+    max: 120,
+    defaultValue: LATE_THRESHOLD_DEFAULT_MINUTES,
+  },
 ]);
 
 const DEFS = new Map(LEAD_RULE_SETTINGS.map((def) => [def.key, def]));
@@ -146,6 +182,7 @@ const UNIT_LABEL: Record<LeadRuleSettingUnit, string> = {
   [U.DAYS]: 'kun',
   [U.COUNT]: 'ta',
   [U.MINUTE_OF_DAY]: 'kun boshidan daqiqa',
+  [U.FLAG]: '(0 — o‘chiq, 1 — yoqiq)',
 };
 
 /** Maydon xatosi: xabar kalit nomi bilan boshlanadi — gateway `details[].field` ga kalit tushadi (TC5). */
@@ -168,7 +205,13 @@ export function checkSettingValue(
   def: LeadRuleSettingDef,
   raw: unknown,
 ): number {
-  const value = Number(raw);
+  // faqat son yoki sonli matn: null, '' va true `Number` da 0/1 bo‘lib o‘tib ketmasin (BE-50: 0 — qoidani o‘chiradi;
+  // BE-65 `checkFraudSettingValue` bilan bir xil)
+  const value =
+    typeof raw === 'number' ||
+    (typeof raw === 'string' && /^-?\d{1,9}$/.test(raw.trim()))
+      ? Number(raw)
+      : NaN;
   if (!Number.isSafeInteger(value) || value < def.min || value > def.max)
     throw fieldError(
       def.key,
@@ -262,6 +305,8 @@ export class LeadRuleTimeline {
       bookingMinutes: v(K.BOOKING_MINUTES),
       maxNewBookings: v(K.MAX_NEW_BOOKINGS),
       reminderMinutes: v(K.REMINDER_MINUTES),
+      finishedOrderNewLead: v(K.FINISHED_ORDER_NEW_LEAD) === 1,
+      noAnswerSms: v(K.NO_ANSWER_SMS) === 1,
     };
   }
 

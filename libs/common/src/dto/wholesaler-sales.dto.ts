@@ -290,6 +290,18 @@ const count = (value: unknown) => {
 };
 
 /**
+ * Sotilish foizi — mahsulot kartasi «Sotuv» ta’rifi: yetkazilgan × 100 ÷ (yetkazilgan + rad), yaxlitlangan; maxraj 0 —
+ * null. BE-99 optovik tahlili (viloyat, hafta, jami) ham shu funksiya bilan — boshqa formula yo‘q.
+ */
+export function wholesalerSaleRate(
+  delivered: number,
+  refused: number,
+): number | null {
+  const closed = delivered + refused;
+  return closed === 0 ? null : Math.round((delivered * 100) / closed);
+}
+
+/**
  * Gateway javobi: checkout kogortasi + moliya yozuvlari. `saleRate` — yetkazilgan ÷ (yetkazilgan + rad); `unitPrice`
  * — davrda dona bo‘lmasa mahsulotning joriy bazaviy narxi (u ham yo‘q bo‘lsa 0): frontend uni doim son deb chizadi.
  */
@@ -301,14 +313,13 @@ export function productSalesView(
 ): WholesalerProductSalesDto {
   const delivered = count(orders?.delivered);
   const refused = count(orders?.refused);
-  const closed = delivered + refused;
   return {
     from: period.from,
     to: period.to,
     orders: count(orders?.orders),
     delivered,
     refused,
-    saleRate: closed === 0 ? null : Math.round((delivered * 100) / closed),
+    saleRate: wholesalerSaleRate(delivered, refused),
     inProgress: {
       warehouse: count(orders?.inProgress?.warehouse),
       transit: count(orders?.inProgress?.transit),

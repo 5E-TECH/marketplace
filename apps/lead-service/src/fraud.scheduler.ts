@@ -2,11 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
 import { runAsLeader } from '@app/common';
-import { FraudService } from './fraud.service';
+import { FRAUD_CHECK_JOB, FraudService } from './fraud.service';
 
 /**
  * Firibgarlik qoidalarini avtomatik tekshirish (TZ 7: «Har qoida admin panelida avtomatik tekshiriladi»; BE-35).
- * Har soat [taklif] — statistika ham soatbay yangilanadi (SOT-2). Bir nusxada (yetakchi qulfi, BE-03).
+ * Cron har soat uradi; tekshiruv oralig‘i — superadmin sozlamasi `check_interval_hours` (BE-65, sukut 1 soat):
+ * oxirgi tekshiruvdan shuncha vaqt o‘tmagan bo‘lsa — o‘tkazib yuboriladi. Bir nusxada (yetakchi qulfi, BE-03).
  */
 @Injectable()
 export class FraudScheduler {
@@ -22,12 +23,14 @@ export class FraudScheduler {
   })
   async run(): Promise<void> {
     try {
-      const res = await runAsLeader(this.db, 'lead-fraud-detect', () =>
-        this.fraud.runDetectors(),
+      const res = await runAsLeader(this.db, FRAUD_CHECK_JOB, () =>
+        this.fraud.runScheduled(),
       );
-      if (res.ran && (res.result.quality || res.result.selfOrder))
+      const r = res.ran ? res.result : null;
+      if (r && Object.values(r).some(Boolean))
         this.logger.log(
-          `Firibgarlik tekshiruvi: sifat ${res.result.quality}, o‘z raqami ${res.result.selfOrder}`,
+          `Firibgarlik tekshiruvi: sifat ${r.quality}, o‘z raqami ${r.selfOrder}, bir manzil ${r.sameAddress}, ` +
+            `bir qurilma ${r.sameDevice}, soxta tasdiq ${r.fakeConfirm}, muddati o‘tgan haq ${r.overdueHolds}`,
         );
     } catch (error) {
       this.logger.error(

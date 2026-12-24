@@ -1,5 +1,6 @@
 import { CheckoutDeliveryDestination } from './cart.dto';
 import { LeadSource } from './lead.dto';
+import { DeliveryDisplayMode } from '../pricing/price-calculator';
 
 // Lid-sotuv RabbitMQ hodisalari (BE-25 TC4: maydonlar, yuboruvchi va qabul qiluvchi).
 // Qoidalar (T02:122): hodisa o‘z tranzaksiyasidagi outbox orqali yuboriladi; qabul qiluvchi
@@ -21,8 +22,16 @@ export const LEAD_EVENTS = {
   FRAUD_FEE_CANCEL: 'fraud.fee.cancel',
   /** lead-service → notification-service: sotuvchiga chora (ogohlantirish, sahifa to‘xtatildi, bloklandi) — kabinet xabari (BE-66). */
   FRAUD_MEASURE: 'fraud.measure.applied',
+  /** lead-service → notification-service: ushlangan haq muddati (`fee_hold_max_days`) o‘tdi — adminga eslatma (BE-65). */
+  FRAUD_FEE_OVERDUE: 'fraud.fee.overdue',
   /** lead-service → notification-service: saytdan buyurtmani SMS havola bilan tasdiqlash (BE-34). */
   SITE_CONFIRM_SMS: 'lead.site.confirm-sms',
+  /** lead-service → checkout-service: ochiq buyurtmasi bor raqamdan yangi ariza — «Mijoz qayta so‘ragan» (BE-96). */
+  ORDER_REASKED: 'lead.order.reasked',
+  /** lead-service → notification-service: ikkinchi muvaffaqiyatsiz urinish — mijozga bir martalik SMS (13-qoida, BE-49). */
+  NO_ANSWER_SMS: 'lead.no-answer.sms',
+  /** lead-service → notification-service: hafta tugadi, baho kvotasi bajarilmagan operatorlar (TEL-12, BE-89). */
+  CALL_REVIEW_QUOTA_SHORTFALL: 'lead.call-review.quota-shortfall',
 } as const;
 
 /** BE-34: lidni kim tasdiqladi — operator qo‘ng‘iroqda yoki mijoz SMS havola orqali (faqat asosiy sayt lidi). */
@@ -55,6 +64,19 @@ export interface SiteConfirmSmsEvent {
   expiresAt: string;
 }
 
+/**
+ * lead.no-answer.sms — 13-qoida (BE-49): operator mijozga ikki marta bog‘lana olmadi. Matn va yuborish oynasi
+ * (09:00–21:00) — notification-service da; bir lidga bitta SMS (`leadId` — idempotent kalit).
+ */
+export interface LeadNoAnswerSmsEvent {
+  eventId: string;
+  leadId: string;
+  /** +998XXXXXXXXX */
+  phone: string;
+  /** ISO 8601 — ikkinchi muvaffaqiyatsiz urinish vaqti. */
+  at: string;
+}
+
 /** fraud.fee.* — lid bo‘yicha (moliya jurnalida `lead_id` bor). CANCEL da `leadIds` — sotuvchining ushlangan hamma lidi. */
 export interface FraudFeeEvent {
   eventId: string;
@@ -78,6 +100,31 @@ export interface FraudMeasureEvent {
   streamCode?: string | null;
   action: string;
   reason: string;
+  at: string;
+}
+
+/** BE-65: muddati o‘tgan bitta ushlangan haq (lid bo‘yicha). Mijoz ma’lumoti yo‘q. */
+export interface FraudFeeOverdueHold {
+  leadId: string;
+  affiliateId: string;
+  incidentId: string | null;
+  /** ISO 8601 — haq ushlangan vaqt. */
+  heldAt: string;
+  /** Ushlanganiga to‘liq kun. */
+  days: number;
+}
+
+/**
+ * fraud.fee.overdue — ushlangan haq `fee_hold_max_days` dan oshdi (BE-65, EQ-17 [taklif]). `mode`:
+ * - `REMIND` — sozlama `fee_hold_auto_release = 0` (sukut): adminga eslatma, qarorni admin qiladi;
+ * - `RELEASED` — `fee_hold_auto_release = 1`: haq avtomatik qo‘yib yuborildi (`fraud.fee.release` alohida ketgan).
+ * Har ushlash bir marta (`lead.fraud_hold_overdue`); bir tekshiruvdagi hammasi bitta hodisada (≤ 100 ta).
+ */
+export interface FraudFeeOverdueEvent {
+  eventId: string;
+  mode: 'REMIND' | 'RELEASED';
+  maxDays: number;
+  holds: FraudFeeOverdueHold[];
   at: string;
 }
 
@@ -125,6 +172,11 @@ export interface LeadConfirmedEvent {
   addressConfirmedBy: string | null;
   /** ISO 8601 */
   confirmedAt: string;
+  /**
+   * BE-102: yetkazish rejimi sinovidagi lid — sahifa rejimi; buyurtma narx nusxasi (lid tovari) shu rejimda
+   * (NRX-10). Yo‘q — mahsulotning sukut rejimi.
+   */
+  deliveryMode?: DeliveryDisplayMode;
 }
 
 export enum OrderCreateFailedReason {

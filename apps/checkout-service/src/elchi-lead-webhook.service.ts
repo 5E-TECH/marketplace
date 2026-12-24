@@ -23,6 +23,7 @@ import {
   LeadOrderStatusService,
   TransitionRejected,
 } from './lead-order-status.service';
+import { gateSplitTarget, splitPaidTotal } from './parcel-split';
 
 /** Webhook natijasi (`checkout.elchi_webhook_event.result`). */
 export type ElchiWebhookResult = 'APPLIED' | 'NOOP' | 'REJECTED' | 'IGNORED';
@@ -89,6 +90,8 @@ const ELCHI_ACTOR: LeadOrderActor = {
  * - Holat faqat oldinga: T5 grafida joriy holatdan maqsadgacha Elchi qadamlari bilan yo‘l bo‘lsa, har qadam alohida
  *   o‘tish (jurnal, `order.status.changed`); yo‘l bo‘lmasa — holat o‘zgarmaydi, jurnalga «rad etildi», Elchi’ga 200.
  *   Elchi yetkazilgan sotuvni bekor qilsa — moliya va nazoratchiga xabar (pul HOLD da, qo‘lda hal qilinadi).
+ * - «Yopildi» (SETTLED, BE-69) ni webhook qo‘ymaydi va undan chiqarmaydi: Elchi `paid` — «Pul o‘tkazildi», yopilish —
+ *   qaytarish muddati tugagach (`LeadOrderSettleService`).
  * - Pul: `paid` / `partly_paid` va rad etilgan posilkadagi `extra_cost` — `finance.cod.settled` 2-versiya (BE-22).
  * - Hammasi bitta tranzaksiyada, moliya hodisalari outbox orqali (T9-3); takror — `event_id` bo‘yicha bir marta.
  */
@@ -154,18 +157,30 @@ export class ElchiLeadWebhookService {
             [orderId],
           )) as unknown[]
         ).length > 0;
-      const target = returnedAfterDelivery
+      const elchiTarget = returnedAfterDelivery
         ? null
         : this.targetOf(event.status, from);
+      // BE-95: bo‘lingan buyurtma — oldinga holat eng orqadagi posilka bo‘yicha (ikkalasi yetkazilganda «Yetkazildi»)
+      const target = await gateSplitTarget(manager, {
+        orderId,
+        parcelId: order.parcelId,
+        target: elchiTarget,
+        current: from,
+      });
+      const waiting =
+        target !== elchiTarget
+          ? `bo‘lingan buyurtma: posilka ${elchiTarget}, buyurtma boshqa posilkani kutadi`
+          : null;
       let result: ElchiWebhookResult;
       let detail: string | null = null;
       let status = from;
       let path: LeadOrderStatus[] = [];
       if (target === null) {
         result = 'NOOP';
-        detail = `holatga ta’siri yo‘q: ${event.status} (${from})`;
+        detail = waiting ?? `holatga ta’siri yo‘q: ${event.status} (${from})`;
       } else if (target === from) {
         result = 'NOOP';
+        detail = waiting;
       } else {
         const found = forwardPath(from, target);
         if (!found) {
@@ -225,7 +240,7 @@ export class ElchiLeadWebhookService {
         await this.recordMoney(manager, orderId, event, status);
       await manager.query(
         `INSERT INTO checkout.elchi_webhook_event
-           (event_id, shipment_id, sales_order_seller_id, status, occurred_at, payload, result, detail, order_id)
+           (event_id, shipment_id, parcel_id, status, occurred_at, payload, result, detail, order_id)
          VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)`,
         [
           event.eventId,
@@ -258,9 +273,12 @@ export class ElchiLeadWebhookService {
   ): LeadOrderStatus | null {
     // qaytarish so‘rovi ochiq (BE-44): buyurtma allaqachon yetkazilgan, keyingi holatni xodim qarori belgilaydi —
     // «sotildi»/«to‘landi» holatni o‘zgartirmaydi (zid emas, xabar yo‘q), lekin pul moliyaga yoziladi (recordMoney):
-    // mijoz pulni yetkazishda to‘lagan, qaytarish tasdiqlansa moliya `order.returned` bilan qaytaradi
+    // mijoz pulni yetkazishda to‘lagan, qaytarish tasdiqlansa moliya `order.returned` bilan qaytaradi.
+    // BE-69: «Yopildi» (SETTLED) — yakuniy holat: kech yoki takror «sotildi»/«to‘landi» ham holatni o‘zgartirmaydi va
+    // ziddiyat emas (NOOP, pul moliyaga — bir xil summa takrori mos); «bekor»/«qaytdi» esa ziddiyat (REJECTED, xabar)
     if (
-      current === LeadOrderStatus.RETURN_REQUESTED &&
+      (current === LeadOrderStatus.RETURN_REQUESTED ||
+        current === LeadOrderStatus.SETTLED) &&
       SALE_OR_MONEY.has(elchiStatus)
     )
       return null;
@@ -318,7 +336,21 @@ export class ElchiLeadWebhookService {
       occurredAt: event.occurredAt,
     };
     if (event.status === 'paid' || event.status === 'partly_paid') {
-      remittance = { ...base, elchiStatus: event.status, refusalFee: null };
+      // BE-95: bo‘lingan buyurtma — hamma posilka puli kelganda bitta yig‘ma summa (moliya buyurtma bo‘yicha solishtiradi)
+      const split = await splitPaidTotal(manager, {
+        orderId,
+        shipmentId: event.shipmentId,
+        paid: {
+          elchiStatus: event.status,
+          collectedFromCustomer: base.collectedFromCustomer,
+          elchiFee: base.elchiFee,
+          marketPaidAmount: base.marketPaidAmount,
+        },
+      });
+      if (split === null) return;
+      remittance = split
+        ? { ...base, ...split, refusalFee: null }
+        : { ...base, elchiStatus: event.status, refusalFee: null };
     } else if (
       (event.extraCost ?? 0) > 0 &&
       // rad etilgan posilka: Elchi ushlagan xarajat — rad to‘lovi [taklif, egaga savol 2]. Elchi `extra_cost` ni

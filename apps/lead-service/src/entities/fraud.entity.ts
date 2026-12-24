@@ -67,8 +67,16 @@ export class FraudIncident {
 }
 
 /** Chora nishoni. BE-67: CREATIVE — mijoz shikoyati bo‘yicha o‘chirilgan kreativ. */
+/** `DEVICE` — BE-53: mijoz qurilmasi identifikatori (`lead.device_id`). */
 export type FraudTargetType =
-  'AFFILIATE' | 'STREAM' | 'LEAD' | 'OPERATOR' | 'PHONE' | 'IP' | 'CREATIVE';
+  | 'AFFILIATE'
+  | 'STREAM'
+  | 'LEAD'
+  | 'OPERATOR'
+  | 'PHONE'
+  | 'IP'
+  | 'DEVICE'
+  | 'CREATIVE';
 
 /**
  * Choralar tarixi (TZ 7: «Har qaror sababi va dalili bilan jurnalga yoziladi»). Faqat qo‘shiladi: o‘zgartirish va

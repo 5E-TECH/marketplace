@@ -310,6 +310,11 @@ describeWithPostgres(
           upsellBonus: undefined,
           upsellBonusCount: undefined,
           upsellBonusCancelled: undefined,
+          // BE-51: bonuslar — platforma ko‘rsatkichlarida yo‘q (oylik hisobot alohida)
+          salesBonus: undefined,
+          salesBonusCount: undefined,
+          salesBonusCancelled: undefined,
+          bonusCancellations: undefined,
         });
       }
       expect(rows.find((r) => r.key === '41')).toMatchObject({

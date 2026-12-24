@@ -24,6 +24,7 @@ import {
 import {
   emitStockDepletedIfNeeded,
   recordOfferOutOfStock,
+  recordOfferRestocked,
   lockStock,
   runInTransaction,
   saveMovement,
@@ -344,6 +345,7 @@ export class InventoryService {
           input.reason,
           input.actorId,
         );
+        await this.recordRestocked(manager, stock, input.quantity); // BE-136
         return stockResult(StockMovementType.INBOUND, stock);
       },
     );
@@ -409,6 +411,7 @@ export class InventoryService {
               'RESERVATION',
               reservation.id,
             );
+            await this.recordRestocked(manager, stock, quantity); // BE-136
             remaining -= quantity;
           }
           if (remaining > 0) {
@@ -497,8 +500,23 @@ export class InventoryService {
             String(stock.warehouseId),
             blockedByVariant,
           );
+        else await this.recordRestocked(manager, stock, input.quantityDelta); // BE-136
         return stockResult(StockMovementType.ADJUST, stock);
       },
+    );
+  }
+
+  /** BE-136: qoldiq (yoki bandning bekor bo‘lishi) bo‘sh qoldiqni 0 dan ko‘tardi — «Yana sotuvda» hodisasi. */
+  private recordRestocked(
+    manager: EntityManager,
+    stock: Stock,
+    added: number,
+  ): Promise<void> {
+    return recordOfferRestocked(
+      manager,
+      new Map([[String(stock.variantId), added]]),
+      String(stock.warehouseId),
+      blockedByVariant,
     );
   }
 
@@ -595,7 +613,7 @@ export class InventoryService {
       );
       if (type === StockMovementType.COMMIT) {
         await emitStockDepletedIfNeeded(manager, stock);
-      }
+      } else await this.recordRestocked(manager, stock, item.quantity); // BE-136
     }
 
     reservation.status = nextStatus;

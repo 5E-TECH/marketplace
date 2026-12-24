@@ -4,11 +4,14 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
   ELCHI_STATUS_CONFLICT_EVENT,
+  ORDER_DISPUTE_OPENED_EVENT,
   LEAD_EVENTS,
   ORDER_EVENTS,
   OutboxEvent,
   OutboxPermanentError,
   OutboxService,
+  PROBLEM_ORDERS_DAILY_EVENT,
+  ELCHI_FORECAST_FAILED_EVENT,
   RmqClient,
 } from '@app/common';
 
@@ -114,13 +117,25 @@ export class CheckoutOutboxRelayService {
         ...(this.notification ? [this.notification] : []),
       ];
     if (eventType === LEAD_EVENTS.ORDER_CREATE_FAILED) return [this.lead];
+    // BE-52: admin buyurtmani «nizoli» deb belgiladi — lid qo‘ng‘iroqlari yozuvi 1 yil (TEL-6)
+    if (eventType === ORDER_DISPUTE_OPENED_EVENT) return [this.lead];
     // BE-44: yetkazilgandan keyin qaytarish — moliya teskari yozuvlari (BE-22)
     if (eventType === ORDER_EVENTS.RETURNED) return [this.finance];
     // BE-68: Elchi yetkazilgan sotuvni bekor qildi — moliya va nazoratchiga (notification-service)
-    if (eventType === ELCHI_STATUS_CONFLICT_EVENT) {
+    // BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga panel xabari
+    // BE-101: Elchi prognozi yuborilmadi (urinishlar tugadi) — admin va superadminga
+    if (
+      eventType === ELCHI_STATUS_CONFLICT_EVENT ||
+      eventType === PROBLEM_ORDERS_DAILY_EVENT ||
+      eventType === ELCHI_FORECAST_FAILED_EVENT
+    ) {
       // klient yo‘q bo‘lsa — vaqtinchalik xato: hodisa PENDING da qoladi (yo‘qolmaydi)
       if (!this.notification)
         throw new Error('notification klienti sozlanmagan');
+      // BE-52: Elchi ziddiyati — lid qo‘ng‘iroqlari yozuvi ham nizoli (TEL-6); lead birinchi: u idempotent
+      // (processOnce), notification esa lead xatosida takror olmaydi
+      if (eventType === ELCHI_STATUS_CONFLICT_EVENT)
+        return [this.lead, this.notification];
       return [this.notification];
     }
     return [];

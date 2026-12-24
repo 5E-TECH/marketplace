@@ -2,11 +2,15 @@
 
 > **Maqsad.** FE (seller-cabinet) va BE bir xil interfeysga qarab ishlashi uchun har
 > endpoint'ning **request/response shakli, validatsiya, rol, xato** aniq belgilangan.
-> Bu `MARKETPLACE_PLAN.md` (§5 model, §6 enum, §13 route) ni **to'ldiradi** — ular bilan
+> Bu `archive/MARKETPLACE_PLAN.md` (§5 model, §6 enum, §13 route) ni **to'ldiradi** — ular bilan
 > ziddiyat bo'lsa, model/enum manba, bu fayl esa "sim shakli" (wire format).
 >
 > **Maintenance rule.** Route/DTO/xato o'zgarsa — shu faylni ham yangilang. Swagger shu
 > kontraktdan generatsiya qilinadi (C0.3).
+
+> **Eskirgan joylari bor (BE-138).** Yo'llar, so'rov va javoblarning amaldagi ro'yxati — [`openapi.json`](./openapi.json)
+> (koddan). Bu fayldan umumiy konvensiyalar (§1), auth cookie'lari (§2.2.1) va BE-87 xabarlari (§8.11) amalda; do'kon
+> modeli (`/admin/shops`, `/seller/*`, eski `/admin/finance/*`) BE-29, BE-70 va BE-138 da o'chirilgan.
 
 Holat: **DRAFT** · 2026-07 · Qamrov: **Faza 1 MVP**. Faza 2/3 (storefront/cart/checkout/
 payment) — §12 placeholder.
@@ -133,7 +137,7 @@ FE cookie rejimiga o'tish uchun:
   himoyasi); ochiq (`public`) route'da esa cookie e'tiborsiz qoladi — so'rov
   anonim bajariladi.
 - Tokenni localStorage'ga yozmaslik va `Authorization` yubormaslik. Header
-  berilsa u cookie'dan **ustuvor** (impersonation tokeni shu orqali ishlaydi).
+  berilsa u cookie'dan **ustuvor**.
 - 401 oqimi o'zgarmaydi: muddati o'tgan access cookie ham yuboriladi → `401` →
   bir marta `POST /auth/refresh` (body'siz, cookie'dan o'qiladi). Refresh rad
   etilsa backend ikkala cookie'ni o'zi tozalaydi.
@@ -169,7 +173,7 @@ bitta IP'si bo'lib ko'rinadi: login limiti hammaga birdan ishlaydi. Batafsil:
 
 ### 2.3 OTP qarori (MVP)
 - **MVP'da telefon OTP YO'Q.** Sabab: sotuvchi baribir **admin approve**'dan o'tadi (soxta ro'yxat bloklanadi), SMS xarajati/murakkabligi keyinga. `phone` **unique** bilan himoyalanadi.
-- Buyer OTP (Faza 2) — keyin qo'shiladi. *(Bu qarorni o'zgartirmoqchi bo'lsangiz — ayting.)*
+- Mijoz (xaridor) SMS kod bilan kabinetiga kiradi — `/customer/auth/*`, `/customer/orders*` (BE-107): [`BE-107-MIJOZ-KABINETI.md`](./BE-107-MIJOZ-KABINETI.md).
 
 ### 2.4 Endpoints
 
@@ -202,6 +206,8 @@ bitta IP'si bo'lib ko'rinadi: login limiti hammaga birdan ishlaydi. Batafsil:
 { "user": { "id":"1024","name":"...","role":"SELLER","shopId":"55" }, "accessToken":"...", "refreshToken":"..." }
 ```
 - Xato: `401 UNAUTHENTICATED` (phone/parol noto'g'ri — **bir xil xabar**, foydalanuvchi mavjudligini oshkor qilmaslik uchun).
+- Sotuvchi va optovik SMS kod bilan kiradi (BE-06, BE-30); `SMS_LOGIN=off` rejimda (MVP) — shu yo'l bilan, hisobni superadmin
+  `POST /admin/users` ochadi: [`BE-140-PAROL-BILAN-KIRISH.md`](./BE-140-PAROL-BILAN-KIRISH.md).
 
 **`POST /auth/refresh` · public** — `{refreshToken}` → `{accessToken, refreshToken}`. Yaroqsiz → `401`.
 **`POST /auth/logout` · auth** — `{refreshToken}` → `204`-ma'noli (`data:null`).
@@ -470,7 +476,7 @@ qaror → xaridorga, refund → ikkalasiga).
 Admin §8.9 dagi ma'lumotning o'z do'koni kesimi — yangi hisob-kitob yo'q.
 **Faqat SELLER (do'kon egasi)**; OPERATOR → `403`. Do'kon token egasidan
 aniqlanadi (`seller.shop.get-me`); query'da `shopId` yuborilsa → `400`.
-Biznes qoidalari: `C3.9-SELLER-FINANCE.md`.
+Biznes qoidalari: `archive/C3.9-SELLER-FINANCE.md` (yo'llar BE-29 va BE-70 da o'chirilgan).
 
 **`GET /seller/finance/ledger`** — query: `page?, limit?(≤100), dateFrom?, dateTo?`
 (kun bo'yicha, `dateTo` kuni ham kiradi). Javob `FinanceLedgerPageDto` — admin bilan bir xil.
@@ -496,21 +502,10 @@ doim bugundan keyin): DAILY — ertaga, WEEKLY — dushanba, MONTHLY — oyning 
 
 ## 8. Admin / Platform Back-office
 
-> **Domen tavsifi va qamrov:** `ADMIN_TZ.md`. Bu yerda **wire format**. Barcha `/admin/*`
+> **Domen tavsifi va qamrov:** `archive/ADMIN_TZ.md`. Bu yerda **wire format**. Barcha `/admin/*`
 > route `ADMIN|SUPERADMIN` rol talab qiladi; **xavfli** amallar (payout, komissiya, provayder
 > kaliti, rol/o'chirish, sozlama) faqat **`SUPERADMIN`**. Har yozuv amali **audit'ga** yoziladi.
 > Belgilar: ⭐ MVP · ◻︎ keyin.
-
-### 8.1 Dashboard ⭐
-**`GET /admin/dashboard` · ADMIN**
-```jsonc
-// 200 data
-{ "shops": { "total": 120, "pending": 4, "active": 110, "suspended": 6 },
-  "users": { "sellers": 118, "buyers": 3400, "admins": 5 },
-  "orders": { "total": 5200, "today": 42 },
-  "gmv": 840000000, "revenue": 42000000 }   // revenue = komissiya
-```
-- ◻︎ Keyin: `?range=7d|30d` bilan grafik seriyalari, top do'kon/mahsulot.
 
 ### 8.2 Accountlar (users) ⭐
 **`GET /admin/users` · ADMIN** — pagination. Query: `role(Role)?, status(active|blocked)?, search?`.
@@ -521,7 +516,6 @@ doim bugundan keyin): DAILY — ertaga, WEEKLY — dushanba, MONTHLY — oyning 
 **`POST /admin/users/:id/unblock` · ADMIN** → `isActive=true`.
 **`POST /admin/users/:id/reset-password` · ADMIN ◻︎** → vaqtinchalik parol / reset havola.
 **`PATCH /admin/users/:id/role` · SUPERADMIN ✅ C6.5** — `{ "role":"ADMIN" }`. `authVersion` oshiriladi, eski access tokenlar va faol refresh sessiyalar darhol bekor qilinadi; oxirgi SUPERADMIN pasaymaydi → `409`; audit atomar yoziladi.
-**`POST /admin/users/:id/impersonate` · SUPERADMIN ✅ C6.5** → `{ impersonationToken, expiresIn:900, expiresAt, user }`. Token refreshsiz, 15 daqiqalik va `impersonatedBy` claimiga ega; audit majburiy.
 
 ### 8.3 Do'konlar (shops) ⭐
 **`GET /admin/shops` · ADMIN** — pagination. Query: `status(ShopStatus)?, search?`.
@@ -541,11 +535,6 @@ Tariflar do‘konda saqlanadi va approve paytidagi Elchi `POST /partner/markets`
 so‘roviga `tariff_home`/`tariff_center` sifatida yuboriladi. Retry snapshot aynan
 shu qiymatlarni saqlaydi. Elchi market allaqachon yaratilgan bo‘lsa, idempotent
 provisioning shu marketning tariflarini yangilaydi.
-
-**`POST /admin/integration/markets/sync-tariffs` · ADMIN / SUPERADMIN ✅ C1.46** —
-mavjud barcha Elchi marketlarini catalogdagi joriy tariflar bilan idempotent
-qayta provision qiladi; `{ total, updated, failed }` qaytaradi va auditga
-yoziladi. Shu backfill har kuni 02:30 da ham avtomatik bajariladi.
 
 Checkout `address.whereDeliver` maydoni `ADDRESS | CENTER` qabul qiladi
 (default `ADDRESS`). Qiymat delivery-preview tarif so‘roviga uzatiladi,
@@ -623,11 +612,8 @@ posilkasi yaratilmagan. Qatorda `orderStatus`, `paymentMethod` bor.
 **`GET /admin/integration/webhooks` · ADMIN / SUPERADMIN** — original payload
 bilan webhook tarixi; `eventId, shipmentId, sellerOrderId, status, dateFrom,
 dateTo` filtrlari va pagination.
-**`POST /admin/integration/shops/:id/reprovision` · ADMIN / SUPERADMIN** —
-catalogdagi joriy profil va tariflar bilan Elchi marketni idempotent qayta
-provision qiladi; natija auditga yoziladi, xatolar retry cron orqali tiklanadi.
 
-### 8.11 Broadcast / bildirishnoma ✅ C6.8
+### 8.11 Broadcast / bildirishnoma ✅ C6.8, BE-87
 **Shablonlar · ADMIN / SUPERADMIN.** Avtomatik xabarlar (ro‘yxatdan o‘tish,
 do‘kon tasdiqlandi/rad etildi, mahsulot yashirildi, buyurtma yaratildi/bekor
 qilindi/puli qaytarildi) matni. Standart matn kodda, tahrirlangani bazada;
@@ -639,20 +625,44 @@ tahrir **keyingi xabardan** ishlatiladi.
   `variables` dagi `{nomi}` o‘zgaruvchilari, boshqasi `400`; noma’lum key `404`.
 - **`POST /admin/notifications/templates/:key/reset`** — standart matnga qaytarish.
 
-**Ommaviy xabar · faqat SUPERADMIN** (ADMIN → `403`).
-Auditoriya `all | sellers | buyers` (`all` — xaridor, sotuvchi, operator;
-adminlar kirmaydi; faqat faol, bloklanmagan, o‘chirilmagan). In-app har doim,
-`channels: ["sms","email"]` ixtiyoriy (SMS pulli — sukut bo‘yicha yo‘q).
-- **`POST /admin/broadcast/preview`** — `{ audience, channels?, title, body }` →
-  `{ ..., recipientsCount, previewToken }`. Hech narsa yuborilmaydi.
+**Ommaviy xabar · faqat SUPERADMIN** (ADMIN → `403`). BE-87 (ADM-7) dan — faqat sotuvchilar (AFFILIATE)
+segmentiga; `audience` so‘rovda yo‘q (javobda yangi xabar uchun doim `sellers`). Batafsil —
+`docs/BE-87-OMMAVIY-XABAR.md`.
+- **Segment** `segment?: { activeDays?, categoryId?, quality?, registeredFrom?, registeredTo? }` — VA bilan; bo‘sh —
+  hamma faol, bloklanmagan, o‘chirilmagan sotuvchi. `activeDays` 1..90 — oxirgi N×24 soatda lidi bor; `categoryId` —
+  shu kategoriya (va ichki kategoriyalari) offeriga o‘chirilmagan sahifasi bor; `quality` `OK|LOW|NOT_RATED` — admin
+  «Sotuvchilar» dagi sifat (oxirgi 30 kun); `registeredFrom/To` — Toshkent kuni (kiradi).
+- **Offer** `offerId?` — sotuvchilarga ochiq offer (aks holda `400`); kabinet xabari `data`:
+  `{ broadcastId, offerId, offerName, action: "CREATE_STREAM" }` — FE «Sahifa yaratish» →
+  `POST /affiliate/streams { offerId }`. Offersiz — `{ broadcastId }`. Mijoz ma’lumoti yo‘q.
+- **Kanallar** — kabinet xabari doim; `channels: ["sms","email"]` ixtiyoriy (SMS pulli). SMS 18:00–09:00 (Toshkent)
+  da yuborilmaydi — ertasi 09:00 ga suriladi (kabinet xabari darhol). Telegramga ketmaydi (BE-84 [taklif]).
+- **`POST /admin/broadcast/preview`** — `{ segment?, offerId?, channels?, title, body }` →
+  `{ segment, offer, channels, title, body, recipientsCount, previewToken, smsDeferredUntil, smsAvailable }`. Hech
+  narsa yuborilmaydi.
 - **`POST /admin/broadcast`** — preview bilan bir xil tana + `previewToken` →
-  `202 { id, status: "QUEUED", recipientsCount, ... }`. Xabar yoki qabul
-  qiluvchilar soni preview’dan keyin o‘zgargan bo‘lsa `409`. Bir xil token
-  ikkinchi marta yubormaydi (`idempotent: true`). Yuborish fonda, 50 tadan;
+  `202 { id, status: "QUEUED", segment, offer, recipientsCount, ... }`. Tokensiz/noto‘g‘ri shakl — `400`; xabar,
+  segment, offer yoki segmentdagi sotuvchilar soni preview’dan keyin o‘zgargan bo‘lsa `409`. Bir xil token
+  ikkinchi marta yubormaydi (`idempotent: true`); bir xabar bir sotuvchiga bir marta. Yuborish fonda, 50 tadan;
   uzilsa to‘xtagan joyidan davom etadi (5 ketma-ket xatodan keyin `FAILED`).
 - **`GET /admin/broadcasts` · ADMIN / SUPERADMIN** — tarix: `status`
-  (`QUEUED|SENDING|DONE|FAILED`), `recipientsCount`, `sentCount`, `lastError`.
+  (`QUEUED|SENDING|DONE|FAILED`), `segment`, `offer`, `recipientsCount`, `sentCount`, `lastError`.
 Shablon tahriri va yuborish auditga yoziladi.
+
+**Telegram bot (BE-84, SOT-10) · AFFILIATE, WHOLESALER** (boshqa rol → `403`). Batafsil — `docs/BE-84-TELEGRAM-BOT.md`.
+- **`GET /notifications/telegram`** — `{ available, status: "NOT_LINKED|ACTIVE|DISCONNECTED", username, linkedAt,
+  disconnectedAt, disconnectReason: "CABINET|BOT|BLOCKED"|null, topics: [{ key, title, enabled }] }`. `available: false` —
+  bot serverda yoqilmagan, «Telegramni ulash» ko‘rsatilmaydi.
+- **`POST /notifications/telegram/link`** — `{ url, expiresAt }`: bir martalik havola (10 daqiqa), daqiqada 5 tagacha.
+  `503` — `TELEGRAM_NOT_CONFIGURED` yoki `TELEGRAM_UNAVAILABLE`.
+- **`DELETE /notifications/telegram`** — uzish; javob `GET` bilan bir xil.
+- **`PATCH /notifications/telegram/topics/:topic`** — `{ enabled }`; javob `GET` bilan bir xil. Rolga tegishli bo‘lmagan
+  tur — `404`. Faqat Telegramga ta’sir qiladi.
+- **`POST /webhooks/telegram`** — faqat Telegram uchun (`X-Telegram-Bot-Api-Secret-Token`).
+
+**SMS yetkazish holati (BE-71) · `POST /webhooks/sms/eskiz/:secret`** — faqat Eskiz uchun (himoya — yo‘ldagi sir).
+Frontend uni chaqirmaydi; natija buyurtma kartasidagi `sms` jurnalida: `detail` — «mijozga yetkazildi» yoki «mijozga
+yetkazilmadi (UNDELIV)» (`state: FAILED`). Batafsil — `docs/BE-71-SMS-ESKIZ.md`.
 
 ### 8.12 Kontent / bannerlar ✅ C6.9
 **`POST /admin/content/banners/image` · ADMIN, SUPERADMIN** · `multipart/form-data`,
@@ -692,10 +702,48 @@ hali boshlanmagan va muddati tugagan banner javobga tushmaydi — filtr SQL'da.
 Storefront bu endpointni keshsiz (`no-store`) chaqiradi, shuning uchun muddati
 tugagan yoki o'chirilgan banner keyingi sahifa ochilishidayoq yo'qoladi.
 
+#### Sayt to‘plamlari (BE-136)
+Bosh sahifadagi mavzuli to‘plamlar: nomi, mahsulotlari, tartibi. Batafsil — `docs/BE-136-TOPLAM-VA-QAYTGANDA-XABAR.md`.
+**`GET /admin/content/collections` · ADMIN, SUPERADMIN** — hammasi, `sortOrder`, keyin `id` bo‘yicha: `[{ id, title, sortOrder,
+isActive, isVisible, products: [{ id, name, imageUrl, onSite }], createdAt, updatedAt }]`.
+**`POST /admin/content/collections`** — `{ title, productIds?, sortOrder?, isActive? }`, `201`. `productIds` — ko‘rsatish
+tartibida, 50 tagacha, takrorsiz; topilmagan mahsulot — `400`. Jami to‘plam 50 tagacha.
+**`PATCH /admin/content/collections/:id`** — faqat yuborilgan maydonlar; `productIds` — yangi to‘liq ro‘yxat.
+**`PATCH /admin/content/collections/order`** — `{ items: [{ id, sortOrder }] }`, biri topilmasa hech biri saqlanmaydi (`404`).
+**`DELETE /admin/content/collections/:id`** — `{ id, deleted }`. Har o‘zgarish auditda (`entityType: "Collection"`).
+
+**`GET /storefront/collections` · public** — faol to‘plamlar, 10 tagacha: `[{ id, title, products, total }]`. `products` — faqat
+sotuvdagilar (`GET /storefront/products` elementi bilan bir xil), 12 tagacha; `total` — jami. Bo‘sh to‘plam chiqmaydi. Serverda
+30 s kesh. «Hammasini ko‘rish» — `GET /storefront/products?collectionId=<id>`.
+
+#### «Qaytganda xabar bering» (BE-136) · public
+SMS o‘chiq (sukut) — `{ enabled: false }`, obuna yo‘llari `503 BACK_IN_STOCK_DISABLED`.
+- **`GET /storefront/back-in-stock`** — `{ enabled }`.
+- **`POST /storefront/back-in-stock/code`** — `{ productId, phone }` → `{ expiresIn, delivery }`.
+- **`POST /storefront/back-in-stock`** — `{ productId, phone, code }` → `{ subscribed: true, unsubscribeToken }`.
+- **`POST /storefront/back-in-stock/unsubscribe`** — `{ token }` → `{ subscribed: false }`, har doim bir xil javob.
+- Xatolar: `409 PRODUCT_IN_STOCK`, `404`, `400 OTP_INVALID`, `410 OTP_EXPIRED`, `423 OTP_BLOCKED`, `429 RATE_LIMITED`.
+
+#### Buyurtma holati va shikoyat (BE-137) · public
+Batafsil — `docs/BE-137-BUYURTMA-HOLATI.md`.
+- **`GET /storefront/order-status/:token`** — SMS dagi havola: `{ orderNumber, createdAt, status, statusText, phoneMasked, items,
+  itemsAmount, deliveryFee, totalAmount, parcels }`. Begona, buzilgan yoki eskirgan token — bir xil `404`.
+- **`POST /storefront/complaints`** — `{ text, orderToken }` yoki `{ text, phone, name?, orderNumber?, captchaToken? }` → `201
+  { accepted: true }`, har doim bir xil. Admin ro‘yxatida `source: SITE_FORM`. Xatolar: `400`, `404` (`orderToken`),
+  `428 CAPTCHA_REQUIRED`, `429 RATE_LIMITED` (IP dan 10 daqiqada 5).
+
+#### Takroriy xarid kampaniyasi (BE-109)
+Roziligi bor avvalgi mijozga shaxsiy havolali SMS. Yuborish sukutda o‘chiq. Batafsil — `docs/BE-109-TAKRORIY-KAMPANIYA.md`.
+- **`POST /admin/repeat-campaigns/preview` · ADMIN, SUPERADMIN** — `{ segment? }` → segment sonlari, hech narsa yuborilmaydi.
+- **`POST /admin/repeat-campaigns`** (`DRAFT`), **`GET /admin/repeat-campaigns`**, **`GET /admin/repeat-campaigns/:id`** — natija sonlari bilan.
+- **`POST /admin/repeat-campaigns/:id/start`**, **`…/cancel`** — `409 REPEAT_CAMPAIGN_SENDING_DISABLED`, `409 REPEAT_CAMPAIGN_INVALID_STATUS`.
+- **`POST /storefront/repeat-offers/:token/open` · public** — `{ expiresAt, categoryId }`; `410 REPEAT_OFFER_EXPIRED`, `404`.
+- `POST /storefront/orders` — ixtiyoriy `repeatOfferToken`.
+
 ### 8.13 Platforma sozlamalari ✅ C6.2
 **`GET /admin/settings` · ADMIN, SUPERADMIN** — joriy `{ commissionPercent, minimumOrderAmount, supportPhone, updatedBy, updatedAt }`.
 **`PUT /admin/settings` · SUPERADMIN** — to'liq `{ commissionPercent, minimumOrderAmount, supportPhone }`; komissiya `0..100`, summa manfiy emas, telefon bo'sh yoki `+998XXXXXXXXX`. O'zgarish eski/yangi qiymatlar va IP bilan auditga atomar yoziladi. Oddiy ADMIN uchun `403`.
-Checkout minimal summani va admin dashboard daromad hisobidagi komissiyani har so'rovda shu sozlamalardan oladi; servis restart talab qilinmaydi.
+Bu qiymatlarni hozir hech qaysi servis hisobda ishlatmaydi (`BE-138-ESKI-KOD.md`).
 
 ### 8.14 Admin jamoa ✅ C6.1
 **`GET /admin/team` · SUPERADMIN** · **`POST /admin/team` · SUPERADMIN** — `{ name, phone, role, password? }`. Parol berilmasa bir martalik `temporaryPassword` yaratiladi.
@@ -734,10 +782,10 @@ Rol o'zgartirish va o'chirish faol refresh sessiyalarni bekor qiladi. Har o'zgar
 | Route guruhi | public | SELLER | ADMIN | SUPERADMIN |
 |---|:--:|:--:|:--:|:--:|
 | `/auth/*` (register,login,refresh) | ✅ | — | — | — |
-| `/categories` GET, `/storefront/banners` GET | ✅ | ✅ | ✅ | ✅ |
+| `/categories` GET, `/storefront/banners` GET, `/storefront/collections` GET, `/storefront/back-in-stock*`, `/storefront/order-status/:token` GET, `/storefront/complaints` POST | ✅ | ✅ | ✅ | ✅ |
 | `/sellers/me`, `/products/*`, `/inventory/*`, `/seller/*`, `/files/upload` | — | ✅ | — | — |
-| `/admin/*` (dashboard, shops, users, orders ko'rish, kategoriya, `/admin/content/banners*` shu jumladan rasm yuklash) | — | — | ✅ | ✅ |
-| `/admin/finance/*`, `/admin/settings` PUT, `/admin/team/*`, `/admin/payments/providers`, `/admin/returns/:id/refund`, rol/impersonate | — | — | ❌ | ✅ |
+| `/admin/*` (shops, users, orders ko'rish, kategoriya, `/admin/content/banners*` shu jumladan rasm yuklash) | — | — | ✅ | ✅ |
+| `/admin/finance/*`, `/admin/settings` PUT, `/admin/team/*`, `/admin/payments/providers`, `/admin/returns/:id/refund`, rol | — | — | ❌ | ✅ |
 | `/webhooks/elchi` | ✅(HMAC) | — | — | — |
 
 ---

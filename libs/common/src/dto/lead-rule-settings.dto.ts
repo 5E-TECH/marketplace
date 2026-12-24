@@ -15,7 +15,8 @@ import {
  * BE-48 (TZ 5-bo‘lim «Raqamlar admin panelda o‘zgartiriladi», 1–8-qoidalar; ADM-2): lid qoidalari va qo‘ng‘iroq vaqti
  * sozlamalari — `lead.lead_rule_setting` (kalit, qiymat, kuchga kirish vaqti, kim, izoh). Kalitlar FE-14 taklifidan
  * (Marketplace-FrontEnd `docs/api-taklif/fe-14-sozlamalar.md` 4-bo‘lim). 9, 10 va 13–16-qoidalar raqamlari EQ-04 javobini
- * kutadi — javobdan keyin shu ro‘yxatga qo‘shiladi.
+ * kutadi — javobdan keyin shu ro‘yxatga qo‘shiladi. BE-50: 9-qoidaning «buyurtmasi yakunlangan» tarmog‘i [taklif] —
+ * o‘chirib-yoqish kaliti (`finished_order_new_lead`). BE-49: 13-qoida SMS i — `no_answer_sms` (sukutda o‘chiq).
  */
 export enum LeadRuleSettingKey {
   /** 1-qoida: birinchi «javob bermadi/band/o‘chiq» dan keyin, daqiqa (kodda 15). */
@@ -42,15 +43,34 @@ export enum LeadRuleSettingKey {
   MAX_NEW_BOOKINGS = 'max_new_bookings',
   /** 8-qoida: rejalashtirilgan qo‘ng‘iroqdan shuncha daqiqa oldin eslatma (kodda 5). */
   REMINDER_MINUTES = 'reminder_minutes',
+  /**
+   * 9-qoida (BE-50, EQ-04 [taklif]): avvalgi lid buyurtmasi yakunlangan (yetkazildi, rad etildi, bekor qilindi) bo‘lsa
+   * 30 kun ichidagi yangi ariza yangi lid ochadi — 1; 0 — eski tartib (avvalgi lidga qo‘shiladi). Kodda 1.
+   */
+  FINISHED_ORDER_NEW_LEAD = 'finished_order_new_lead',
+  /**
+   * 13-qoida (BE-49, ega qarori 2026-12-22): ikkinchi muvaffaqiyatsiz urinishdan («javob bermadi», «band», «o‘chiq»)
+   * keyin mijozga bir martalik SMS — 1; 0 — yuborilmaydi. Kodda 0 (ega yoqmaguncha SMS ketmaydi).
+   */
+  NO_ANSWER_SMS = 'no_answer_sms',
+  /**
+   * BE-88 (OPR-9, ega qarori 2026-12-22 — EQ-25 kutilmaydi): smena boshidan shuncha daqiqadan ortiq kechikkan kelish
+   * kechikish hisoblanadi (kechikish = kelish − smena boshi). TZ 5-bo‘lim qoidasi emas — `rule: 0`. Kodda 10 [taklif].
+   */
+  LATE_THRESHOLD_MINUTES = 'late_threshold_minutes',
 }
 
-/** Qiymat birligi (ekranda ko‘rsatish uchun). `MINUTE_OF_DAY` — Toshkent kuni boshidan daqiqa (540 = 09:00). */
+/**
+ * Qiymat birligi (ekranda ko‘rsatish uchun). `MINUTE_OF_DAY` — Toshkent kuni boshidan daqiqa (540 = 09:00).
+ * `FLAG` — o‘chirib-yoqish: 0 (o‘chiq) yoki 1 (yoqiq), BE-50.
+ */
 export enum LeadRuleSettingUnit {
   MINUTES = 'MINUTES',
   HOURS = 'HOURS',
   DAYS = 'DAYS',
   COUNT = 'COUNT',
   MINUTE_OF_DAY = 'MINUTE_OF_DAY',
+  FLAG = 'FLAG',
 }
 
 export const LEAD_RULE_SETTINGS_RPC = {
@@ -104,7 +124,11 @@ export class LeadRuleSettingStateDto {
     example: LeadRuleSettingKey.BOOKING_MINUTES,
   })
   key: LeadRuleSettingKey;
-  @ApiProperty({ example: 5, description: 'TZ 5-bo‘lim qoidasi raqami' })
+  @ApiProperty({
+    example: 5,
+    description:
+      'TZ 5-bo‘lim qoidasi raqami; 0 — navbat qoidasi emas (BE-88 smena kechikish chegarasi)',
+  })
   rule: number;
   @ApiProperty({
     enum: LeadRuleSettingUnit,

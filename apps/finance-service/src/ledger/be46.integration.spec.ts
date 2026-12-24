@@ -25,6 +25,8 @@ import { CreateSettlementResponse1796947200000 } from '../migrations/17969472000
 import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
 import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
+import { Be118StorageFee1800000118000 } from '../migrations/1800000118000-be118-storage-fee';
+import { Be120EarlyPayment1800000120000 } from '../migrations/1800000120000-be120-early-payment';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
@@ -155,6 +157,10 @@ describePostgres(
           CreateReturnPending1799193600000,
           CreateOrderFact1799280000000,
           AddDeliveryRoundingLineKind1799452800000,
+          // BE-118: aktdagi saqlash xizmati
+          Be118StorageFee1800000118000,
+          // BE-120: aktdagi erta to‘lov
+          Be120EarlyPayment1800000120000,
         ],
         migrationsRun: true,
         synchronize: false,
@@ -178,7 +184,7 @@ describePostgres(
     }, 300_000);
 
     beforeEach(async () => {
-      await ds.query(`TRUNCATE finance.settlement_dispute, finance.wholesaler_settlement_item,
+      await ds.query(`TRUNCATE finance.early_payment_approval, finance.early_payment, finance.storage_charge, finance.settlement_dispute, finance.wholesaler_settlement_item,
       finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request,
       finance.affiliate_payout_profile, finance.ledger_entry, finance.journal, finance.remittance_item,
       finance.elchi_remittance, finance.balance_check, finance.processed_event, finance.event_failure,

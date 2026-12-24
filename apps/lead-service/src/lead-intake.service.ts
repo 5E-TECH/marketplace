@@ -24,10 +24,10 @@ import {
   LandingPageState,
   LeadCreatedDto,
   LeadErrorCode,
-  LeadReviewReason,
   LeadSource,
   LeadStatus,
   LeadVariant,
+  MarketingConsentSource,
   PartnerLeadDto,
 } from '@app/common';
 import { countRejections } from './blacklist';
@@ -35,9 +35,11 @@ import { CatalogOfferClient } from './catalog-offer.client';
 import { Click, Lead, LeadHistory, Stream } from './entities';
 import { landingState } from './landing.service';
 import { FraudService } from './fraud.service';
-import { effectiveSalePrice } from './offer-math';
+import { FraudRules } from './fraud-settings';
+import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import { PostbackService } from './postback.service';
 import { CapiService } from './capi.service';
+import { LeadRules } from './lead-rule-settings';
 import {
   leadRuleTimeline,
   LeadRuleSettingsService,
@@ -47,14 +49,26 @@ import {
   ResolvedLeadAddress,
 } from './lead-address.service';
 import {
+  afterOrderNote,
   contactDeadline,
   duplicateDecision,
   duplicateWindowStart,
-  ipWindowStart,
+  FinishedOrderLink,
   isHoneypotFilled,
-  LEAD_RULES,
+  leadDeviceId,
   phoneOperatorAllowed,
+  rateReviewNote,
+  repeatLeadNote,
 } from './lead-rules';
+import { countRecentLeads } from './lead-rate';
+import { recordOrderReasked } from './order-reasked';
+import { CaptchaGateService } from './captcha/captcha-gate.service';
+import { DeliveryTestService, PageDeliveryMode } from './delivery-test.service';
+import {
+  formMarketingConsentVersion,
+  grantMarketingConsent,
+} from './marketing-consent';
+import { salePriceInMode } from './page-delivery-mode';
 
 /** Lid yozish uchun umumiy kirish: sotuvchi sahifasi formasi (BE-12) yoki sotuvchi API si (BE-43). */
 interface LeadForm {
@@ -76,19 +90,24 @@ interface LeadForm {
   utmTerm?: string;
   fbclid?: string;
   consentVersion: string | null;
+  /** BE-53: mijoz qurilmasi (sahifa formasi); API lidida yo‘q — qurilma qoidasi qo‘llanmaydi. */
+  deviceId?: string | null;
 }
 
 /** Advisory lock kalit makonlari (ikki argumentli shakl: IP va raqam kalitlari to‘qnashmaydi). */
 /** BE-34: sayt buyurtmasi ham shu IP qulfi bilan (bir IP dan sahifa va sayt arizalari birga sanaladi). */
 export const LOCK_SPACE_IP = 2101;
 export const LOCK_SPACE_LEAD = 2102;
+/** BE-53: bir qurilmadan parallel arizalar ham hisobga tushadi (sahifa va sayt — bitta qulf). */
+export const LOCK_SPACE_DEVICE = 2105;
 
 /** Yashirin maydon to‘ldirilganda qaytadi: lid yozilmagan, sahifa piksel yubormaydi. */
 export const HONEYPOT_LEAD_ID = '0';
 
 /**
  * POST /leads (BE-12): sotuvchi sahifasi formasidan ariza. Javob bazaga yozilgandan keyin (LID-3).
- * Tartib: yashirin maydon → telefon → sahifa holati → manzil (BE-38) → tranzaksiyada dublikat, IP, qora ro‘yxat.
+ * Tartib: yashirin maydon → telefon → sahifa holati → manzil (BE-38) → shubhali bo‘lsa captcha (BE-86) →
+ * tranzaksiyada dublikat, IP va qurilma (BE-53), qora ro‘yxat.
  */
 @Injectable()
 export class LeadIntakeService {
@@ -103,11 +122,34 @@ export class LeadIntakeService {
     @Optional() private readonly fraud?: FraudService,
     // BE-48: aloqa oynasi (2-qoida) superadmin sozlamasidan — ariza paytida kuchga kirgani
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-65: bir IP chegarasi va qora ro‘yxat rad soni — firibgarlik sozlamasidan
+    @Optional() private readonly fraudSettings?: FraudSettingsService,
+    // BE-102: yetkazish rejimi sinovi — sahifa rejimi lidga muhrlanadi, narx shu rejimda
+    @Optional() private readonly deliveryTests?: DeliveryTestService,
+    // BE-86: shubhali arizada captcha (provayder sozlanmagan bo‘lsa — hech narsa qilmaydi)
+    @Optional() private readonly captcha?: CaptchaGateService,
   ) {}
 
-  /** 2-qoida: shu paytda kuchga kirgan aloqa oynasi, kun (BE-48). */
-  async contactWindowDays(now: Date): Promise<number> {
-    return (await leadRuleTimeline(this.rules)).at(now).contactWindowDays;
+  /** BE-102: sahifaning hozirgi sinov rejimi (sinovsiz — null). */
+  private async pageMode(
+    stream: Stream,
+    now: Date,
+  ): Promise<PageDeliveryMode | null> {
+    if (!this.deliveryTests) return null;
+    return this.deliveryTests.modeForStream(stream, now);
+  }
+
+  /** BE-65: shu paytda kuchga kirgan firibgarlik qoidalari (bir IP, bir qurilma, qora ro‘yxat). Sayt buyurtmasi ham ishlatadi. */
+  fraudRules(now: Date): Promise<FraudRules> {
+    return fraudRulesAt(this.fraudSettings, now);
+  }
+
+  /**
+   * Shu paytda kuchga kirgan lid qoidalari (BE-48): aloqa oynasi (2-qoida) va 9-qoidaning yakunlangan buyurtma tarmog‘i
+   * (BE-50). Tranzaksiyadan oldin olinadi (qulf ostida pool ulanishi band bo‘lmasin). Sayt buyurtmasi ham ishlatadi.
+   */
+  async leadRules(now: Date): Promise<LeadRules> {
+    return (await leadRuleTimeline(this.rules)).at(now);
   }
 
   async create(input: {
@@ -135,12 +177,24 @@ export class LeadIntakeService {
         errorCode: LeadErrorCode.LANDING_NOT_OPEN,
       });
 
+    // BE-108: ixtiyoriy reklama roziligi — noma’lum versiya lid yozilishidan oldin 400
+    const marketingConsentVersion = formMarketingConsentVersion(dto);
     // Geo tekshiruv tranzaksiyadan oldin (RPC paytida qulf ushlanmaydi).
     const address = await this.address.resolve(dto);
     const now = new Date();
-    const contactDays = await this.contactWindowDays(now);
+    const rules = await this.leadRules(now);
+    const pageMode = await this.pageMode(stream, now);
+    // BE-86: hamma tekshiruvdan keyin — token bir martalik, boshqa xato uchun sarflanmasin
+    const captchaPassed =
+      (await this.captcha?.passed({
+        lead: dto,
+        ip: input.ip,
+        now,
+        rules: await this.fraudRules(now),
+      })) ?? false;
     return this.db.transaction((manager) =>
       this.write(manager, {
+        captchaPassed,
         dto: { ...dto, consentVersion: dto.consentVersion },
         source: LeadSource.LANDING,
         ipRule: true,
@@ -149,9 +203,16 @@ export class LeadIntakeService {
         stream,
         address,
         now,
-        contactDays,
-        // Mijoz sahifada ko‘rgan narx: katalogning joriy chegarasida (BE-11 effectiveSalePrice)
-        salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
+        contactDays: rules.contactWindowDays,
+        finishedOrderNewLead: rules.finishedOrderNewLead,
+        // Mijoz sahifada ko‘rgan narx: katalogning joriy chegarasida (BE-11), sinovda — sahifa rejimida (BE-102)
+        salePrice: salePriceInMode(
+          Number(stream.salePrice),
+          offer,
+          pageMode?.mode,
+        ),
+        pageMode,
+        marketingConsentVersion,
         ...input,
       }),
     );
@@ -217,7 +278,8 @@ export class LeadIntakeService {
         : null;
 
     const now = new Date();
-    const contactDays = await this.contactWindowDays(now);
+    const rules = await this.leadRules(now);
+    const pageMode = await this.pageMode(stream, now);
     try {
       return await this.db.transaction((manager) =>
         this.write(manager, {
@@ -241,8 +303,14 @@ export class LeadIntakeService {
           stream,
           address,
           now,
-          contactDays,
-          salePrice: effectiveSalePrice(Number(stream.salePrice), offer),
+          contactDays: rules.contactWindowDays,
+          finishedOrderNewLead: rules.finishedOrderNewLead,
+          salePrice: salePriceInMode(
+            Number(stream.salePrice),
+            offer,
+            pageMode?.mode,
+          ),
+          pageMode,
           ip: input.ip,
           userAgent: input.userAgent,
         }),
@@ -281,9 +349,17 @@ export class LeadIntakeService {
       stream: Stream;
       address: ResolvedLeadAddress | null;
       salePrice: number;
+      /** BE-102: sahifa sinov rejimi (sinovsiz — null). */
+      pageMode?: PageDeliveryMode | null;
+      /** BE-86: mijoz captcha’dan o‘tdi — IP va qurilma chegarasi arizani tekshiruvga qo‘ymaydi. */
+      captchaPassed?: boolean;
+      /** BE-108: mijoz reklama roziligi matni versiyasi (belgilanmagan yoki API lidi — null/yo‘q). */
+      marketingConsentVersion?: string | null;
       now: Date;
       /** 2-qoida aloqa oynasi, kun — ariza paytidagi sozlama (BE-48). */
       contactDays: number;
+      /** 9-qoida: yakunlangan buyurtmadan keyingi ariza yangi lid (BE-50) — ariza paytidagi sozlama. */
+      finishedOrderNewLead: boolean;
       ip: string | null;
       userAgent: string | null;
     },
@@ -292,12 +368,19 @@ export class LeadIntakeService {
     const leads = manager.getRepository(Lead);
     const history = manager.getRepository(LeadHistory);
 
-    // Qulflar tartibi doim bir xil (IP, keyin raqam + mahsulot) — o‘zaro kutish yo‘q.
+    // Qulflar tartibi doim bir xil (IP, qurilma, keyin raqam + mahsulot) — o‘zaro kutish yo‘q.
     // IP: bir IP dan parallel arizalar ham hisobga tushadi (bot himoyasi).
     if (ctx.ipRule && ctx.ip)
       await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
         LOCK_SPACE_IP,
         ctx.ip,
+      ]);
+    // BE-53: qurilma ID si bor ariza (API lidida yo‘q — qoida qo‘llanmaydi, TC2)
+    const deviceId = leadDeviceId(dto.deviceId);
+    if (deviceId)
+      await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
+        LOCK_SPACE_DEVICE,
+        deviceId,
       ]);
     // Raqam + mahsulot: ikki marta bosilgan forma ikkita yangi lid ochmaydi.
     await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
@@ -325,20 +408,24 @@ export class LeadIntakeService {
           previous.status === LeadStatus.REJECTED
             ? await this.rejectedAt(manager, previous)
             : null,
+        orderId: previous.orderId,
+        orderStatus: previous.orderStatus,
       },
       now,
+      { finishedOrderNewLead: ctx.finishedOrderNewLead },
     );
 
-    const ipLeads =
-      ctx.ipRule && ctx.ip
-        ? await leads.count({
-            where: {
-              ip: ctx.ip,
-              createdAt: MoreThanOrEqual(ipWindowStart(now)),
-            },
-          })
-        : 0;
-    const heldForReview = ipLeads >= LEAD_RULES.ipMaxLeads;
+    const fraudRules = await this.fraudRules(now);
+    const { ipLeads, deviceLeads, review } = await countRecentLeads(leads, {
+      ip: ctx.ipRule ? ctx.ip : null,
+      deviceId,
+      now,
+      rules: fraudRules,
+    });
+    // BE-86: captcha’dan o‘tgan ariza chegaradan oshsa ham navbatga
+    const reviewReason = ctx.captchaPassed ? null : review.reason;
+    const heldForReview = reviewReason !== null;
+    const reviewNote = rateReviewNote(review, ctx.captchaPassed);
 
     const submission = leads.create({
       source: ctx.source,
@@ -370,9 +457,12 @@ export class LeadIntakeService {
       fbclid: dto.fbclid ?? click?.fbclid ?? null,
       ip: ctx.ip,
       userAgent: ctx.userAgent,
+      deviceId,
       consentVersion: dto.consentVersion,
       consentAt: dto.consentVersion ? now : null,
-      reviewReason: heldForReview ? LeadReviewReason.IP_RATE : null,
+      reviewReason,
+      deliveryTestId: ctx.pageMode?.testId ?? null,
+      deliveryTestMode: ctx.pageMode?.mode ?? null,
     });
 
     let resultLead: Lead;
@@ -387,12 +477,15 @@ export class LeadIntakeService {
           leadId: resultLead.id,
           fromStatus: null,
           toStatus: LeadStatus.NEW,
-          note: heldForReview
-            ? 'Sotuvchi sahifasidan ariza — tekshiruvga: bir IP dan ko‘p ariza'
+          note: reviewNote
+            ? `Sotuvchi sahifasidan ariza — ${reviewNote}`
             : 'Sotuvchi sahifasidan ariza',
         }),
       );
       target = resultLead;
+      // BE-50: avvalgi lid buyurtmasi yakunlangan — ikkala lid tarixida havola
+      if (decision.afterOrder)
+        await this.linkAfterOrder(manager, resultLead, [decision.afterOrder]);
       // SOT-5: «lid» hodisasi; tekshiruvga tushgan ariza ko‘rib chiqilmaguncha yuborilmaydi [taklif]
       if (!heldForReview) {
         await this.postback?.enqueue(
@@ -415,7 +508,8 @@ export class LeadIntakeService {
           leadId: merged.id,
           fromStatus: null,
           toStatus: LeadStatus.MERGED,
-          note: `Dublikat: ${root.id} lidiga qo‘shildi (9-qoida)`,
+          // BE-86: captcha’dan o‘tgan shubhali arizada chegara oshgani shu yerda qoladi (hodisa ochilmaydi)
+          note: `Dublikat: ${root.id} lidiga qo‘shildi (9-qoida)${ctx.captchaPassed && reviewNote ? ` — ${reviewNote}` : ''}`,
         }),
         history.create({
           leadId: root.id,
@@ -432,7 +526,7 @@ export class LeadIntakeService {
         root.status = LeadStatus.NEW;
         // Tekshiruvga tushgan ariza qayta ochilgan lidni ham navbatdan ushlab turadi; oddiy ariza esa avval spam deb
         // yopilgan lidni ham navbatga qaytaradi (belgi qolsa lid hech qachon operatorga tushmasdi).
-        root.reviewReason = heldForReview ? LeadReviewReason.IP_RATE : null;
+        root.reviewReason = reviewReason;
         root.attempts = 0;
         root.nextAttemptAt = now;
         root.expiresAt = contactDeadline(now, ctx.contactDays);
@@ -463,16 +557,72 @@ export class LeadIntakeService {
       target = root;
     }
 
-    // BE-35: firibgarlik markazida hodisa «Spam lid» va «Lidlar tekshiruvga olindi»
-    if (heldForReview)
+    // BE-35: firibgarlik markazida hodisa «Spam lid» va «Lidlar tekshiruvga olindi»; ikkala qoida oshsa — ikkala hodisa
+    if (heldForReview && review.ip)
       await this.fraud?.onIpReview(
         manager,
         resultLead,
         ipLeads + 1,
-        LEAD_RULES.ipWindowMinutes,
+        fraudRules.spamIpWindowMinutes,
+      );
+    if (heldForReview && review.device)
+      await this.fraud?.onDeviceReview(
+        manager,
+        resultLead,
+        deviceLeads! + 1,
+        fraudRules.spamDeviceWindowMinutes,
       );
     await this.markBlacklisted(manager, dto.phone, target);
+    // BE-96: shu raqamda yetkazilmagan buyurtma bor — nazoratchiga «Mijoz qayta so‘ragan»
+    await recordOrderReasked(manager, dto.phone, resultLead, now);
+    // BE-108: reklama roziligi lid bilan bir tranzaksiyada; tekshiruvga tushgan (bot gumoni) arizadan yozilmaydi [taklif]
+    if (ctx.marketingConsentVersion && !heldForReview)
+      await grantMarketingConsent(manager, {
+        phone: dto.phone,
+        source: MarketingConsentSource.LANDING,
+        textVersion: ctx.marketingConsentVersion,
+        leadId: resultLead.id,
+        now,
+      });
     return { leadId: resultLead.id, duplicate: decision.kind !== 'NEW' };
+  }
+
+  /**
+   * BE-50 (9-qoida, EQ-04 [taklif]): yakunlangan buyurtmali avvalgi lid(lar) va yangi lid orasidagi havola — ikkala lid
+   * tarixida (operator kartasi «Tarix» izohi; `field`/`new_value` — qidiruv va hisobot uchun). Avvalgi lid holati
+   * o‘zgarmaydi. Sayt buyurtmasi ham ishlatadi (savatdagi bir necha tovar — bir necha avvalgi lid).
+   */
+  async linkAfterOrder(
+    manager: EntityManager,
+    lead: Lead,
+    links: readonly FinishedOrderLink[],
+  ): Promise<void> {
+    if (!links.length) return;
+    const history = manager.getRepository(LeadHistory);
+    await history.save(
+      links.flatMap((link) => [
+        history.create({
+          leadId: lead.id,
+          fromStatus: lead.status,
+          toStatus: lead.status,
+          field: 'previous_lead',
+          newValue: {
+            leadId: link.leadId,
+            orderId: link.orderId,
+            orderStatus: link.orderStatus,
+          },
+          note: afterOrderNote(link),
+        }),
+        history.create({
+          leadId: link.leadId,
+          fromStatus: LeadStatus.CONFIRMED,
+          toStatus: LeadStatus.CONFIRMED,
+          field: 'repeat_lead',
+          newValue: { leadId: lead.id, streamId: lead.streamId },
+          note: repeatLeadNote(link, lead.id),
+        }),
+      ]),
+    );
   }
 
   /** Qora ro‘yxat (7-bo‘lim: 2 marta rad). Ishga tushishdagi chora EQ-04 javobida; hozircha belgi lid tarixida. */
@@ -489,7 +639,8 @@ export class LeadIntakeService {
     target: Lead,
   ): Promise<void> {
     const rejections = await this.rejectionsOf(manager, phone);
-    if (rejections < LEAD_RULES.blacklistRejections) return;
+    const { blacklistRejections } = await this.fraudRules(new Date());
+    if (rejections < blacklistRejections) return;
     const history = manager.getRepository(LeadHistory);
     await history.save(
       history.create({

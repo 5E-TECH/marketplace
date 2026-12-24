@@ -12,6 +12,7 @@ import {
 } from 'class-validator';
 import { Role } from '../enums';
 import { IsLeadBigintId } from './lead.dto';
+import { UserLanguage } from './user-names.dto';
 
 /** BE-05: SUPERADMIN foydalanuvchi rolini sakkiz roldan biriga almashtiradi (eski SELLER/BUYER — 400). */
 export class UpdateUserRoleDto {
@@ -26,31 +27,11 @@ export class UpdateUserRoleDto {
   teamId?: string | null;
 }
 
-export class ImpersonatedUserDto {
-  @ApiProperty({ example: '42' })
-  id: string;
-
-  @ApiProperty({ example: 'Ali Valiyev' })
-  name: string;
-
-  @ApiProperty({ enum: Role, example: Role.AFFILIATE })
-  role: Role;
-}
-
-export class ImpersonationResultDto {
-  @ApiProperty({
-    description: '15 daqiqalik, refresh qilib bo‘lmaydigan token',
-  })
-  impersonationToken: string;
-
-  @ApiProperty({ example: 900 })
-  expiresIn: number;
-
-  @ApiProperty()
-  expiresAt: Date;
-
-  @ApiProperty({ type: ImpersonatedUserDto })
-  user: ImpersonatedUserDto;
+/** BE-90 (OPR-10): admin foydalanuvchi (operator) profil tilini almashtiradi — `PATCH /admin/users/:id/language`. */
+export class UpdateUserLanguageDto {
+  @ApiProperty({ enum: UserLanguage, example: UserLanguage.RU })
+  @IsEnum(UserLanguage)
+  language: UserLanguage;
 }
 
 /** C1.29 — `GET /admin/users` — rol/blok/qidiruv filtri + sahifalash. */

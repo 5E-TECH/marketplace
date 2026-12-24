@@ -2,6 +2,7 @@ import { FraudActionType } from '@app/common';
 import {
   callbackReminderMessage,
   callbackTime,
+  feeOverdueMessage,
   fraudMeasureMessage,
   streamCodeOf,
 } from './lead-messages';
@@ -93,5 +94,50 @@ describe('BE-66 lid-sotuv xabar matnlari', () => {
     expect(
       callbackReminderMessage({ leadId: '5', callbackAt: 'yo‘q' }, now).body,
     ).toBe('Lid #5: rejalashtirilgan qayta qo‘ng‘iroq vaqti yaqinlashdi.');
+  });
+
+  it('BE-65 TC3: ushlangan haq muddati — eslatma va avtomatik qo‘yib yuborish; ko‘pi bilan 10 lid raqami; noto‘g‘ri — null', () => {
+    const holds = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        leadId: String(100 + i),
+        affiliateId: '42',
+        incidentId: '7',
+        heldAt: '2026-11-01T00:00:00.000Z',
+        days: 31,
+      }));
+    expect(
+      feeOverdueMessage({ mode: 'REMIND', maxDays: 30, holds: holds(2) }),
+    ).toEqual({
+      title: 'Ushlangan haq muddati o‘tdi',
+      body: '2 ta lid bo‘yicha sotuvchi haqi 30 kundan ortiq ushlab turilibdi — qaror kerak (Firibgarlik markazi): #100, #101.',
+      leadIds: ['100', '101'],
+    });
+    const released = feeOverdueMessage({
+      mode: 'RELEASED',
+      maxDays: 14,
+      holds: holds(12),
+    })!;
+    expect(released.title).toBe('Ushlangan haq avtomatik qo‘yib yuborildi');
+    expect(released.body).toBe(
+      '12 ta lid bo‘yicha sotuvchi haqi 14 kun o‘tgani uchun avtomatik qo‘yib yuborildi: #100, #101, #102, #103, #104, #105, #106, #107, #108, #109 va yana 2 ta.',
+    );
+    expect(released.leadIds).toHaveLength(12);
+    expect(
+      feeOverdueMessage({
+        mode: 'BOSHQA' as never,
+        maxDays: 30,
+        holds: holds(1),
+      }),
+    ).toBeNull();
+    expect(
+      feeOverdueMessage({ mode: 'REMIND', maxDays: 0, holds: holds(1) }),
+    ).toBeNull();
+    expect(
+      feeOverdueMessage({
+        mode: 'REMIND',
+        maxDays: 30,
+        holds: [{ leadId: '<script>' } as never],
+      }),
+    ).toBeNull();
   });
 });

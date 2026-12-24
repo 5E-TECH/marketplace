@@ -309,10 +309,10 @@ describe('BE-48: lid qoidalari sozlamalari — HTTP (rollar, chegaralar, audit)'
   };
   const userRows = () => table.rows.filter((r) => r.changedBy !== null);
 
-  it('GET: ADMIN va SUPERADMIN ko‘radi — 12 kalit, chegara, birlik, amaldagi qiymat; boshqa rollar — 403', async () => {
+  it('GET: ADMIN va SUPERADMIN ko‘radi — 15 kalit (BE-88), chegara, birlik, amaldagi qiymat; boshqa rollar — 403', async () => {
     const res = await call('GET', 'admin/settings/leads', undefined, ADMIN);
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(12);
+    expect(res.body).toHaveLength(15); // BE-88: + late_threshold_minutes
     expect(
       res.body.find((s: { key: string }) => s.key === 'booking_minutes'),
     ).toMatchObject({
@@ -330,6 +330,20 @@ describe('BE-48: lid qoidalari sozlamalari — HTTP (rollar, chegaralar, audit)'
     expect(
       res.body.find((s: { key: string }) => s.key === 'call_window_start'),
     ).toMatchObject({ value: 540, current: null });
+    // BE-50: 9-qoida yakunlangan buyurtma tarmog‘i — o‘chirib-yoqish (0/1), sukut yoqiq
+    expect(
+      res.body.find(
+        (s: { key: string }) => s.key === 'finished_order_new_lead',
+      ),
+    ).toMatchObject({
+      rule: 9,
+      unit: 'FLAG',
+      min: 0,
+      max: 1,
+      defaultValue: 1,
+      value: 1,
+      current: null,
+    });
     expect((await call('GET', 'admin/settings/leads')).status).toBe(200);
     for (const role of [Role.OPERATOR_LEAD, Role.FINANCE, Role.AFFILIATE])
       expect(
@@ -424,6 +438,40 @@ describe('BE-48: lid qoidalari sozlamalari — HTTP (rollar, chegaralar, audit)'
     expect(window.body.details[0].field).toBe('call_window_start');
     expect(userRows()).toEqual([]);
     expect(audit).toEqual([]);
+  });
+
+  it('BE-50: superadmin 9-qoida tarmog‘ini o‘chiradi (0) — 200, auditda; 2 — 400 kalit nomi bilan', async () => {
+    const res = await call(
+      'PUT',
+      'admin/settings/leads/finished_order_new_lead',
+      { value: 0, comment: 'Ega javobi: eski tartib (EQ-04)' },
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      key: 'finished_order_new_lead',
+      before: 1,
+      after: 0,
+    });
+    expect(await stateOf('finished_order_new_lead')).toMatchObject({
+      value: 0,
+      current: { value: 0, changedBy: 'user:1' },
+    });
+    expect(audit).toEqual([
+      expect.objectContaining({
+        action: 'lead.setting.update',
+        entityId: 'finished_order_new_lead',
+      }),
+    ]);
+    const bad = await call(
+      'PUT',
+      'admin/settings/leads/finished_order_new_lead',
+      { value: 2, comment: 'Sinov' },
+    );
+    expect(bad.status).toBe(400);
+    expect(bad.body.message[0]).toMatch(
+      /^finished_order_new_lead 0–1 \(0 — o‘chiq, 1 — yoqiq\)/,
+    );
+    expect(bad.body.details[0].field).toBe('finished_order_new_lead');
   });
 
   it('DTO: izohsiz, butun bo‘lmagan qiymat, noma’lum kalit, o‘tmish vaqti — 400', async () => {

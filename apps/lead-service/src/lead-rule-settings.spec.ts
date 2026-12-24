@@ -70,8 +70,12 @@ describe('BE-48: lid qoidalari sozlamalari — sof qism', () => {
       [K.BOOKING_MINUTES, 5, 10],
       [K.MAX_NEW_BOOKINGS, 6, 5],
       [K.REMINDER_MINUTES, 8, 5],
+      [K.FINISHED_ORDER_NEW_LEAD, 9, 1],
+      [K.NO_ANSWER_SMS, 13, 0],
+      [K.LATE_THRESHOLD_MINUTES, 0, 10], // BE-88 (OPR-9)
     ]);
-    // har kalit enumda bor va aksincha (9, 10, 13–16-qoidalar — EQ-04 kutilmoqda, yo‘q)
+    // har kalit enumda bor va aksincha (10, 14–16-qoidalar — EQ-04 kutilmoqda, yo‘q; 9-qoidadan faqat BE-50 kaliti,
+    // 13-qoida — BE-49 SMS bayrog‘i)
     expect(LEAD_RULE_SETTINGS.map((d) => d.key).sort()).toEqual(
       Object.values(K).sort(),
     );
@@ -87,8 +91,12 @@ describe('BE-48: lid qoidalari sozlamalari — sof qism', () => {
       ...QUEUE_RULES,
       retryMinutes: [...QUEUE_RULES.retryMinutes],
       contactWindowDays: LEAD_RULES.contactWindowDays,
+      finishedOrderNewLead: true,
+      noAnswerSms: false,
     });
     expect(DEFAULT_LEAD_RULES.bookingMinutes).toBe(10);
+    expect(DEFAULT_LEAD_RULES.finishedOrderNewLead).toBe(true);
+    expect(DEFAULT_LEAD_RULES.noAnswerSms).toBe(false);
   });
 
   it('TC5: bron 0 daqiqa → 400, xabar va `details[].field` — kalit nomi', () => {
@@ -110,6 +118,61 @@ describe('BE-48: lid qoidalari sozlamalari — sof qism', () => {
     expect(fieldOf(() => settingDef('duplicate_window_days')).field).toBe(
       'key',
     );
+  });
+
+  it('BE-50: `finished_order_new_lead` — 0 yoki 1 (FLAG); boshqa qiymat, null, bo‘sh satr va true — 400', () => {
+    const def = settingDef(K.FINISHED_ORDER_NEW_LEAD);
+    expect(def).toMatchObject({
+      rule: 9,
+      unit: LeadRuleSettingUnit.FLAG,
+      min: 0,
+      max: 1,
+      defaultValue: 1,
+    });
+    expect(checkSettingValue(def, 0)).toBe(0);
+    expect(checkSettingValue(def, 1)).toBe(1);
+    expect(checkSettingValue(def, '1')).toBe(1);
+    const two = fieldOf(() => checkSettingValue(def, 2));
+    expect(two.field).toBe('finished_order_new_lead');
+    expect(two.message).toBe(
+      'finished_order_new_lead 0–1 (0 — o‘chiq, 1 — yoqiq) oralig‘ida butun son bo‘lishi kerak (yuborildi: 2)',
+    );
+    // `Number(null)`, `Number('')` = 0 va `Number(true)` = 1 — qoida jimgina o‘chib/yoqilib qolmasin
+    for (const bad of [null, undefined, '', '  ', true, false, '1.0', [1]])
+      expect(fieldOf(() => checkSettingValue(def, bad)).field).toBe(
+        'finished_order_new_lead',
+      );
+    // boshqa kalitlarda ham (oyna boshi 0 — null bilan emas)
+    expect(
+      fieldOf(() => checkSettingValue(settingDef(K.CALL_WINDOW_START), null))
+        .field,
+    ).toBe('call_window_start');
+  });
+
+  it('BE-50: qoida vaqt chizig‘ida — o‘chirilgan paytdan keyin eski tartib, sukut — yoqiq', () => {
+    const timeline = new LeadRuleTimeline([
+      row(K.FINISHED_ORDER_NEW_LEAD, 0, at(20, 0)),
+    ]);
+    expect(timeline.at(at(19, 23, 59)).finishedOrderNewLead).toBe(true);
+    expect(timeline.at(at(20, 0)).finishedOrderNewLead).toBe(false);
+  });
+
+  it('BE-49: `no_answer_sms` — FLAG, sukut o‘chiq; yoqilgan paytdan keyin yoqiq; 2 — 400', () => {
+    const def = settingDef(K.NO_ANSWER_SMS);
+    expect(def).toMatchObject({
+      rule: 13,
+      unit: LeadRuleSettingUnit.FLAG,
+      min: 0,
+      max: 1,
+      defaultValue: 0,
+    });
+    expect(checkSettingValue(def, 1)).toBe(1);
+    expect(fieldOf(() => checkSettingValue(def, 2)).field).toBe(
+      'no_answer_sms',
+    );
+    const timeline = new LeadRuleTimeline([row(K.NO_ANSWER_SMS, 1, at(20, 0))]);
+    expect(timeline.at(at(19, 23, 59)).noAnswerSms).toBe(false);
+    expect(timeline.at(at(20, 0)).noAnswerSms).toBe(true);
   });
 
   it('kuchga kirish: faqat sana — Toshkent kuni boshi; noto‘g‘ri — 400 (effectiveFrom)', () => {

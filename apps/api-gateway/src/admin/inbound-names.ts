@@ -3,6 +3,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
   AdminLotReturnRequestDto,
+  AdminStaleLotDto,
   AdminShipmentDisputeDto,
   CATALOG_DISPLAY_LOOKUP,
   CatalogDisplayLookupResult,
@@ -209,5 +210,23 @@ export async function withReturnRequestNames(
     ...item,
     wholesalerName: shops.get(String(item.wholesalerId)) ?? null,
     requestedByName: people.get(String(item.requestedBy)) ?? null,
+  }));
+}
+
+/** BE-98 (OMB-8): sotilmagan partiyalarga optovik nomi (katalog javob bermasa — null, ro‘yxat baribir qaytadi). */
+export async function withStaleLotNames(
+  catalog: ClientProxy,
+  items: AdminStaleLotDto[],
+): Promise<AdminStaleLotDto[]> {
+  if (!items.length) return items;
+  const display = await lookup<CatalogDisplayLookupResult>(
+    catalog,
+    CATALOG_DISPLAY_LOOKUP,
+    { shopIds: unique(items.map((item) => item.wholesalerId)) },
+  );
+  const shops = new Map(display?.shops.map((s) => [String(s.id), s.name]));
+  return items.map((item) => ({
+    ...item,
+    wholesalerName: shops.get(String(item.wholesalerId)) ?? null,
   }));
 }

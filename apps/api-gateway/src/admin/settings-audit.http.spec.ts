@@ -49,7 +49,11 @@ describe('BE-27: sozlama va pul amallari auditi — HTTP (izoh majburiy, kim/qac
   let settlement: Record<string, unknown>;
   let policies: Map<string, Record<string, unknown>>;
   let tariffs: Array<Record<string, unknown>>;
-  let bonus: { upsellBonus: number; updatedBy: string | null };
+  let bonus: {
+    upsellBonus: number;
+    saleBonus: number;
+    updatedBy: string | null;
+  };
   let financeSettings: Record<string, number>;
   let withdrawals: Map<string, Record<string, unknown>>;
 
@@ -187,7 +191,12 @@ describe('BE-27: sozlama va pul amallari auditi — HTTP (izoh majburiy, kim/qac
       if (cmd === OPERATOR_BONUS_RPC.SETTINGS_GET)
         return of({ ...bonus, updatedAt: null });
       if (cmd === OPERATOR_BONUS_RPC.SETTINGS_SET) {
-        bonus = { upsellBonus: data.upsellBonus, updatedBy: data.actorId };
+        // BE-51: yuborilgan summa o‘zgaradi, yuborilmagani qoladi
+        bonus = {
+          upsellBonus: data.upsellBonus ?? bonus.upsellBonus,
+          saleBonus: data.saleBonus ?? bonus.saleBonus,
+          updatedBy: data.actorId,
+        };
         return of({ ...bonus, updatedAt: '2026-12-19T09:00:00.000Z' });
       }
       return throwError(() => new Error(`kutilmagan lead: ${cmd}`));
@@ -280,7 +289,7 @@ describe('BE-27: sozlama va pul amallari auditi — HTTP (izoh majburiy, kim/qac
         effectiveFrom: '2026-11-30T19:00:00.000Z',
       },
     ];
-    bonus = { upsellBonus: 10000, updatedBy: null };
+    bonus = { upsellBonus: 10000, saleBonus: 0, updatedBy: null };
     financeSettings = { refusal_fee: 20000, withdrawal_min: 50000 };
     withdrawals = new Map(
       [
@@ -706,6 +715,56 @@ describe('BE-27: sozlama va pul amallari auditi — HTTP (izoh majburiy, kim/qac
         comment,
       },
       startedAt,
+    );
+  });
+
+  it('BE-51: sotuv bonusi → faqat `saleBonus` yuboriladi (upsell o‘zgarmaydi), auditda `field`, eski, yangi, izoh', async () => {
+    const startedAt = Date.now();
+    const comment = 'Ega qarori (EQ-04 taklifi): sotuv bonusi 5 000';
+    const res = await call('PUT', 'admin/operator-bonus', {
+      saleBonus: 5000,
+      comment,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ saleBonus: 5000, upsellBonus: 10000 });
+    expect(leadSend).toHaveBeenCalledWith(
+      { cmd: OPERATOR_BONUS_RPC.SETTINGS_SET },
+      { actorId: '1', saleBonus: 5000 },
+    );
+    const entries = await auditOf('OperatorBonusSetting');
+    expect(entries).toHaveLength(1);
+    expectEntry(
+      entries[0],
+      {
+        actorId: '1',
+        action: 'operator-bonus.settings',
+        entityId: '1',
+        before: 0,
+        after: 5000,
+        comment,
+      },
+      startedAt,
+    );
+    expect(entries[0].meta.field).toBe('saleBonus');
+
+    // ikkala summa — ikkita yozuv; summasiz (faqat izoh) yoki manfiy — 400, hech narsa o‘zgarmaydi
+    const both = await call('PUT', 'admin/operator-bonus', {
+      upsellBonus: 12000,
+      saleBonus: 6000,
+      comment,
+    });
+    expect(both.status).toBe(200);
+    expect(
+      (await auditOf('OperatorBonusSetting')).map((e) => e.meta.field).sort(),
+    ).toEqual(['saleBonus', 'saleBonus', 'upsellBonus']);
+    leadSend.mockClear();
+    for (const body of [{ comment }, { saleBonus: -1, comment }])
+      expect((await call('PUT', 'admin/operator-bonus', body)).status).toBe(
+        400,
+      );
+    expect(leadSend).not.toHaveBeenCalledWith(
+      { cmd: OPERATOR_BONUS_RPC.SETTINGS_SET },
+      expect.anything(),
     );
   });
 

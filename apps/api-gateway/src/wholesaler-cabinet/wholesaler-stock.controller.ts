@@ -40,6 +40,8 @@ import {
   Roles,
   sendRpc,
   shippedOrderIds,
+  STALE_LOT_DAYS,
+  STALE_LOTS_RPC,
   stockReturningByProduct,
   WAREHOUSE_RPC,
   WarehouseReturnView,
@@ -52,6 +54,8 @@ import {
   WholesalerMovementsResult,
   wholesalerSalesPeriod,
   WholesalerReturningVariant,
+  WholesalerStaleLotsDto,
+  WholesalerStaleLotsQueryDto,
   WholesalerStockDefectDto,
   WholesalerStockDefectsDto,
   WholesalerStockInProgressDto,
@@ -74,6 +78,7 @@ import { LabelDocument, labelPdf } from '../orders/label-pdf';
 import { ownWholesaler } from './own-wholesaler';
 import {
   WHOLESALER_LOT_RETURN_REQUEST_EXAMPLE,
+  WHOLESALER_STALE_LOTS_EXAMPLE,
   WHOLESALER_STOCK_DEFECTS_EXAMPLE,
   WHOLESALER_STOCK_IN_PROGRESS_EXAMPLE,
   WHOLESALER_STOCK_LOTS_EXAMPLE,
@@ -104,7 +109,7 @@ export class WholesalerStockController {
   @ApiOperation({
     summary: 'Partiyalar — qabul qilingan postavka qatorlari (FE-23 §8)',
     description:
-      'Yangisi tepada, 500 tagacha. `id` — postavka qatori ID si, `number` — postavka raqami (PS-…). `onHand`: muddatli — ombor partiyasi (`stockLotId` = admin `GET /admin/inventory/lots` dagi `id`); muddatsiz — SKU qoldig‘i eng yangi qatorlarga taqsimlanadi (eski partiya avval chiqadi). `status`: `ON_SALE`, `WITHDRAWN` (muddatiga < 60 kun — sotuvdan chiqarilgan), `EMPTY`; `COUNTING` chiqmaydi. `expiryWarning` — sotuvdan chiqishiga ≤ 14 kun [taklif]. `returnRequest` — ochiq qaytarib olish so‘rovi (`RR-…`, `REQUESTED`/`SCHEDULED`) yoki null. Boshqa optovik mahsuloti — bo‘sh ro‘yxat.',
+      'Yangisi tepada, 500 tagacha. `id` — postavka qatori ID si, `number` — postavka raqami (PS-…). `onHand`: muddatli — ombor partiyasi (`stockLotId` = admin `GET /admin/inventory/lots` dagi `id`), yacheykalarga bo‘lingan bo‘lsa ham bitta qator va jami dona; muddatsiz — SKU qoldig‘i eng yangi qatorlarga taqsimlanadi (eski partiya avval chiqadi). `status`: `ON_SALE`, `WITHDRAWN` (muddatiga < 60 kun — sotuvdan chiqarilgan), `EMPTY`; `COUNTING` chiqmaydi. `expiryWarning` — sotuvdan chiqishiga ≤ 14 kun [taklif]. `returnRequest` — ochiq qaytarib olish so‘rovi (`RR-…`, `REQUESTED`/`SCHEDULED`) yoki null. Boshqa optovik mahsuloti — bo‘sh ro‘yxat.',
   })
   @ApiOkResponse({
     type: WholesalerStockLotsDto,
@@ -120,6 +125,31 @@ export class WholesalerStockController {
     return sendRpc<WholesalerStockLotsDto>(
       this.inventory,
       { cmd: WHOLESALER_STOCK_RPC.LOTS },
+      { wholesalerId: wholesaler.id, productId: query.productId ?? null },
+    );
+  }
+
+  @Get('stale-lots')
+  @ApiOperation({
+    summary: `${STALE_LOT_DAYS} kundan beri sotilmagan tovar (OMB-8)`,
+    description:
+      `Faqat o‘z partiyalari (\`GET /wholesaler/stock/lots\` dagi qatorlar), sotuvda (\`ON_SALE\`) va qoldig‘i bor, sotuvsiz kunlar ≥ ${STALE_LOT_DAYS}: bugun − max(qabul kuni, SKU ning oxirgi sotuvi — Elchi’ga topshirish), Toshkent kuni [taklif]. Eng uzoq sotilmagani tepada, 500 tagacha. ` +
+      '«Qaytarib olish» — `POST /wholesaler/stock/lots/{id}/return-request` (`id` — shu ro‘yxatdagi `id`, `quantity` 1…`onHand`). `returnRequest` — ochiq so‘rov (bunday partiya haftalik xabarga kirmaydi). `notifiedAt` — partiya kirgan oxirgi haftalik xabar (dushanba 09:00, kabinet xabari `lot_stale_weekly`). Boshqa optovik mahsuloti — bo‘sh ro‘yxat.',
+  })
+  @ApiOkResponse({
+    type: WholesalerStaleLotsDto,
+    example: WHOLESALER_STALE_LOTS_EXAMPLE,
+  })
+  @ApiBadRequestResponse({ description: '`productId` musbat son emas' })
+  @ApiForbiddenResponse({ description: 'Optovik yozuvi yo‘q' })
+  async staleLots(
+    @Query() query: WholesalerStaleLotsQueryDto,
+    @CurrentUser() user: JwtUser,
+  ): Promise<WholesalerStaleLotsDto> {
+    const wholesaler = await ownWholesaler(this.catalog, user);
+    return sendRpc<WholesalerStaleLotsDto>(
+      this.inventory,
+      { cmd: STALE_LOTS_RPC.WHOLESALER },
       { wholesalerId: wholesaler.id, productId: query.productId ?? null },
     );
   }

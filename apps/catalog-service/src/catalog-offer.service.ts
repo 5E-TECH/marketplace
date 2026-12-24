@@ -1,9 +1,11 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, In, Repository } from 'typeorm';
 import {
+  DeliveryDisplayMode,
   CatalogDisplayLookupRequest,
   CatalogDisplayLookupResult,
   CatalogOfferListQuery,
@@ -20,6 +22,8 @@ import {
   InventoryVariantStock,
   INVENTORY_STOCK_SUMMARY,
   CreativeType,
+  REPEAT_PURCHASE_SHARE_PERCENT_ENV,
+  repeatSharePercentOf,
 } from '@app/common';
 import { ProductVariant } from './entities/product-variant.entity';
 import { CategoryFlags, loadCategoryFlags } from './category-flags';
@@ -53,7 +57,15 @@ export class CatalogOfferService {
     private readonly variants: Repository<ProductVariant>,
     @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
     private readonly creatives: CreativeService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
+
+  /** BE-110 (EQ-29): takroriy xarid ulushi, %; sozlama yo‘q yoki 0 — o‘chiq. */
+  private repeatSharePercent(): number {
+    return repeatSharePercentOf(
+      this.config?.get(REPEAT_PURCHASE_SHARE_PERCENT_ENV),
+    );
+  }
 
   /**
    * BE-16: bo‘sh qoldiq HQ omborda — mahsulotning faol varianti(lari) bo‘yicha (CPA da bitta). Inventory javob
@@ -126,7 +138,10 @@ export class CatalogOfferService {
    */
   async list(
     query: CatalogOfferListQuery = {},
+    /** BE-136: ochiq offerlar ichidan faqat shu mahsulotlar (sayt to‘plami); `productIds` bilan ishlatilmaydi. */
+    only?: readonly string[],
   ): Promise<CatalogOfferSnapshot[]> {
+    if (only && !only.length) return [];
     const qb = this.base();
     if (query.productIds) {
       const ids = query.productIds.map(String).filter((id) => /^\d+$/.test(id));
@@ -141,6 +156,7 @@ export class CatalogOfferService {
         .andWhere('shop.status = :shopActive', {
           shopActive: ShopStatus.ACTIVE,
         });
+      if (only) qb.andWhere('product.id IN (:...only)', { only });
       const search = query.search?.trim();
       if (search)
         qb.andWhere(
@@ -209,13 +225,22 @@ export class CatalogOfferService {
     productId: string,
     quantity: number,
     whereDeliver: string,
+    deliveryMode?: DeliveryDisplayMode | null,
+    /** BE-110: takroriy xarid (checkout aniqlaydi) — javobda takroriy narx taklifi. */
+    repeat = false,
   ): Promise<CatalogOrderSnapshot | null> {
     if (!/^\d+$/.test(String(productId ?? ''))) return null;
     const product = await this.orderBase()
       .where('product.id = :id', { id: String(productId) })
       .getOne();
     if (!product) return null;
-    return this.snapshotOf(product, quantity, whereDeliver);
+    return this.snapshotOf(
+      product,
+      quantity,
+      whereDeliver,
+      deliveryMode,
+      repeat,
+    );
   }
 
   /**
@@ -223,8 +248,15 @@ export class CatalogOfferService {
    * posilka yetkazishi jami og‘irlik bo‘yicha (`PricingService.combinedDelivery`).
    */
   async orderSnapshotMany(
-    items: Array<{ productId: string; quantity: number }>,
+    items: Array<{
+      productId: string;
+      quantity: number;
+      /** BE-102: sinovdagi lid tovari — shu rejimda. */
+      deliveryMode?: DeliveryDisplayMode | null;
+    }>,
     whereDeliver: string,
+    /** BE-110: takroriy xarid — har tovar javobida takroriy narx taklifi. */
+    repeat = false,
   ): Promise<CatalogOrderSnapshotMany> {
     const list = Array.isArray(items) ? items : [];
     const ids = list
@@ -241,7 +273,13 @@ export class CatalogOfferService {
       const product = byId.get(String(item?.productId ?? ''));
       snapshots.push(
         product
-          ? await this.snapshotOf(product, Number(item.quantity), whereDeliver)
+          ? await this.snapshotOf(
+              product,
+              Number(item.quantity),
+              whereDeliver,
+              item.deliveryMode,
+              repeat,
+            )
           : null,
       );
     }
@@ -251,6 +289,7 @@ export class CatalogOfferService {
             list.map((item) => ({
               product: byId.get(String(item.productId))!,
               quantity: Number(item.quantity),
+              deliveryMode: item.deliveryMode,
             })),
             whereDeliver,
           )
@@ -262,6 +301,8 @@ export class CatalogOfferService {
     product: Product,
     quantity: number,
     whereDeliver: string,
+    deliveryMode?: DeliveryDisplayMode | null,
+    repeat = false,
   ): Promise<CatalogOrderSnapshot> {
     const variant = await this.variants.findOne({
       where: {
@@ -275,6 +316,8 @@ export class CatalogOfferService {
       product,
       quantity,
       whereDeliver,
+      deliveryMode,
+      repeat ? this.repeatSharePercent() : 0,
     );
     return {
       productId: String(product.id),
@@ -320,13 +363,20 @@ export class CatalogOfferService {
     }
     const ctx = await this.pricing.context();
     // BE-25 (FE-12): hisoblagich = «Diqqat» filtri qatorlari soni (bir qoida)
-    const [outOfStock, expirySoon] = await Promise.all([
+    const [outOfStock, expirySoon, basePrices] = await Promise.all([
       this.outOfStockIds(products),
       this.expirySoonIds(),
+      // BE-100: «Bazaviy narx» navbati — ochiq so‘rovlar (`BasePriceRequestService.queue` bilan bir qoida)
+      this.products.manager.query(
+        `SELECT count(*)::int AS n FROM catalog.base_price_request r
+           JOIN catalog.product p ON p.id = r.product_id
+          WHERE r.status = 'PENDING' AND r.is_deleted = FALSE`,
+      ) as Promise<Array<{ n: number }>>,
     ]);
     return {
       productsPending: byStatus.PENDING_REVIEW,
       pricesPending: this.pricePending(products, ctx).length,
+      basePricesPending: Number(basePrices[0]?.n ?? 0),
       byStatus,
       outOfStock: outOfStock?.length ?? null,
       expirySoon: expirySoon?.length ?? null,
@@ -681,6 +731,8 @@ export function toSnapshot(
     affiliateFee: product.affiliateFee,
     centerDeliveryFee: pricing?.centerDeliveryFee ?? 0,
     addressDeliveryFee: pricing?.addressDeliveryFee ?? 0,
+    // BE-102: yetkazish rejimi sinovi — har rejimda narx farqi va ko‘rinadigan yetkazish
+    deliveryModes: pricing?.deliveryModes ?? null,
     stock, // BE-16: HQ ombordagi bo‘sh (band qilinmagan) qoldiq
     // BE-08: admin yuklagan kreativlar (SOT-9), tartib bilan
     creatives,

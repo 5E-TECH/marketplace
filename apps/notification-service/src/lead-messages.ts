@@ -1,7 +1,9 @@
 import {
   CallbackReminderEvent,
   FraudActionType,
+  FraudFeeOverdueEvent,
   FraudMeasureEvent,
+  isLeadBigintId,
 } from '@app/common';
 
 // BE-66 (TZ 6.12, 7-bo‘lim; 5-bo‘lim 8-qoida): lid-sotuv hodisalaridan xabar matnlari [taklif]. Mijoz ismi, raqami va
@@ -104,4 +106,43 @@ export function callbackReminderMessage(
       ? `Lid #${event.leadId}: rejalashtirilgan qayta qo‘ng‘iroq vaqti yaqinlashdi.`
       : `Lid #${event.leadId}: ${callbackTime(at, now)} da mijozga qayta qo‘ng‘iroq qilish kerak.`,
   };
+}
+
+/** Xabar matnida ko‘pi bilan shuncha lid raqami (qolgani — «yana N ta»). */
+const OVERDUE_LIST = 10;
+
+/**
+ * BE-65 (TC3; EQ-17 [taklif]): admin va superadminga — ushlangan haq `fee_hold_max_days` dan oshdi. REMIND — qaror
+ * kerak (haq o‘zi qaytmaydi), RELEASED — sozlama bo‘yicha avtomatik qo‘yib yuborildi. Faqat lid raqamlari va kunlar;
+ * mijoz ma’lumoti yo‘q. Noto‘g‘ri hodisa — null.
+ */
+export function feeOverdueMessage(
+  event: Pick<FraudFeeOverdueEvent, 'mode' | 'maxDays' | 'holds'>,
+): { title: string; body: string; leadIds: string[] } | null {
+  if (event.mode !== 'REMIND' && event.mode !== 'RELEASED') return null;
+  const maxDays = Number(event.maxDays);
+  if (!Number.isSafeInteger(maxDays) || maxDays < 1) return null;
+  const leadIds = (Array.isArray(event.holds) ? event.holds : [])
+    .map((hold) => String(hold?.leadId ?? ''))
+    .filter((id) => isLeadBigintId(id));
+  if (!leadIds.length) return null;
+  const shown = leadIds
+    .slice(0, OVERDUE_LIST)
+    .map((id) => `#${id}`)
+    .join(', ');
+  const more =
+    leadIds.length > OVERDUE_LIST
+      ? ` va yana ${leadIds.length - OVERDUE_LIST} ta`
+      : '';
+  return event.mode === 'REMIND'
+    ? {
+        title: 'Ushlangan haq muddati o‘tdi',
+        body: `${leadIds.length} ta lid bo‘yicha sotuvchi haqi ${maxDays} kundan ortiq ushlab turilibdi — qaror kerak (Firibgarlik markazi): ${shown}${more}.`,
+        leadIds,
+      }
+    : {
+        title: 'Ushlangan haq avtomatik qo‘yib yuborildi',
+        body: `${leadIds.length} ta lid bo‘yicha sotuvchi haqi ${maxDays} kun o‘tgani uchun avtomatik qo‘yib yuborildi: ${shown}${more}.`,
+        leadIds,
+      };
 }

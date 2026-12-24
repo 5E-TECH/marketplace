@@ -27,12 +27,8 @@ import { ProductVariantController } from './product-variant.controller';
 import { ProductVariantService } from './product-variant.service';
 import { StorefrontController } from './storefront.controller';
 import { StorefrontService } from './storefront.service';
-import { FavoriteController } from './favorite.controller';
-import { FavoriteService } from './favorite.service';
 import { BannerController } from './banner.controller';
 import { BannerService } from './banner.service';
-import { ReviewController } from './review.controller';
-import { ReviewService } from './review.service';
 import { CategorySeeder } from './seed/category.seeder';
 import { WholesalerController } from './wholesaler.controller';
 import { WholesalerService } from './wholesaler.service';
@@ -53,6 +49,13 @@ import { ModerationRulesController } from './moderation-rules.controller';
 import { ModerationRulesService } from './moderation-rules.service';
 // BE-68: hodisalar outbox orqali
 import { CatalogOutboxRelayService } from './catalog-outbox-relay.service';
+// BE-100: bazaviy narxni o‘zgartirish so‘rovi
+import { BasePriceRequestController } from './base-price-request.controller';
+import { BasePriceRequestService } from './base-price-request.service';
+import { OfferScriptsGate } from './offer-scripts.gate';
+// BE-136 (SAYT-1): asosiy sayt to‘plamlari
+import { CollectionController } from './collection.controller';
+import { CollectionService } from './collection.service';
 
 const entities = CATALOG_DB.entities;
 
@@ -68,12 +71,6 @@ const entities = CATALOG_DB.entities;
         inject: [ConfigService],
         useFactory: (config: ConfigService) =>
           rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.CHECKOUT),
-      },
-      {
-        name: RmqClient.SEARCH,
-        inject: [ConfigService],
-        useFactory: (config: ConfigService) =>
-          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.SEARCH),
       },
       {
         name: RmqClient.NOTIFICATION,
@@ -100,6 +97,13 @@ const entities = CATALOG_DB.entities;
             RmqQueue.INTEGRATION,
           ),
       },
+      {
+        // BE-90 (OPR-10): faollashtirishda offer skriptlari (`lead.offer-content.get`)
+        name: RmqClient.LEAD,
+        inject: [ConfigService],
+        useFactory: (config: ConfigService) =>
+          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.LEAD),
+      },
     ]),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
@@ -122,8 +126,6 @@ const entities = CATALOG_DB.entities;
     ProductController,
     ProductVariantController,
     StorefrontController,
-    FavoriteController,
-    ReviewController,
     BannerController,
     WholesalerController,
     WholesalerCabinetController,
@@ -132,6 +134,8 @@ const entities = CATALOG_DB.entities;
     CreativeController,
     PricingController,
     ModerationRulesController, // BE-64
+    BasePriceRequestController, // BE-100
+    CollectionController, // BE-136
   ],
   providers: [
     SellerShopService,
@@ -143,8 +147,6 @@ const entities = CATALOG_DB.entities;
     AdminProductListService,
     ProductVariantService,
     StorefrontService,
-    FavoriteService,
-    ReviewService,
     BannerService,
     CategorySeeder,
     WholesalerService,
@@ -157,6 +159,9 @@ const entities = CATALOG_DB.entities;
     // BE-68
     OutboxService,
     CatalogOutboxRelayService,
+    BasePriceRequestService, // BE-100
+    OfferScriptsGate, // BE-90
+    CollectionService, // BE-136
   ],
 })
 export class CatalogModule {}

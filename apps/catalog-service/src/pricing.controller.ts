@@ -1,11 +1,17 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  DeliveryDisplayMode,
+  ElchiTariffUpdateValues,
   ElchiTariffValues,
+  GlobalPricePolicyValues,
   LEAD_CATALOG_RPC,
   MarketCheckDto,
+  PolicyPreviewSample,
+  PolicyScheduleCancelInput,
   PriceDecisionDto,
   PricePolicyValues,
+  PRICING_SETTINGS_RPC,
   PricingQueryDto,
   RpcHttpExceptionFilter,
 } from '@app/common';
@@ -65,8 +71,10 @@ export class PricingController {
     data: {
       scope: PricePolicyScope;
       scopeId?: string | null;
-      dto: PricePolicyValues;
+      dto: GlobalPricePolicyValues;
       actorId: string;
+      /** BE-25 (FE-14 §1): rejalashtirilgan qatorda saqlanadi (darhol o‘zgarishda — faqat auditda). */
+      comment?: string | null;
     },
   ) {
     return this.pricing.setPolicy(
@@ -74,7 +82,26 @@ export class PricingController {
       data.scopeId ?? null,
       data.dto,
       String(data.actorId),
+      data.comment ?? null,
     );
+  }
+
+  /** BE-25 (FE-14 §1): rejalashtirilgan global sozlamani bekor qilish. */
+  @MessagePattern({ cmd: PRICING_SETTINGS_RPC.POLICY_CANCEL })
+  cancelSchedule(@Payload() data: PolicyScheduleCancelInput) {
+    return this.pricing.cancelSchedule(data);
+  }
+
+  /** BE-25 (FE-14 §2): ta’sir hisobi (saqlanmaydi). */
+  @MessagePattern({ cmd: PRICING_SETTINGS_RPC.POLICY_PREVIEW })
+  previewPolicy(
+    @Payload()
+    data: {
+      params?: PricePolicyValues | null;
+      samples: PolicyPreviewSample[];
+    },
+  ) {
+    return this.pricing.previewPolicy(data);
   }
 
   @MessagePattern({ cmd: 'catalog.pricing.tariff-list' })
@@ -87,7 +114,44 @@ export class PricingController {
     return this.pricing.addTariff(data.dto, String(data.actorId));
   }
 
-  /** BE-11 shartnomasi: { productId, quantity, whereDeliver } → { deliveryFee } (FE-09 TC3). */
+  /** BE-25 (FE-14 §3): kelgusi tarifni tuzatish. */
+  @MessagePattern({ cmd: PRICING_SETTINGS_RPC.TARIFF_UPDATE })
+  updateTariff(
+    @Payload()
+    data: {
+      id: string;
+      dto: ElchiTariffUpdateValues;
+      actorId: string;
+    },
+  ) {
+    return this.pricing.updateTariff(
+      String(data.id),
+      data.dto,
+      String(data.actorId),
+    );
+  }
+
+  /** BE-25 (FE-14 §3): kelgusi tarifni bekor qilish. */
+  @MessagePattern({ cmd: PRICING_SETTINGS_RPC.TARIFF_CANCEL })
+  cancelTariff(
+    @Payload()
+    data: {
+      id: string;
+      actorId: string;
+      comment?: string | null;
+    },
+  ) {
+    return this.pricing.cancelTariff(
+      String(data.id),
+      String(data.actorId),
+      data.comment ?? null,
+    );
+  }
+
+  /**
+   * BE-11 shartnomasi: { productId, quantity, whereDeliver } → { deliveryFee } (FE-09 TC3); BE-102: `deliveryMode` —
+   * sinovdagi lid rejimi.
+   */
   @MessagePattern({ cmd: LEAD_CATALOG_RPC.OFFER_QUOTE })
   quote(
     @Payload()
@@ -95,12 +159,14 @@ export class PricingController {
       productId: string;
       quantity: number;
       whereDeliver: string;
+      deliveryMode?: DeliveryDisplayMode;
     },
   ) {
     return this.pricing.quote(
       String(data.productId),
       Number(data.quantity),
       String(data.whereDeliver),
+      data.deliveryMode,
     );
   }
 }

@@ -105,21 +105,27 @@ describe('AuthService (C0.4)', () => {
 
   it('BE-25: ismlar ID bo‘yicha — takroriy va noto‘g‘ri ID tashlanadi, telefon chiqmaydi', async () => {
     const find = jest.fn(async () => [
-      { id: '3', name: ' Nodira K. ', role: Role.ADMIN },
-      { id: '5', name: null, role: Role.WAREHOUSE },
+      { id: '3', name: ' Nodira K. ', role: Role.ADMIN, language: 'uz' },
+      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru' },
     ]);
     (service as any).users.find = find;
+    // BE-90: profil tili ham (lid kartasidagi skript tili)
     await expect(
       service.userNames(['3', '3', '5', 'x', '0', '99999999999999999999']),
     ).resolves.toEqual([
-      { id: '3', name: 'Nodira K.', role: Role.ADMIN },
-      { id: '5', name: null, role: Role.WAREHOUSE },
+      { id: '3', name: 'Nodira K.', role: Role.ADMIN, language: 'uz' },
+      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru' },
     ]);
     const [options] = find.mock.calls[0] as unknown as [
       { where: { id: { value: string[] } }; select: Record<string, boolean> },
     ];
     expect(options.where.id.value).toEqual(['3', '5']);
-    expect(options.select).toEqual({ id: true, name: true, role: true });
+    expect(options.select).toEqual({
+      id: true,
+      name: true,
+      role: true,
+      language: true,
+    });
     await expect(service.userNames([])).resolves.toEqual([]);
     expect(find).toHaveBeenCalledTimes(1);
   });
@@ -445,61 +451,6 @@ describe('AuthService (C0.4)', () => {
       sessionStore.find((session) => session.userId === second.user.id)
         .revokedAt,
     ).toBeNull();
-  });
-});
-
-// C1.28 — countUsersByRole: faqat `this.users` ishlatadi, shu bois prototip
-// orqali (og'ir konstruktorsiz) sinaladi.
-describe('AuthService.countUsersByRole (C1.28)', () => {
-  function makeQb(rows: Array<{ role: string; count: string }>) {
-    return {
-      select: jest.fn().mockReturnThis(),
-      addSelect: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      groupBy: jest.fn().mockReturnThis(),
-      getRawMany: jest.fn(() => Promise.resolve(rows)),
-    } as any;
-  }
-
-  it('rol bo‘yicha sanaydi (yo‘q rol = 0)', async () => {
-    const qb = makeQb([
-      { role: 'AFFILIATE', count: '12' },
-      { role: 'OPERATOR_LEAD', count: '25' },
-      { role: 'ADMIN', count: '2' },
-    ]);
-    const svc: any = Object.create(AuthService.prototype);
-    svc.users = { createQueryBuilder: jest.fn(() => qb) };
-
-    await expect(svc.countUsersByRole()).resolves.toEqual({
-      total: 39,
-      AFFILIATE: 12,
-      WHOLESALER: 0,
-      OPERATOR_LEAD: 25,
-      SUPERVISOR: 0,
-      WAREHOUSE: 0,
-      FINANCE: 0,
-      ADMIN: 2,
-      SUPERADMIN: 0,
-    });
-    expect(qb.groupBy).toHaveBeenCalledWith('u.role');
-  });
-
-  it('yangi platforma -> hammasi 0', async () => {
-    const qb = makeQb([]);
-    const svc: any = Object.create(AuthService.prototype);
-    svc.users = { createQueryBuilder: jest.fn(() => qb) };
-
-    await expect(svc.countUsersByRole()).resolves.toEqual({
-      total: 0,
-      AFFILIATE: 0,
-      WHOLESALER: 0,
-      OPERATOR_LEAD: 0,
-      SUPERVISOR: 0,
-      WAREHOUSE: 0,
-      FINANCE: 0,
-      ADMIN: 0,
-      SUPERADMIN: 0,
-    });
   });
 });
 

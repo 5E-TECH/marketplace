@@ -1,5 +1,6 @@
 import {
   IsEmail,
+  IsEnum,
   IsIn,
   IsOptional,
   IsString,
@@ -11,6 +12,8 @@ import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { Role } from '../enums';
 import { SupervisorTeamRefDto } from './operator-team.dto';
+import { AdminUserBlockInfoDto } from './admin-user-security.dto';
+import { UserLanguage } from './user-names.dto';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const PHONE_MSG = { message: "phone +998XXXXXXXXX formatida bo'lishi kerak" };
@@ -120,6 +123,16 @@ export class UpdateProfileDto {
   @IsString()
   @MinLength(4)
   password?: string;
+
+  @ApiPropertyOptional({
+    enum: UserLanguage,
+    example: UserLanguage.RU,
+    description:
+      'BE-90 (OPR-10): profil tili — operator lid kartasida shu tildagi offer skriptini oladi (rus skripti bo‘sh — o‘zbekcha)',
+  })
+  @IsOptional()
+  @IsEnum(UserLanguage)
+  language?: UserLanguage;
 }
 
 export class AuthUserDto {
@@ -150,6 +163,14 @@ export class AuthUserDto {
 
   @ApiProperty({ example: false })
   isDeleted: boolean;
+
+  @ApiProperty({
+    enum: UserLanguage,
+    example: UserLanguage.UZ,
+    description:
+      'BE-90 (OPR-10): profil tili (sukut uz) — operator lid kartasidagi offer skripti shu tilda',
+  })
+  language: UserLanguage;
 
   @ApiProperty({ example: '2026-07-25T10:00:00.000Z', format: 'date-time' })
   createdAt: Date;
@@ -183,6 +204,13 @@ export class AdminUserDto extends AuthUserDto {
     description: '2FA ulangan vaqt (BE-26); ulanmagan — null',
   })
   totpEnabledAt: Date | null;
+  @ApiProperty({
+    example: false,
+    description:
+      'BE-140: sotuvchi yoki optovik vaqtinchalik parolni hali almashtirmagan — `POST /auth/password/change` gacha boshqa ' +
+      'yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false',
+  })
+  mustChangePassword: boolean;
   @ApiPropertyOptional({
     type: () => SupervisorTeamRefDto,
     nullable: true,
@@ -190,13 +218,24 @@ export class AdminUserDto extends AuthUserDto {
       'BE-55: faqat OPERATOR_LEAD da — operatorlar jamoasi va nazoratchisi; null — jamoasiz',
   })
   team?: SupervisorTeamRefDto | null;
+  @ApiPropertyOptional({
+    type: () => AdminUserBlockInfoDto,
+    nullable: true,
+    description:
+      'BE-25 (FE-15 §5): bloklangan bo‘lsa — oxirgi `user.block` audit yozuvi (vaqt, kim, sabab); bloklanmagan — null',
+  })
+  block?: AdminUserBlockInfoDto | null;
 }
 
 /**
  * BE-25 (QA 2026-11-23, 2-tur): `GET /auth/me` va `PATCH /auth/profile` — identity `sanitize(user)` (parol xeshisiz
- * foydalanuvchi qatori; maydonlar admin kartasi bilan bir xil). `team` (BE-55) faqat admin ro‘yxati va kartasida.
+ * foydalanuvchi qatori; maydonlar admin kartasi bilan bir xil). `team` (BE-55) va `block` (FE-15 §5) faqat admin
+ * ro‘yxati va kartasida.
  */
-export class CurrentUserDto extends OmitType(AdminUserDto, ['team'] as const) {}
+export class CurrentUserDto extends OmitType(AdminUserDto, [
+  'team',
+  'block',
+] as const) {}
 
 export class AuthTokensDto {
   @ApiProperty({ type: AuthUserDto })
@@ -231,6 +270,13 @@ export class AuthSuccessResponseDto {
 }
 
 export class LoginSuccessResponseDto {
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'BE-140: faqat `POST /auth/login` da va faqat true — vaqtinchalik parol, avval `POST /auth/password/change`',
+  })
+  mustChangePassword?: boolean;
+
   @ApiPropertyOptional({
     description:
       'Himoyalangan endpointlar uchun Bearer access token. ' +

@@ -1,5 +1,5 @@
 import { Column, Entity } from 'typeorm';
-import { BaseEntity, Role } from '@app/common';
+import { BaseEntity, Role, UserLanguage } from '@app/common';
 
 /**
  * Platforma foydalanuvchisi: sotuvchi, optovik yoki xodim (BE-05, TZ 3-bo‘lim). Mijoz foydalanuvchi emas.
@@ -50,4 +50,30 @@ export class User extends BaseEntity {
   /** BE-26: 2FA (TOTP) ulangan vaqt; sir va tiklash kodlari alohida ustunlarda (faqat `TwoFactorService`). */
   @Column({ name: 'totp_enabled_at', type: 'timestamptz', nullable: true })
   totpEnabledAt: Date | null;
+
+  /** BE-90 (OPR-10): profil tili — operator lid kartasidagi offer skripti shu tilda. */
+  @Column({ type: 'varchar', length: 2, default: UserLanguage.UZ })
+  language: UserLanguage;
+
+  /**
+   * BE-78 (DZ-11): telefon yoki planshetdan (masofadan) ishlash ruxsati, sukut — o‘chiq. Faqat operatorga tekshiriladi
+   * (`REMOTE_GATED_ROLES`); o‘chirilsa `authVersion` oshadi — ochiq sessiyalar tugaydi.
+   */
+  @Column({ name: 'remote_allowed', type: 'boolean', default: false })
+  remoteAllowed: boolean;
+
+  /** BE-140: vaqtinchalik parol berilgan, egasi hali almashtirmagan (SMS o‘chiq rejimda boshqa yo‘llar yopiq). */
+  @Column({ name: 'must_change_password', type: 'boolean', default: false })
+  mustChangePassword: boolean;
+
+  /**
+   * BE-140: hozirgi parol SMS o‘chiq rejimda berilgan yoki almashtirilgan vaqt (sotuvchi, optovik). SMS qayta yoqilsa
+   * shu parol ishlamaydi; o‘zi SMS kod bilan qo‘ygan paroliniki — NULL.
+   */
+  @Column({ name: 'sms_off_password_at', type: 'timestamptz', nullable: true })
+  smsOffPasswordAt: Date | null;
+
+  /** BE-140: hisobni superadmin ochgan vaqt (kim — auditda `user.account.open`); o‘zi ro‘yxatdan o‘tgan — NULL. */
+  @Column({ name: 'account_opened_at', type: 'timestamptz', nullable: true })
+  accountOpenedAt: Date | null;
 }

@@ -4,8 +4,10 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ProductStatus, Role, ShopStatus } from '@app/common';
 import { of } from 'rxjs';
+import { OfferScriptsGate } from './offer-scripts.gate';
 import { ProductService } from './product.service';
 
 describe('ProductService', () => {
@@ -19,7 +21,6 @@ describe('ProductService', () => {
   let categoryRepo: { findOne: jest.Mock };
   let variantRepo: { create: jest.Mock; save: jest.Mock };
   let service: ProductService;
-  let searchClient: { emit: jest.Mock };
   let notificationClient: { emit: jest.Mock };
   // BE-64: tekshiruv ro‘yxati alohida (moderation-rules.service.spec.ts); bu yerda har doim o‘tadi
   let rules: { assertChecklist: jest.Mock; recordCheck: jest.Mock };
@@ -55,7 +56,6 @@ describe('ProductService', () => {
       create: jest.fn((value) => value),
       save: jest.fn(async (value) => ({ id: '100', ...value })),
     };
-    searchClient = { emit: jest.fn(() => of(undefined)) };
     notificationClient = { emit: jest.fn(() => of(undefined)) };
     rules = {
       assertChecklist: jest.fn(async () => ({ isBad: false, items: [] })),
@@ -66,7 +66,6 @@ describe('ProductService', () => {
       shopRepo as any,
       categoryRepo as any,
       variantRepo as any,
-      searchClient as any,
       notificationClient as any,
       rules as any,
     );
@@ -82,7 +81,7 @@ describe('ProductService', () => {
   };
   const CONTRACT = { contractNumber: 'K-2026/014', contractDate: '2026-11-20' };
 
-  it('BE-07 TC1: yangi mahsulot PENDING_REVIEW — qidiruvga va sotuvga chiqmaydi', async () => {
+  it('BE-07 TC1: yangi mahsulot PENDING_REVIEW — sotuvga chiqmaydi', async () => {
     shopRepo.findOne.mockResolvedValue({
       id: '5',
       ownerUserId: '42',
@@ -102,11 +101,6 @@ describe('ProductService', () => {
     expect(productRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({ status: ProductStatus.PENDING_REVIEW }),
     );
-    expect(searchClient.emit).toHaveBeenCalledWith(
-      'catalog.product.changed',
-      expect.objectContaining({ productId: '10', active: false }),
-    );
-    expect(searchClient.emit.mock.calls[0][1]).not.toHaveProperty('shopName');
   });
 
   it('seller uchun slug va ownership bilan mahsulot yaratadi; narx berilmasa — bazaviy narx', async () => {
@@ -363,7 +357,7 @@ describe('ProductService', () => {
       (variantRepo as any).count = jest.fn(async () => 1);
     });
 
-    it('TC2: tasdiq — ACTIVE, qidiruvga chiqadi', async () => {
+    it('TC2: tasdiq — ACTIVE, holat tarixi yoziladi', async () => {
       productRepo.findOne.mockResolvedValue(pending());
       const saved = await service.adminApprove('10', '3');
       expect(saved).toMatchObject({
@@ -373,10 +367,6 @@ describe('ProductService', () => {
         statusChangedById: '3',
         statusChangedAt: expect.any(Date),
       });
-      expect(searchClient.emit).toHaveBeenCalledWith(
-        'catalog.product.changed',
-        expect.objectContaining({ productId: '10', active: true }),
-      );
     });
 
     it('OPT-1: to‘xtatilgan yoki shartnomasiz optovik mahsuloti tasdiqlanmaydi — 409', async () => {
@@ -511,7 +501,7 @@ describe('ProductService', () => {
       );
     });
 
-    it('rad — REJECTED, sabab saqlanadi, qidiruvdan chiqadi', async () => {
+    it('rad — REJECTED, sabab saqlanadi', async () => {
       productRepo.findOne.mockResolvedValue(pending());
       const saved = await service.adminReject('10', '  Rasm sifatsiz  ', '3');
       expect(saved).toMatchObject({
@@ -522,10 +512,6 @@ describe('ProductService', () => {
       });
       // updated_at ham o‘sha vaqt — admin kartasi «holatdan keyin tahrirlangan» deb o‘ylamaydi
       expect(saved.updatedAt).toEqual(saved.statusChangedAt);
-      expect(searchClient.emit).toHaveBeenCalledWith(
-        'catalog.product.changed',
-        expect.objectContaining({ productId: '10', active: false }),
-      );
     });
 
     it('TC7: admin BAD belgisini va CPA ni o‘zgartiradi; holat tahrirda o‘zgarmaydi', async () => {
@@ -546,6 +532,103 @@ describe('ProductService', () => {
       // BE-25: oddiy tahrir holat tarixini yozmaydi
       expect(saved).not.toHaveProperty('statusChangedAt');
       expect(saved).not.toHaveProperty('statusChangedById');
+    });
+
+    describe('BE-90 (OPR-10): faollashtirishda o‘zbek va rus skripti', () => {
+      let scripts: { callScript: string | null; callScriptRu: string | null };
+      let lead: { send: jest.Mock };
+      const withGate = (flag: string | undefined) =>
+        new ProductService(
+          productRepo as any,
+          shopRepo as any,
+          categoryRepo as any,
+          variantRepo as any,
+          notificationClient as any,
+          rules as any,
+          new OfferScriptsGate(
+            new ConfigService(
+              flag === undefined ? {} : { OFFER_SCRIPTS_REQUIRED: flag },
+            ),
+            lead as any,
+          ),
+        );
+      beforeEach(() => {
+        scripts = { callScript: 'Assalomu alaykum…', callScriptRu: null };
+        lead = {
+          send: jest.fn(() =>
+            of({
+              productId: '10',
+              highlights: [],
+              boxContents: [],
+              ...scripts,
+            }),
+          ),
+        };
+      });
+
+      it('bayroq yoqilganda ru bo‘sh CPA offerni tasdiqlash — 400, saqlanmaydi', async () => {
+        productRepo.findOne.mockResolvedValue(pending());
+        await expect(withGate('on').adminApprove('10', '3')).rejects.toThrow(
+          /OPR-10.*rus skripti kiritilmagan/,
+        );
+        await expect(
+          withGate('on').adminApprove('10', '3'),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(lead.send).toHaveBeenCalledWith(
+          { cmd: 'lead.offer-content.get' },
+          { productId: '10' },
+        );
+        expect(productRepo.save).not.toHaveBeenCalled();
+      });
+
+      it('bayroq yoqilganda sotuvdagi mahsulotda CPA ni ru siz yoqish — 400; ikkala skript bilan — yoqiladi', async () => {
+        const active = () =>
+          pending({ status: ProductStatus.ACTIVE, cpaEnabled: false });
+        productRepo.findOne.mockResolvedValue(active());
+        await expect(
+          withGate('on').adminUpdate('10', { cpaEnabled: true }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(productRepo.save).not.toHaveBeenCalled();
+
+        scripts.callScriptRu = 'Здравствуйте…';
+        productRepo.findOne.mockResolvedValue(active());
+        await expect(
+          withGate('on').adminUpdate('10', { cpaEnabled: true }),
+        ).resolves.toMatchObject({ cpaEnabled: true });
+      });
+
+      it('bayroq yoqilganda ikkala skript bilan tasdiqlanadi; CPA siz mahsulot va boshqa tahrir — skript so‘ralmaydi', async () => {
+        scripts.callScriptRu = 'Здравствуйте…';
+        productRepo.findOne.mockResolvedValue(pending());
+        await expect(withGate('on').adminApprove('10')).resolves.toMatchObject({
+          status: ProductStatus.ACTIVE,
+        });
+        expect(lead.send).toHaveBeenCalledTimes(1);
+
+        scripts.callScriptRu = null;
+        lead.send.mockClear();
+        productRepo.findOne.mockResolvedValue(pending({ cpaEnabled: false }));
+        await expect(withGate('on').adminApprove('10')).resolves.toMatchObject({
+          status: ProductStatus.ACTIVE,
+        });
+        productRepo.findOne.mockResolvedValue(
+          pending({ status: ProductStatus.ACTIVE }),
+        );
+        await expect(
+          withGate('on').adminUpdate('10', { affiliateFee: 60000 }),
+        ).resolves.toMatchObject({ affiliateFee: 60000 });
+        expect(lead.send).not.toHaveBeenCalled();
+      });
+
+      it('bayroq o‘chiq (sukut) — ru siz ham tasdiqlanadi, lead-service ga so‘rov ketmaydi', async () => {
+        for (const flag of [undefined, 'off']) {
+          productRepo.findOne.mockResolvedValue(pending());
+          await expect(
+            withGate(flag).adminApprove('10'),
+          ).resolves.toMatchObject({ status: ProductStatus.ACTIVE });
+        }
+        expect(lead.send).not.toHaveBeenCalled();
+      });
     });
 
     it('BE-25: 409 bo‘lgan amal holat tarixini yozmaydi; noto‘g‘ri ID — 404 (bazaga bormaydi)', async () => {
@@ -594,7 +677,7 @@ describe('ProductService', () => {
     );
   });
 
-  it('C4.5: admin suspend mahsulotni bloklaydi va searchdan yashiradi', async () => {
+  it('C4.5: admin suspend mahsulotni bloklaydi', async () => {
     const product = {
       id: '10',
       shopId: '5',
@@ -612,13 +695,9 @@ describe('ProductService', () => {
       statusChangedById: '3',
       statusChangedAt: expect.any(Date),
     });
-    expect(searchClient.emit).toHaveBeenCalledWith(
-      'catalog.product.changed',
-      expect.objectContaining({ productId: '10', active: false }),
-    );
   });
 
-  it('C6.6 TC1/TC2/TC4: admin hide storefront/searchdan yashiradi va sellerga sabab yuboradi', async () => {
+  it('C6.6 TC1/TC2/TC4: admin hide mahsulotni bloklaydi va sellerga sabab yuboradi', async () => {
     const product = {
       id: '10',
       shopId: '5',
@@ -637,10 +716,6 @@ describe('ProductService', () => {
       statusChangedById: '3',
       statusChangedAt: expect.any(Date),
     });
-    expect(searchClient.emit).toHaveBeenCalledWith(
-      'catalog.product.changed',
-      expect.objectContaining({ productId: '10', active: false }),
-    );
     expect(notificationClient.emit).toHaveBeenCalledWith('product.hidden', {
       sellerUserId: '42',
       productId: '10',
@@ -650,7 +725,7 @@ describe('ProductService', () => {
     });
   });
 
-  it('C4.5: admin reactivate mahsulotni qayta indekslaydi', async () => {
+  it('C4.5: admin reactivate blokni olib tashlaydi', async () => {
     const product = {
       id: '10',
       shopId: '5',
@@ -673,10 +748,6 @@ describe('ProductService', () => {
       statusChangedById: null,
       statusChangedAt: expect.any(Date),
     });
-    expect(searchClient.emit).toHaveBeenCalledWith(
-      'catalog.product.changed',
-      expect.objectContaining({ productId: '10', active: true }),
-    );
   });
 
   it('BE-25 (FE-25): arxivdagi mahsulot rad etilmaydi va «qayta yoqish» bilan qaytmaydi — 409', async () => {
@@ -693,7 +764,6 @@ describe('ProductService', () => {
       ConflictException,
     );
     expect(productRepo.save).not.toHaveBeenCalled();
-    expect(searchClient.emit).not.toHaveBeenCalled();
   });
 
   it('C4.5: noto‘g‘ri product moderatsiya holati 409', async () => {

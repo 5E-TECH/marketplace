@@ -41,7 +41,7 @@ export function assertReturnId(id: string): void {
 
 const SELECT_RETURN = `
   SELECT r.id::text, r.sales_order_id::text AS "orderId",
-         r.sales_order_seller_id::text AS "sellerOrderId",
+         r.parcel_id::text AS "sellerOrderId",
          r.shop_id::text AS "shopId",
          o.buyer_name AS "buyerName", r.status, r.reason, r.comment,
          o.payment_method AS "paymentMethod",

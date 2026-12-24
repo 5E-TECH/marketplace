@@ -28,7 +28,6 @@ import { CheckoutService } from './checkout.service';
 import { ConfirmSalesOrderService } from './confirm-sales-order.service';
 import { ElchiWebhookService } from './elchi-webhook.service';
 import { ElchiLeadWebhookService } from './elchi-lead-webhook.service';
-import { ReviewEligibilityService } from './review-eligibility.service';
 import { ShippingLabelService } from './shipping-label.service';
 import { AdminIntegrationQueryService } from './admin-integration-query.service';
 import { CheckoutOutboxRelayService } from './checkout-outbox-relay.service';
@@ -42,6 +41,7 @@ import { ReturnPhotoService } from './return-photo.service';
 import { LeadOrderController } from './lead-order.controller';
 import { LeadOrderService } from './lead-order.service';
 import { LeadOrderStatusService } from './lead-order-status.service';
+import { LeadOrderSettleService } from './lead-order-settle.service';
 import { FulfillmentController } from './fulfillment.controller';
 import { WarehouseReturnsController } from './warehouse-returns.controller';
 import { WarehouseReturnsService } from './warehouse-returns.service';
@@ -53,6 +53,14 @@ import { WholesalerHandoverController } from './wholesaler-handover.controller';
 import { WholesalerHandoverService } from './wholesaler-handover.service';
 import { FulfillmentService } from './fulfillment.service';
 import { ElchiParcelEventsService } from './elchi-parcel-events.service';
+import { ProblemOrdersController } from './problem-orders.controller';
+import { ProblemOrdersService } from './problem-orders.service';
+import { ElchiForecastController } from './elchi-forecast.controller';
+import { ElchiForecastService } from './elchi-forecast.service';
+import {
+  ELCHI_FORECAST_CHANNEL,
+  elchiForecastChannelFactory,
+} from './elchi-forecast.channel';
 
 import {
   ElchiCheckController,
@@ -62,6 +70,11 @@ import {
   ProductOpenOrdersController,
   ProductOpenOrdersService,
 } from './product-open-orders.controller';
+import { OrderPiiMaskController } from './pii/order-pii-mask.controller'; // BE-127
+import { OrderPiiMaskService } from './pii/order-pii-mask.service';
+// BE-107 (SAYT-3): mijoz kabineti
+import { CustomerOrdersController } from './customer-orders.controller';
+import { CustomerOrdersService } from './customer-orders.service';
 @Module({
   imports: [
     CommonConfigModule,
@@ -153,6 +166,12 @@ import {
     // BE-61 (OPT-3): optovik kabineti — buyurtmalar va qaytganlar ro‘yxati
     WholesalerOrdersController,
     WholesalerHandoverController,
+    // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi ro‘yxati, «Hal qilindi», qayta so‘rov hodisasi
+    ProblemOrdersController,
+    // BE-101 (ELC-7): Elchi quvvat prognozi — admin ko‘rinishi va yuborish tarixi
+    ElchiForecastController,
+    OrderPiiMaskController, // BE-127
+    CustomerOrdersController, // BE-107
   ],
   providers: [
     WarehouseReturnsService,
@@ -164,7 +183,6 @@ import {
     ConfirmSalesOrderService,
     ElchiWebhookService,
     ElchiLeadWebhookService,
-    ReviewEligibilityService,
     ShippingLabelService,
     AdminIntegrationQueryService,
     ReturnRequestService,
@@ -177,6 +195,8 @@ import {
     CheckoutOutboxRelayService,
     LeadOrderService,
     LeadOrderStatusService,
+    // BE-69: «Pul o‘tkazildi» → «Yopildi» qaytarish muddati tugagach (soatlik, yetakchi qulf bilan)
+    LeadOrderSettleService,
     FulfillmentService,
     ElchiParcelEventsService,
     ElchiCheckParcelsService,
@@ -184,6 +204,15 @@ import {
     WholesalerSalesService,
     WholesalerOrdersService,
     WholesalerHandoverService,
+    ProblemOrdersService,
+    ElchiForecastService,
+    OrderPiiMaskService, // BE-127: muddati o‘tgan shaxsiy ma’lumotni niqoblash (sukut: o‘chiq)
+    CustomerOrdersService, // BE-107
+    {
+      provide: ELCHI_FORECAST_CHANNEL,
+      inject: [ConfigService],
+      useFactory: elchiForecastChannelFactory,
+    },
   ],
 })
 export class CheckoutModule {}

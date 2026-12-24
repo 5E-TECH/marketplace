@@ -61,14 +61,17 @@ import {
   LeadRuleSettingsService,
 } from './lead-rule-settings.service';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
+import { logOperatorState } from './operator-state-log'; // BE-88
 import { dropUpsellLines, LeadUpsellService } from './lead-upsell.service';
+// BE-82 (16-qoida): sahifa taqsimlash rejimi — «Keyingi lid» faqat ruxsatli operatorga
+import {
+  distributionCondition,
+  loadOperatorDistribution,
+  OperatorDistribution,
+} from './lead-distribution';
+// 1-qoida zinapoyasi faqat aloqa bo‘lmagan natijalar soniga qarab yuradi (TZ 5-bo‘lim jadvali); 13-qoida SMS i (BE-49)
+import { enqueueNoAnswerSms, MISSED_OUTCOMES } from './no-answer-sms.event';
 
-/** 1-qoida zinapoyasi faqat aloqa bo‘lmagan natijalar soniga qarab yuradi (TZ 5-bo‘lim jadvali). */
-const MISSED_OUTCOMES = [
-  LeadOutcome.NO_ANSWER,
-  LeadOutcome.BUSY,
-  LeadOutcome.PHONE_OFF,
-];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -116,14 +119,25 @@ export class LeadQueueService {
     operatorId: string,
     state: OperatorWorkState,
   ): Promise<OperatorStateDto> {
-    const repo = this.db.getRepository(OperatorState);
-    const row =
-      (await repo.findOne({ where: { operatorId } })) ??
-      repo.create({ operatorId });
-    // holat o‘zgarmasa «qachondan beri» saqlanadi (takror bosish vaqtni nolga tushirmasin)
-    if (row.state !== state || !row.stateSince) row.stateSince = new Date();
-    row.state = state;
-    await repo.save(row);
+    const row = await this.db.transaction(async (manager) => {
+      // BE-88: «Keyingi lid» va masofaviy ruxsat (BE-78) bilan bir qulf — holat va jurnal bir xil tartibda yoziladi
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `operator:${operatorId}`,
+      ]);
+      const repo = manager.getRepository(OperatorState);
+      const current =
+        (await repo.findOne({ where: { operatorId } })) ??
+        repo.create({ operatorId });
+      // holat o‘zgarmasa «qachondan beri» saqlanadi (takror bosish vaqtni nolga tushirmasin)
+      const changed = current.state !== state || !current.stateSince;
+      if (changed) current.stateSince = new Date();
+      current.state = state;
+      await repo.save(current);
+      // BE-88: kelish va tanaffus hisobi uchun holat jurnali
+      if (changed)
+        await logOperatorState(manager, operatorId, state, current.stateSince!);
+      return current;
+    });
     return this.stateView(row);
   }
 
@@ -183,6 +197,7 @@ export class LeadQueueService {
       const atLimit =
         (await this.activeNewBookings(manager, operatorId)) >=
         rules.maxNewBookings;
+      const distribution = await loadOperatorDistribution(manager, operatorId);
 
       let lead = await this.pick(
         manager,
@@ -191,6 +206,7 @@ export class LeadQueueService {
         now,
         atLimit,
         rules,
+        distribution,
       );
       if (!lead && atLimit)
         throw new ConflictException({
@@ -205,6 +221,7 @@ export class LeadQueueService {
           now,
           atLimit,
           rules,
+          distribution,
         );
       if (!lead)
         throw new NotFoundException({
@@ -242,7 +259,7 @@ export class LeadQueueService {
     if (dto?.outcome === LeadOutcome.CONFIRMED)
       await this.upsell?.checkBeforeConfirm(operatorId, leadId);
     const timeline = await this.ruleTimeline();
-    const accepted = await this.db.transaction(async (manager) => {
+    const result = await this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
       const lead = await leads.findOne({
         where: { id: leadId, isDeleted: false },
@@ -284,6 +301,7 @@ export class LeadQueueService {
       lead.bookedFromCallback = false;
       if (dto.quantity !== undefined) lead.quantity = dto.quantity;
       let note: string;
+      let sms = false;
 
       switch (dto.outcome) {
         case LeadOutcome.CONFIRMED:
@@ -352,6 +370,11 @@ export class LeadQueueService {
           note = 'O‘ylab ko‘radi: ertasi kuni qayta qo‘ng‘iroq';
           break;
         default: {
+          // BE-49 (13-qoida): ikkinchi muvaffaqiyatsiz urinish — mijozga bir martalik SMS (sozlama yoqilgan bo‘lsa)
+          sms = await enqueueNoAnswerSms(manager, lead, {
+            enabled: rules.noAnswerSms,
+            now,
+          });
           if (isContactExhausted(lead.attempts, lead.expiresAt, now, rules)) {
             lead.status = LeadStatus.NO_CONTACT;
             lead.nextAttemptAt = null;
@@ -367,18 +390,29 @@ export class LeadQueueService {
         }
       }
       await leads.save(lead);
-      await this.history(manager, lead, from, operatorId, note);
+      await this.history(
+        manager,
+        lead,
+        from,
+        operatorId,
+        sms ? `${note}; mijozga SMS navbatga qo‘yildi (13-qoida)` : note,
+      );
       // BE-45: tasdiqlanmagan suhbatdagi qo‘shimcha tovar keyingi qo‘ng‘iroqqa o‘tmaydi
       if (dto.outcome !== LeadOutcome.CONFIRMED)
         await dropUpsellLines(manager, lead, 'natija kiritildi, tasdiqlanmadi');
       return {
-        leadId: lead.id,
-        status: lead.status,
-        nextAttemptAt: lead.nextAttemptAt?.toISOString() ?? null,
+        accepted: {
+          leadId: lead.id,
+          status: lead.status,
+          nextAttemptAt: lead.nextAttemptAt?.toISOString() ?? null,
+        },
+        sms,
       };
     });
-    if (accepted.status === LeadStatus.CONFIRMED) this.relay?.trigger();
-    return accepted;
+    // BE-49 TC1: SMS hodisasi ham commit dan keyin darhol (cron 10 s — zaxira)
+    if (result.accepted.status === LeadStatus.CONFIRMED || result.sms)
+      this.relay?.trigger();
+    return result.accepted;
   }
 
   /** Nazoratchi: navbat hajmi va operatorlar holati (BE-13). Ism — identity bilan (BE-05 dan keyin). */
@@ -636,13 +670,16 @@ export class LeadQueueService {
     now: Date,
     atLimit: boolean,
     rules: LeadRules,
+    distribution: OperatorDistribution,
   ): Promise<Lead | null> {
+    const allowed = distributionCondition('l', distribution, now); // BE-82
     const qb = manager
       .getRepository(Lead)
       .createQueryBuilder('l')
       .where('l.is_deleted = false')
       .andWhere('l.review_reason IS NULL')
-      .andWhere('l.merged_into_id IS NULL');
+      .andWhere('l.merged_into_id IS NULL')
+      .andWhere(allowed.sql, allowed.params);
     if (kind === 'due') {
       qb.andWhere(
         `l.status = 'CALLBACK' AND l.next_attempt_at <= :now
@@ -690,7 +727,7 @@ export class LeadQueueService {
   ): Promise<number> {
     const where: Record<string, unknown> = {
       leadId: lead.id,
-      outcome: In(MISSED_OUTCOMES),
+      outcome: In([...MISSED_OUTCOMES]),
     };
     if (lead.expiresAt)
       where.createdAt = MoreThanOrEqual(

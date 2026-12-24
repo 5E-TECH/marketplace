@@ -123,14 +123,27 @@ export class StreamService {
       if (patch.postbackUrl) await this.assertPostbackUrl(patch.postbackUrl);
       changes.postbackUrl = patch.postbackUrl || null;
     }
-    if (patch.postbackSecret !== undefined)
+    // FE-28 §7: sir va token saqlangan vaqt; o‘chirilsa — bo‘sh
+    const now = new Date();
+    if (patch.postbackSecret !== undefined) {
       changes.postbackSecretEnc = patch.postbackSecret
         ? encryptSecret(patch.postbackSecret, this.secretKey())
         : null;
-    if (patch.capiToken !== undefined)
+      changes.postbackSecretSetAt = patch.postbackSecret ? now : null;
+    }
+    if (patch.capiToken !== undefined) {
       changes.capiTokenEnc = patch.capiToken
         ? encryptSecret(patch.capiToken, this.secretKey())
         : null;
+      changes.capiTokenSetAt = patch.capiToken ? now : null;
+    }
+    // BE-111: TikTok Events API tokeni — CAPI tokeni bilan bir xil shifrlash
+    if (patch.tiktokToken !== undefined) {
+      changes.tiktokTokenEnc = patch.tiktokToken
+        ? encryptSecret(patch.tiktokToken, this.secretKey())
+        : null;
+      changes.tiktokTokenSetAt = patch.tiktokToken ? now : null;
+    }
 
     if (Object.keys(changes).length)
       await this.streams.update(
@@ -198,6 +211,27 @@ export class StreamService {
     return { updated: res.affected ?? 0 };
   }
 
+  /**
+   * BE-25 / FE-07: «Balans harakatlari» sahifa filtri — sotuvchi o‘z sahifasi kodi bo‘yicha ID (o‘chirilgan sahifa
+   * ham: eski haq yozuvlari unga bog‘langan). Boshqa sotuvchiniki yoki yo‘q — null (`uq_lead_stream_code` bo‘yicha).
+   */
+  async idByCode(
+    affiliateId: unknown,
+    code: unknown,
+  ): Promise<{ id: string | null }> {
+    if (
+      !/^[1-9]\d{0,18}$/.test(String(affiliateId ?? '')) ||
+      typeof code !== 'string' ||
+      !/^[A-Za-z0-9]{1,32}$/.test(code)
+    )
+      return { id: null };
+    const stream = await this.streams.findOne({
+      where: { code, affiliateId: String(affiliateId) },
+      select: { id: true },
+    });
+    return { id: stream ? String(stream.id) : null };
+  }
+
   /** BE-47: shu mahsulotda sahifasi (oqimi) bor sotuvchilar — «Offer qoldig‘i tugadi» xabari uchun. */
   async affiliatesOf(productId: string): Promise<string[]> {
     if (!/^[1-9]\d{0,18}$/.test(String(productId ?? ''))) return [];
@@ -238,6 +272,16 @@ export class StreamService {
       postbackUrl: stream.postbackUrl,
       hasPostbackSecret: !!stream.postbackSecretEnc,
       hasCapiToken: !!stream.capiTokenEnc,
+      postbackSecretSetAt: stream.postbackSecretEnc
+        ? (stream.postbackSecretSetAt?.toISOString() ?? null)
+        : null,
+      capiTokenSetAt: stream.capiTokenEnc
+        ? (stream.capiTokenSetAt?.toISOString() ?? null)
+        : null,
+      hasTiktokToken: !!stream.tiktokTokenEnc,
+      tiktokTokenSetAt: stream.tiktokTokenEnc
+        ? (stream.tiktokTokenSetAt?.toISOString() ?? null)
+        : null,
       clicks: counts.clicks,
       leads: counts.leads,
       sales: null,

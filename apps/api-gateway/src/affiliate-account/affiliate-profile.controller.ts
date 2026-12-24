@@ -20,6 +20,7 @@ import {
 } from '@nestjs/swagger';
 import {
   AcceptAgreementDto,
+  AccountGate,
   AFFILIATE_AUTH_RPC,
   affiliateFullName,
   AffiliateProfileDto,
@@ -35,6 +36,7 @@ import {
   UpdateAffiliateProfileDto,
   sendRpc,
 } from '@app/common';
+import { AllowAccountGate } from '../auth/current-role.guard';
 
 /**
  * BE-06 (SOT-1, FE-04): sotuvchi profili — ism-familiya, ro‘yxat sanasi, qabul qilingan oferta va rozilik
@@ -53,6 +55,8 @@ export class AffiliateProfileController {
   ) {}
 
   @Get('profile')
+  // BE-140: `pendingAgreements` — qaysi hujjatni qabul qilish kerakligi shu yerdan
+  @AllowAccountGate(AccountGate.OFFER_NOT_ACCEPTED)
   @ApiOperation({ summary: 'Sotuvchi profili' })
   @ApiOkResponse({ type: AffiliateProfileDto })
   @ApiUnauthorizedResponse({ type: AuthErrorResponseDto })
@@ -97,7 +101,6 @@ export class AffiliateProfileController {
           entityId: user.sub,
           meta: {
             status: info.status,
-            impersonatedBy: user.impersonatedBy ?? null,
             ip: ip ?? null,
           },
         },
@@ -113,6 +116,7 @@ export class AffiliateProfileController {
   }
 
   @Post('agreements')
+  @AllowAccountGate(AccountGate.OFFER_NOT_ACCEPTED) // BE-140
   @ApiOperation({
     summary:
       'Ofertaning (yoki rozilikning) yangi versiyasini qabul qilish — versiya va vaqt saqlanadi',

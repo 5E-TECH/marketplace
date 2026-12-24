@@ -8,11 +8,13 @@ import {
   UpdateAffiliateStreamDto,
   UpdateOfferContentDto,
   LEAD_OFFER_AFFILIATES_RPC,
+  LEAD_STREAM_ID_BY_CODE_RPC,
 } from '@app/common';
 import { LandingService } from './landing.service';
 import { OfferService } from './offer.service';
 import { PostbackService } from './postback.service';
 import { CapiService } from './capi.service';
+import { DeliveryJournalQuery } from './delivery-journal';
 import { StreamService } from './stream.service';
 
 /** BE-11 RPC lari: offerlar, sotuvchi sahifalari, ochiq sahifa va kliklar, offer matnlari. */
@@ -50,6 +52,12 @@ export class LeadOfferController {
     return this.streams.list(input.affiliateId, input.page, input.limit);
   }
 
+  /** BE-25 / FE-07: gateway — «Balans harakatlari» sahifa filtri (o‘z sahifasi kodi → ID). */
+  @MessagePattern({ cmd: LEAD_STREAM_ID_BY_CODE_RPC })
+  streamIdByCode(@Payload() input: { affiliateId: string; code: string }) {
+    return this.streams.idByCode(input?.affiliateId, input?.code);
+  }
+
   @MessagePattern({ cmd: 'lead.stream.update' })
   updateStream(
     @Payload()
@@ -78,10 +86,28 @@ export class LeadOfferController {
     @Payload()
     input: {
       affiliateId: string;
-      query: { page?: number; limit?: number; streamId?: string };
+      query: DeliveryJournalQuery;
     },
   ) {
     return this.postbacks.journal(input.affiliateId, input.query ?? {});
+  }
+
+  /** BE-25 / FE-28 §2: postback qatori tafsiloti. */
+  @MessagePattern({ cmd: 'lead.postback.detail' })
+  postbackDetail(@Payload() input: { affiliateId: string; id: string }) {
+    return this.postbacks.detail(input.affiliateId, String(input.id ?? ''));
+  }
+
+  /** BE-25 / FE-28 §3: «Qayta yuborish». */
+  @MessagePattern({ cmd: 'lead.postback.retry' })
+  postbackRetry(@Payload() input: { affiliateId: string; id: string }) {
+    return this.postbacks.retry(input.affiliateId, String(input.id ?? ''));
+  }
+
+  /** BE-25 / FE-28 §1: «Sinov postback». */
+  @MessagePattern({ cmd: 'lead.postback.test' })
+  postbackTest(@Payload() input: { affiliateId: string; streamId: string }) {
+    return this.postbacks.test(input.affiliateId, String(input.streamId ?? ''));
   }
 
   /** BE-31: Meta CAPI yuborish jurnali (FE-28). */
@@ -90,10 +116,16 @@ export class LeadOfferController {
     @Payload()
     input: {
       affiliateId: string;
-      query: { page?: number; limit?: number; streamId?: string };
+      query: DeliveryJournalQuery;
     },
   ) {
     return this.capi.journal(input.affiliateId, input.query ?? {});
+  }
+
+  /** BE-25 / FE-28 §2: Meta CAPI qatori tafsiloti. */
+  @MessagePattern({ cmd: 'lead.capi.detail' })
+  capiDetail(@Payload() input: { affiliateId: string; id: string }) {
+    return this.capi.detail(input.affiliateId, String(input.id ?? ''));
   }
 
   @MessagePattern({ cmd: 'lead.landing.get' })
