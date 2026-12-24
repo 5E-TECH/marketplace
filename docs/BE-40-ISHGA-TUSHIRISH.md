@@ -59,7 +59,8 @@ sudo BACKUP_AGE_IDENTITY_FILE=/run/elchi-restore/key.txt sh scripts/db-restore-t
 
 1. RabbitMQ: eski konteynerlar to‘xtagach `npm run ops:rmq-migrate-v2 -- --apply` (BE-02, `_v2` navbatlar);
    RabbitMQ konteyneriga doimiy `hostname`.
-2. `.env.production` da `DB_NAME=elchi_marketplace_v2`.
+2. `.env.production` da `DB_NAME=elchi_marketplace_v2`; ikkala `SEED_ADMIN_*` qatori bor (oldin o‘chirilgan bo‘lsa, qayta yozing —
+   ularsiz yangi bazada superadmin bo‘lmaydi).
 3. Deploy (3 repo va sotuvchi sahifasi konteyneri birga). Servislar ishga tushishda migratsiyalarni o‘zi yurgizadi
    (`DB_AUTO_MIGRATE`), HQ ombor va narx/tarif sukutlari migratsiyalarda, SUPERADMIN — seed.
 4. **TC2:** `docker compose exec api-gateway node scripts/migrate.mjs check --dist` — «yangi migratsiya yo‘q» va
@@ -107,16 +108,18 @@ parol sizganda), keyingi ishga tushish eski seed paroli bilan yangisini ochib be
 **Hech bir superadmin kira olmasa** (yagona superadmin parolini yo‘qotdi, hammasi bloklangan). Boshqa superadmin bo‘lsa, bu
 kerak emas — u panelda parolni tiklaydi yoki blokdan chiqaradi. Aks holda, prod serverda:
 
-```sh
-cd /srv/marketplace
-# 1. Hozirgi superadminlar ADMIN bo‘ladi, bloklanadi va sessiyalari tugaydi
-( set -a; . ./.env.production; set +a
-  docker compose --env-file .env.production -f docker-compose.prod.yml exec -T postgres \
-    psql -U "$DB_USERNAME" -d "$DB_NAME" -v ON_ERROR_STOP=1 -c \
-    "UPDATE identity.users SET role = 'ADMIN', is_blocked = true, auth_version = auth_version + 1 WHERE role = 'SUPERADMIN'" )
-# 2. .env.production ga SEED_ADMIN_PHONE (bazada yo‘q raqam) va SEED_ADMIN_PASSWORD (yangi) yozing, keyin:
-docker compose --env-file .env.production -f docker-compose.prod.yml up -d --no-deps identity-service
-```
+1. **Avval** `.env.production` ga `SEED_ADMIN_PHONE` (bazada yo‘q raqam) va `SEED_ADMIN_PASSWORD` (yangi) yozing. Eski qatorlar
+   qolsa, 2-qadamdan keyin superadmin eski parol bilan ochilib qoladi.
+2. Hozirgi superadminlar `ADMIN` bo‘ladi va bloklanadi, sessiyalari tugaydi; identity darhol yangi qiymatlar bilan qayta yaratiladi:
 
-3. Yangi superadmin bilan kirib parolni almashtiring, ikkala qatorni o‘chiring. Eski hisoblarni paneldan blokdan chiqaring va
-   rolini qaytaring yoki o‘chiring.
+   ```sh
+   cd /srv/marketplace
+   ( set -a; . ./.env.production; set +a
+     docker compose --env-file .env.production -f docker-compose.prod.yml exec -T postgres \
+       psql -U "$DB_USERNAME" -d "$DB_NAME" -v ON_ERROR_STOP=1 -c \
+       "UPDATE identity.users SET role = 'ADMIN', is_blocked = true, auth_version = auth_version + 1 WHERE role = 'SUPERADMIN'" ) &&
+   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --no-deps --force-recreate identity-service
+   ```
+
+3. Yangi superadmin bilan kirib parolni almashtiring, ikkala qatorni o‘chiring. Eski hisoblarni o‘chiring yoki qaytaring:
+   avval parolini tiklang, keyin blokdan chiqarib, rolini bering — aks holda eski parol yana ishlaydi.

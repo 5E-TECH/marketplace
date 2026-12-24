@@ -65,9 +65,12 @@ test('SEED_ADMIN_*: birinchi ishga tushirishda (qatorlar bor) ham, keyin (o‘ch
     const result = run(t, seed);
     assert.equal(result.status, 0, result.stderr);
   }
-  const empty = run(t, { ...phone, SEED_ADMIN_PASSWORD: '' });
-  assert.notEqual(empty.status, 0);
-  assert.match(empty.stderr, /SEED_ADMIN_PASSWORD bo‘sh/);
+  // o‘chirish o‘rniga bo‘sh qoldirilgan qator bilan servislar ko‘tarilmaydi (Joi)
+  for (const key of ['SEED_ADMIN_PHONE', 'SEED_ADMIN_PASSWORD']) {
+    const empty = run(t, { [key]: '' });
+    assert.notEqual(empty.status, 0);
+    assert.match(empty.stderr, new RegExp(`${key} bo‘sh`));
+  }
 });
 
 test('BE-130: servis usiz ko‘tarilmaydigan sirlar majburiy', (t) => {
