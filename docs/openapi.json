@@ -981,7 +981,7 @@
     },
     "/api/v1/auth/profile": {
       "patch": {
-        "description": "BE-90 (OPR-10): `language` (uz | ru) — operator keyingi lid kartasida shu tildagi offer skriptini oladi",
+        "description": "Xodim kirish raqamini (`phone`) almashtirsa — `currentPassword` shart; hozirgi raqam qaytarib yuborilsa parol so‘ralmaydi. Sessiyalar yopilmaydi, token o‘zgarmaydi. BE-90 (OPR-10): `language` (uz | ru) — operator keyingi lid kartasida shu tildagi offer skriptini oladi",
         "operationId": "AuthController_updateProfile",
         "parameters": [],
         "requestBody": {
@@ -1006,13 +1006,10 @@
             }
           },
           "400": {
-            "description": "Maydon noto‘g‘ri; `password` yuborilsa (har qanday rol) — `details[password]`, hech narsa saqlanmaydi: parol faqat `POST /auth/password/change` bilan, hozirgi parol so‘raladi (BE-140)"
+            "description": "Maydon noto‘g‘ri; `password` yuborilsa (har qanday rol) — `details[password]`, hech narsa saqlanmaydi: parol faqat `POST /auth/password/change` bilan, hozirgi parol so‘raladi (BE-140). Xodim boshqa `phone` yuborsa-yu `currentPassword` yo‘q yoki noto‘g‘ri bo‘lsa — `details[currentPassword]`, hech narsa saqlanmaydi"
           },
-          "403": {
-            "description": "Optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat `POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi; sotuvchi yoki YaTT operator hozirgisidan boshqa `phone` yuborsa — raqam hozircha almashtirilmaydi, administratorga murojaat"
-          },
-          "409": {
-            "description": "Raqam band (CONFLICT); SMS_LOGIN_DISABLED — SMS kod o‘chiq rejimda sotuvchi yoki YaTT operator boshqa `phone` yuborsa (BE-140)",
+          "401": {
+            "description": "Token yaroqsiz; boshqa `phone` — ADMIN_2FA yoqiq, sessiya esa 2FA siz ochilgan («2FA kerak — qayta kiring»)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1020,6 +1017,22 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat `POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi; sotuvchi yoki YaTT operator hozirgisidan boshqa `phone` yuborsa — raqam hozircha almashtirilmaydi, administratorga murojaat"
+          },
+          "409": {
+            "description": "CONFLICT — raqam band; yoki raqam, parol, rol shu orada o‘zgargan (sahifani yangilab, qayta urining). SMS_LOGIN_DISABLED — SMS kod o‘chiq rejimda sotuvchi yoki YaTT operator boshqa `phone` yuborsa (BE-140)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED — ketma-ket 10 noto‘g‘ri hozirgi parol → 15 daqiqa (`retryAfterSeconds`); hisob `POST /auth/password/change` bilan umumiy"
           }
         },
         "security": [
@@ -35503,7 +35516,14 @@
           },
           "phone": {
             "type": "string",
-            "example": "+998901234567"
+            "example": "+998901234567",
+            "description": "Kirish raqami. Hozirgisidan boshqa bo‘lsa — `currentPassword` shart (xodim); hozirgisi bilan bir xil — o‘zgarish emas, parol so‘ralmaydi"
+          },
+          "currentPassword": {
+            "type": "string",
+            "example": "Xodim-Parol-2026",
+            "maxLength": 255,
+            "description": "Hozirgi parol — faqat `phone` hozirgisidan boshqa bo‘lsa kerak; qolgan hollarda e’tiborsiz (tekshirilmaydi)"
           },
           "avatarUrl": {
             "type": "string",

@@ -36,12 +36,30 @@ describe('BE-25 13-tur: PATCH /auth/profile — optovik kirish raqamini faqat SM
       { sub: '43', role: Role.AFFILIATE } as never,
       { phone: '+998935554433' },
     );
+    const session = { mfa: false, ip: null };
     expect(send.mock.calls).toEqual([
-      [{ cmd: 'auth.profile.update' }, { userId: '42', dto: { name: 'Ali' } }],
       [
         { cmd: 'auth.profile.update' },
-        { userId: '43', dto: { phone: '+998935554433' } },
+        { userId: '42', dto: { name: 'Ali' }, ...session },
+      ],
+      [
+        { cmd: 'auth.profile.update' },
+        { userId: '43', dto: { phone: '+998935554433' }, ...session },
       ],
     ]);
+  });
+
+  it('xodim: hozirgi parol, sessiyaning 2FA belgisi va IP identity ga uzatiladi (tekshiruv — identity da)', async () => {
+    const { controller, send } = make();
+    const dto = { phone: '+998935554433', currentPassword: 'Xodim-Parol-1' };
+    await controller.updateProfile(
+      { sub: '44', role: Role.ADMIN, mfa: true } as never,
+      dto,
+      '10.0.0.7',
+    );
+    expect(send).toHaveBeenCalledWith(
+      { cmd: 'auth.profile.update' },
+      { userId: '44', dto, mfa: true, ip: '10.0.0.7' },
+    );
   });
 });

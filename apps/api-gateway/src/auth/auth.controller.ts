@@ -885,7 +885,9 @@ export class AuthController {
     summary:
       'Joriy foydalanuvchi o‘z profilini yangilashi (parol — `POST /auth/password/change`)',
     description:
-      'BE-90 (OPR-10): `language` (uz | ru) — operator keyingi lid kartasida shu tildagi offer skriptini oladi',
+      'Xodim kirish raqamini (`phone`) almashtirsa — `currentPassword` shart; hozirgi raqam qaytarib yuborilsa parol ' +
+      'so‘ralmaydi. Sessiyalar yopilmaydi, token o‘zgarmaydi. BE-90 (OPR-10): `language` (uz | ru) — operator keyingi ' +
+      'lid kartasida shu tildagi offer skriptini oladi',
   })
   @ApiOkResponse({
     description: 'Yangilangan profil (parol xeshi qaytmaydi)',
@@ -895,7 +897,13 @@ export class AuthController {
     status: HttpStatus.BAD_REQUEST,
     description:
       'Maydon noto‘g‘ri; `password` yuborilsa (har qanday rol) — `details[password]`, hech narsa saqlanmaydi: parol ' +
-      'faqat `POST /auth/password/change` bilan, hozirgi parol so‘raladi (BE-140)',
+      'faqat `POST /auth/password/change` bilan, hozirgi parol so‘raladi (BE-140). Xodim boshqa `phone` yuborsa-yu ' +
+      '`currentPassword` yo‘q yoki noto‘g‘ri bo‘lsa — `details[currentPassword]`, hech narsa saqlanmaydi',
+  })
+  @ApiUnauthorizedResponse({
+    description:
+      'Token yaroqsiz; boshqa `phone` — ADMIN_2FA yoqiq, sessiya esa 2FA siz ochilgan («2FA kerak — qayta kiring»)',
+    type: AuthErrorResponseDto,
   })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
@@ -906,11 +914,21 @@ export class AuthController {
   })
   @ApiConflictResponse({
     description:
-      'Raqam band (CONFLICT); SMS_LOGIN_DISABLED — SMS kod o‘chiq rejimda sotuvchi yoki YaTT operator boshqa `phone` ' +
-      'yuborsa (BE-140)',
+      'CONFLICT — raqam band; yoki raqam, parol, rol shu orada o‘zgargan (sahifani yangilab, qayta urining). ' +
+      'SMS_LOGIN_DISABLED — SMS kod o‘chiq rejimda sotuvchi yoki YaTT operator boshqa `phone` yuborsa (BE-140)',
     type: AuthErrorResponseDto,
   })
-  updateProfile(@CurrentUser() user: JwtUser, @Body() dto: UpdateProfileDto) {
+  @ApiResponse({
+    status: HttpStatus.TOO_MANY_REQUESTS,
+    description:
+      'RATE_LIMITED — ketma-ket 10 noto‘g‘ri hozirgi parol → 15 daqiqa (`retryAfterSeconds`); hisob ' +
+      '`POST /auth/password/change` bilan umumiy',
+  })
+  updateProfile(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: UpdateProfileDto,
+    @Ip() ip?: string,
+  ) {
     // BE-25 13-tur: optovik kirish raqamini faqat `POST /wholesaler/profile/phone-change` (yangi raqamga SMS kod) bilan
     // almashtiradi — bu yerda kodsiz almashtirilsa, o‘g‘irlangan sessiya bank hisobini ham o‘zgartira olardi
     if (user.role === Role.WHOLESALER && dto.phone !== undefined)
@@ -918,7 +936,7 @@ export class AuthController {
     return sendRpc(
       this.identity,
       { cmd: 'auth.profile.update' },
-      { userId: user.sub, dto },
+      { userId: user.sub, dto, mfa: user.mfa === true, ip: ip ?? null },
     );
   }
 

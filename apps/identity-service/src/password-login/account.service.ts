@@ -25,19 +25,14 @@ import {
   isAllowedOperatorPhone,
   PHONE_OPERATOR_INVALID_MESSAGE,
 } from '../affiliate-auth/phone-operator';
-import { AuthResult, AuthService } from '../auth/auth.service';
+import { AuthResult, AuthService, fieldError } from '../auth/auth.service';
 import { User } from '../entities/user.entity';
 import {
   AFFILIATE_DOCUMENTS,
   publishedAffiliateDocuments,
 } from './account-gate';
 import { neverActivated } from './never-activated';
-import {
-  clearPasswordAttempts,
-  PASSWORD_ATTEMPT,
-  passwordAttemptsBlocked,
-  reservePasswordAttempt,
-} from './password-attempts';
+import { clearPasswordAttempts } from './password-attempts';
 import { replacePassword } from './replace-password';
 import {
   assertSmsLoginDisabled,
@@ -48,7 +43,6 @@ import { maySignIn } from '../operator-application/freelance-operator'; // BE-80
 import {
   hashPassword,
   PASSWORD_MAX_BYTES,
-  passwordMatches,
   temporaryPassword,
 } from './temporary-password';
 
@@ -59,8 +53,6 @@ const phoneTaken = (message: string) =>
     ErrorCode.PHONE_ALREADY_REGISTERED,
     HttpStatus.CONFLICT,
   );
-const fieldError = (field: string, message: string) =>
-  new BadRequestException({ message, details: [{ field, error: message }] });
 
 /**
  * BE-140 (ega qarori 2026-12-23): SMS o‘chiq rejimda (`SMS_LOGIN=off`) superadmin sotuvchi va optovik hisobini ochadi,
@@ -171,8 +163,8 @@ export class AccountService {
   /**
    * Foydalanuvchi parolini o‘zi almashtiradi — hamma rol uchun yagona yo‘l (vaqtinchalik parolni birinchi kirishda —
    * majburiy): hozirgi parol tekshiriladi, hamma sessiya yopiladi va shu qurilmaga yangisi ochiladi (2FA dan o‘tgani —
-   * `mfa` — saqlanadi). Noto‘g‘ri hozirgi parol — 400 (401 emas: frontend uni sessiya tugagan deb o‘ylardi), ketma-ket
-   * 10 xato — 429. Xodim — ikkala rejimda; SMS kod bilan kiradigan rollar — faqat SMS o‘chiq rejimda (409).
+   * `mfa` — saqlanadi). Noto‘g‘ri hozirgi parol — 400, ketma-ket 10 xato — 429 (`AuthService.confirmPassword`). Xodim —
+   * ikkala rejimda; SMS kod bilan kiradigan rollar — faqat SMS o‘chiq rejimda (409).
    */
   async changePassword(input: ChangePasswordInput): Promise<AuthResult> {
     const users = this.dataSource.getRepository(User);
@@ -192,19 +184,7 @@ export class AccountService {
         'newPassword',
         `Yangi parol kamida 8 belgi, ${PASSWORD_MAX_BYTES} baytdan oshmasin`,
       );
-    const wait = await reservePasswordAttempt(
-      this.dataSource,
-      String(user.id),
-      PASSWORD_ATTEMPT.CHANGE,
-    );
-    if (wait) throw passwordAttemptsBlocked(wait);
-    if (!(await passwordMatches(current, user.passwordHash)))
-      throw fieldError('currentPassword', 'Hozirgi parol noto‘g‘ri');
-    await clearPasswordAttempts(
-      this.dataSource,
-      [String(user.id)],
-      [PASSWORD_ATTEMPT.CHANGE],
-    );
+    await this.auth.confirmPassword(user, current);
     if (next === current)
       throw fieldError(
         'newPassword',

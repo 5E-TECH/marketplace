@@ -107,7 +107,8 @@ describe('AuthService (C0.4)', () => {
       sessions as any,
       jwt,
       config,
-      { transaction } as any,
+      // `query` — parol urinishi band qilindi (`reservePasswordAttempt`)
+      { transaction, query: jest.fn(async () => [{}]) } as any,
       { emit: notificationEmit } as any,
     );
   });
@@ -305,12 +306,33 @@ describe('AuthService (C0.4)', () => {
     it.each([
       ['shtatdagi operator', staff],
       ['admin', { role: Role.ADMIN }],
-    ])('%s (xodim) — avvalgidek almashtiradi', async (_, fields) => {
-      const user = await add(fields);
-      await expect(
-        service.updateProfile(user.id, { phone: '+998935554433' }),
-      ).resolves.toMatchObject({ phone: '+998935554433' });
-    });
+    ])(
+      '%s (xodim): hozirgi parolsiz yoki noto‘g‘risi bilan — 400, hech narsa saqlanmaydi; to‘g‘risi bilan almashtiradi',
+      async (_, fields) => {
+        const user = await add({
+          ...fields,
+          passwordHash: await bcrypt.hash('Xodim-Parol-1', 4),
+        });
+        const change = { phone: '+998935554433', name: 'Yangi' };
+        for (const currentPassword of [undefined, '', 'Notogri-parol']) {
+          const error = await service
+            .updateProfile(user.id, { ...change, currentPassword })
+            .catch((e) => e);
+          expect(error.getStatus()).toBe(400);
+          expect(error.getResponse().details).toEqual([
+            { field: 'currentPassword', error: error.message },
+          ]);
+        }
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(user).toMatchObject({ phone: PHONE, name: 'Eski' });
+        await expect(
+          service.updateProfile(user.id, {
+            ...change,
+            currentPassword: 'Xodim-Parol-1',
+          }),
+        ).resolves.toMatchObject(change);
+      },
+    );
   });
 
   it('TC4: dublikat telefon -> 409', async () => {
