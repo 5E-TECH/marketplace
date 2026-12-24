@@ -9,7 +9,7 @@ import {
   LeadStatus,
   LeadVariant,
 } from '@app/common';
-import { Click, LEAD_ENTITIES, Lead, Stream } from './entities';
+import { Click, LEAD_ENTITIES, Lead, LeadItem, Stream } from './entities';
 import { CreateLeadTables1794787200000 } from './migrations/1794787200000-create-lead-tables';
 import { CreateOfferContent1794873600000 } from './migrations/1794873600000-create-offer-content';
 import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-review';
@@ -317,6 +317,104 @@ describeWithPostgres('BE-39 S1 va S3 sinovi hisoboti (PostgreSQL)', () => {
     expect(lines[3]).toBe(
       'S1;501;Simsiz quloqchinlar;10;4;0;0;3;2;2;1;0;189000;18900000;TOO_EXPENSIVE: 1;',
     );
+  });
+
+  it('summa — buyurtmaning to‘liq tovar jami (lid tovari va qo‘shimcha tovarlar); qatorlar sonlarni ko‘paytirmaydi', async () => {
+    const a = await stream('dddddd', '501');
+    await clicks(a.id, LeadVariant.S1, 10);
+    await clicks(a.id, LeadVariant.S3, 10);
+    /** Qatorlar: [mahsulot, dona, bir dona narxi, qo‘shimcha tovar]. */
+    const items = (
+      row: Lead,
+      lines: Array<[productId: string, n: number, price: number, up?: boolean]>,
+    ) =>
+      db.getRepository(LeadItem).save(
+        lines.map(([productId, quantity, price, isUpsell = false], position) =>
+          db.getRepository(LeadItem).create({
+            leadId: row.id,
+            position,
+            productId,
+            productName: `#${productId}`,
+            quantity,
+            salePrice: String(price),
+            isUpsell,
+          }),
+        ),
+      );
+    // S1: operator ikki tovar qo‘shgan — 501 × 1 × 189 000 (lidda ham shu) + 502 × 2 × 50 000 + 503 × 10 000 = 299 000
+    const first = await lead(a.id, LeadVariant.S1, delivered);
+    await items(first, [
+      ['501', 1, 189000],
+      ['502', 2, 50000, true],
+      ['503', 1, 10000, true],
+    ]);
+    // S1: lid tovari 2 dona — 501 × 2 × 189 000 + 505 × 1 × 30 000 = 408 000
+    await items(
+      await lead(a.id, LeadVariant.S1, { ...delivered, quantity: 2 }),
+      [
+        ['501', 2, 189000],
+        ['505', 1, 30000, true],
+      ],
+    );
+    // S1: qaytarilgan, hali yetkazilmagan va dublikat (savatli sayt lidi) buyurtma — summaga kirmaydi
+    await items(
+      await lead(a.id, LeadVariant.S1, {
+        ...delivered,
+        orderStatus: LeadOrderStatus.RETURNED_GRADED,
+      }),
+      [
+        ['501', 1, 189000],
+        ['502', 1, 50000, true],
+      ],
+    );
+    await items(await lead(a.id, LeadVariant.S1), [
+      ['501', 1, 189000],
+      ['502', 1, 50000, true],
+    ]);
+    await items(
+      await lead(a.id, null, {
+        source: LeadSource.SITE,
+        status: LeadStatus.MERGED,
+        mergedIntoId: first.id,
+      }),
+      [
+        ['501', 1, 189000],
+        ['504', 1, 70000],
+      ],
+    );
+    // S3: bitta tovarli lid — `lead_item` qatori yo‘q, avvalgidek narx × dona
+    await lead(a.id, LeadVariant.S3, { ...delivered, quantity: 2 });
+
+    const r = await report();
+    const row = (variant: LeadVariant, productId: string | null) =>
+      r.rows.find((x) => x.variant === variant && x.productId === productId);
+    // qo‘shimcha tovarlar alohida qator emas: butun buyurtma lidning mahsulotida
+    expect(r.rows.map((x) => [x.variant, x.productId])).toEqual([
+      [LeadVariant.S1, null],
+      [LeadVariant.S3, null],
+      [LeadVariant.S1, '501'],
+      [LeadVariant.S3, '501'],
+    ]);
+    for (const productId of [null, '501']) {
+      expect(row(LeadVariant.S1, productId)).toMatchObject({
+        visits: 10,
+        applications: 5,
+        duplicates: 1,
+        valid: 4,
+        confirmed: 3,
+        shipped: 3,
+        accepted: 3,
+        returned: 1,
+        amount: 707000, // eski hisob (faqat birinchi tovar): 567 000
+        amountPer1000Visits: 70700000,
+      });
+      expect(row(LeadVariant.S3, productId)).toMatchObject({
+        applications: 1,
+        accepted: 1,
+        amount: 378000,
+        amountPer1000Visits: 37800000,
+      });
+    }
   });
 
   it('ma’lumot yo‘q — ikkala variant jami qatorlari nol bilan; noto‘g‘ri davr — 400', async () => {
