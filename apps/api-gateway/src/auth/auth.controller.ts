@@ -52,10 +52,12 @@ import {
   ChangePasswordDto,
   CurrentUserDto,
   LoginMethodsDto,
+  OPERATOR_APPLICATION_RPC,
   OtpPurpose,
   OtpSendResultDto,
   PHONE_CHANGE_MESSAGES,
   RegisterAffiliateDto,
+  RegisterOperatorDto,
   RegisterWholesalerDto,
   SendOtpDto,
   VerifyOtpDto,
@@ -451,6 +453,51 @@ export class AuthController {
     });
   }
 
+  /** BE-80: uydan ishlaydigan (YaTT) operator — hisob tasdiqlanmagan holda ochiladi. */
+  @Public()
+  @IgnoreAuthCookie()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('register/operator')
+  @ApiOperation({
+    summary:
+      'YaTT operator ro‘yxati: SMS tasdig‘idan keyin operator ofertasi va rozilik versiyasi bilan',
+    description:
+      'Sessiya darhol ochiladi, lekin faqat ariza uchun: YaTT ma’lumoti `POST /operator/application` bilan yuboriladi, admin ' +
+      'tasdiqlamaguncha boshqa yo‘llar 403 `OPERATOR_NOT_APPROVED`. Keyingi kirish — SMS kod bilan (`LOGIN`).',
+  })
+  @ApiCreatedResponse({ schema: { example: { accessToken: null } } })
+  @ApiBadRequestResponse({
+    description:
+      'OFFER_NOT_ACCEPTED — oferta yoki rozilikning joriy versiyasi qabul qilinmagan',
+    type: AuthErrorResponseDto,
+  })
+  @ApiConflictResponse({
+    description:
+      'PHONE_ALREADY_REGISTERED; OFFER_NOT_ACCEPTED — operator ofertasi hali e’lon qilinmagan; SMS_LOGIN_DISABLED — SMS kod ' +
+      'vaqtincha o‘chiq (BE-140)',
+    type: AuthErrorResponseDto,
+  })
+  @ApiResponse({
+    status: 410,
+    description: 'REGISTRATION_EXPIRED — telefonni qayta tasdiqlang',
+  })
+  async registerOperator(
+    @Body() dto: RegisterOperatorDto,
+    @Ip() ip: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await sendRpc<{ accessToken: string; refreshToken: string }>(
+      this.identity,
+      { cmd: OPERATOR_APPLICATION_RPC.REGISTER },
+      { dto, ip: ip ?? null, client: AuthController.clientOf(request) },
+    );
+    this.setAuthCookies(request, response, result);
+    return rawResponse({
+      accessToken: this.tokensInBody ? result.accessToken : null,
+    });
+  }
+
   @Public()
   @IgnoreAuthCookie()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -517,21 +564,22 @@ export class AuthController {
   }
 
   /**
-   * BE-140: sotuvchi va optovik parolini almashtiradi (vaqtinchalik parolni — majburiy). Hamma qurilmadagi sessiyalar
+   * BE-140: sotuvchi va optovik (BE-80: YaTT operator ham) parolini almashtiradi (vaqtinchalik parolni — majburiy). Hamma qurilmadagi sessiyalar
    * yopiladi, shu qurilmaga yangisi beriladi — qayta kirish shart emas.
    */
   @ApiBearerAuth()
-  @Roles(Role.AFFILIATE, Role.WHOLESALER)
+  @Roles(Role.AFFILIATE, Role.WHOLESALER, Role.OPERATOR_LEAD)
   @AllowAccountGate(
     AccountGate.PASSWORD_CHANGE_REQUIRED,
     AccountGate.OFFER_NOT_ACCEPTED,
+    AccountGate.OPERATOR_NOT_APPROVED,
   )
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('password/change')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Parolni almashtirish (sotuvchi, optovik; SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma ' +
+      'Parolni almashtirish (sotuvchi, optovik, YaTT operator; SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma ' +
       'yangi token oladi',
   })
   @ApiOkResponse({
@@ -819,6 +867,7 @@ export class AuthController {
   @AllowAccountGate(
     AccountGate.PASSWORD_CHANGE_REQUIRED,
     AccountGate.OFFER_NOT_ACCEPTED,
+    AccountGate.OPERATOR_NOT_APPROVED,
   )
   @Get('me')
   @ApiOperation({ summary: 'Joriy foydalanuvchini olish' })

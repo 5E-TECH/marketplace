@@ -118,8 +118,16 @@ const TELEGRAM_ROUTES = [
   'POST /notifications/telegram/link',
 ];
 
-/** BE-140: parolni almashtirish (SMS kod o‘chiq rejimda) — sotuvchi va optovik. */
+/** BE-140: parolni almashtirish (SMS kod o‘chiq rejimda) — sotuvchi, optovik va YaTT operator (BE-80; shtatdagi — identity 403). */
 const PASSWORD_CHANGE_ROUTE = 'POST /auth/password/change';
+
+/** BE-80: tasdiqlanmagan YaTT operatorga ochiq yagona bo‘lim. */
+const OPERATOR_APPLICATION_ROUTES = [
+  'GET /operator/application',
+  'POST /operator/application',
+  'POST /operator/application/agreements',
+  'POST /operator/application/document/link',
+];
 
 /** TZ 3-bo‘lim jadvali bo‘yicha har rolga ochiq yo‘llar (ANY_SIGNED_IN dan tashqari). */
 const EXPECTED: Partial<Record<Role, string[]>> = {
@@ -179,6 +187,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     // BE-88 (OPR-9): faqat o‘z smenalari va hisoboti (ID tokendan; boshqa operator — 403, TC3)
     'GET /operator/shifts',
     'GET /operator/shifts/report',
+    // BE-80: YaTT operator arizasi (shtatdagi operator — identity 403); qaror — ADMIN, SUPERADMIN (snapshotda)
+    ...OPERATOR_APPLICATION_ROUTES,
+    PASSWORD_CHANGE_ROUTE,
   ],
   // Operator ishi + navbat xulosasi, o‘tkazish va qizil ro‘yxat, lidlar ro‘yxati (qayta ochish — faqat admin).
   // BE-18: buyurtmalar ro‘yxati va kartasi (TC12, FE-26), bekor qilish (BUY-3).
@@ -389,6 +400,7 @@ const BLOCKED = 'blocked-user';
 const GATED: Record<string, AccountGate> = {
   'vaqtinchalik-parol': AccountGate.PASSWORD_CHANGE_REQUIRED,
   'ofertasiz-sotuvchi': AccountGate.OFFER_NOT_ACCEPTED,
+  'tasdiqsiz-operator': AccountGate.OPERATOR_NOT_APPROVED,
 };
 // identity: bloklangan (authVersion oshgan) foydalanuvchi tokeni — 401 (C6.5, `identity.user.authorize-token`).
 const identity = {
@@ -747,7 +759,7 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       'POST /auth/logout',
       'POST /auth/password/change',
     ];
-    for (const role of [Role.AFFILIATE, Role.WHOLESALER])
+    for (const role of [Role.AFFILIATE, Role.WHOLESALER, Role.OPERATOR_LEAD])
       expect(await reachable(role, 'vaqtinchalik-parol')).toEqual(always);
     expect(await reachable(Role.AFFILIATE, 'ofertasiz-sotuvchi')).toEqual([
       'GET /affiliate/profile',
@@ -756,6 +768,28 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       'POST /auth/logout',
       'POST /auth/password/change',
     ]);
+  });
+
+  it('BE-80: tasdiqlanmagan YaTT operatorga faqat ariza yo‘llari ochiq — qolgan har bir yopiq yo‘l 403', async () => {
+    expect(await reachable(Role.OPERATOR_LEAD, 'tasdiqsiz-operator')).toEqual([
+      'GET /auth/me',
+      'GET /operator/application',
+      'POST /auth/logout',
+      'POST /auth/password/change',
+      'POST /operator/application',
+      'POST /operator/application/agreements',
+      'POST /operator/application/document/link',
+    ]);
+  });
+
+  it('BE-80: arizalarni faqat ADMIN va SUPERADMIN ko‘radi va hal qiladi', async () => {
+    const isReview = (key: string) =>
+      key.includes(' /admin/operator-applications');
+    for (const role of Object.values(Role))
+      expect([role, (await reachable(role)).filter(isReview).length]).toEqual([
+        role,
+        role === Role.ADMIN || role === Role.SUPERADMIN ? 6 : 0,
+      ]);
   });
 
   it('BE-140: sotuvchi va optovik hisobini faqat SUPERADMIN ochadi', async () => {
