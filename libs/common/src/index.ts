@@ -196,6 +196,7 @@ export * from './dto/wholesaler-analytics.dto';
 export * from './dto/report-export.dto';
 // BE-25 (FE-23 §7): optovik mahsulot kartasi — qaytganlar
 export * from './dto/wholesaler-product-returns.dto';
+export * from './dto/finance-dashboard.dto'; // BE-105
 export * from './dto/wholesaler-orders.dto';
 // BE-09: narx kalkulyatori (sof hisob)
 export * from './pricing';

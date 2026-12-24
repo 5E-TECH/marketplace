@@ -88,6 +88,7 @@ import { AdminSettlementsController } from './withdrawals/admin-settlements.cont
 import { AdminReconciliationController } from './withdrawals/admin-reconciliation.controller';
 import { AdminActResponsesController } from './withdrawals/admin-act-responses.controller';
 import { WholesalerSettlementsController } from './withdrawals/wholesaler-settlements.controller';
+import { AdminFinanceDashboardController } from './admin/admin-finance-dashboard.controller'; // BE-105
 import { AdminWholesalerCabinetController } from './wholesaler-cabinet/admin-wholesaler-cabinet.controller';
 import { SignedFilesController } from './wholesaler-cabinet/signed-files.controller';
 import { SignedLinkService } from './wholesaler-cabinet/signed-link';
@@ -337,6 +338,8 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    // BE-105: moliya paneli
+    AdminFinanceDashboardController,
     AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,

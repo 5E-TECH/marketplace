@@ -302,6 +302,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
   ],
   // To‘lovni tasdiqlash va Elchi sverkasi.
   [Role.FINANCE]: [
+    // BE-105 (MOL-9): moliya paneli — kunlik pul oqimi, qoldiqlar, Elchi bilan hisob
+    'GET /admin/finance/dashboard',
     'GET /admin/finance/act-responses/acts/:id',
     'GET /admin/finance/act-responses/disputes',
     'GET /admin/finance/cod-reconciliation',
