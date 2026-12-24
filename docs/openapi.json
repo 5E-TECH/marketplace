@@ -2584,6 +2584,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Oxirgi SUPERADMIN himoyalangan"
           }
         },
         "security": [
@@ -2710,7 +2713,7 @@
             }
           },
           "409": {
-            "description": "O‘zini bloklash yoki foydalanuvchi topilmadi"
+            "description": "O‘zini bloklash, foydalanuvchi topilmadi yoki oxirgi SUPERADMIN himoyalangan"
           }
         },
         "security": [

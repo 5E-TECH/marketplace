@@ -514,7 +514,7 @@ doim bugundan keyin): DAILY — ertaga, WEEKLY — dushanba, MONTHLY — oyning 
 - `items[]`: `{ id, name, phone, role, isActive, shopId?, createdAt }`.
 
 **`GET /admin/users/:id` · ADMIN** — to'liq profil + (seller bo'lsa) shop qisqa + oxirgi faoliyat.
-**`POST /admin/users/:id/block` · ADMIN** — `{ "reason":"..." }` → `isActive=false` (kira olmaydi). O'zini bloklab bo'lmaydi → `409`. Lid bilan ishlaydigan xodimning (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN) bronlari navbatga qaytadi, holati «chiqdi»; lead-service javob bermasa ham blok saqlanadi — so'rovni takrorlash bronni qaytaradi.
+**`POST /admin/users/:id/block` · ADMIN** — `{ "reason":"..." }` → `isActive=false` (kira olmaydi). O'zini va oxirgi kira oladigan SUPERADMINni bloklab bo'lmaydi → `409` ([C6.1](C6.1-ADMIN-TEAM.md)). Lid bilan ishlaydigan xodimning (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN) bronlari navbatga qaytadi, holati «chiqdi»; lead-service javob bermasa ham blok saqlanadi — so'rovni takrorlash bronni qaytaradi.
 **`POST /admin/users/:id/unblock` · ADMIN** → `isActive=true`.
 **`POST /admin/users/:id/reset-password` · ADMIN ◻︎** → vaqtinchalik parol / reset havola.
 **`PATCH /admin/users/:id/role` · SUPERADMIN ✅ C6.5** — `{ "role":"ADMIN" }`. `authVersion` oshiriladi, eski access tokenlar va faol refresh sessiyalar darhol bekor qilinadi; oxirgi SUPERADMIN pasaymaydi → `409`; audit atomar yoziladi. Yangi rol lid bilan ishlamasa (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN dan boshqa) bronlari navbatga qaytadi, holati «chiqdi»; lead-service javob bermasa ham `200` — so'rovni shu rol bilan takrorlash bronni qayta qaytaradi.
