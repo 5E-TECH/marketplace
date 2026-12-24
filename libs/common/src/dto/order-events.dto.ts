@@ -162,6 +162,13 @@ export interface OrderStatusChangedEvent {
    * asl sotuvchi ulushi (moliya AFFILIATE ga yozadi). Oddiy buyurtmada va eski hodisalarda yo‘q.
    */
   repeat?: OrderRepeatPurchase | null;
+  /**
+   * BE-81: buyurtmani tasdiqlagan operator va vaqti (`lead.confirmed` dan) — YaTT operator haqi uchun. Mijoz SMS havola
+   * bilan tasdiqlagan bo‘lsa `confirmedBy` null; eski hodisalarda ikkalasi ham yo‘q.
+   */
+  confirmedBy?: string | null;
+  /** ISO 8601 */
+  confirmedAt?: string | null;
   /** ISO 8601 */
   occurredAt: string;
 }

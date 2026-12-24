@@ -93,14 +93,18 @@ describe('parseAccountOwner', () => {
     rejects(undefined, '-', FINANCE_ACCOUNT_TYPE_INVALID);
     expect(FINANCE_ACCOUNT_TYPE_INVALID).toBe('Hisob turi noto‘g‘ri');
     expect(FINANCE_ACCOUNT_OWNER_INVALID).toBe(
-      'ownerId: tizim hisobi uchun «-», optovik/sotuvchi uchun raqam',
+      'ownerId: tizim hisobi uchun «-», optovik, sotuvchi va operator uchun raqam',
     );
   });
 
-  it('egasi bor turlar — faqat WHOLESALER va AFFILIATE', () => {
+  it('egasi bor turlar — faqat WHOLESALER, AFFILIATE va OPERATOR', () => {
     expect(
       Object.values(FinanceAccountType).filter((t) => isOwnerAccountType(t)),
-    ).toEqual([FinanceAccountType.WHOLESALER, FinanceAccountType.AFFILIATE]);
+    ).toEqual([
+      FinanceAccountType.WHOLESALER,
+      FinanceAccountType.AFFILIATE,
+      FinanceAccountType.OPERATOR,
+    ]);
   });
 });
 
@@ -111,6 +115,7 @@ describe('enumlar va RPC nomlari', () => {
       'CALL_CENTER',
       'WHOLESALER',
       'AFFILIATE',
+      'OPERATOR',
       'ELCHI',
       'TAX',
       'COD_CLEARING',
@@ -129,8 +134,9 @@ describe('enumlar va RPC nomlari', () => {
       'WHOLESALER_PAID',
       'STORAGE_FEE',
       'EARLY_PAYMENT',
+      'OPERATOR_FEE',
     ]);
-    expect(Object.values(LedgerLineKind)).toHaveLength(18);
+    expect(Object.values(LedgerLineKind)).toHaveLength(19);
   });
 
   it('RPC nomlari takrorlanmaydi', () => {

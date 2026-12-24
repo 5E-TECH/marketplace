@@ -36,6 +36,12 @@ export enum WithdrawalPayoutMode {
   CARD = 'CARD',
 }
 
+/** BE-81: pul kimning hisobidan yechiladi — sotuvchi yoki YaTT operator (bitta foydalanuvchida ikkalasi alohida). */
+export enum WithdrawalOwnerType {
+  AFFILIATE = 'AFFILIATE',
+  OPERATOR = 'OPERATOR',
+}
+
 /** Nega so‘rov yuborib bo‘lmaydi (kabinetda tugma yopiq, sababi bilan). */
 export enum WithdrawalBlockReason {
   /** O‘zini o‘zi band qilganlik belgisi yo‘q (T01:471). */
@@ -161,13 +167,36 @@ export class WithdrawalApprovalDto {
 
 export class WithdrawalDto {
   @ApiProperty({ example: '12' }) id: string;
-  @ApiProperty({ example: '42' }) affiliateId: string;
+
+  @ApiProperty({
+    enum: WithdrawalOwnerType,
+    example: WithdrawalOwnerType.AFFILIATE,
+    description: 'BE-81: kim yechmoqda — sotuvchi yoki YaTT operator',
+  })
+  ownerType: WithdrawalOwnerType;
+
+  @ApiProperty({
+    example: '42',
+    description:
+      'Pul egasi ID si: sotuvchi; `ownerType = OPERATOR` da — operator',
+  })
+  affiliateId: string;
 
   @ApiProperty({ example: 1000000, description: 'So‘ralgan summa' })
   amount: number;
 
-  @ApiProperty({ example: 10000, description: 'Ushlanadigan 1% soliq' })
+  @ApiProperty({
+    example: 10000,
+    description: 'Ushlanadigan soliq (`taxPercent`)',
+  })
   taxAmount: number;
+
+  @ApiProperty({
+    example: 1,
+    description:
+      'So‘rov paytidagi stavka, %: sotuvchida 1; operatorda sozlamadan (BE-81)',
+  })
+  taxPercent: number;
 
   @ApiProperty({ example: 990000, description: 'Kartaga o‘tkaziladi' })
   netAmount: number;
@@ -260,6 +289,40 @@ export class WithdrawalDto {
       'BE-32: provayder natijasi holatga zid kelgan (moliya tekshiradi) — nima bo‘lgani; faqat moliya ro‘yxatida',
   })
   payoutConflict: string | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'BE-81: operator — tasdiqlangan YaTT arizasidagi ism-familiya (pul shu shaxsga); sotuvchida null',
+  })
+  payeeName: string | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'BE-81: YaTT operator STIR i; sotuvchida null',
+  })
+  payeeTin: string | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description:
+      'BE-81: so‘rovni operator o‘rniga ochgan moliya xodimi (ish joyi yopilgan operator); o‘zi yuborgan bo‘lsa null',
+  })
+  requestedBy: string | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'BE-81: operator o‘rniga ochilgan so‘rov izohi',
+  })
+  comment: string | null;
 }
 
 export class WithdrawalPageDto {
@@ -293,10 +356,26 @@ export class WithdrawalQueryDto {
 }
 
 export class AdminWithdrawalQueryDto extends WithdrawalQueryDto {
-  @ApiPropertyOptional({ example: '42' })
+  @ApiPropertyOptional({ example: '42', description: 'Sotuvchi ID si' })
   @IsOptional()
   @Matches(/^\d{1,19}$/)
   affiliateId?: string;
+
+  @ApiPropertyOptional({
+    example: '71',
+    description: 'BE-81: YaTT operator ID si',
+  })
+  @IsOptional()
+  @Matches(/^\d{1,19}$/)
+  operatorId?: string;
+
+  @ApiPropertyOptional({
+    enum: WithdrawalOwnerType,
+    description: 'BE-81: berilmasa — sotuvchilar ham, YaTT operatorlar ham',
+  })
+  @IsOptional()
+  @IsEnum(WithdrawalOwnerType)
+  ownerType?: WithdrawalOwnerType;
 }
 
 export class RejectWithdrawalDto {
