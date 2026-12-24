@@ -41,7 +41,7 @@ Bazada doimiy ma’lumot shifrlamaydi — yo‘qolsa yangisi qo‘yiladi.
 | `TWO_FACTOR_TOKEN_SECRET` | identity | Parol va 2FA kodi orasidagi token (5 daqiqa) | Kirish boshidan. Berilmasa `JWT_SECRET` dan olinadi | Prod egasi | JWT bilan |
 | `FILE_LINK_SECRET` | api-gateway | Hujjat, yozuv va CSV ning imzolangan havolasi (10 daqiqa) | Ochiq havolalar 403 — sahifa yangilanadi. Berilmasa `JWT_SECRET` dan olinadi | Prod egasi | JWT bilan |
 | `ORDER_STATUS_SECRET` | notification, lead | Mijoz SMS idagi buyurtma holati havolasi imzosi (BE-137, ixtiyoriy) | Yuborilgan havolalar 404; keyingi SMS lar yangi havola bilan ketadi | Prod egasi | sizganda |
-| `SEED_ADMIN_PASSWORD` | identity | Birinchi SUPERADMIN paroli | Bor foydalanuvchi paroli o‘zgarmaydi | Prod egasi | birinchi kirishdan keyin qator o‘chiriladi, parol almashtiriladi |
+| `SEED_ADMIN_PASSWORD` | identity | Birinchi SUPERADMIN paroli | Hech narsa: superadmin bor bazada seed ishlamaydi (`docs/BE-40-ISHGA-TUSHIRISH.md`, 7) | Prod egasi | birinchi kirishdan keyin qator o‘chiriladi, parol almashtiriladi |
 
 > `JWT_REGISTRATION_SECRET`, `OTP_HASH_SECRET`, `TWO_FACTOR_TOKEN_SECRET` ni **bo‘sh qator** (`NOM=`) qilib qoldirmang:
 > SMS kod xeshi himoyasiz qoladi, ro‘yxat va 2FA oraliq tokeni esa `JWT_SECRET` ning o‘zi bilan imzolanadi va gateway

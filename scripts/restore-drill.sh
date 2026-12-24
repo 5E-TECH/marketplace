@@ -163,6 +163,11 @@ step='baza tiklash'
   fail 'pg_restore bajarilmadi'
 [ ! -f "$work/decrypt-failed" ] || fail 'baza nusxasi ochilmadi'
 check 'Baza: ochildi va tiklandi (pg_restore, xatosiz)'
+# drill.env dagi SEED_ADMIN_* bilan kirish uchun: identity superadminni faqat bazada superadmin yo'q bo'lsa yaratadi, nusxada
+# esa prodniki bor. Rol shu yopiq nusxada tushiriladi — seederda mashq uchun chetlab o'tish yo'li bo'lmasin (prodda teshik)
+compose exec -T postgres psql -U mashq -d mashq -v ON_ERROR_STOP=1 -c \
+  "UPDATE identity.users SET role = 'ADMIN' WHERE role = 'SUPERADMIN'" >/dev/null 2>> "$work/errors" ||
+  fail 'mashq superadmini uchun joy ochilmadi (identity.users)'
 
 step='fayllarni tiklash'
 files=$(app scripts/backup/minio-import.mjs "$backups/minio" "$snapshot" /run/identity < /dev/null)
