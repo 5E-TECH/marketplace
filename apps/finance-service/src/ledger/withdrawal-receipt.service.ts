@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import PDFDocument from 'pdfkit';
 import { DataSource } from 'typeorm';
 import {
+  AdminWithdrawalReceiptFile,
   BalanceFile,
   moneyFromDb,
   PDF_FONT,
@@ -44,6 +45,15 @@ export function tashkentTime(at: Date): string {
 /** Summa: mingliklar bo‘sh joy bilan («1 000 000 so‘m»). */
 export function som(value: number): string {
   return `${String(Math.trunc(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} so‘m`;
+}
+
+/**
+ * BE-124: kvitansiyada karta faqat oxirgi 4 raqami bilan — `8600 **** **** 1234` → `**** **** **** 1234` (BIN ham
+ * chiqmaydi). Saqlangan niqob formati buzilgan bo‘lsa — `—`.
+ */
+export function cardLast4(mask: string | null | undefined): string {
+  const m = /(\d{4})\s*$/.exec(String(mask ?? ''));
+  return m ? `**** **** **** ${m[1]}` : '—';
 }
 
 /** Tashqi matn PDF da bir qator bo‘lib chiqsin (boshqaruv belgilari — probel), uzuni «…» bilan. */
@@ -106,7 +116,7 @@ export async function receiptPdf(r: ReceiptData): Promise<Buffer> {
   row(
     'To‘lov usuli',
     r.payoutMode === WithdrawalPayoutMode.CARD
-      ? `kartaga, ${line(r.cardMask, 19)}`
+      ? `kartaga, ${cardLast4(r.cardMask)}`
       : 'moliya bo‘limi qo‘lda o‘tkazdi',
   );
   if (r.payoutRef) row('To‘lov raqami', line(r.payoutRef, 40));
@@ -128,10 +138,17 @@ export async function receiptPdf(r: ReceiptData): Promise<Buffer> {
   return done;
 }
 
+type ReceiptRow = Omit<ReceiptData, 'amount' | 'taxAmount' | 'netAmount'> & {
+  amount: string;
+  taxAmount: string;
+  netAmount: string;
+};
+
 /**
  * BE-25 / FE-07 §5: `GET /affiliate/withdrawals/{id}/receipt` — faqat o‘z `PAID` so‘rovi; boshqa sotuvchiniki, yo‘q
  * yoki hali to‘lanmagan (REQUESTED, APPROVED, PAYING, REJECTED, FAILED) — bir xil 404 (so‘rov borligi oshkor
  * bo‘lmaydi). Fayl saqlanmaydi — har safar ledger va so‘rovdan qayta yasaladi (summa o‘zgarmas).
+ * BE-124: moliya uchun `adminReceipt` — xuddi shu PDF, sotuvchi filtrisiz (gateway’da faqat FINANCE va SUPERADMIN).
  */
 @Injectable()
 export class WithdrawalReceiptService {
@@ -142,7 +159,24 @@ export class WithdrawalReceiptService {
     id: string;
   }): Promise<BalanceFile> {
     const affiliateId = validId(input?.affiliateId, 'affiliateId');
-    const id = String(input?.id ?? '');
+    const { fileName, contentType, base64 } = await this.build(
+      input?.id,
+      affiliateId,
+    );
+    return { fileName, contentType, base64 };
+  }
+
+  /** BE-124: moliya kvitansiyasi — istalgan sotuvchining `PAID` so‘rovi; javobda audit uchun summalar ham. */
+  adminReceipt(input: { id: string }): Promise<AdminWithdrawalReceiptFile> {
+    return this.build(input?.id, null);
+  }
+
+  /** `affiliateId` null — sotuvchi filtri yo‘q (faqat moliya yo‘li). */
+  private async build(
+    rawId: unknown,
+    affiliateId: string | null,
+  ): Promise<AdminWithdrawalReceiptFile> {
+    const id = String(rawId ?? '');
     if (!/^[1-9]\d{0,18}$/.test(id)) throw new NotFoundException(NOT_FOUND);
     const [row] = (await this.db.query(
       `SELECT r.id::text, r.affiliate_id AS "affiliateId", r.amount::text, r.tax_amount::text AS "taxAmount",
@@ -161,27 +195,27 @@ export class WithdrawalReceiptService {
             WHERE a.affiliate_id = r.affiliate_id AND a.verified_at IS NOT NULL
             ORDER BY (a.verified_at <= r.paid_at) DESC, a.verified_at DESC, a.id DESC LIMIT 1
          ) s ON true
-        WHERE r.id = $1 AND r.affiliate_id = $2 AND r.status = 'PAID'`,
+        WHERE r.id = $1 AND ($2::text IS NULL OR r.affiliate_id = $2) AND r.status = 'PAID'`,
       [id, affiliateId, reference(id)],
-    )) as Array<
-      Omit<ReceiptData, 'amount' | 'taxAmount' | 'netAmount'> & {
-        amount: string;
-        taxAmount: string;
-        netAmount: string;
-      }
-    >;
+    )) as ReceiptRow[];
     if (!row) throw new NotFoundException(NOT_FOUND);
-    const pdf = await receiptPdf({
+    const data: ReceiptData = {
       ...row,
       amount: moneyFromDb(row.amount),
       taxAmount: moneyFromDb(row.taxAmount),
       netAmount: moneyFromDb(row.netAmount),
       sellerName: row.sellerName?.trim() || null,
-    });
+    };
+    const pdf = await receiptPdf(data);
     return {
       fileName: `kvitansiya_${row.id}.pdf`,
       contentType: 'application/pdf',
       base64: pdf.toString('base64'),
+      withdrawalId: row.id,
+      affiliateId: row.affiliateId,
+      amount: data.amount,
+      taxAmount: data.taxAmount,
+      netAmount: data.netAmount,
     };
   }
 }

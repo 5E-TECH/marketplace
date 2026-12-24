@@ -26,12 +26,24 @@ import { LeadMessagesController } from './lead-messages.controller';
 import { BasePriceMessagesController } from './base-price-messages.controller';
 // BE-96: muammoli buyurtmalarning kunlik ro‘yxati — nazoratchilarga
 import { ProblemOrdersMessagesController } from './problem-orders-messages.controller';
+import { CallReviewMessagesController } from './call-review-messages.controller'; // BE-89
+// BE-101: Elchi prognozi yuborilmadi — admin va superadminga
+import { ElchiForecastMessagesController } from './elchi-forecast-messages.controller';
 import { OtpSmsController } from './otp-sms.controller';
+import { PhoneNumberMessagesController } from './phone-number-messages.controller'; // BE-93
 import { OrderSmsController } from './order-sms.controller';
 import { OrderSmsJournalService } from './order-sms-journal.service';
+import { OrderStatusLinkService } from './order-status-link.service'; // BE-137
 import { SiteOrderSmsController } from './site-order-sms.controller';
 import { NoAnswerSmsController } from './no-answer-sms.controller';
 import { TelegramAdapter } from './adapters/telegram.adapter';
+import { TelegramModule } from './telegram/telegram.module'; // BE-84
+import { SmsDeliveryController } from './sms/sms-delivery.controller'; // BE-71
+import { SmsJournalService } from './sms/sms-journal.service'; // BE-71
+import { CustomerMarketingController } from './customer-marketing.controller'; // BE-109
+import { BackInStockController } from './back-in-stock.controller'; // BE-136
+import { BackInStockService } from './back-in-stock.service'; // BE-136
+import { TurnoverThresholdMessagesController } from './turnover-threshold-messages.controller'; // BE-104
 import { DeliveryRetryService } from './delivery-retry.service';
 import { NotificationAdminController } from './notification-admin.controller';
 import { NotificationTemplateService } from './notification-template.service';
@@ -40,6 +52,10 @@ import { SellerSegmentService } from './seller-segment.service';
 import { NotificationEventsController } from './notification-events.controller';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
+import {
+  LeadMarketingConsentGate,
+  MARKETING_CONSENT_GATE,
+} from './marketing-consent.gate';
 
 const entities = NOTIFICATION_DB.entities;
 
@@ -96,6 +112,7 @@ const entities = NOTIFICATION_DB.entities;
       },
     }),
     TypeOrmModule.forFeature(entities),
+    TelegramModule, // BE-84 (SOT-10): Telegram bot
   ],
   controllers: [
     NotificationController,
@@ -114,15 +131,24 @@ const entities = NOTIFICATION_DB.entities;
     BasePriceMessagesController,
     // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi paneli, kuniga bir marta
     ProblemOrdersMessagesController,
+    CallReviewMessagesController, // BE-89 (TEL-12): haftalik baho kvotasi
+    // BE-101 (ELC-7): Elchi prognozi kanal xatosi — admin paneli
+    ElchiForecastMessagesController,
     OtpSmsController,
     OrderSmsController,
     SiteOrderSmsController,
     // BE-49: 13-qoida — javob bermagan mijozga bir martalik SMS
     NoAnswerSmsController,
+    PhoneNumberMessagesController, // BE-93 (TEL-15): raqam spam yoki almashtirildi — admin paneli
+    SmsDeliveryController, // BE-71: SMS yetkazish holati (provayder callback’i)
+    CustomerMarketingController, // BE-109: takroriy xarid kampaniyasi SMS lari
+    BackInStockController, // BE-136 (SAYT-2): «Qaytganda xabar bering»
+    TurnoverThresholdMessagesController, // BE-104 (MOL-8): yillik tushum — moliya va superadminga
   ],
   providers: [
     NotificationService,
     OrderSmsJournalService,
+    OrderStatusLinkService, // BE-137
     NotificationTemplateService,
     BroadcastService,
     // BE-87: ommaviy xabar segmenti — catalog, lead va identity dan
@@ -131,6 +157,10 @@ const entities = NOTIFICATION_DB.entities;
     EmailAdapter,
     TelegramAdapter,
     SmsAdapter,
+    SmsJournalService, // BE-71
+    BackInStockService, // BE-136
+    // BE-108: reklama SMS i yuborilishidan oldin rozilik (lead-service)
+    { provide: MARKETING_CONSENT_GATE, useClass: LeadMarketingConsentGate },
     {
       provide: NOTIFICATION_ADAPTERS,
       inject: [EmailAdapter, TelegramAdapter, SmsAdapter],

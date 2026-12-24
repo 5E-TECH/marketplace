@@ -13,6 +13,7 @@ import { LotExpiryWarning1800000005800 } from './migrations/1800000005800-lot-ex
 import { StaleLotNotice1800000009800 } from './migrations/1800000009800-stale-lot-notice';
 import { StockCount1800000009900 } from './migrations/1800000009900-stock-count';
 import { WarehouseCells1800000010700 } from './migrations/1800000010700-warehouse-cells';
+import { Be118StorageDay1800000118000 } from './migrations/1800000118000-be118-storage-day';
 import { Warehouse } from './entities/warehouse.entity';
 import { Stock } from './entities/stock.entity';
 import { StockMovement } from './entities/stock-movement.entity';
@@ -51,5 +52,6 @@ export const INVENTORY_DB: DatabaseDefinition = {
     StaleLotNotice1800000009800,
     StockCount1800000009900,
     WarehouseCells1800000010700,
+    Be118StorageDay1800000118000,
   ],
 };

@@ -61,4 +61,19 @@ export class User extends BaseEntity {
    */
   @Column({ name: 'remote_allowed', type: 'boolean', default: false })
   remoteAllowed: boolean;
+
+  /** BE-140: vaqtinchalik parol berilgan, egasi hali almashtirmagan (SMS o‘chiq rejimda boshqa yo‘llar yopiq). */
+  @Column({ name: 'must_change_password', type: 'boolean', default: false })
+  mustChangePassword: boolean;
+
+  /**
+   * BE-140: hozirgi parol SMS o‘chiq rejimda berilgan yoki almashtirilgan vaqt (sotuvchi, optovik). SMS qayta yoqilsa
+   * shu parol ishlamaydi; o‘zi SMS kod bilan qo‘ygan paroliniki — NULL.
+   */
+  @Column({ name: 'sms_off_password_at', type: 'timestamptz', nullable: true })
+  smsOffPasswordAt: Date | null;
+
+  /** BE-140: hisobni superadmin ochgan vaqt (kim — auditda `user.account.open`); o‘zi ro‘yxatdan o‘tgan — NULL. */
+  @Column({ name: 'account_opened_at', type: 'timestamptz', nullable: true })
+  accountOpenedAt: Date | null;
 }

@@ -204,6 +204,13 @@ export class AdminUserDto extends AuthUserDto {
     description: '2FA ulangan vaqt (BE-26); ulanmagan — null',
   })
   totpEnabledAt: Date | null;
+  @ApiProperty({
+    example: false,
+    description:
+      'BE-140: sotuvchi yoki optovik vaqtinchalik parolni hali almashtirmagan — `POST /auth/password/change` gacha boshqa ' +
+      'yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false',
+  })
+  mustChangePassword: boolean;
   @ApiPropertyOptional({
     type: () => SupervisorTeamRefDto,
     nullable: true,
@@ -263,6 +270,13 @@ export class AuthSuccessResponseDto {
 }
 
 export class LoginSuccessResponseDto {
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'BE-140: faqat `POST /auth/login` da va faqat true — vaqtinchalik parol, avval `POST /auth/password/change`',
+  })
+  mustChangePassword?: boolean;
+
   @ApiPropertyOptional({
     description:
       'Himoyalangan endpointlar uchun Bearer access token. ' +

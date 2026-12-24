@@ -29,7 +29,8 @@ type Part = {
 /**
  * BE-46: TZ 9-bo‘lim ko‘rsatkichlarining moliya qismi (10–12-qatorlar), kun bo‘yicha (Toshkent).
  * - platformShare — PLATFORM_SERVICE hisobi yozuvlari yig‘indisi (yetkazilgan, rad to‘lovi, qaytarish ko‘zgusi,
- *   Elchi o‘tkazmasidagi yetkazish yaxlitlash qoldig‘i — BE-54, 2.5-7), jurnal kuni bo‘yicha; contributionPerSale = platformShare / shu kuni yetkazilgan buyurtmalar [taklif, savol 1];
+ *   Elchi o‘tkazmasidagi yetkazish yaxlitlash qoldig‘i — BE-54, 2.5-7; saqlash xizmati (BE-118) va erta to‘lov foizi
+ *   (BE-120) kirmaydi — sotuvga bog‘liq emas), jurnal kuni bo‘yicha; contributionPerSale = platformShare / shu kuni yetkazilgan buyurtmalar [taklif, savol 1];
  * - reconciliationDiff — Elchi sverkasining hal qilinmagan farqi (buyurtma bo‘yicha, Elchi − tizim), buyurtmaning
  *   oxirgi o‘tkazmasi kelgan kuni; faqat MISMATCH — qisman o‘tkazma (PARTIAL) farq emas, sverka kunining `openDiff`
  *   i bilan bir xil (FE-19, BE-25 14-tur) [taklif];

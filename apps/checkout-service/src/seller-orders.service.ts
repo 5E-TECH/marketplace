@@ -86,7 +86,10 @@ const ADMIN_ORDER_JOINS = `
     SELECT x.elchi_shipment_id::text AS track, x.elchi_state, x.handover_act_id::text AS act_id
       FROM checkout.parcel x WHERE x.sales_order_id = so.id
      ORDER BY (x.elchi_shipment_id IS NULL), x.id LIMIT 1) pa ON true${STATUS_AT_JOIN}
-  LEFT JOIN checkout.fulfillment_task ft ON ft.order_id = so.id`;
+  LEFT JOIN LATERAL (
+    -- BE-95: bo‘lingan buyurtmada vazifa ikkita — ro‘yxatda buyurtma bitta qator (1-posilka vazifasi)
+    SELECT t.pick_date, t.picked_by FROM checkout.fulfillment_task t
+     WHERE t.order_id = so.id ORDER BY t.id LIMIT 1) ft ON true`;
 
 const ADMIN_ORDER_COLUMNS = `so.id, so.buyer_name AS "buyerName", so.status, so.payment_method AS "paymentMethod",
   so.total_amount AS "totalAmount", so.delivery_fee AS "deliveryFee", so.created_at AS "createdAt",

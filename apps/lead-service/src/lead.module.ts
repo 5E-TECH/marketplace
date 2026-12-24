@@ -8,6 +8,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   CommonConfigModule,
   ensureSchema,
+  MinioRecordingStore,
+  RECORDING_STORE,
   RmqClient,
   RmqQueue,
   rmqOptions,
@@ -36,10 +38,16 @@ import { LeadQueueService } from './lead-queue.service';
 import { OperatorReleaseController } from './operator-release.controller';
 import { OperatorReleaseService } from './operator-release.service';
 import { LeadIntakeController } from './lead-intake.controller';
+import { MarketingConsentController } from './marketing-consent.controller'; // BE-108
+import { MarketingConsentService } from './marketing-consent.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { SiteOrderService } from './site-order.service';
+import { CaptchaGateService } from './captcha/captcha-gate.service'; // BE-86
+import { captchaVerifierProvider } from './captcha/captcha.provider';
 import { LeadOfferController } from './lead-offer.controller';
 import { CapiService } from './capi.service';
+import { TiktokEventsController } from './tiktok-events.controller'; // BE-111
+import { TiktokEventsService } from './tiktok-events.service';
 import { LeadOrderService } from './lead-order.service';
 import { LeadStatsController } from './lead-stats.controller';
 import { LeadStatsService } from './lead-stats.service';
@@ -56,6 +64,10 @@ import { AffiliateMeasuresService } from './affiliate-measures.service';
 import { OfferService } from './offer.service';
 import { PostbackService } from './postback.service';
 import { StreamService } from './stream.service';
+// BE-82: lid taqsimlash rejimlari (16-qoida)
+import { DistributionIdentityClient } from './distribution-identity.client';
+import { LeadDistributionController } from './lead-distribution.controller';
+import { LeadDistributionService } from './lead-distribution.service';
 import { AdminStreamController } from './admin-stream.controller';
 import { AdminStreamListService } from './admin-stream-list.service';
 import { AdminStreamService } from './admin-stream.service';
@@ -66,7 +78,23 @@ import { UserNamesClient } from './user-names.client';
 import { CallController } from './telephony/call.controller';
 import { CallService } from './telephony/call.service';
 import { TelephonyProvider } from './telephony/telephony.provider';
+import { CallRecordingController } from './telephony/call-recording.controller';
+import { CallRecordingRetentionService } from './telephony/call-recording-retention.service';
+import { CallRecordingScheduler } from './telephony/call-recording.scheduler';
+// BE-93: chiquvchi raqamlar to‘plami, kunlik tekshiruv va telefoniya hisoboti
+import { CallReportService } from './telephony/call-report.service';
+import { PhoneNumberCheckService } from './telephony/phone-number-check.service';
+import {
+  PHONE_NUMBER_PROVISIONER,
+  StubPhoneNumberProvisioner,
+} from './telephony/phone-number-provisioner';
+import { PhoneNumberController } from './telephony/phone-number.controller';
+import { PhoneNumberScheduler } from './telephony/phone-number.scheduler';
+import { PhoneNumberService } from './telephony/phone-number.service';
+import { PhoneRevealService } from './telephony/phone-reveal.service'; // BE-139
 import { FraudScheduler } from './fraud.scheduler';
+import { AffiliateQualityRatingScheduler } from './affiliate-quality-rating.scheduler';
+import { AffiliateQualityRatingService } from './affiliate-quality-rating.service';
 import { FraudSettingsController } from './fraud-settings.controller';
 import { FraudSettingsService } from './fraud-settings.service';
 import { FraudService } from './fraud.service';
@@ -82,6 +110,23 @@ import { WholesalerAnalyticsController } from './wholesaler-analytics.controller
 import { WholesalerAnalyticsService } from './wholesaler-analytics.service';
 import { DeliveryTestController } from './delivery-test.controller';
 import { DeliveryTestService } from './delivery-test.service';
+import { CallReviewModule } from './call-review/call-review.module'; // BE-89
+import { OperatorShiftController } from './operator-shift.controller'; // BE-88
+import { OperatorShiftService } from './operator-shift.service'; // BE-88
+import { LeadPiiMaskScheduler } from './pii/lead-pii-mask.scheduler'; // BE-127
+import { LeadPiiMaskService } from './pii/lead-pii-mask.service';
+import { PiiRetentionController } from './pii/pii-retention.controller';
+import { PiiRetentionSettingService } from './pii/pii-retention-setting.service';
+import { CustomerOrderController } from './customer-order.controller'; // BE-107
+import { CustomerOrderService } from './customer-order.service'; // BE-107
+// BE-137: tokenli buyurtma holati va saytdan shikoyat
+import { OrderStatusService } from './order-status.service';
+import { SiteComplaintService } from './site-complaint.service';
+import { SiteSupportController } from './site-support.controller';
+import { RepeatCampaignController } from './repeat-campaign/repeat-campaign.controller'; // BE-109
+import { RepeatCampaignSender } from './repeat-campaign/repeat-campaign.sender'; // BE-109
+import { RepeatCampaignService } from './repeat-campaign/repeat-campaign.service'; // BE-109
+import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // BE-109
 
 /** Lid xizmati (BE-10). Manzil — BE-38; offer va sahifalar — BE-11; lid qabul qilish — BE-12; operator navbati — BE-13; admin lidlari — BE-42; statistika — BE-28; nazoratchi va firibgarlik — BE-35. */
 @Module({
@@ -158,6 +203,7 @@ import { DeliveryTestService } from './delivery-test.service';
       },
     }),
     TypeOrmModule.forFeature(LEAD_ENTITIES),
+    CallReviewModule, // BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash va haftalik kvota
   ],
   controllers: [
     PlatformStatsController,
@@ -169,15 +215,19 @@ import { DeliveryTestService } from './delivery-test.service';
     LeadOpsController,
     LeadAddressController,
     LeadOfferController,
+    TiktokEventsController, // BE-111
     AdminStreamController,
     LeadIntakeController,
+    MarketingConsentController, // BE-108
     VariantReportController,
     LeadQueueController,
+    LeadDistributionController, // BE-82
     LeadUpsellController,
     LeadAdminController,
     LeadStatsController,
     LeadSupervisorController,
     CallController,
+    PhoneNumberController, // BE-93
     BlacklistController, // BE-64
     LeadRuleSettingsController, // BE-48
     ComplaintController, // BE-67
@@ -185,10 +235,17 @@ import { DeliveryTestService } from './delivery-test.service';
     FraudSettingsController, // BE-65
     DeliveryTestController, // BE-102
     OperatorReleaseController, // BE-78
+    CallRecordingController, // BE-52
+    OperatorShiftController, // BE-88
+    PiiRetentionController, // BE-127
+    CustomerOrderController, // BE-107
+    SiteSupportController, // BE-137
+    RepeatCampaignController, // BE-109
   ],
   providers: [
     TelephonyProvider,
     CallService,
+    PhoneRevealService, // BE-139
     LeadAddressService,
     CatalogOfferClient,
     OfferService,
@@ -197,9 +254,14 @@ import { DeliveryTestService } from './delivery-test.service';
     AdminStreamService,
     AdminStreamListService,
     LandingService,
+    captchaVerifierProvider, // BE-86
+    CaptchaGateService,
     LeadIntakeService,
     SiteOrderService,
+    MarketingConsentService, // BE-108
     LeadQueueService,
+    LeadDistributionService, // BE-82
+    DistributionIdentityClient, // BE-82
     OperatorReleaseService, // BE-78
     LeadCardService,
     LeadUpsellService,
@@ -229,10 +291,13 @@ import { DeliveryTestService } from './delivery-test.service';
     AffiliateMeasuresService, // BE-66
     LeadOrderService,
     CapiService,
+    TiktokEventsService, // BE-111
     AffiliateIdentityClient,
     UserNamesClient,
     FraudService,
     FraudScheduler,
+    AffiliateQualityRatingService, // BE-83
+    AffiliateQualityRatingScheduler, // BE-83
     LeadSupervisorService,
     BlacklistService, // BE-64
     LeadRuleSettingsService, // BE-48
@@ -240,6 +305,35 @@ import { DeliveryTestService } from './delivery-test.service';
     WholesalerAnalyticsService, // BE-99
     FraudSettingsService, // BE-65
     DeliveryTestService, // BE-102
+    OperatorShiftService, // BE-88
+    // BE-127: muddati o‘tgan shaxsiy ma’lumotni niqoblash (sukut: o‘chiq)
+    PiiRetentionSettingService,
+    LeadPiiMaskService,
+    LeadPiiMaskScheduler,
+    CustomerOrderService, // BE-107
+    OrderStatusService, // BE-137
+    SiteComplaintService, // BE-137
+    // BE-109: takroriy xarid kampaniyasi
+    RepeatCampaignService,
+    RepeatCampaignSender,
+    RepeatOfferService,
+    // BE-52: yozuv muddati, nizoli yozuv nusxasi (yopiq MinIO)
+    CallRecordingRetentionService,
+    CallRecordingScheduler,
+    {
+      provide: RECORDING_STORE,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => new MinioRecordingStore(config),
+    },
+    // BE-93 (TEL-15): raqamlar to‘plami; almashtirish — EQ-02 gacha stub
+    PhoneNumberService,
+    PhoneNumberCheckService,
+    PhoneNumberScheduler,
+    CallReportService,
+    {
+      provide: PHONE_NUMBER_PROVISIONER,
+      useClass: StubPhoneNumberProvisioner,
+    },
   ],
 })
 export class LeadModule {}

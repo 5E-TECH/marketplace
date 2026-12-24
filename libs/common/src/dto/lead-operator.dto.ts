@@ -69,6 +69,10 @@ export enum LeadErrorCode {
   ADDRESS_NOT_CONFIRMED = 'ADDRESS_NOT_CONFIRMED',
   /** POST /leads: sotuvchi sahifasi hozir ariza qabul qilmaydi (holat OPEN emas) — 409 (BE-12, SF-02 TC8). */
   LANDING_NOT_OPEN = 'LANDING_NOT_OPEN',
+  /** POST /leads: shubhali ariza (IP yoki qurilma chegarasi) captcha’siz — 428, lid yozilmaydi (BE-86). */
+  CAPTCHA_REQUIRED = 'CAPTCHA_REQUIRED',
+  /** POST /leads: captcha tokeni soxta, eskirgan yoki ishlatilgan — 400 (BE-86). */
+  CAPTCHA_INVALID = 'CAPTCHA_INVALID',
   /** O‘tkazish: lid navbatda yoki operatorda emas (yopilgan, tekshiruvda, dublikat) — 409 (BE-35). */
   LEAD_NOT_TRANSFERABLE = 'LEAD_NOT_TRANSFERABLE',
   /** POST /storefront/orders: savatdagi mahsulot saytda sotuvda emas (narxi tasdiqlanmagan, olib tashlangan) — 409 (BE-34). */
@@ -382,9 +386,20 @@ export class LeadCardDto {
 
   @ApiProperty({
     example: '****4567',
-    description: 'Operatorga to‘liq raqam ko‘rsatilishi EQ-02 qaroriga bog‘liq',
+    description: 'Yashirin raqam — har doim bor',
   })
   phoneMasked: string;
+
+  @ApiProperty({
+    example: '+998901234567',
+    nullable: true,
+    type: String,
+    description:
+      'BE-139 (telefoniyasiz MVP, vaqtincha): mijozning to‘liq raqami (E.164). Faqat bron davomida, lidni bron qilgan ' +
+      'operatorga (yoki nazoratchiga) va shu operator jamoasining nazoratchisiga; har berilish auditda. Qolgan hollarda ' +
+      '— sozlama o‘chiq, telefoniya ulangan, bron tugagan, boshqa rol, audit yozilmadi — null',
+  })
+  phone: string | null;
 
   @ApiProperty({ type: LeadProductRefDto }) product: LeadProductRefDto;
   @ApiProperty({ example: 1, description: 'Miqdor (OPR-4)' }) quantity: number;
@@ -418,7 +433,8 @@ export class LeadCardDto {
     nullable: true,
     description:
       'Joriy miqdor va yetkazish turi bo‘yicha server hisobi (FE-09). Bo‘sh — yetkazish turi hali yo‘q ' +
-      '(faqat manzilsiz API lidi): avval PATCH leads/:id/address yoki POST leads/:id/quote',
+      '(faqat manzilsiz API lidi): avval PATCH leads/:id/address yoki POST leads/:id/quote. Yetkazish turi bor, lekin ' +
+      'bo‘sh — katalog narxni bermadi (bepul yetkazish emas): summani POST leads/:id/quote bilan qayta so‘rang',
   })
   price: LeadPriceDto | null;
 
@@ -835,6 +851,22 @@ export class OperatorStatsDto {
       'olindi» oynasi: buyurtma, tasdiq vaqti, sabab, kim qaror qildi, summa',
   })
   bonusCancellations: OperatorBonusCancellationDto[];
+
+  @ApiPropertyOptional({
+    example: 86.5,
+    nullable: true,
+    type: Number,
+    description:
+      'BE-89 (TEL-12): qo‘ng‘iroq sifati — shu davrda yozilgan baholarning o‘rtacha umumiy balli (0–100); baho yo‘q — ' +
+      'bo‘sh. Reytingga shu qo‘shiladi [taklif]',
+  })
+  qualityScore?: number | null;
+
+  @ApiPropertyOptional({
+    example: 5,
+    description: 'BE-89: shu davrda yozilgan qo‘ng‘iroq baholari soni',
+  })
+  qualityReviews?: number;
 }
 
 /**

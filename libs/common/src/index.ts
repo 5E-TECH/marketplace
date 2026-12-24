@@ -3,6 +3,7 @@
 // Config
 export * from './config/config.module';
 export * from './config/env.validation';
+export * from './config/staging-guard'; // BE-129
 
 // Enums & konstantalar
 export * from './enums';
@@ -28,7 +29,6 @@ export * from './dto/category.dto';
 export * from './dto/banner.dto';
 export * from './dto/product.dto';
 export * from './dto/storefront.dto';
-export * from './dto/search.dto';
 export * from './dto/cart.dto';
 export * from './dto/order-events.dto';
 export * from './dto/lead-order.dto';
@@ -39,7 +39,6 @@ export * from './dto/creative.dto';
 export * from './dto/inventory.dto';
 export * from './dto/notification.dto';
 export * from './dto/admin-shop.dto';
-export * from './dto/admin-dashboard.dto';
 export * from './dto/platform-metrics.dto';
 export * from './dto/metrics-gates.dto'; // BE-123
 export * from './dto/admin-user.dto';
@@ -52,14 +51,18 @@ export * from './dto/payment.dto';
 export * from './dto/support.dto';
 export * from './dto/elchi-webhook.dto';
 export * from './dto/cod-daily-check.dto';
+export * from './dto/balance-check.dto';
 export * from './dto/elchi-webhook.normalize';
 export * from './dto/geo.dto';
 export * from './dto/order-tracking.dto';
 export * from './dto/return-request.dto';
 export * from './dto/admin-operations.dto';
 export * from './dto/lead.dto';
+export * from './dto/lead-captcha-fields'; // BE-86
 export * from './dto/lead-affiliate.dto';
+export * from './dto/tiktok-events.dto'; // BE-111
 export * from './dto/lead-operator.dto';
+export * from './dto/lead-phone-reveal.dto'; // BE-139
 export * from './dto/lead-upsell.dto';
 export * from './dto/lead-events.dto';
 export * from './dto/lead-fraud.dto';
@@ -73,7 +76,11 @@ export * from './dto/operator-team.dto';
 export * from './dto/lead-admin.dto';
 export * from './dto/lead-attempt-call.dto';
 export * from './dto/lead-telephony.dto';
+export * from './dto/phone-number.dto'; // BE-93
+export * from './dto/call-recording-retention.dto'; // BE-52
+export * from './dto/call-review.dto'; // BE-89
 export * from './dto/affiliate-income.dto';
+export * from './dto/repeat-purchase.dto'; // BE-110
 export * from './dto/withdrawal.dto';
 export * from './dto/payout-card.dto';
 // BE-25 / FE-07: sotuvchi balans harakatlari va kvitansiya (finance)
@@ -90,6 +97,8 @@ export * from './dto/finance-reconciliation.dto';
 export * from './dto/finance-accounts.dto';
 // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
 export * from './dto/tax-withholding.dto';
+export * from './dto/turnover-tax.dto'; // BE-104
+export * from './dto/legal-documents.dto'; // BE-125: Elchi oylik akti, komissioner hisoboti, ESF ma’lumoti
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
 export * from './dto/elchi-check.dto';
@@ -101,6 +110,8 @@ export * from './dto/admin-user-security.dto';
 export * from './context/request-context';
 export * from './middleware/request-id.middleware';
 export * from './interceptors/http-logger.interceptor';
+export * from './logging/app-logger'; // BE-73
+export * from './logging/redact'; // BE-73
 
 // Javob qobig'i / xato
 export * from './interceptors/transform.interceptor';
@@ -126,10 +137,13 @@ export * from './security/payout-token.util';
 export * from './security/totp.util';
 export * from './security/ssrf.util';
 export * from './security/redact-url';
+export * from './security/recording-cipher'; // BE-52
+export * from './files/recording-store'; // BE-52
 
 // Messaging
 export * from './messaging/reliable-rmq.server';
 export * from './messaging/rmq.util';
+export * from './messaging/request-id.serializer'; // BE-73
 export * from './messaging/rpc.util';
 export * from './identity/user-names.client';
 export * from './identity/person-name';
@@ -140,10 +154,12 @@ export * from './health/service-health.module';
 export * from './idempotency/idempotency-record.entity';
 export * from './idempotency/idempotency.service';
 export * from './outbox/outbox-event.entity';
+export * from './outbox/outbox-request-id'; // BE-73
 export * from './outbox/outbox.service';
 export * from './outbox/outbox-sql';
 export * from './outbox/processed-event';
 export * from './scheduling/leader-lock';
+export * from './scheduling/sms-quiet-hours'; // BE-87, BE-109
 export * from './activity-log/activity-log.entity';
 export * from './activity-log/activity-log.service';
 // BE-39: S1 va S3 sinovi hisoboti
@@ -189,7 +205,10 @@ export * from './dto/base-price-change.dto';
 // BE-98: 90 kun sotilmagan tovar — optovikka haftalik ro‘yxat (OMB-8)
 export * from './dto/stale-lots.dto';
 export * from './dto/stock-count.dto';
+export * from './dto/storage-fee.dto'; // BE-118
+export * from './dto/early-payment.dto'; // BE-120
 export * from './dto/order-sms.dto';
+export * from './dto/sms-delivery.dto'; // BE-71
 export * from './dto/return-photo.dto';
 // PDF: Unicode shrift (kirill, ʻ/ʼ) — hamma PDF generatorlar
 export * from './pdf/pdf-fonts';
@@ -198,15 +217,46 @@ export * from './rate-limit';
 // BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati (catalog) va qora ro‘yxatni boshqarish (lead)
 export * from './dto/moderation-rules.dto';
 export * from './dto/lead-blacklist.dto';
+export * from './dto/marketing-consent-fields'; // BE-108
+export * from './dto/marketing-consent.dto'; // BE-108
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari (lead)
 export * from './dto/lead-rule-settings.dto';
+// BE-82: lid taqsimlash rejimlari (16-qoida) — sahifa ↔ operator
+export * from './dto/lead-distribution.dto';
 export * from './dto/fraud-settings.dto'; // BE-65
 export * from './dto/operator-bonus.dto'; // BE-51
 // BE-67: mijoz shikoyatlari (lead)
 export * from './dto/complaint.dto';
 // BE-96: muammoli buyurtmalar — nazoratchiga kunlik ro‘yxat (checkout)
 export * from './dto/problem-orders.dto';
+// BE-101: Elchi quvvat prognozi — viloyatlar bo‘yicha kunlik posilka soni (checkout)
+export * from './dto/elchi-forecast.dto';
 // BE-59: ombor SKU va yacheykalari — skan, ko‘chirish, yorliq (OMB-2)
 export * from './dto/warehouse-sku.dto';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 export * from './dto/operator-remote-access.dto';
+export * from './dto/academy.dto'; // BE-85 (SOT-11): sotuvchilar akademiyasi
+// BE-88 (OPR-9): operator smena jadvali va ish vaqti hisobi (lead)
+export * from './dto/operator-shift.dto';
+export * from './dto/pii-retention.dto'; // BE-127: shaxsiy ma’lumotni saqlash muddati
+export * from './security/pii-mask'; // BE-127
+// BE-107 (SAYT-3): mijoz kabineti — telefon va SMS kod bilan kirish, buyurtmalar tarixi
+export * from './dto/customer-cabinet.dto';
+export * from './security/customer-token.util';
+// BE-84 (SOT-10): Telegram bot — ulash, xabar turlari
+export * from './dto/telegram-bot.dto';
+// BE-136 (SAYT-1, SAYT-2): sayt to‘plamlari va «Qaytganda xabar bering» obunasi
+export * from './dto/collection.dto';
+export * from './dto/back-in-stock.dto';
+export * from './config/back-in-stock';
+// BE-137 (SF-18, SF-19): tokenli buyurtma holati va saytdan shikoyat
+export * from './dto/order-status.dto';
+export * from './dto/site-complaint.dto';
+export * from './security/order-status-token.util';
+// BE-109
+export * from './config/env-flag';
+export * from './config/customer-marketing';
+export * from './dto/repeat-campaign.dto';
+export * from './dto/customer-marketing.dto';
+// BE-140: SMS o‘chiq rejim — hisobni superadmin ochadi, parol bilan kirish
+export * from './dto/user-account.dto';

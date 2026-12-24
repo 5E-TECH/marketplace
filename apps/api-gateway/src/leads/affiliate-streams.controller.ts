@@ -43,6 +43,7 @@ import {
   AffiliateStatsQueryDto,
   AffiliateStreamDto,
   AffiliateStreamsPageDto,
+  AffiliateTiktokDeliveriesPageDto,
   CreateAffiliateApiKeyDto,
   CreateAffiliateStreamDto,
   CurrentUser,
@@ -245,6 +246,45 @@ export class AffiliateStreamsController {
     @Param('id', ParseLeadIdPipe) id: string,
   ): Promise<AffiliateDeliveryDetailDto> {
     return sendRpc(this.lead, { cmd: 'lead.capi.detail' }, { affiliateId, id });
+  }
+
+  @Get('tiktok-deliveries')
+  @ApiOperation({
+    summary:
+      'TikTok Events API yuborish jurnali: Lead va Purchase, holat va xato sababi (BE-111)',
+    description:
+      'Filtrlar va `summary` — `GET /affiliate/capi-deliveries` niki bilan bir xil.',
+  })
+  @ApiOkResponse({ type: AffiliateTiktokDeliveriesPageDto })
+  tiktokDeliveries(
+    @CurrentUser('sub') affiliateId: string,
+    @Query() query: AffiliateCapiDeliveriesQueryDto,
+  ): Promise<AffiliateTiktokDeliveriesPageDto> {
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.tiktok.journal' },
+      { affiliateId, query: journalQuery(query) },
+    );
+  }
+
+  @Get('tiktok-deliveries/:id')
+  @ApiOperation({
+    summary: 'TikTok Events API qatori tafsiloti (BE-111)',
+    description:
+      'Urinishlar (vaqt, javob kodi, xato), yuborilgan so‘rov (token yo‘q, mijoz IP si va telefon xeshi yashirilgan) va ' +
+      'TikTok javobi (1 KB gacha). Faqat o‘z sahifasining qatori.',
+  })
+  @ApiOkResponse({ type: AffiliateDeliveryDetailDto })
+  @ApiNotFoundResponse({ description: 'Yozuv yo‘q yoki boshqa sotuvchiniki' })
+  tiktokDelivery(
+    @CurrentUser('sub') affiliateId: string,
+    @Param('id', ParseLeadIdPipe) id: string,
+  ): Promise<AffiliateDeliveryDetailDto> {
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.tiktok.detail' },
+      { affiliateId, id },
+    );
   }
 
   @Get('postbacks')

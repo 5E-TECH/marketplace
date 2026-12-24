@@ -108,6 +108,19 @@ export interface StockDepletedEvent {
   at: string;
 }
 
+/**
+ * BE-136: inventory → notification (outbox) — HQ dagi bo‘sh, sotuvga yaroqli qoldiq 0 dan ko‘tarildi: postavka qabuli,
+ * qaytgan tovar, tuzatish yoki bandning bekor bo‘lishi (`STOCK_DEPLETED_EVENT` ning aksi). «Qaytganda xabar bering»
+ * obunalari uchun; qabul qiluvchi hozirgi qoldiqni katalogdan qayta tekshiradi.
+ */
+export const STOCK_RESTOCKED_EVENT = 'inventory.offer.restocked';
+
+export interface StockRestockedEvent {
+  variantIds: string[];
+  /** ISO 8601 */
+  at: string;
+}
+
 /** notification → lead-service: shu mahsulotda sahifasi (oqimi) bor sotuvchilar (BE-47). */
 export const LEAD_OFFER_AFFILIATES_RPC = 'lead.offer.affiliates';
 

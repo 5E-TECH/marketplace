@@ -20,6 +20,8 @@ import { IdentityOutbox1800000006800 } from './migrations/1800000006800-identity
 import { UserLanguage1800000010090 } from './migrations/1800000010090-user-language';
 import { SessionDeviceLoginAttempt1800000010250 } from './migrations/1800000010250-session-device-login-attempt';
 import { UserRemoteAllowed1800000010780 } from './migrations/1800000010780-user-remote-allowed';
+import { Academy1800000010850 } from './migrations/1800000010850-academy';
+import { PasswordLogin1800000140000 } from './migrations/1800000140000-be140-password-login';
 import { User } from './entities/user.entity';
 import { AuthSession } from './entities/auth-session.entity';
 import { ActivityLog, OutboxEvent } from '@app/common';
@@ -55,5 +57,7 @@ export const IDENTITY_DB: DatabaseDefinition = {
     UserLanguage1800000010090, // BE-90
     SessionDeviceLoginAttempt1800000010250, // BE-25 (FE-15 §7)
     UserRemoteAllowed1800000010780, // BE-78 (DZ-11)
+    Academy1800000010850, // BE-85 (SOT-11)
+    PasswordLogin1800000140000, // BE-140
   ],
 };

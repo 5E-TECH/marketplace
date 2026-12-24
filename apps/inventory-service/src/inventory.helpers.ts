@@ -15,8 +15,10 @@ import {
   OutboxEvent,
   OutboxStatus,
   STOCK_DEPLETED_EVENT,
+  STOCK_RESTOCKED_EVENT,
   StockDepletedEvent,
   StockMovementType,
+  StockRestockedEvent,
   WHOLESALER_RETURN_ACT_CANCELLED_EVENT,
   WHOLESALER_RETURN_ACT_HANDED_EVENT,
   WHOLESALER_RETURN_ACT_READY_EVENT,
@@ -193,6 +195,8 @@ export const NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   WHOLESALER_RETURN_ACT_CANCELLED_EVENT,
   // BE-58: sotuvdan chiqishi yaqin partiya — optovik kabinetiga
   LOT_EXPIRY_WARNING_EVENT,
+  // BE-136: qoldiq 0 dan ko‘tarildi — «Qaytganda xabar bering» obunalariga
+  STOCK_RESTOCKED_EVENT,
   // BE-98: 90 kun sotilmagan partiyalar — optovik kabinetiga haftalik ro‘yxat
   STALE_LOTS_WEEKLY_EVENT,
   // BE-97: inventarizatsiya farqi 0,5% dan oshdi — admin va superadminga
@@ -246,6 +250,49 @@ export async function recordOfferOutOfStock(
       status: OutboxStatus.PENDING,
     }),
   );
+}
+
+/**
+ * BE-136: bo‘sh va sotuvga yaroqli qoldig‘i shu o‘zgarishda 0 dan ko‘tarilgan variantlar — o‘sha tranzaksiyada outbox’ga
+ * (`recordOfferOutOfStock` ning aksi; formula bir xil). Qoldiq ko‘payadigan har amaldan keyin, `added` — variant bo‘yicha
+ * qo‘shilgan soni. Qabuldayoq sotuvdan chiqqan partiya qo‘shilganda ortiqcha hodisa chiqishi mumkin — zarari yo‘q: qabul
+ * qiluvchi hozirgi qoldiqni qayta tekshiradi.
+ */
+export async function recordOfferRestocked(
+  manager: EntityManager,
+  added: ReadonlyMap<string, number>,
+  warehouseId: string,
+  blocked: (
+    manager: EntityManager,
+    ids: string[],
+    warehouseId: string,
+  ) => Promise<Map<string, number>>,
+): Promise<void> {
+  const ids = [...added].filter(([, count]) => count > 0).map(([id]) => id);
+  if (!ids.length) return;
+  const rows = await manager
+    .getRepository(Stock)
+    .find({ where: { variantId: In(ids), warehouseId } });
+  const lots = await blocked(manager, ids, warehouseId);
+  const variantIds = rows
+    .filter((row) => {
+      const id = String(row.variantId);
+      const available =
+        row.quantityOnHand - row.quantityReserved - (lots.get(id) ?? 0);
+      return available > 0 && available <= (added.get(id) ?? 0);
+    })
+    .map((row) => String(row.variantId));
+  if (!variantIds.length) return;
+  const payload: StockRestockedEvent = {
+    variantIds,
+    at: new Date().toISOString(),
+  };
+  await recordOutboxEvent(manager, {
+    aggregateType: 'offer_stock_notice',
+    aggregateId: variantIds[0],
+    eventType: STOCK_RESTOCKED_EVENT,
+    payload,
+  });
 }
 
 /**

@@ -135,7 +135,6 @@ describeWithPostgres(
         ds.getRepository(Category),
         ds.getRepository(ProductVariant),
         quiet,
-        quiet,
         new ModerationRulesService(
           ds.getRepository(BannedItem),
           ds.getRepository(ModerationCheckItem),

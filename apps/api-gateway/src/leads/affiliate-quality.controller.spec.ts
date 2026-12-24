@@ -19,4 +19,16 @@ describe('BE-65 AffiliateQualityController', () => {
       { affiliateId: '42' },
     );
   });
+
+  it('BE-83 TC3: boshqa sotuvchi ID sini so‘rash yo‘li yo‘q — RPC ga faqat token egasi ketadi', async () => {
+    lead.send.mockClear();
+    await controller.quality('43');
+    expect(lead.send).toHaveBeenCalledTimes(1);
+    expect(lead.send.mock.calls[0]).toEqual([
+      { cmd: AFFILIATE_MEASURES_RPC.QUALITY },
+      { affiliateId: '43' },
+    ]);
+    // marshrutda parametr yo‘q: `GET /affiliate/quality/:id` mavjud emas
+    expect(controller.quality.length).toBe(1);
+  });
 });

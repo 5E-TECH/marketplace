@@ -50,6 +50,18 @@ import { IdentityOutboxRelayService } from './identity-outbox-relay.service';
 import { UserSecurityController } from './user-security/user-security.controller';
 import { UserSecurityService } from './user-security/user-security.service';
 import { LoginAttemptRetentionService } from './user-security/login-attempts';
+// BE-85 (SOT-11): sotuvchilar akademiyasi
+import { AcademyController } from './academy/academy.controller';
+import { AcademyService } from './academy/academy.service';
+// BE-107 (SAYT-3): mijoz kabinetiga SMS kod bilan kirish
+import { CustomerAuthController } from './customer-auth/customer-auth.controller';
+import { CustomerAuthService } from './customer-auth/customer-auth.service';
+// BE-136 (SAYT-2): «Qaytganda xabar bering» — telefonni SMS kod bilan tasdiqlash
+import { BackInStockOtpController } from './back-in-stock/back-in-stock-otp.controller';
+import { BackInStockOtpService } from './back-in-stock/back-in-stock-otp.service';
+// BE-140: SMS o‘chiq rejim — hisobni superadmin ochadi, parol bilan kirish
+import { AccountController } from './password-login/account.controller';
+import { AccountService } from './password-login/account.service';
 
 const entities = IDENTITY_DB.entities;
 
@@ -98,6 +110,10 @@ const entities = IDENTITY_DB.entities;
     OperatorTeamController,
     AffiliateAdminListController,
     UserSecurityController, // BE-25 (FE-15 §6, §7)
+    AcademyController, // BE-85
+    CustomerAuthController, // BE-107
+    BackInStockOtpController, // BE-136
+    AccountController, // BE-140
   ],
   providers: [
     AuthService,
@@ -122,6 +138,10 @@ const entities = IDENTITY_DB.entities;
     // BE-25 (FE-15 §6, §7)
     UserSecurityService,
     LoginAttemptRetentionService,
+    AcademyService, // BE-85
+    CustomerAuthService, // BE-107
+    BackInStockOtpService, // BE-136
+    AccountService, // BE-140
   ],
 })
 export class IdentityModule {}

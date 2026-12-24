@@ -5,7 +5,14 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { firstValueFrom } from 'rxjs';
 import { Repository } from 'typeorm';
-import { LEAD_EVENTS, OutboxEvent, OutboxStatus, RmqClient } from '@app/common';
+import {
+  LEAD_EVENTS,
+  OutboxEvent,
+  OutboxStatus,
+  RequestContext,
+  RmqClient,
+  runInEventContext,
+} from '@app/common';
 
 /**
  * lead-service outbox → RabbitMQ (T02:122: hodisa o‘z tranzaksiyasidagi outbox orqali; namuna
@@ -30,9 +37,12 @@ export class LeadOutboxRelayService {
    * BE-18 TC1 (tasdiqdan buyurtmagacha 1 s): tranzaksiya commit bo‘lgach darhol yuborish. Cron (10 s) — zaxira:
    * navbat yoki checkout ishlamasa hodisa PENDING da qoladi va keyingi urinishda ketadi. Parallel ishga tushsa ham
    * xavfsiz — qatorlar `SKIP LOCKED` bilan olinadi, har hodisa bir marta yuboriladi.
+   *
+   * BE-73: so‘rov kontekstidan tashqarida — relay boshqa so‘rovlarning hodisalarini ham yuboradi, har birining so‘rov
+   * ID si o‘zida saqlangan.
    */
   trigger(): void {
-    void this.relay().catch(() => undefined);
+    void RequestContext.detached(() => this.relay()).catch(() => undefined);
   }
 
   @Cron(CronExpression.EVERY_10_SECONDS, {
@@ -63,7 +73,9 @@ export class LeadOutboxRelayService {
           try {
             await firstValueFrom(client.emit(event.eventType, event.payload));
           } catch {
-            this.logger.warn(`Lead outbox qayta urinadi (id=${event.id})`);
+            runInEventContext(event, () =>
+              this.logger.warn(`Lead outbox qayta urinadi (id=${event.id})`),
+            );
             continue;
           }
           event.status = OutboxStatus.PROCESSED;
@@ -99,6 +111,9 @@ export class LeadOutboxRelayService {
     if (eventType === LEAD_EVENTS.SITE_CONFIRM_SMS) return this.notification;
     // BE-49: 13-qoida — javob bermagan mijozga bir martalik SMS
     if (eventType === LEAD_EVENTS.NO_ANSWER_SMS) return this.notification;
+    // BE-89 (TEL-12): haftalik baho kvotasi bajarilmadi — nazoratchi va adminga panel xabari
+    if (eventType === LEAD_EVENTS.CALL_REVIEW_QUOTA_SHORTFALL)
+      return this.notification;
     if (
       eventType === LEAD_EVENTS.FRAUD_FEE_HOLD ||
       eventType === LEAD_EVENTS.FRAUD_FEE_RELEASE ||

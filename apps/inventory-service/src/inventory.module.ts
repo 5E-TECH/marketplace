@@ -28,6 +28,7 @@ import { StaleLotsController } from './stale-lots.controller';
 import { StaleLotsService } from './stale-lots.service';
 import { StockCountController } from './stock-count.controller';
 import { StockCountService } from './stock-count.service';
+import { StorageDayService } from './storage-day.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
 import { WholesalerOrderReturnsController } from './wholesaler-order-returns.controller';
 import { WholesalerOrderReturnsService } from './wholesaler-order-returns.service';
@@ -69,6 +70,13 @@ const entities = INVENTORY_DB.entities;
             [config.get<string>('RABBITMQ_URL')!],
             RmqQueue.NOTIFICATION,
           ),
+      },
+      // BE-118: pullik saqlash uchun kunlik son (outbox)
+      {
+        name: RmqClient.FINANCE,
+        inject: [ConfigService],
+        useFactory: (config: ConfigService) =>
+          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.FINANCE),
       },
       // aktlarda xodim ismi (`#ID` o‘rniga) — `UserNamesClient`
       {
@@ -116,6 +124,8 @@ const entities = INVENTORY_DB.entities;
     StaleLotsService,
     // BE-97 (OMB-7): inventarizatsiya — kunlik avtomatik vazifa, 0,5% xabari (outbox)
     StockCountService,
+    // BE-118 (OMB-9): pullik saqlash uchun kunlik son — moliyaga (outbox)
+    StorageDayService,
     ReturnInspectionService,
     WholesalerStockService,
     LotReturnRequestService,

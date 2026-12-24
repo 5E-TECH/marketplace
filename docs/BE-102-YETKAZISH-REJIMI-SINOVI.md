@@ -34,7 +34,8 @@ sinovni qayta to‘xtatish — 409 `DELIVERY_TEST_CLOSED`).
 - Landing javobi `price.deliveryMode` — faqat sinovdagi sahifada; sinovsiz javob avvalgidek.
 - Lid rejimi `lead.confirmed` hodisasi orqali checkout ga, u yerdan katalog buyurtma narx nusxasiga (`CATALOG_SNAPSHOT`,
   NRX-10) o‘tadi — buyurtma va moliya taqsimoti lid ko‘rgan rejimda hisoblanadi. Upsell mahsulotlari sukut rejimda.
-- Operator kartasidagi narx (`OFFER_QUOTE`) ham lid rejimida.
+- Operator kartasidagi narx (`OFFER_QUOTE`) ham lid rejimida. Ko‘p tovarli lidda karta, `/quote` va buyurtma katalogga
+  bir xil qatorlarni yuboradi (`parcelSnapshotItems`): rejim faqat lidning o‘z tovarida.
 
 ## Yo‘llar (ADMIN, SUPERADMIN)
 

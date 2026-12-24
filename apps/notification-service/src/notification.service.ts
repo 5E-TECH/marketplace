@@ -1,7 +1,23 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, LessThanOrEqual, Repository } from 'typeorm';
-import { NotificationsQueryDto, processOnce } from '@app/common';
+import {
+  EntityManager,
+  In,
+  LessThan,
+  LessThanOrEqual,
+  Repository,
+} from 'typeorm';
+import {
+  CUSTOMER_MARKETING_NOTIFICATION_TYPE,
+  NotificationsQueryDto,
+  processOnce,
+} from '@app/common';
 import {
   NOTIFICATION_ADAPTERS,
   NotificationAdapter,
@@ -13,7 +29,22 @@ import {
 } from './entities/notification-delivery.entity';
 import { Notification } from './entities/notification.entity';
 import { NotificationRecipient } from './notification.events';
+import {
+  MARKETING_CONSENT_GATE,
+  MarketingConsentGate,
+} from './marketing-consent.gate';
 import { SMS_QUIET_WINDOWS, smsQuietUntil } from './sms-quiet-hours';
+import { SmsJournalService } from './sms/sms-journal.service';
+import {
+  isPermanentSmsError,
+  isSmsRejection,
+  SMS_RETRY_DELAYS_MS,
+} from './sms/sms-provider';
+
+/** Qayta urinish ishi bir vaqtda shuncha xabar yuboradi [taklif]. */
+const RETRY_PARALLEL = 10;
+/** Yetkazish shu vaqtdan ko‘p `PROCESSING` da — jarayon o‘rtada to‘xtagan (bitta yuborish ko‘pi bilan ~40 s). */
+export const PROCESSING_STUCK_MS = 10 * 60_000;
 
 const EVENT_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 
@@ -36,6 +67,10 @@ export const EVENT_CONSUMERS = {
   LOT_STALE_WEEKLY: 'notification.lot-stale-weekly',
   COD_MISMATCH: 'notification.cod-mismatch',
   ELCHI_CHECK_MISMATCH: 'notification.elchi-check-mismatch',
+  // BE-74: kechki balans tekshiruvida farq — moliya va superadminga
+  BALANCE_CHECK_MISMATCH: 'notification.balance-check-mismatch',
+  // BE-104: yillik tushum QQS chegarasiga yaqin (`turnover-threshold:<yil>`)
+  TURNOVER_THRESHOLD: 'notification.turnover-threshold',
   ELCHI_STATUS_CONFLICT: 'notification.elchi-status-conflict',
   WITHDRAWAL_PAID: 'notification.withdrawal-paid',
   WITHDRAWAL_FAILED_SELLER: 'notification.withdrawal-failed.seller',
@@ -53,6 +88,13 @@ export const EVENT_CONSUMERS = {
   PROBLEM_ORDERS_DAILY: 'notification.problem-orders-daily',
   // BE-49: 13-qoida — javob bermagan mijozga SMS (`lead-no-answer:<lid>` bo‘yicha bir lidga bitta)
   LEAD_NO_ANSWER_SMS: 'notification.lead-no-answer-sms',
+  // BE-101: Elchi prognozi yuborilmadi — admin va superadminga (`elchi-forecast-failed:<kun>`)
+  ELCHI_FORECAST_FAILED: 'notification.elchi-forecast-failed',
+  // BE-136: obuna hodisasi (`identity.back-in-stock.confirmed`) va obunaga bitta SMS (`back-in-stock:<obuna ID>`)
+  BACK_IN_STOCK_SUBSCRIBE: 'notification.back-in-stock.subscribe',
+  BACK_IN_STOCK_SMS: 'notification.back-in-stock.sms',
+  // BE-109: kampaniya SMS i — `repeat-campaign:<qabul qiluvchi ID>` bo‘yicha bir marta
+  CUSTOMER_MARKETING_SMS: 'notification.customer-marketing-sms',
 } as const;
 
 interface CreateNotificationInput {
@@ -81,6 +123,12 @@ export class NotificationService {
     private readonly deliveries: Repository<NotificationDelivery>,
     @Inject(NOTIFICATION_ADAPTERS)
     private readonly adapters: NotificationAdapter[],
+    // BE-108: reklama SMS i (customer_marketing) faqat roziligi bor raqamga — yuborish paytida tekshiriladi
+    @Optional()
+    @Inject(MARKETING_CONSENT_GATE)
+    private readonly consentGate?: MarketingConsentGate,
+    // BE-71: provayder ID si va yetkazish holati
+    @Optional() private readonly smsJournal?: SmsJournalService,
   ) {}
 
   async create(input: CreateNotificationInput): Promise<Notification> {
@@ -118,7 +166,7 @@ export class NotificationService {
     return this.ensureDeliveries(notification, input);
   }
 
-  /** Kanal shu muhitda sozlanganmi (masalan `SMS_WEBHOOK_URL`). */
+  /** Kanal shu muhitda sozlanganmi (SMS — `SMS_PROVIDER` yoki `SMS_WEBHOOK_URL`). */
   channelConfigured(channel: NotificationChannel): boolean {
     return !!this.adapters
       .find((adapter) => adapter.channel === channel)
@@ -171,10 +219,13 @@ export class NotificationService {
    * BE-66: hodisa bo‘yicha bir marta (`processOnce`, `eventId`): `processed_event` belgisi, xabarlar va yetkazish
    * qatorlari bitta tranzaksiyada — takror hodisa ikkinchi xabar yaratmaydi (null qaytadi). Yuborish commitdan keyin
    * (`create` kabi kutiladi; provayder xatosida qator RETRY da qoladi va qayta urinish ishi oladi).
+   *
+   * BE-136: `claim` — o‘sha tranzaksiyada, xabardan oldin; false qaytarsa xabar yaratilmaydi (bo‘sh ro‘yxat).
    */
   async createOnce(
     event: { consumer: string; eventId: string },
     inputs: CreateNotificationInput[],
+    claim?: (manager: EntityManager) => Promise<boolean>,
   ): Promise<Notification[] | null> {
     const done = await processOnce(
       this.notifications.manager.connection,
@@ -188,6 +239,7 @@ export class NotificationService {
           notification: Notification;
           deliveries: NotificationDelivery[];
         }> = [];
+        if (claim && !(await claim(manager))) return saved;
         for (const input of inputs) {
           // BE-68: shu kalitli xabar bor (eski yo‘l yoki boshqa hodisa yaratgan) — ikkinchisi yaratilmaydi
           if (
@@ -364,6 +416,7 @@ export class NotificationService {
   }
 
   async retryDue(): Promise<number> {
+    await this.releaseStuck();
     await this.expireStale();
     const due = await this.deliveries.find({
       where: {
@@ -373,18 +426,41 @@ export class NotificationService {
       order: { nextRetryAt: 'ASC' },
       take: 50,
     });
-    for (const delivery of due) {
-      const claimed = await this.deliveries.update(
-        { id: delivery.id, status: delivery.status },
-        { status: DeliveryStatus.PROCESSING },
+    // BE-71: provayder osilib qolsa (har so‘rov 10 s) bitta-bittalab 50 ta xabar daqiqalab kutardi
+    for (let i = 0; i < due.length; i += RETRY_PARALLEL) {
+      const results = await Promise.allSettled(
+        due.slice(i, i + RETRY_PARALLEL).map((item) => this.retryOne(item)),
       );
-      if (!claimed.affected) continue;
-      const notification = await this.notifications.findOneBy({
-        id: delivery.notificationId,
-      });
-      if (notification) await this.attemptDelivery(delivery, notification);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     }
     return due.length;
+  }
+
+  private async retryOne(delivery: NotificationDelivery): Promise<void> {
+    const claimed = await this.deliveries.update(
+      { id: delivery.id, status: delivery.status },
+      { status: DeliveryStatus.PROCESSING },
+    );
+    if (!claimed.affected) return;
+    const notification = await this.notifications.findOneBy({
+      id: delivery.notificationId,
+    });
+    if (notification) await this.attemptDelivery(delivery, notification);
+  }
+
+  /**
+   * BE-71 (xabar yo‘qolmaydi): qayta urinish o‘rtasida servis to‘xtagan bo‘lsa qator `PROCESSING` da qolib ketardi —
+   * 10 daqiqadan keyin navbatga qaytadi. Provayder uni olib ulgurgan bo‘lsa SMS takrorlanishi mumkin.
+   */
+  private async releaseStuck(): Promise<void> {
+    await this.deliveries.update(
+      {
+        status: DeliveryStatus.PROCESSING,
+        updatedAt: LessThan(new Date(Date.now() - PROCESSING_STUCK_MS)),
+      },
+      { status: DeliveryStatus.RETRY, nextRetryAt: new Date() },
+    );
   }
 
   /** 24 soatda yetkazilmagan xabar qayta yuborilmaydi; asl xato saqlanadi. */
@@ -424,6 +500,9 @@ export class NotificationService {
         return;
       }
     }
+    const marketing =
+      notification.type === CUSTOMER_MARKETING_NOTIFICATION_TYPE;
+    if (marketing && !(await this.marketingAllowed(delivery))) return;
     const adapter = this.adapters.find(
       (item) => item.channel === delivery.channel,
     );
@@ -437,9 +516,10 @@ export class NotificationService {
       });
       return;
     }
+    if (marketing && !(await this.claimMarketing(delivery))) return;
     const attempts = delivery.attempts + 1;
     try {
-      await adapter.send({
+      const receipt = await adapter.send({
         recipient: delivery.recipient,
         title: notification.title,
         body: notification.body,
@@ -451,19 +531,103 @@ export class NotificationService {
         nextRetryAt: null,
         lastError: null,
       });
+      if (receipt)
+        await this.smsJournal?.sent(receipt, {
+          kind: notification.type,
+          phone: delivery.recipient,
+          deliveryId: delivery.id,
+        });
     } catch (error) {
-      const failed = attempts >= this.maxAttempts;
+      // BE-71: provayder xabarning o‘zini rad etdi (raqam, matn) — takrorlash foydasiz
+      // BE-109: javobsiz qolgan reklama SMS i ketgan bo‘lishi mumkin — ikkinchi marta yuborilmaydi (FAILED); provayder
+      // olmagani aniq bo‘lsa — SKIPPED: mijozning oylik chegarasida sanalmaydi
+      const rejected = marketing && isSmsRejection(error);
+      const failed =
+        attempts >= this.maxAttempts ||
+        isPermanentSmsError(error) ||
+        (marketing && !rejected);
+      const finalStatus = rejected
+        ? DeliveryStatus.SKIPPED
+        : DeliveryStatus.FAILED;
       const message = (error as Error).message.slice(0, 2000);
       await this.deliveries.update(delivery.id, {
-        status: failed ? DeliveryStatus.FAILED : DeliveryStatus.RETRY,
+        status: failed ? finalStatus : DeliveryStatus.RETRY,
         attempts,
-        nextRetryAt: failed ? null : this.nextRetry(attempts),
+        nextRetryAt: failed ? null : this.nextRetry(attempts, delivery.channel),
         lastError: message,
       });
       this.logger.warn(
         `${delivery.channel} delivery ${delivery.id} urinishi ${attempts} xato: ${message}`,
       );
     }
+  }
+
+  /**
+   * BE-109: reklama SMS i ko‘pi bilan bir marta ketadi. Provayderga berishdan OLDIN qator FAILED qilib yoziladi: jarayon
+   * shu payt to‘xtasa SMS ketgan-ketmagani noma’lum, qayta urinish ishi uni olmaydi. Natija kelgach holat to‘g‘rilanadi.
+   * `attempts` bo‘yicha shart — bir vaqtdagi ikkinchi urinish (qayta urinish ishi) yubormaydi.
+   */
+  private async claimMarketing(
+    delivery: NotificationDelivery,
+  ): Promise<boolean> {
+    const claimed = await this.deliveries.update(
+      { id: delivery.id, attempts: delivery.attempts },
+      {
+        status: DeliveryStatus.FAILED,
+        attempts: delivery.attempts + 1,
+        nextRetryAt: null,
+        lastError: 'Yuborish natijasi noma’lum — takror yuborilmaydi',
+      },
+    );
+    return !!claimed.affected;
+  }
+
+  /**
+   * BE-108 (qabul mezoni): reklama faqat SMS bilan va faqat hozir roziligi bor raqamga. Rozilik yo‘q yoki tekshiruvchi
+   * sozlanmagan — SKIPPED (yuborilmaydi). lead-service javob bermasa — yuborilmaydi, keyinroq qayta urinadi.
+   */
+  private async marketingAllowed(
+    delivery: NotificationDelivery,
+  ): Promise<boolean> {
+    const skip = (lastError: string) =>
+      this.deliveries.update(delivery.id, {
+        status: DeliveryStatus.SKIPPED,
+        nextRetryAt: null,
+        lastError,
+      });
+    if (delivery.channel !== NotificationChannel.SMS || !delivery.recipient) {
+      await skip('Reklama faqat SMS bilan (rozilik raqam bo‘yicha)');
+      return false;
+    }
+    if (!this.consentGate) {
+      await skip('Reklama roziligi tekshiruvi sozlanmagan');
+      return false;
+    }
+    // BE-109: yuborish o‘chirilsa navbatda turgan reklama SMS lari ham ketmaydi
+    if (!this.consentGate.enabled()) {
+      await skip('Reklama SMS o‘chiq (CUSTOMER_MARKETING_SMS_ENABLED)');
+      return false;
+    }
+    let allowed: boolean;
+    try {
+      allowed = await this.consentGate.allows(delivery.recipient);
+    } catch (error) {
+      const attempts = delivery.attempts + 1;
+      const failed = attempts >= this.maxAttempts;
+      await this.deliveries.update(delivery.id, {
+        status: failed ? DeliveryStatus.SKIPPED : DeliveryStatus.RETRY,
+        attempts,
+        nextRetryAt: failed ? null : this.nextRetry(attempts),
+        lastError:
+          `Reklama roziligi tekshirilmadi: ${(error as Error).message}`.slice(
+            0,
+            2000,
+          ),
+      });
+      return false;
+    }
+    if (!allowed) await skip('Reklama roziligi yo‘q yoki bekor qilingan');
+    return allowed;
   }
 
   private recipientFor(
@@ -475,7 +639,13 @@ export class NotificationService {
     return recipient.telegramChatId ?? null;
   }
 
-  private nextRetry(attempts: number): Date {
+  /** SMS — 15 s, 60 s (BE-71 TC3), keyin 4 va 8 daqiqa; boshqa kanallar — 1, 2, 4, 8 daqiqa. */
+  private nextRetry(attempts: number, channel?: NotificationChannel): Date {
+    const smsDelay =
+      channel === NotificationChannel.SMS
+        ? SMS_RETRY_DELAYS_MS[attempts - 1]
+        : undefined;
+    if (smsDelay) return new Date(Date.now() + smsDelay);
     const delayMinutes = Math.min(2 ** (attempts - 1), 60);
     return new Date(Date.now() + delayMinutes * 60_000);
   }
