@@ -141,6 +141,10 @@ import { WarehouseController } from './warehouse/warehouse.controller';
 import { WarehouseReturnsController } from './warehouse/warehouse-returns.controller';
 import { WarehouseWholesalerReturnsController } from './warehouse/warehouse-wholesaler-returns.controller';
 import { WarehouseSkuController } from './warehouse/warehouse-sku.controller';
+// BE-25 (FE-18 §3–§4): saralanganlar, brak aktlari va rasmlari, Elchi’dan qabul akti
+import { WarehouseReturnReviewController } from './warehouse/warehouse-return-review.controller';
+import { WarehouseReturnReceiptsController } from './warehouse/warehouse-return-receipts.controller';
+import { WarehouseDefectActsController } from './warehouse/warehouse-defect-acts.controller';
 import { AdminLotReturnRequestsController } from './admin/admin-lot-return-requests.controller';
 import { AdminLeadsController } from './leads/admin-leads.controller';
 import { AdminFraudController } from './leads/admin-fraud.controller';
@@ -396,6 +400,9 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     WarehouseWholesalerReturnsController,
     // BE-59 (OMB-2): SKU va yacheyka skani, ko‘chirish, SKU yorlig‘i
     WarehouseSkuController,
+    WarehouseReturnReviewController,
+    WarehouseReturnReceiptsController,
+    WarehouseDefectActsController,
     AdminLotReturnRequestsController,
     AdminLeadsController,
     AdminOfferContentController,

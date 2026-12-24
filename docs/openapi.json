@@ -27388,6 +27388,468 @@
         ]
       }
     },
+    "/api/v1/warehouse/returns/graded": {
+      "get": {
+        "description": "Har qator — buyurtmadagi bitta tovar saralashi (yaroqli + brak), yangisi tepada. Saralangan posilka `GET /warehouse/returns` dan chiqadi — «Sotuvga yaroqli» / «Brak» qatorlari va qayta skanda «allaqachon saralangan» shu ro‘yxatdan.",
+        "operationId": "WarehouseReturnReviewController_graded",
+        "parameters": [
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "Saralangan kun (Toshkent); berilmasa — bugun",
+            "schema": {
+              "example": "2026-12-20",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GradedReturnsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "date YYYY-MM-DD emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Shu kuni saralangan qaytishlar (FE-18 §3.2)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/returns/{orderId}/photos": {
+      "post": {
+        "description": "Saralangan va brakli posilkaga, jami 2 tagacha, har biri 5 MB gacha (JPG, PNG, WEBP). Yopiq saqlanadi.",
+        "operationId": "WarehouseReturnReviewController_photos",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "files"
+                ],
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "maxItems": 2,
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnDefectPhotosResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "FILE_REQUIRED — rasm yo‘q; FILE_TYPE_INVALID — rasm emas; bitta so‘rovda 2 tadan ko‘p fayl"
+          },
+          "404": {
+            "description": "Saralash topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE — posilkada brak yo‘q yoki avvalgilari bilan 2 tadan oshadi"
+          },
+          "413": {
+            "description": "FILE_TOO_LARGE — 5 MB dan katta"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Brak aktiga rasmlar (FE-18 §3.3)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/returns/alerts": {
+      "post": {
+        "description": "Omborchi posilkani chetga qo‘yadi; har faol admin va superadminga panel xabari boradi. Kod biror lid buyurtmasiga mos kelsa — `orderId`.",
+        "operationId": "WarehouseReturnReviewController_alert",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnParcelAlertDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnParcelAlertResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Kod bo‘sh yoki 128 belgidan uzun"
+          },
+          "404": {
+            "description": "`receiptId` berilgan, lekin akt topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ro‘yxatda yo‘q posilka — adminga xabar (FE-18 §4.3)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/return-receipts": {
+      "get": {
+        "description": "Shu kuni (Toshkent) ochilgan aktlar va oldingi kunlardan ochiq qolganlari, yangisi tepada, 100 tagacha. `atCourier` — rad etilgan yoki qaytmoqda, hali birorta aktda qabul qilinmagan lid buyurtmalari.",
+        "operationId": "WarehouseReturnReceiptsController_list",
+        "parameters": [
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "Kuryer kelgan kun (Toshkent); berilmasa — bugun",
+            "schema": {
+              "example": "2026-12-20",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnReceiptsPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "date YYYY-MM-DD emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qabul aktlari (kun bo‘yicha) va Elchi’da qaytayotganlar soni",
+        "tags": [
+          "warehouse"
+        ]
+      },
+      "post": {
+        "description": "`expectedCount` [taklif] — kuryer ro‘yxatidagi son: yakunda qabul qilingani kam bo‘lsa akt `SHORT`, kuryer izohi bilan.",
+        "operationId": "WarehouseReturnReceiptsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReturnReceiptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnReceiptDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "expectedCount 1…1000 emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kuryer keldi — yangi qabul akti (`OPEN`)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/return-receipts/{id}/scans": {
+      "post": {
+        "description": "Kod — yorliq QR i, Elchi posilka raqami yoki `L-1284`. `ACCEPTED` — qabul qilindi; `DUPLICATE` — shu yoki boshqa aktda allaqachon; `NOT_LISTED` — kutilayotgan qaytish emas, hech narsa yozilmadi (posilka chetga qo‘yiladi, `POST /warehouse/returns/alerts`). Buyurtma holati o‘zgarmaydi.",
+        "operationId": "WarehouseReturnReceiptsController_scan",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnReceiptScanDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnReceiptScanResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Kod bo‘sh yoki 128 belgidan uzun"
+          },
+          "404": {
+            "description": "Qabul akti topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE — akt ochiq emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qabul rejimida skan",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/return-receipts/{id}/finish": {
+      "post": {
+        "description": "`DONE`, yoki kuryer ro‘yxatidagidan kam qabul qilingan bo‘lsa `SHORT` (izoh majburiy). Yakunlangan aktga takror — o‘sha akt.",
+        "operationId": "WarehouseReturnReceiptsController_finish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishReturnReceiptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnReceiptDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Yetishmaganda izoh yo‘q"
+          },
+          "404": {
+            "description": "Qabul akti topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE — akt ochiq emas yoki birorta posilka qabul qilinmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qabulni yakunlash",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/return-receipts/{id}/cancel": {
+      "post": {
+        "description": "Faqat birorta posilka qabul qilinmagan akt (qabul qaydi o‘chmaydi). Bekor qilinganiga takror — o‘sha akt.",
+        "operationId": "WarehouseReturnReceiptsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnReceiptDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Qabul akti topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE — akt ochiq emas yoki aktda qabul qilingan posilka bor"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ochiq qabul aktini bekor qilish",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/return-receipts/{id}/pdf": {
+      "get": {
+        "operationId": "WarehouseReturnReceiptsController_pdf",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF fayl: `qaytgan-qabul-akti_QQ-0020.pdf`",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Qabul akti topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qabul akti PDF (2 nusxa, ikki imzo)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouse/defect-acts": {
+      "get": {
+        "description": "Har qator — brak aktidagi bitta tovar, eskisi birinchi. `NEXT` — hali OT-aktga kirmagan; `AWAITING_SIGNATURE` — OT-aktda, vakil imzosi kutilmoqda; `HANDED` — bugun topshirilgan. Bir tovar qisman aktga kirgan bo‘lsa, ikki qator chiqadi.",
+        "operationId": "WarehouseDefectActsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseDefectActsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Optovikka hali topshirilmagan brak aktlari (FE-18 §3.4)",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
     "/api/v1/admin/inventory/lot-return-requests/{id}/schedule": {
       "post": {
         "description": "`pickupDate` — haqiqiy kun, bugundan (Toshkent) 60 kungacha — aks holda 400 `details[pickupDate]`. So‘rov `REQUESTED` yoki `SCHEDULED` bo‘lsin (boshqasi — 409 «So‘rov holati: …»); kunni o‘zgartirish mumkin (aktga kirgan bo‘lsa ham) [taklif]; o‘sha kun qayta — o‘zgarishsiz, xabarsiz. Optovik kabinetiga xabar boradi. `:id` — ro‘yxatdagi raqamli `id`. Audit `inventory.lot.return-request.schedule`.",
@@ -62800,6 +63262,483 @@
         "required": [
           "widthMm",
           "heightMm"
+        ]
+      },
+      "WarehouseGradedReturnDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1284"
+          },
+          "qrCodeToken": {
+            "type": "string",
+            "nullable": true,
+            "example": "b8c1f0e2a7"
+          },
+          "shipmentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "5512093"
+          },
+          "variantId": {
+            "type": "string",
+            "example": "901"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Bolalar konstruktori 120 detal"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 2,
+            "description": "Saralangan jami dona (yaroqli + brak)"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "REFUSED",
+              "CUSTOMER_RETURN"
+            ],
+            "example": "REFUSED"
+          },
+          "reasonAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-18T09:20:00.000Z"
+          },
+          "arrivedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-20T09:41:00.000Z",
+            "description": "Qabul aktida skanerlangan payt; akt ishlatilmagan bo‘lsa null"
+          },
+          "receiptId": {
+            "type": "string",
+            "nullable": true,
+            "example": "QQ-0020"
+          },
+          "sellable": {
+            "type": "number",
+            "example": 1
+          },
+          "defective": {
+            "type": "number",
+            "example": 1
+          },
+          "cell": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Yacheyka — saralash natijasiga yozilmaydi (BE-59 yacheykalari SKU va partiyada), hozircha doim null"
+          },
+          "defectAct": {
+            "type": "string",
+            "nullable": true,
+            "example": "BA-001284"
+          },
+          "inspectedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "Otabek N."
+          },
+          "inspectedAt": {
+            "type": "string",
+            "example": "2026-12-20T10:05:00.000Z"
+          }
+        },
+        "required": [
+          "orderId",
+          "variantId",
+          "productName",
+          "quantity",
+          "reason",
+          "sellable",
+          "defective",
+          "inspectedAt"
+        ]
+      },
+      "GradedReturnsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WarehouseGradedReturnDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "example": false,
+            "description": "Kunda 500 dan ko‘p qator — qolgani chiqmadi"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ]
+      },
+      "ReturnDefectPhotoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "4"
+          },
+          "contentType": {
+            "type": "string",
+            "example": "image/jpeg"
+          },
+          "size": {
+            "type": "number",
+            "example": 245678
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-20T10:07:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "contentType",
+          "size",
+          "createdAt"
+        ]
+      },
+      "ReturnDefectPhotosResultDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1284"
+          },
+          "defectAct": {
+            "type": "string",
+            "example": "BA-001284"
+          },
+          "count": {
+            "type": "number",
+            "example": 2,
+            "description": "Aktdagi jami rasm"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReturnDefectPhotoDto"
+            }
+          }
+        },
+        "required": [
+          "orderId",
+          "defectAct",
+          "count",
+          "photos"
+        ]
+      },
+      "ReturnParcelAlertDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "b8c1f0e2a7",
+            "description": "Skanerlangan kod"
+          },
+          "receiptId": {
+            "type": "string",
+            "example": "QQ-0020",
+            "description": "Qaysi qabul paytida topildi"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "ReturnParcelAlertResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "14"
+          },
+          "code": {
+            "type": "string",
+            "example": "b8c1f0e2a7"
+          },
+          "orderId": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-20T09:44:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "createdAt"
+        ]
+      },
+      "ReturnReceiptLineDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1284"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Bolalar konstruktori 120 detal"
+          },
+          "barcode": {
+            "type": "string",
+            "nullable": true,
+            "example": "4780012345678"
+          },
+          "shipmentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "5512093"
+          },
+          "qrCodeToken": {
+            "type": "string",
+            "nullable": true,
+            "example": "b8c1f0e2a7"
+          },
+          "scannedAt": {
+            "type": "string",
+            "example": "2026-12-20T09:41:00.000Z"
+          },
+          "scannedBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "Otabek N."
+          }
+        },
+        "required": [
+          "orderId",
+          "productName",
+          "scannedAt"
+        ]
+      },
+      "ReturnReceiptDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "QQ-0020"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "DONE",
+              "SHORT",
+              "CANCELLED"
+            ],
+            "example": "OPEN"
+          },
+          "arrivedAt": {
+            "type": "string",
+            "example": "2026-12-20T09:30:00.000Z",
+            "description": "Kuryer kelgan (akt ochilgan) payt"
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "elchiListNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "ELQ-58213"
+          },
+          "expectedCount": {
+            "type": "number",
+            "nullable": true,
+            "example": 12
+          },
+          "courierNote": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true,
+            "example": "Otabek N."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReturnReceiptLineDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "arrivedAt",
+          "lines"
+        ]
+      },
+      "ReturnReceiptsPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Shu kuni ochilgan aktlar, yangisi tepada",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReturnReceiptDto"
+            }
+          },
+          "atCourier": {
+            "type": "number",
+            "example": 7,
+            "description": "Hali qabul qilinmagan qaytishlar (rad etilgan yoki qaytmoqda, birorta aktda yo‘q) — «Elchi’da qaytayotganlar»"
+          }
+        },
+        "required": [
+          "items",
+          "atCourier"
+        ]
+      },
+      "CreateReturnReceiptDto": {
+        "type": "object",
+        "properties": {
+          "elchiListNo": {
+            "type": "string",
+            "example": "ELQ-58213",
+            "description": "Elchi qaytarish ro‘yxati (kuryer qog‘ozi) raqami"
+          },
+          "expectedCount": {
+            "type": "number",
+            "example": 12,
+            "description": "Kuryer ro‘yxatidagi posilkalar soni [taklif]: berilsa va qabul qilingani kam bo‘lsa, akt `SHORT` bilan yopiladi"
+          }
+        }
+      },
+      "ReturnReceiptScanDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "b8c1f0e2a7",
+            "description": "Yorliqdagi QR (Elchi `qr_code_token`), Elchi posilka raqami yoki buyurtma raqami (`L-1284` / `1284`)"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "ReturnReceiptScanResultDto": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "ACCEPTED",
+              "DUPLICATE",
+              "NOT_LISTED"
+            ],
+            "example": "ACCEPTED"
+          },
+          "orderId": {
+            "type": "string",
+            "nullable": true,
+            "example": "1284"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/ReturnReceiptDto"
+          }
+        },
+        "required": [
+          "result",
+          "receipt"
+        ]
+      },
+      "FinishReturnReceiptDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Kuryer 2 ta posilkani ertaga olib keladi",
+            "description": "Kuryer izohi — yetishmasa (`SHORT`) yoziladi"
+          }
+        }
+      },
+      "WarehouseDefectActDto": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "example": "BA-001284"
+          },
+          "orderId": {
+            "type": "string",
+            "example": "1284"
+          },
+          "variantId": {
+            "type": "string",
+            "example": "901"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Bolalar konstruktori 120 detal"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 1,
+            "description": "Brak dona"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-20T10:05:00.000Z",
+            "description": "Saralangan payt"
+          },
+          "wholesalerActId": {
+            "type": "string",
+            "nullable": true,
+            "example": "OT-000003"
+          },
+          "handoverState": {
+            "type": "string",
+            "enum": [
+              "AWAITING_SIGNATURE",
+              "HANDED",
+              "NEXT"
+            ],
+            "example": "NEXT"
+          }
+        },
+        "required": [
+          "number",
+          "orderId",
+          "variantId",
+          "productName",
+          "quantity",
+          "createdAt",
+          "handoverState"
+        ]
+      },
+      "WarehouseDefectActsDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WarehouseDefectActDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "example": false
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
         ]
       },
       "AdminLotReturnRequestScheduleDto": {

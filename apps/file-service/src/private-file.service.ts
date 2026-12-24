@@ -56,6 +56,11 @@ export const RETURN_PHOTO_FOLDER = 'private/returns';
 const RETURN_PHOTO_KEY = new RegExp(
   `^${RETURN_PHOTO_FOLDER}/\\d{1,19}/[0-9a-f-]{36}\\.(?:jpg|png|webp)$`,
 );
+/** BE-25 (FE-18 §3.3): brak aktiga rasm — buyurtma papkasida. */
+export const RETURN_DEFECT_PHOTO_FOLDER = 'private/return-defects';
+const RETURN_DEFECT_PHOTO_KEY = new RegExp(
+  `^${RETURN_DEFECT_PHOTO_FOLDER}/\\d{1,19}/[0-9a-f-]{36}\\.(?:jpg|png|webp)$`,
+);
 const PHOTO_EXTENSIONS: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/png': '.png',
@@ -349,15 +354,53 @@ export class PrivateFileService {
   // ------------------------------------------------------------------ qaytarish rasmlari (BE-25 8-tur)
 
   /** Rasm turi bosh baytlardan (JPEG, PNG, WEBP); nomi saqlanmaydi. */
-  async storeReturnPhoto(input: {
+  storeReturnPhoto(input: {
     returnId: string;
     base64: string;
     /** Chaqiruvchi shu vaqtgacha kutadi (epoch ms) — kechikkan yuklama egasiz qolmasin. */
     deadline: number;
   }): Promise<StoredReturnPhoto> {
-    const returnId = String(input?.returnId ?? '');
-    if (!ID.test(returnId))
-      throw new BadRequestException('Qaytarish so‘rovi ID si noto‘g‘ri');
+    return this.storePhoto(
+      RETURN_PHOTO_FOLDER,
+      input?.returnId,
+      'Qaytarish so‘rovi ID si noto‘g‘ri',
+      input,
+    );
+  }
+
+  /** BE-25 (FE-18 §3.3): brak aktiga rasm — kalit `private/return-defects/<buyurtma ID>/<uuid>.<ext>`. */
+  storeReturnDefectPhoto(input: {
+    orderId: string;
+    base64: string;
+    deadline: number;
+  }): Promise<StoredReturnPhoto> {
+    return this.storePhoto(
+      RETURN_DEFECT_PHOTO_FOLDER,
+      input?.orderId,
+      'Buyurtma ID si noto‘g‘ri',
+      input,
+    );
+  }
+
+  /** Brak aktiga yozilmay qolgan rasm qolmasin. Faqat brak rasmlari papkasi. */
+  removeReturnDefectPhoto(input: {
+    objectKey: string;
+  }): Promise<{ removed: boolean }> {
+    return this.removeDocument(input?.objectKey, RETURN_DEFECT_PHOTO_KEY);
+  }
+
+  /**
+   * Yopiq rasm (5 MB gacha, tur bosh baytlardan — JPEG, PNG, WEBP; nomi saqlanmaydi): bo‘sh — `FILE_REQUIRED` (400),
+   * katta — `FILE_TOO_LARGE` (413), boshqa tur — `FILE_TYPE_INVALID` (400); `deadline` dan oldin va keyin tekshiriladi.
+   */
+  private async storePhoto(
+    folder: string,
+    rawOwnerId: unknown,
+    ownerError: string,
+    input: { base64?: unknown; deadline?: unknown },
+  ): Promise<StoredReturnPhoto> {
+    const ownerId = String(rawOwnerId ?? '');
+    if (!ID.test(ownerId)) throw new BadRequestException(ownerError);
     const body = Buffer.from(String(input?.base64 ?? ''), 'base64');
     if (!body.length)
       throw new BadRequestException({
@@ -382,7 +425,7 @@ export class PrivateFileService {
         );
     };
     late();
-    const objectKey = `${RETURN_PHOTO_FOLDER}/${returnId}/${randomUUID()}${PHOTO_EXTENSIONS[contentType]}`;
+    const objectKey = `${folder}/${ownerId}/${randomUUID()}${PHOTO_EXTENSIONS[contentType]}`;
     try {
       await this.client.putObject(this.bucket, objectKey, body, body.length, {
         'Content-Type': contentType,
