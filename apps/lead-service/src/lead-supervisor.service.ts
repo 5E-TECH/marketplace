@@ -9,6 +9,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import {
   CatalogOfferSnapshot,
   isLeadBigintId,
+  LEAD_WORK_ROLES,
   LeadErrorCode,
   LeadStatus,
   LeadTransferDto,
@@ -16,6 +17,7 @@ import {
   RedListDto,
   RedListItemDto,
   RedListReason,
+  Role,
   TransferLeadDto,
 } from '@app/common';
 import { CatalogOfferClient } from './catalog-offer.client';
@@ -85,7 +87,7 @@ export class LeadSupervisorService {
     private readonly catalog: CatalogOfferClient,
     // BE-48: 4, 5, 6-qoidalar raqamlari superadmin sozlamasidan (ulanmagan bo‘lsa — kod sukuti)
     @Optional() private readonly rules?: LeadRuleSettingsService,
-    // BE-80: lid faqat faol hisobga o‘tkaziladi
+    // BE-80: lid faqat faol va lid bilan ishlaydigan roldagi (`LEAD_WORK_ROLES`) hisobga o‘tkaziladi
     @Optional() private readonly identity?: DistributionIdentityClient,
   ) {}
 
@@ -173,7 +175,7 @@ export class LeadSupervisorService {
 
   /**
    * Lidni boshqa operatorga o‘tkazish (TZ 3: nazoratchi va admin; dizayn E-Nazoratchi-Qizil):
-   * - faqat «Ishda» holatidagi operatorga (tanaffus va oflayn — 409);
+   * - faqat «Ishda» holatidagi operatorga (tanaffus va oflayn — 409); hisobi faol, roli `LEAD_WORK_ROLES` dan;
    * - lid uning bronlariga tushadi: bron muddati (sukut 10 daqiqa) ichida natija kiritilmasa navbatga qaytadi (5-qoida);
    *   bron 5 ta chegaraga kiradi [taklif, dizayn «1/5 → 2/5»], chegara to‘lgan bo‘lsa — 409 (6-qoida);
    * - navbatdagi, qayta qo‘ng‘iroqdagi va boshqa operator bron qilgan lid o‘tkaziladi; yopilgan, tekshiruvdagi
@@ -201,6 +203,13 @@ export class LeadSupervisorService {
       if (!user || user.isActive === false || user.isBlocked || user.isDeleted)
         throw new ConflictException({
           message: 'Operator hisobi faol emas — boshqasini tanlang',
+          errorCode: LeadErrorCode.OPERATOR_OFFLINE,
+        });
+      // roli almashgan operator ham «Ishda» bo‘lib qolishi mumkin — u lidni ocholmaydi
+      if (!LEAD_WORK_ROLES.includes(user.role as Role))
+        throw new ConflictException({
+          message:
+            'Bu xodim endi lid bilan ishlamaydi (roli operator emas) — boshqasini tanlang',
           errorCode: LeadErrorCode.OPERATOR_OFFLINE,
         });
     }

@@ -17,7 +17,8 @@ import { logOperatorState } from './operator-state-log'; // BE-88
  * egasida CALLBACK (4-qoida, 15 daqiqadan keyin boshqalarga ham), qolgani — egasiz NEW/CALLBACK. Holati «chiqdi».
  *
  * Suhbat ketayotgan lid tegilmaydi [taklif, BE-15 bilan bir xil]: qo‘ng‘iroq tugagach bron muddati bilan qaytadi.
- * Takror chaqiruv xavfsiz (bron qolmagan bo‘lsa 0). BE-80: YaTT operator tasdig‘i qaytarib olinganda ham shu o‘tish.
+ * Takror chaqiruv xavfsiz (bron qolmagan bo‘lsa 0). BE-80: YaTT operator tasdig‘i qaytarib olinganda ham, operator roli
+ * lid bilan ishlamaydigan rolga almashganda ham shu o‘tish.
  */
 const RELEASE_TEXT: Record<OperatorReleaseReason, [string, string]> = {
   [OperatorReleaseReason.REMOTE_REVOKED]: [
@@ -27,6 +28,10 @@ const RELEASE_TEXT: Record<OperatorReleaseReason, [string, string]> = {
   [OperatorReleaseReason.APPROVAL_REVOKED]: [
     'Operator tasdig‘i qaytarib olindi — bron navbatga qaytdi',
     'operator tasdig‘i qaytarib olindi',
+  ],
+  [OperatorReleaseReason.ROLE_CHANGED]: [
+    'Operator roli almashdi — bron navbatga qaytdi',
+    'operator roli almashdi',
   ],
 };
 

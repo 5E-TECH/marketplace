@@ -8,7 +8,7 @@ import {
 } from '@app/common';
 import { OperatorReleaseService } from './operator-release.service';
 
-/** BE-78 (DZ-11): masofaviy ruxsati (BE-80: tasdig‘i) olingan operatorning bronlari navbatga (gateway admin yo‘lidan). */
+/** BE-78 (DZ-11): masofaviy ruxsati (BE-80: tasdig‘i) olingan yoki roli almashgan operatorning bronlari navbatga (gateway admin yo‘lidan). */
 @Controller()
 @UseFilters(RpcHttpExceptionFilter)
 export class OperatorReleaseController {
@@ -30,8 +30,9 @@ export class OperatorReleaseController {
     return this.releases.release(
       operatorId,
       actorId && isLeadBigintId(actorId) ? actorId : null,
-      input.reason === OperatorReleaseReason.APPROVAL_REVOKED
-        ? OperatorReleaseReason.APPROVAL_REVOKED
+      input.reason &&
+        Object.values(OperatorReleaseReason).includes(input.reason)
+        ? input.reason
         : OperatorReleaseReason.REMOTE_REVOKED,
     );
   }
