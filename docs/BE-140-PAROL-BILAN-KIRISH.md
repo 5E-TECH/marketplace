@@ -35,7 +35,7 @@ Xato: `{statusCode, message, errorCode, details?}`.
 |---|---|---|
 | `GET /auth/login-methods` | ochiq | → `{smsLogin}`. `false` — SMS kod formasi va ro‘yxat havolasi yashiriladi |
 | `POST /admin/users` | SUPERADMIN | `{role: "AFFILIATE" \| "WHOLESALER", phone, name, wholesalerId?}` → 201 `{id, role, name, phone, createdAt, temporaryPassword, mustChangePassword: true, wholesaler: {id, name, status} \| null}`. `wholesalerId` — WHOLESALER da majburiy, AFFILIATE da yuborilmaydi (400) |
-| `POST /admin/users/{id}/password/reset` | ADMIN, SUPERADMIN | `{delivery}` → `{temporaryPassword, smsSent: false}` — avvalgi yo‘l, endi sotuvchi va optovikka ham |
+| `POST /admin/users/{id}/password/reset` | ADMIN, SUPERADMIN | `{delivery}` → `{temporaryPassword, smsSent: false}` — avvalgi yo‘l, endi sotuvchi va optovikka ham. Hali ochilmagan hisobga (pastda) birinchi parol — faqat SUPERADMIN (403) |
 | `POST /auth/login` | ochiq | `{phone, password}` → `{accessToken?, mustChangePassword?: true}` (`mustChangePassword` faqat true bo‘lsa keladi) |
 | `POST /auth/password/change` | AFFILIATE, WHOLESALER | `{currentPassword, newPassword}` (8–72 belgi) → 200 `{accessToken?}` va yangi cookie. Boshqa qurilmalar chiqadi, shu qurilma ishlayveradi — qayta kirish shart emas |
 | `GET /auth/me`, admin foydalanuvchi kartasi va ro‘yxati | — | yangi maydon `mustChangePassword` |
@@ -71,10 +71,15 @@ Xato: `{statusCode, message, errorCode, details?}`.
 
 - **Hisob ochish.** Sotuvchi — bitta tranzaksiyada. Optovik: catalog (egasi yo‘qmi) → identity (parolsiz foydalanuvchi) →
   catalog (BE-30 bog‘lashi, qator qulfi va `owner_user_id` unikal) → identity (parol). O‘rtada to‘xtasa parolli, lekin
-  bog‘lanmagan hisob qolmaydi; shu raqam bilan qayta urinish mumkin.
-- **Bitta hisob — bitta parol javobi.** Takror yoki parallel so‘rov 409 (parolsiz). Javob yo‘qolsa — parolni tiklash.
+  bog‘lanmagan hisob qolmaydi; o‘sha raqam va optovik bilan takror so‘rov qolgan joyidan davom etadi.
+- **Bitta hisob — bitta parol javobi.** Hisob ochilgach takror yoki parallel so‘rov 409 (parolsiz). Javob yo‘qolsa —
+  parolni tiklash.
+- **Ochilmagan hisob** — superadmin ochmagan va egasi SMS kod bilan hech kirmagan (masalan admin
+  `POST /admin/wholesalers/{id}/owner` bilan bog‘lagan). Unga ADMIN parol bera olmaydi; superadmin `POST /admin/users`
+  (o‘sha raqam va optovik) yoki parolni tiklash bilan ochadi.
 - **Parol** — `crypto.randomBytes(12)` (96 bit, 16 belgi), bazada bcrypt xeshi. Javobdan boshqa joyda yo‘q: audit, log, outbox.
-- **Parolni tiklash** eski parolni, hamma token va sessiyani bekor qiladi, noto‘g‘ri parollar blokini ham ochadi.
+- **Parolni tiklash** eski parolni, hamma token va sessiyani bekor qiladi, noto‘g‘ri parollar blokini ham ochadi. Shu
+  paytda profil saqlansa ham eski parol qaytmaydi (profil endi qator qulfi ostida saqlanadi — avval qaytarib qo‘yardi).
 - **Audit:** `user.account.open` (kim ochdi, rol, raqam oxiri, optovik ID), `wholesaler.owner.link`, `user.password.reset`,
   `user.password.change`. Hammasi amal bilan bitta tranzaksiyada (`wholesaler.owner.link` — avvalgidek alohida).
 - **Ustunlar** (`identity.users`): `must_change_password`; `sms_off_password_at` — parol SMS o‘chiq paytda berilgan;
@@ -86,7 +91,7 @@ Xato: `{statusCode, message, errorCode, details?}`.
 |---|---|
 | Ilgari SMS bilan ochilgan hisob, rejim `off` | Ochiq sessiyasi ishlayveradi. Paroli yo‘q — admin tiklaydi. Oferta qayta so‘ralmaydi |
 | Ofertani hech qachon qabul qilmagan sotuvchi (rol almashtirilgan), rejim `off` | 403 `OFFER_NOT_ACCEPTED` — tasdiqlaydi |
-| Rejim yana `on` | `off` paytda berilgan yoki almashtirilgan parol ishlamaydi (401), kirish SMS kod bilan. Raqami hali SMS bilan tasdiqlanmagan hisobning paroli birinchi SMS kirishda o‘chadi va eski sessiyalari yopiladi. Admin ochgan sotuvchidan oferta baribir so‘raladi |
+| Rejim yana `on` | `off` paytda berilgan yoki almashtirilgan parol ishlamaydi (401), kirish SMS kod bilan. Almashtirilmagan vaqtinchalik parol bilan ochilgan sessiya darhol 401. Birinchi SMS kirishda bunday parol (va raqami SMS bilan tasdiqlanmagan hisobniki) o‘chadi, eski sessiyalar yopiladi. Admin ochgan sotuvchidan oferta baribir so‘raladi |
 
 ### SMS kod kerak bo‘lgan boshqa joylar (rejim `off`)
 
@@ -111,9 +116,10 @@ Xato: `{statusCode, message, errorCode, details?}`.
 
 ## Ega uchun savollar
 
-1. Sotuvchi va optovik parolini ADMIN ham tiklay oladi (xodimniki kabi). Shundaymi yoki faqat superadminmi?
+1. Ochilgan hisob parolini ADMIN ham tiklay oladi (xodimniki kabi). Shundaymi yoki faqat superadminmi?
 2. Vaqtinchalik parolga muddat (masalan 7 kun) kerakmi? Hozir muddatsiz, almashtirilguncha.
-3. 10 xato va 15 daqiqa — to‘g‘rimi?
+3. 10 xato va 15 daqiqa — to‘g‘rimi? Raqamni bilgan begona odam sotuvchining **yangi** kirishini shu bilan to‘sib turishi
+   mumkin (SMS kodda ham shunday: 3 xato). Ochiq sessiyalarga ta’siri yo‘q.
 4. Optovik kirish raqamini admin almashtirishi kerakmi? Hozir SMS siz yo‘l yo‘q.
 
 ## Testlar
