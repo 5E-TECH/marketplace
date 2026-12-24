@@ -60909,6 +60909,11 @@
             "type": "boolean",
             "example": false,
             "description": "BE-15: «Qo‘ng‘iroq» tugmasi ishlaydi — telefoniya ulangan va operatorga telefon biriktirilgan. false — natija qo‘lda"
+          },
+          "phoneReveal": {
+            "type": "boolean",
+            "example": false,
+            "description": "BE-139: telefoniyasiz vaqtincha rejim yoqilgan (`OPERATOR_PHONE_REVEAL`, telefoniya ulanmagan) — operator mijozga o‘z telefonidan qo‘ng‘iroq qiladi. Faqat rejim belgisi, operatorga bog‘liq emas: raqam lid kartasida (`phone`), o‘z shartlari bilan"
           }
         },
         "required": [
@@ -60916,7 +60921,8 @@
           "activeBookings",
           "maxBookings",
           "since",
-          "callEnabled"
+          "callEnabled",
+          "phoneReveal"
         ]
       },
       "UpdateOperatorStateDto": {
