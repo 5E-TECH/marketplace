@@ -99,7 +99,8 @@ Migratsiya `1800000140080-be80-yatt-operator` (identity): `users.employment`, `u
 turi. Yangi env yo‘q. Tartib: identity, file, lead, keyin api-gateway.
 
 **Orqaga qaytarish.** Eski identity-service `is_active` ni operator so‘rovida tekshirmaydi: tasdiqlanmagan YaTT operator oddiy operator bo‘lib ishlab
-ketardi. YaTT ro‘yxati ishlatilgan bo‘lsa, eski image ga o‘tishdan **oldin** ularni bloklang (keyin admin blokdan chiqaradi):
+ketardi. YaTT ro‘yxati ishlatilgan bo‘lsa tartib shunday: identity-service ni **to‘xtating** (aks holda shu orada yangi operator ro‘yxatdan o‘tishi
+yoki tasdig‘i qaytarilishi mumkin) → pastdagi so‘rov → eski image. Bloklanganlarni faqat yangi image qaytgandan keyin blokdan chiqaring.
 
 ```sql
 UPDATE identity.users SET is_blocked = true, auth_version = auth_version + 1
