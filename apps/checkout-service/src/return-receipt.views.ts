@@ -61,11 +61,21 @@ export class ReturnReceiptViews {
               p.elchi_shipment_id::text AS "shipmentId", p.qr_code_token AS "qrCodeToken",
               l.scanned_by::text AS "scannedBy", l.scanned_at AS "scannedAt"
          FROM checkout.return_receipt_line l
-         LEFT JOIN checkout.parcel p ON p.sales_order_id = l.order_id
+         -- BE-95: bo‘lingan buyurtma bitta qator — skanerlangan posilka (buyurtma raqami bilan qabul qilinsa — 1-posilka),
+         -- tovarlar — butun buyurtma, ikki posilkaga bo‘lingan qator (\`split_of\`) bir marta
+         LEFT JOIN LATERAL (
+           SELECT x.elchi_shipment_id, x.qr_code_token
+             FROM checkout.parcel x WHERE x.sales_order_id = l.order_id
+            ORDER BY (x.qr_code_token IS NOT DISTINCT FROM l.scanned_code
+                      OR x.elchi_shipment_id::text IS NOT DISTINCT FROM l.scanned_code) DESC, x.parcel_seq, x.id
+            LIMIT 1
+         ) p ON TRUE
          LEFT JOIN LATERAL (
            SELECT string_agg(i.product_name, ' + ' ORDER BY i.id) AS "productName",
                   (array_agg(i.barcode ORDER BY i.id))[1] AS barcode
-             FROM checkout.sales_order_item i WHERE i.parcel_id = p.id
+             FROM checkout.sales_order_item i
+             JOIN checkout.parcel ip ON ip.id = i.parcel_id
+            WHERE ip.sales_order_id = l.order_id AND i.split_of IS NULL
          ) items ON TRUE
         WHERE l.receipt_id = ANY($1::bigint[])
         ORDER BY l.scanned_at, l.id`,

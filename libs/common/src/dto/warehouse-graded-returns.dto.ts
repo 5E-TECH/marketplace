@@ -106,7 +106,8 @@ export class WarehouseGradedReturnDto {
     type: String,
     nullable: true,
     example: null,
-    description: 'Yacheyka — tizimda yacheyka hisobi yo‘q, hozircha doim null',
+    description:
+      'Yacheyka — saralash natijasiga yozilmaydi (BE-59 yacheykalari SKU va partiyada), hozircha doim null',
   })
   cell: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, example: 'BA-001284' })

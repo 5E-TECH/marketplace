@@ -63318,7 +63318,7 @@
             "type": "string",
             "nullable": true,
             "example": null,
-            "description": "Yacheyka — tizimda yacheyka hisobi yo‘q, hozircha doim null"
+            "description": "Yacheyka — saralash natijasiga yozilmaydi (BE-59 yacheykalari SKU va partiyada), hozircha doim null"
           },
           "defectAct": {
             "type": "string",

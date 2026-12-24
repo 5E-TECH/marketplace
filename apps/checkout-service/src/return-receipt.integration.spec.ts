@@ -271,6 +271,75 @@ describeWithPostgres(
       ).toMatchObject({ receiptId: null, arrivedAt: null });
     });
 
+    it('BE-95: ikki posilkaga bo‘lingan buyurtma — aktda bitta qator, tovarlar butun buyurtma, bo‘lingan qator bir marta', async () => {
+      const order = await addOrder('RETURNING');
+      const [head] = (await db.query(
+        `UPDATE checkout.parcel SET parcel_count = 2 WHERE sales_order_id = $1
+         RETURNING id::text AS id`,
+        [order.orderId],
+      )) as unknown as [Array<{ id: string }>];
+      const second = { shipmentId: '5519001', qr: 'qr-ret-split-2' };
+      const [parcel2] = (await db.query(
+        `INSERT INTO checkout.parcel
+           (sales_order_id, shop_id, subtotal, cod_amount, delivery_fee, elchi_shipment_id, elchi_state, qr_code_token,
+            parcel_seq, parcel_count)
+         VALUES ($1, '15', 262000, 262000, 0, $2, 'CREATED', $3, 2, 2) RETURNING id::text AS id`,
+        [order.orderId, second.shipmentId, second.qr],
+      )) as Array<{ id: string }>;
+      // 1-posilkadagi konstruktorning ikkinchi bo‘lagi va faqat 2-posilkada bor tovar
+      await db.query(
+        `INSERT INTO checkout.sales_order_item
+           (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total, wholesaler_id,
+            is_upsell, sku, barcode, split_of)
+         SELECT $1, product_id, product_name, variant_id, 1, unit_price, line_total, wholesaler_id, false, sku,
+                barcode, id
+           FROM checkout.sales_order_item WHERE parcel_id = $2`,
+        [parcel2.id, head[0].id],
+      );
+      await db.query(
+        `INSERT INTO checkout.sales_order_item
+           (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total, wholesaler_id,
+            is_upsell, sku, barcode)
+         VALUES ($1, '43', 'Termos', '843', 1, 262000, 262000, '15', false, 'SKU-43', '4780012345679')`,
+        [parcel2.id],
+      );
+      const today = tashkentDate(new Date());
+      const before = (await service.list({ date: today })).atCourier;
+
+      const receipt = await service.create({ actorId: STAFF });
+      const scan = (code: string) =>
+        service.scan({ receiptId: receipt.id, code, actorId: STAFF });
+      const accepted = await scan(second.qr);
+      expect(accepted).toMatchObject({
+        result: ReturnReceiptScanResult.ACCEPTED,
+        orderId: order.orderId,
+      });
+      expect(accepted.receipt.lines).toEqual([
+        expect.objectContaining({
+          orderId: order.orderId,
+          productName: 'Bolalar konstruktori + Termos',
+          // skanerlangan posilka
+          shipmentId: second.shipmentId,
+          qrCodeToken: second.qr,
+        }),
+      ]);
+      // qabul — buyurtma bo‘yicha (BE-17 saralashi kabi): ikkinchi posilka takror hisoblanadi
+      const again = await scan(order.qr);
+      expect(again.result).toBe(ReturnReceiptScanResult.DUPLICATE);
+      expect(again.receipt.lines).toHaveLength(1);
+      expect((await service.list({ date: today })).atCourier).toBe(before - 1);
+
+      await expect(
+        returnedOrdersInfo(db, { orderIds: [order.orderId] }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          orderId: order.orderId,
+          shipmentId: order.shipmentId,
+          products: { '842': 'Bolalar konstruktori', '843': 'Termos' },
+        }),
+      ]);
+    });
+
     it('bo‘sh aktni yakunlab bo‘lmaydi, bekor qilinadi; noto‘g‘ri ID — 404', async () => {
       const empty = await service.create({ actorId: STAFF });
       await expect(

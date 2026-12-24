@@ -34,6 +34,10 @@ Yozish amallari — omborchi va superadmin (jismoniy ish, BE-17 saralashi kabi);
 - **Skan buyurtma holatini o‘zgartirmaydi** [taklif]: `REFUSED → RETURNING` ni Elchi xabari yuritadi (BE-21). Shuning uchun
   `GET /warehouse/returns` (BE-17) ro‘yxati o‘zgarmadi — §3.1 dagi `arrivedAt` qo‘shilmadi (qo‘shilsa, qabul aktini
   ishlatmagan ombor saralash ro‘yxatini bo‘sh ko‘rardi). Ega savoli: qabul skani `REFUSED` buyurtmani `RETURNING` ga o‘tkazsinmi?
+- Ikki posilkaga bo‘lingan buyurtma (BE-95): hisob buyurtma bo‘yicha, BE-17 saralash ro‘yxati kabi — aktda bitta qator
+  (skanerlangan posilka, tovarlar butun buyurtma), ikkinchi posilka skani `DUPLICATE`, `atCourier` da bitta. Bo‘lish hozir
+  o‘chiq (`ORDER_SPLIT_WEIGHT_GRAMS` bo‘sh); posilka bo‘yicha qabul — EQ-28 javobidan keyin, BE-95 ning qaytish tarmog‘i
+  bilan birga [taklif].
 - Yakunlash: kamida bitta posilka (aks holda 409 — bo‘sh aktni bekor qiling). `expectedCount` berilgan va qabul qilingani
   kam — `SHORT`, kuryer izohi majburiy (400 `details[note]`). Takror yakun — o‘sha akt.
 - Bekor qilish: faqat skansiz ochiq akt (409 aks holda); takror — o‘sha akt.
@@ -54,7 +58,7 @@ tepada, 500 tagacha (`truncated`). Checkout dan: QR, Elchi raqami, tovar nomi, s
 - `reason`: buyurtmada qabul qilingan `RETURN_REQUESTED` o‘tishi bo‘lsa `CUSTOMER_RETURN`, aks holda `REFUSED`;
   `reasonAt` — shu o‘tish vaqti.
 - `arrivedAt`, `receiptId` — qabul aktidan; akt ishlatilmagan bo‘lsa null.
-- `cell` — tizimda yacheyka hisobi yo‘q, doim null. `defectAct` — `BA-001284`, faqat brak bo‘lsa.
+- `cell` — doim null: saralash natijasiga yacheyka yozilmaydi (BE-59 yacheykalari SKU va partiyada). `defectAct` — `BA-001284`, faqat brak bo‘lsa.
 
 ## Brak aktlari (§3.4)
 

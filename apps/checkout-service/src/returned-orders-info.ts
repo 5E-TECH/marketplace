@@ -33,7 +33,8 @@ export async function returnedOrdersInfo(
             l.receipt_id::text AS "receiptId", l.scanned_at AS "arrivedAt",
             items.products
        FROM checkout.sales_order o
-       JOIN checkout.parcel p ON p.sales_order_id = o.id
+       -- BE-95: bo‘lingan buyurtma bitta qator (1-posilka), tovarlar — butun buyurtma (BE-17 ro‘yxati bilan bir xil)
+       JOIN checkout.parcel p ON p.sales_order_id = o.id AND p.parcel_seq = 1
        LEFT JOIN LATERAL (
          SELECT MAX(h.created_at) AS at FROM checkout.order_status_history h
           WHERE h.order_id = o.id AND h.accepted AND h.to_status = $2
@@ -45,7 +46,9 @@ export async function returnedOrdersInfo(
        LEFT JOIN checkout.return_receipt_line l ON l.order_id = o.id
        LEFT JOIN LATERAL (
          SELECT json_object_agg(i.variant_id::text, i.product_name) AS products
-           FROM checkout.sales_order_item i WHERE i.parcel_id = p.id
+           FROM checkout.sales_order_item i
+           JOIN checkout.parcel ip ON ip.id = i.parcel_id
+          WHERE ip.sales_order_id = o.id
        ) items ON TRUE
       WHERE o.id = ANY($1::bigint[]) AND o.source IS NOT NULL`,
     [ids, LeadOrderStatus.RETURN_REQUESTED, LeadOrderStatus.REFUSED],
