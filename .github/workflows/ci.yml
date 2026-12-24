@@ -11,15 +11,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # BE-134: `dev` push’ida har commit o‘z natijasini oladi (bekor qilinmaydi); PR va `main` — avvalgidek
-  cancel-in-progress: ${{ github.ref != 'refs/heads/dev' || github.event_name == 'pull_request' }}
+  # `main`: bitta guruh, bekor qilinmaydi — yurayotgan deploy oxirigacha boradi, keyingi push navbatda kutadi, ikki
+  # deploy bir vaqtda yurmaydi. Navbatda faqat eng oxirgi push qoladi. Eski run'ni qo'lda qayta yurgizish (Re-run)
+  # eski kodni qaytaradi.
+  # BE-134: `dev` push’ida har commit o‘z natijasini oladi — guruh commit bo‘yicha, aks holda navbatdagi oraliq
+  # commit bekor bo‘lardi. PR — avvalgidek: yangi push eskisini bekor qiladi.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/dev' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # BE-130 (TC4): shu branch tarixida (hamma commit) kalit yo'qligi. Sozlama: .gitleaks.toml. `--redact` — topilgan
   # qiymat logga chiqmaydi. Alohida ish: testlarni ham, deployni ham to'smaydi — PR da qizil bo'ladi.
   secrets-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # `main` da osilgan ish keyingi deployni to‘sib turmasin
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +37,7 @@ jobs:
 
   lint-build-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16-alpine
@@ -142,6 +148,7 @@ jobs:
           sh -n scripts/setup-elchi-integration.sh
           sh -n scripts/verify-elchi-integration.sh
           sh -n scripts/apply-domain.sh
+          sh -n scripts/deploy-readiness.sh
 
       # BE-74 TC1: p95 qoidalari sintaksisi va yonishi (docker-compose.prod.yml dagi versiya bilan)
       - name: Prometheus qoidalari (promtool)
@@ -201,6 +208,8 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: lint-build-test
     runs-on: ubuntu-latest
+    # Osilib qolgan deploy navbatdagisini 6 soat (GitHub sukuti) to‘sib turmasin; odatda 8–16 daqiqa
+    timeout-minutes: 60
     environment: production
     env:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -240,10 +249,17 @@ jobs:
           # bo'sh TCP ulanishni uzadi, SSH o'ladi va compose konteynerlarni
           # yarim qayta yaratgan holda qoladi — keyingi deploy nom
           # to'qnashuvi bilan yiqiladi.
+          #
+          # Skript serverga stdin orqali boradi, `docker compose exec` esa stdin'ni oxirigacha o'qiydi: u skriptning
+          # qolganini yutib yuborar, deploy readiness'dan keyin jim, 0 bilan tugardi. Shuning uchun hammasi `main` da:
+          # bash uni to'liq o'qib bo'lgach bajaradi, ichki buyruqlarning stdin'i — /dev/null. Oxirgi qator —
+          # DEPLOY_TUGADI: usiz qadam qizil.
+          set -o pipefail
           ssh -i ~/.ssh/deploy_key \
             -o StrictHostKeyChecking=yes \
             -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
-            "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "$DEPLOY_DOMAIN" <<'REMOTE'
+            "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "$DEPLOY_DOMAIN" <<'REMOTE' | tee "$RUNNER_TEMP/deploy.log"
+          main() {
           set -euo pipefail
           deploy_domain=${1:-}
           cd /srv/marketplace
@@ -334,27 +350,9 @@ jobs:
             -f docker-compose.prod.yml \
             up -d --remove-orphans
 
-          # Deploy muvaffaqiyatli deyilishidan oldin public API Nginx orqali
-          # javob berayotganini tekshiramiz.
-          healthy=false
-          for attempt in $(seq 1 12); do
-            if docker compose \
-              --env-file .env.production \
-              -f docker-compose.prod.yml \
-              exec -T api-gateway node -e \
-              "fetch('http://127.0.0.1:3000/api/v1/health/readiness').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
-              healthy=true
-              break
-            fi
-            sleep 5
-          done
-          if [ "$healthy" != true ]; then
-            docker compose \
-              --env-file .env.production \
-              -f docker-compose.prod.yml \
-              logs --tail=100 api-gateway caddy monitor
-            exit 1
-          fi
+          # Deploy muvaffaqiyatli deyilishidan oldin hamma servis javob berayotganini tekshiramiz. Muddat ichida tayyor
+          # bo'lmasa — deploy shu yerda qizil, qaysi servis ekani logda.
+          sh scripts/deploy-readiness.sh
 
           # Har muvaffaqiyatli deployda backup olinadi va vaqtinchalik PostgreSQL
           # konteynerida tiklab ko'riladi. Buzuq backup saqlanib qolmaydi.
@@ -365,7 +363,14 @@ jobs:
             --env-file .env.production \
             -f docker-compose.prod.yml \
             ps
+          echo DEPLOY_TUGADI
+          }
+          main "$@" </dev/null
           REMOTE
+          grep -qx DEPLOY_TUGADI "$RUNNER_TEMP/deploy.log" || {
+            echo "::error::Deploy skripti oxirigacha yurmadi (DEPLOY_TUGADI yo'q)"
+            exit 1
+          }
 
       # DEPLOY_DOMAIN secret'i ixtiyoriy: berilmasa domenni serverdagi
       # .env.production dan o'qiymiz, shunda deploy qo'shimcha sozlamasiz ham
@@ -389,14 +394,30 @@ jobs:
           if [ -z "$domain" ] || [ "${domain#:}" != "$domain" ]; then
             echo "Domen yo'q — HTTP rejimi, IP orqali tekshiriladi."
             url="http://$DEPLOY_HOST/api/v1/health/readiness"
-          elif [ "${domain#http://}" != "$domain" ] || [ "${domain#https://}" != "$domain" ]; then
-            url="$domain/api/v1/health/readiness"
           else
-            url="https://$domain/api/v1/health/readiness"
+            # Tunnel rejimida DOMAIN `http://…` (TLS Cloudflare chekkasida), mijoz esa https'da ko'radi: `http://` da
+            # Cloudflare'ning o'zi 301 qaytaradi va API ishlayotganini bildirmaydi.
+            domain="${domain#http://}"
+            url="https://${domain#https://}/api/v1/health/readiness"
           fi
 
           echo "Smoke: $url"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
+      # Muvaffaqiyat — faqat 200 va readiness tanasi. Yo'naltirish ham, Cloudflare'ning o'z sahifasi ham emas.
       - name: Public smoke
-        run: curl --fail --show-error --silent --retry 12 --retry-delay 5 "${{ steps.smoke.outputs.url }}"
+        env:
+          SMOKE_URL: ${{ steps.smoke.outputs.url }}
+        run: |
+          for attempt in $(seq 1 12); do
+            code=$(curl --silent --show-error --max-time 15 \
+              -o "$RUNNER_TEMP/smoke.json" -w '%{http_code}' "$SMOKE_URL") || true
+            if [ "$code" = 200 ] && grep -q '"status":"ready"' "$RUNNER_TEMP/smoke.json"; then
+              echo "API tashqaridan tayyor: HTTP 200, status ready"
+              exit 0
+            fi
+            echo "Urinish $attempt/12: HTTP $code — kutilgan javob emas"
+            sleep 5
+          done
+          echo "::error::API tashqaridan tayyor javob bermadi (oxirgi HTTP kodi: $code)"
+          exit 1
