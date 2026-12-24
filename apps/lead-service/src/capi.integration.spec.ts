@@ -26,6 +26,7 @@ import { LeadAddressService } from './lead-address.service';
 import { LeadIntakeService } from './lead-intake.service';
 import { LeadOrderService } from './lead-order.service';
 import { CreateLeadTables1794787200000 } from './migrations/1794787200000-create-lead-tables';
+import { Be141LeadLinks1800000141000 } from './migrations/1800000141000-be141-lead-links';
 import { CreateOfferContent1794873600000 } from './migrations/1794873600000-create-offer-content';
 import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-review';
 import { AddLeadQueue1795046400000 } from './migrations/1795046400000-add-lead-queue';
@@ -239,6 +240,7 @@ describeWithPostgres(
           StreamDistribution1800000010915, // BE-82: stream.distribution_mode, stream_operator, seller_operator
           Be111TiktokEvents1800000011100, // BE-111: stream va click ustunlari, tiktok_delivery
           Be109RepeatCampaign1800000109000, // BE-109: TRUNCATE LEAD_ENTITIES
+          Be141LeadLinks1800000141000, // BE-141: Lead entity’dagi guruh va «Takror» ustunlari
         ],
         synchronize: false,
         logging: false,

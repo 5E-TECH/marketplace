@@ -1388,6 +1388,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     const { orderId } = await addOrder('SETTLED', 900);
     await enable();
     await night();
+    await lead.undoLastMigration(); // bog‘langan lidlar (BE-141)
     await lead.undoLastMigration(); // bonus egasining ish turi (BE-81)
     await lead.undoLastMigration(); // saytdan shikoyat (BE-137)
     await expect(lead.undoLastMigration()).rejects.toThrow(/niqoblangan lid/);
@@ -1396,7 +1397,7 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     );
     expect((await orderRow(orderId)).pii_masked_at).not.toBeNull();
     for (const [db, schema, undone] of [
-      [lead, 'lead', 3], // BE-81 va BE-137 yuqorida qaytarilgan
+      [lead, 'lead', 4], // BE-141, BE-81 va BE-137 yuqorida qaytarilgan
       [checkout, 'checkout', 1],
     ] as const) {
       await db.query(

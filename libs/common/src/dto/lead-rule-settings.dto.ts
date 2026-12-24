@@ -14,9 +14,9 @@ import {
 /**
  * BE-48 (TZ 5-bo‘lim «Raqamlar admin panelda o‘zgartiriladi», 1–8-qoidalar; ADM-2): lid qoidalari va qo‘ng‘iroq vaqti
  * sozlamalari — `lead.lead_rule_setting` (kalit, qiymat, kuchga kirish vaqti, kim, izoh). Kalitlar FE-14 taklifidan
- * (Marketplace-FrontEnd `docs/api-taklif/fe-14-sozlamalar.md` 4-bo‘lim). 9, 10 va 13–16-qoidalar raqamlari EQ-04 javobini
- * kutadi — javobdan keyin shu ro‘yxatga qo‘shiladi. BE-50: 9-qoidaning «buyurtmasi yakunlangan» tarmog‘i [taklif] —
- * o‘chirib-yoqish kaliti (`finished_order_new_lead`). BE-49: 13-qoida SMS i — `no_answer_sms` (sukutda o‘chiq).
+ * (Marketplace-FrontEnd `docs/api-taklif/fe-14-sozlamalar.md` 4-bo‘lim). 9 va 10-qoidalar — ega qarori
+ * 2026-12-23 (BE-141), sozlanadigan raqami yo‘q. BE-50: 9-qoidaning «buyurtmasi yakunlangan» tarmog‘i (faqat shu
+ * sotuvchining takror arizasiga) — o‘chirib-yoqish kaliti (`finished_order_new_lead`). BE-49: 13-qoida SMS i — `no_answer_sms` (sukutda o‘chiq).
  */
 export enum LeadRuleSettingKey {
   /** 1-qoida: birinchi «javob bermadi/band/o‘chiq» dan keyin, daqiqa (kodda 15). */
@@ -44,8 +44,9 @@ export enum LeadRuleSettingKey {
   /** 8-qoida: rejalashtirilgan qo‘ng‘iroqdan shuncha daqiqa oldin eslatma (kodda 5). */
   REMINDER_MINUTES = 'reminder_minutes',
   /**
-   * 9-qoida (BE-50, EQ-04 [taklif]): avvalgi lid buyurtmasi yakunlangan (yetkazildi, rad etildi, bekor qilindi) bo‘lsa
-   * 30 kun ichidagi yangi ariza yangi lid ochadi — 1; 0 — eski tartib (avvalgi lidga qo‘shiladi). Kodda 1.
+   * 9-qoida (BE-50 [taklif]): shu sotuvchining avvalgi lidi buyurtmasi yakunlangan (yetkazildi, rad etildi, bekor
+   * qilindi) bo‘lsa 30 kun ichidagi yangi ariza yangi lid ochadi — 1; 0 — avvalgi lidga qo‘shiladi. Kodda 1. Boshqa
+   * sotuvchining arizasiga ta’siri yo‘q: u doim o‘z lidi (BE-141).
    */
   FINISHED_ORDER_NEW_LEAD = 'finished_order_new_lead',
   /**

@@ -117,8 +117,8 @@ export class CustomerOrdersController {
   })
   @ApiConflictResponse({
     description:
-      'Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE) yoki shu tovar bo‘yicha ariza 3 kun ichida rad etilgan ' +
-      '(ORDER_RECENTLY_REJECTED)',
+      'Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE) yoki shu tovar bo‘yicha arizalar 24 soatda 3 marta rad ' +
+      'etilgan (ORDER_RECENTLY_REJECTED; BE-141)',
   })
   repeat(
     @CustomerPhone() phone: string,

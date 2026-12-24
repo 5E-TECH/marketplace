@@ -610,7 +610,7 @@ export class LeadCreatedDto {
   @ApiProperty({
     example: false,
     description:
-      'Shu raqam va mahsulotga avval ariza bo‘lgan: lid birinchi arizaga bog‘landi (9-qoida)',
+      'Shu raqam va mahsulotga shu sotuvchidan avval ariza bo‘lgan: ariza avvalgi lidga qo‘shildi (9-qoida). Boshqa sotuvchidan bo‘lsa — yangi lid, false (BE-141)',
   })
   duplicate: boolean;
 }

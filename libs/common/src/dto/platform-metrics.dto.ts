@@ -95,7 +95,8 @@ export class PlatformLeadMetricsRowDto {
   @ApiProperty({
     nullable: true,
     type: Number,
-    description: 'Dublikat (birlashtirilgan)',
+    description:
+      'Dublikat (birlashtirilgan); «Takror» — mijoz boshqa sotuvchini tanlagan lid ham (BE-141)',
   })
   duplicates: number | null;
   @ApiProperty({ nullable: true, type: Number }) validLeads: number | null;

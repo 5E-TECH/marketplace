@@ -378,6 +378,31 @@ describeWithPostgres('BE-52 qo‘ng‘iroq yozuvini saqlash (PostgreSQL)', () =>
     expect(await log('dispute.set')).toHaveLength(2);
   });
 
+  it('BE-141: suhbat «Takror» bilan yopilgan bog‘langan ariza kartasidan bo‘lsa — uning yozuvi ham saqlanadi; oddiy dublikatniki — yo‘q', async () => {
+    const leadId = await lead({ orderId: '9001' });
+    const merged = { status: LeadStatus.MERGED, mergedIntoId: leadId };
+    const repeat = await recorded(
+      await lead({ ...merged, closedAsRepeat: true }),
+      10,
+    );
+    const duplicate = await recorded(await lead(merged), 10);
+    await db.transaction((m) =>
+      retention().onOrderStatus(
+        m,
+        {
+          status: LeadOrderStatus.RETURN_REQUESTED,
+          occurredAt: new Date().toISOString(),
+          orderId: '9001',
+        },
+        leadId,
+      ),
+    );
+    expect((await row(repeat)).disputeReason).toBe(
+      CallRecordingDisputeReason.RETURN_REQUESTED,
+    );
+    expect((await row(duplicate)).disputeReason).toBeNull();
+  });
+
   it('TC3: muddat 30 ga o‘zgartirildi (superadmin) — yangi qo‘ng‘iroqlarga qo‘llanadi, eskisi o‘zgarmaydi; jurnalda avvalgi va yangi', async () => {
     const leadId = await lead();
     const before = await recorded(leadId, 1);

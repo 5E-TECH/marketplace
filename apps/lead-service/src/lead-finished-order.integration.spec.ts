@@ -46,8 +46,9 @@ const TO_TRANSIT = [
 /**
  * BE-50 (TZ 5-bo‘lim 9-qoida; EQ-04 [taklif]) — haqiqiy PostgreSQL (hamma lead migratsiyasi), buyurtma holati
  * checkout hodisasidan (`order.status.changed` → `LeadOrderService`, BE-28): posilkasi yetkazilgan, rad etilgan yoki
- * buyurtmasi bekor qilingan mijozning 30 kun ichidagi yangi arizasi yangi lid ochadi (yangi sotuvchiga, operator
- * navbatiga), buyurtmasi ochiq (yo‘lda) — avvalgidek qo‘shiladi. Ikkala yo‘l: `POST /leads` va sayt buyurtmasi.
+ * buyurtmasi bekor qilingan mijozning 30 kun ichidagi yangi arizasi yangi lid ochadi (arizani keltirgan sotuvchiga,
+ * operator navbatiga), buyurtmasi ochiq (yo‘lda) — shu sotuvchining arizasi qo‘shiladi, boshqa sotuvchiniki — bog‘langan
+ * yangi lid (BE-141, `lead-links.integration.spec.ts`). Ikkala yo‘l: `POST /leads` va sayt buyurtmasi.
  * TC1 (yetkazildi, 10 kundan keyin), TC2 (yo‘lda), TC3 (bekor), sozlama o‘chirilganda eski tartib.
  *   TEST_DATABASE_URL=postgresql://.../marketplace_test npx jest lead-finished-order.integration --runInBand
  */
@@ -348,8 +349,8 @@ describeWithPostgres(
       await online('41');
       expect(await queue().takeNext('41')).toBe(lead.id);
 
-      // keyingi ariza endi faol yangi lidga qo‘shiladi — bitta raqam+mahsulotga ikkita faol lid yo‘q (LID-4)
-      const third = await submit(phone);
+      // shu sotuvchining keyingi arizasi faol yangi lidga qo‘shiladi — ikkita faol lid yo‘q (LID-4)
+      const third = await submit(phone, streamB);
       expect(third.duplicate).toBe(true);
       expect(await reload(third.leadId)).toMatchObject({
         status: LeadStatus.MERGED,
@@ -363,12 +364,12 @@ describeWithPostgres(
       await confirmWithOrder(first.leadId, TO_TRANSIT);
       await ageAll(10);
 
-      const again = await submit(phone, streamB);
+      const again = await submit(phone);
       expect(again.duplicate).toBe(true);
       expect(await reload(again.leadId)).toMatchObject({
         status: LeadStatus.MERGED,
         mergedIntoId: first.leadId,
-        affiliateId: '43',
+        affiliateId: '42',
       });
       expect(await reload(first.leadId)).toMatchObject({
         status: LeadStatus.CONFIRMED,
@@ -394,7 +395,7 @@ describeWithPostgres(
       for (const [phone, statuses] of cases) {
         const first = await submit(phone);
         await confirmWithOrder(first.leadId, statuses);
-        const again = await submit(phone, streamB);
+        const again = await submit(phone);
         expect([phone, again.duplicate]).toEqual([phone, true]);
         expect((await reload(again.leadId)).mergedIntoId).toBe(first.leadId);
       }
@@ -448,7 +449,7 @@ describeWithPostgres(
       expect(await reasked()).toBe(0);
     });
 
-    it('sozlama o‘chirilsa (0) — eski tartib: yetkazilgan buyurtmali lidga qo‘shiladi; qayta yoqilsa — yangi lid', async () => {
+    it('sozlama o‘chirilsa (0) — shu sotuvchining arizasi yetkazilgan buyurtmali lidga qo‘shiladi; qayta yoqilsa — yangi lid', async () => {
       const phone = '+998901110006';
       const first = await submit(phone);
       await confirmWithOrder(first.leadId, [
@@ -460,13 +461,13 @@ describeWithPostgres(
         before: 1,
         after: 0,
       });
-      const merged = await submit(phone, streamB);
+      const merged = await submit(phone);
       expect(merged.duplicate).toBe(true);
       expect((await reload(merged.leadId)).mergedIntoId).toBe(first.leadId);
       expect(await linkRows()).toEqual([]);
 
       await setRule(1);
-      const fresh = await submit(phone, streamB);
+      const fresh = await submit(phone);
       expect(fresh.duplicate).toBe(false);
       expect((await reload(fresh.leadId)).status).toBe(LeadStatus.NEW);
     });
@@ -532,9 +533,9 @@ describeWithPostgres(
         expect(await queue().takeNext('41')).toBe(lead.id);
       });
 
-      it('TC2: buyurtma «Yo‘lda» → avvalgi lidga qo‘shiladi; TC3: bekor qilingan → yangi lid', async () => {
+      it('TC2: sayt buyurtmasi «Yo‘lda» → avvalgi lidga qo‘shiladi; TC3: sahifa lidi bekor qilingan → yangi lid', async () => {
         const transit = '+998901110022';
-        const a = await submit(transit);
+        const a = await siteOrder(transit);
         await confirmWithOrder(a.leadId, TO_TRANSIT);
         const merged = await siteOrder(transit);
         expect(await reload(merged.leadId)).toMatchObject({

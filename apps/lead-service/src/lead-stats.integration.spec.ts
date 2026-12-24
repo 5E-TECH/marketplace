@@ -19,6 +19,7 @@ import { LeadQueueService } from './lead-queue.service';
 import { tashkentParts } from './lead-schedule';
 import { LeadStatsService, STATS_TOTAL_KEY } from './lead-stats.service';
 import { CreateLeadTables1794787200000 } from './migrations/1794787200000-create-lead-tables';
+import { Be141LeadLinks1800000141000 } from './migrations/1800000141000-be141-lead-links';
 import { CreateOfferContent1794873600000 } from './migrations/1794873600000-create-offer-content';
 import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-review';
 import { AddLeadQueue1795046400000 } from './migrations/1795046400000-add-lead-queue';
@@ -202,6 +203,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         Be111TiktokEvents1800000011100, // BE-111: stream va click ustunlari, tiktok_delivery
         Be109RepeatCampaign1800000109000, // BE-109: TRUNCATE LEAD_ENTITIES
         Be81BonusEmployment1800000140081, // BE-81: bonus hisobidagi `employment_checked`
+        Be141LeadLinks1800000141000, // BE-141: Lead entity’dagi guruh va «Takror» ustunlari
       ],
       synchronize: false,
       logging: false,
@@ -267,6 +269,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         clicks: 0,
         leads: 0,
         validLeads: 0,
+        repeatLeads: 0,
         confirmed: 0,
         delivered: 0,
         refused: 0,
@@ -285,6 +288,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         clicks: 25,
         leads: 10,
         validLeads: 10,
+        repeatLeads: 0,
         confirmed: 5,
         delivered: 4,
         refused: 1,
@@ -466,6 +470,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
       'id',
       'orderStatus',
       'phoneLast4',
+      'repeat',
       'status',
       'streamCode',
       'sub1',
@@ -927,6 +932,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
 
   describe('migratsiya', () => {
     it('mavjud tasdiqlangan lidlarga tasdiq vaqti va operatori oxirgi CONFIRMED urinishidan yoziladi; down/up', async () => {
+      await db.undoLastMigration(); // BE-141 (bog‘langan lidlar)
       await db.undoLastMigration(); // BE-81 (bonus egasining ish turi)
       await db.undoLastMigration(); // BE-109 (takroriy xarid kampaniyasi)
       await db.undoLastMigration(); // BE-111 (TikTok hodisalari)

@@ -1,5 +1,6 @@
 import { EntityManager } from 'typeorm';
 import { StreamDistributionMode } from '@app/common';
+import type { Lead } from './entities';
 
 /**
  * BE-82 (TZ 5-bo‘lim 16-qoida, OPR-1): «Keyingi lid» da sahifa taqsimlash rejimi. Sof qism — sozlama kalitlari,
@@ -65,6 +66,22 @@ export async function loadOperatorDistribution(
     ownAffiliateId: settings.ownModeEnabled ? (own?.id ?? null) : null,
     settings,
   };
+}
+
+/**
+ * BE-141: sotuvchining o‘z operatoriga (BE-82 OWN rejimi, sukutda o‘chiq) boshqa sotuvchining lidi berilmaydi, ko‘rsatilmaydi va
+ * u orqali yopilmaydi: tanlovni o‘z sotuvchisi foydasiga hal qilib qo‘ymasin va begona ma’lumotni ko‘rmasin.
+ */
+export async function visibleTo(
+  m: EntityManager,
+  operatorId: string,
+  leads: Lead[],
+): Promise<Lead[]> {
+  if (!leads.length) return leads;
+  const { ownAffiliateId } = await loadOperatorDistribution(m, operatorId);
+  return ownAffiliateId
+    ? leads.filter((lead) => lead.affiliateId === ownAffiliateId)
+    : leads;
 }
 
 const M = StreamDistributionMode;

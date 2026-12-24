@@ -265,7 +265,7 @@ export class AdminLeadsController {
   @ApiNotFoundResponse({ description: 'Lid topilmadi' })
   @ApiConflictResponse({
     description:
-      'LEAD_NOT_REJECTED; ACTIVE_LEAD_EXISTS — shu raqam va mahsulotda faol lid bor',
+      'LEAD_NOT_REJECTED; ACTIVE_LEAD_EXISTS — shu raqam, mahsulot va sotuvchida faol lid bor (boshqa sotuvchiniki bilan bog‘lanadi — BE-141)',
   })
   reopen(
     @CurrentUser('sub') actorId: string,

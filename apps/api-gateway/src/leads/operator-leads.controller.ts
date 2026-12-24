@@ -176,7 +176,11 @@ export class OperatorLeadsController {
   @ApiOperation({
     summary: 'Qo‘ng‘iroq natijasi',
     description:
-      'CONFIRMED faqat manzil tasdiqlangan lidga, aks holda 400 va lead.confirmed ketmaydi. REJECTED da sabab majburiy (OPR-3, BE-13).',
+      'CONFIRMED faqat manzil tasdiqlangan lidga, aks holda 400 va lead.confirmed ketmaydi. REJECTED da sabab majburiy (OPR-3, BE-13). ' +
+      'BE-141: CONFIRMED da boshqa sotuvchilarning bog‘langan ochiq lidlari «Takror» bilan yopiladi (`closedAsDuplicate`), haq va ' +
+      'postback faqat tasdiqlanganiga; DUPLICATE — «Takror»: `duplicateOfLeadId` boshqa sotuvchining ochiq yoki tasdiqlangan lidi ' +
+      'ham. Yakuniy natijada qolgan bog‘langan lidlarning broni yangilanadi; «javob bermadi», «keyinroq» kabi natijada ular shu ' +
+      'vaqtga birga rejalanadi.',
   })
   @ApiOkResponse({ type: LeadResultAcceptedDto })
   @ApiBadRequestResponse({
@@ -185,6 +189,11 @@ export class OperatorLeadsController {
   })
   @ApiNotFoundResponse({
     description: 'Lid topilmadi, bu operatorda emas yoki bron muddati tugagan',
+  })
+  @ApiConflictResponse({
+    description:
+      'errorCode LINKED_LEAD_CONFIRMED — mijoz bog‘langan boshqa arizasini tasdiqlagan, bu lid «Takror» bilan yopilgan; ' +
+      '`confirmedLeadId` — tasdiqlangan lid (BE-141). Telefoniya va qoldiq xatolari ham 409',
   })
   submitResult(
     @CurrentUser('sub') operatorId: string,

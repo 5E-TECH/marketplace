@@ -94,8 +94,13 @@ export enum LeadErrorCode {
   SITE_CONFIRM_EXPIRED = 'SITE_CONFIRM_EXPIRED',
   /** Qayta ochish faqat «Rad etildi» lidga — 409 (BE-35). */
   LEAD_NOT_REJECTED = 'LEAD_NOT_REJECTED',
-  /** Shu raqam va mahsulotda faol lid bor — ikkinchisi ochilmaydi (LID-4) — 409 (BE-35). */
+  /** Shu raqam, mahsulot va sotuvchida faol lid bor — ikkinchisi ochilmaydi (LID-4, BE-141) — 409 (BE-35). */
   ACTIVE_LEAD_EXISTS = 'ACTIVE_LEAD_EXISTS',
+  /**
+   * POST /operator/leads/:id/result: mijoz bog‘langan boshqa arizasini tasdiqlagan, bu lid «Takror» bilan yopilgan — 409,
+   * `confirmedLeadId` bilan (BE-141, FE-108).
+   */
+  LINKED_LEAD_CONFIRMED = 'LINKED_LEAD_CONFIRMED',
   /** Bo‘shatish: lid hech kimning bronida emas — 409 (BE-25, FE-26). */
   LEAD_NOT_BOOKED = 'LEAD_NOT_BOOKED',
   /** Bo‘shatish: operator hozir mijoz bilan gaplashmoqda — 409 (BE-25, FE-26). */
@@ -360,6 +365,39 @@ export class LeadPreviousDto {
   rejectReason: LeadRejectReason | null;
 }
 
+/** BE-141 (FE-108): shu raqam va mahsulotga boshqa sotuvchi sahifasidan kelgan bog‘langan ariza (operator kartasida). */
+export class LeadLinkedDto {
+  @ApiProperty({ example: '7001' }) id: string;
+  @ApiProperty({
+    example: '2026-12-24T09:20:00.000Z',
+    description: 'Ariza vaqti',
+  })
+  createdAt: Date;
+
+  @ApiProperty({
+    enum: LeadStatus,
+    example: LeadStatus.BOOKED,
+    description: 'Hozirgi holati; MERGED — «Takror» bilan yopilgan',
+  })
+  status: LeadStatus;
+
+  @ApiProperty({
+    example: 'mn2TGd',
+    nullable: true,
+    type: String,
+    description: 'Sotuvchi sahifasi kodi; sayt va sahifasiz lidda — null',
+  })
+  streamCode: string | null;
+
+  @ApiProperty({ example: 'Simsiz quloqchin' }) productName: string;
+  @ApiProperty({ example: 1 }) quantity: number;
+  @ApiProperty({
+    example: 262000,
+    description: 'Shu sahifadagi narx (dona), so‘m',
+  })
+  salePrice: number;
+}
+
 /** Lid kartasi: operator (BE-13) va admin/nazoratchi (BE-42) uchun bitta shakl. */
 /** BE-34: saytdan ko‘p tovarli lidning bitta qatori (operator hamma tovarni bitta jami bilan ko‘radi — FE-29). */
 export class LeadCardItemDto {
@@ -516,6 +554,25 @@ export class LeadCardDto {
   @ApiProperty({ type: [LeadAttemptDto] }) attempts: LeadAttemptDto[];
   @ApiProperty({ type: [LeadHistoryEntryDto] }) history: LeadHistoryEntryDto[];
   @ApiProperty({ type: [LeadPreviousDto] }) previousLeads: LeadPreviousDto[];
+
+  // BE-141 maydonlari server javobida doim bor; sxemada ixtiyoriy — FE-108 tiplari shunday (eski server bermaydi)
+  @ApiPropertyOptional({
+    example: 'rtBcsZ',
+    nullable: true,
+    type: String,
+    description:
+      'BE-141: lid kelgan sotuvchi sahifasi kodi; sayt savati va sahifasiz lidda — null',
+  })
+  streamCode: string | null;
+
+  @ApiPropertyOptional({
+    type: [LeadLinkedDto],
+    description:
+      'BE-141 (9-qoida): shu mijozning shu tovarga boshqa sahifalardan bog‘langan arizalari, vaqt bo‘yicha (shu lidsiz); ' +
+      'yopilganlari ham. Rad etilgani `previousLeads` da (sababi bilan), tekshiruvdagisi chiqmaydi. Bog‘lanmagan — []',
+  })
+  linkedLeads: LeadLinkedDto[];
+
   @ApiProperty({ example: '2027-01-14T09:32:00.000Z' }) createdAt: Date;
 }
 
@@ -601,7 +658,8 @@ export class SubmitLeadResultDto {
 
   @ApiPropertyOptional({
     example: '6550',
-    description: 'DUPLICATE: avvalgi lid ID si',
+    description:
+      'DUPLICATE («Takror»): asosiy lid ID si — shu raqam va mahsulotdagi boshqa lid, boshqa sotuvchining bog‘langan lidi ham (BE-141)',
   })
   @IsOptional()
   @IsLeadBigintId('duplicateOfLeadId')
@@ -626,6 +684,14 @@ export class LeadResultAcceptedDto {
 
   @ApiProperty({ example: null, nullable: true, type: String })
   nextAttemptAt: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['7002'],
+    description:
+      'BE-141: tasdiqda server «Takror» bilan yopgan bog‘langan lidlar (haq yozilmaydi); yo‘q bo‘lsa — []',
+  })
+  closedAsDuplicate: string[];
 }
 
 /** PATCH /operator/leads/:id/address — manzilni tasdiqlash yoki tuzatish (OPR-4, BE-38). */
