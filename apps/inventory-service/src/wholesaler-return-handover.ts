@@ -54,7 +54,7 @@ async function handoverLines(
 }
 
 /**
- * R5: manba qatorlari qulfi (jadvalma-jadval, oddiy `FOR UPDATE`), keyin alohida o‘qish — topshirilgan dona hisobi
+ * R5: manba qatorlari qulfi (jadvalma-jadval, `FOR NO KEY UPDATE`), keyin alohida o‘qish — topshirilgan dona hisobi
  * `wholesaler-return.queries` bo‘lagidan (R8). Invariant: topshirilgan + shu akt ≤ brak / so‘rov soni; so‘rov hali
  * `SCHEDULED`. Aks holda — 409.
  */

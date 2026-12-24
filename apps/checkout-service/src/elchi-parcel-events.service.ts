@@ -11,6 +11,12 @@ import {
 const ID = /^[1-9]\d{0,18}$/;
 const CONSUMER = 'checkout.elchi-parcel';
 
+/** BE-95: bo‘lingan buyurtmada posilka tartib raqami (xabarda yo‘q yoki noto‘g‘ri — 1-posilka, eski xabarlar). */
+const parcelSeqOf = (event: { parcelSeq?: unknown }): number => {
+  const seq = Number(event?.parcelSeq);
+  return Number.isSafeInteger(seq) && seq >= 1 && seq <= 9 ? seq : 1;
+};
+
 /**
  * Elchi posilka xabarlari (BE-20 → BE-19): posilka yaratildi, yaratilmadi, bekor qilindi, bekor qilinmadi. Lid
  * buyurtmasining posilkasiga yoziladi — yorliqdagi Elchi raqami va QR (Elchi skaneri QR token bo‘yicha qidiradi)
@@ -45,6 +51,7 @@ export class ElchiParcelEventsService {
                 elchi_state = CASE WHEN p.elchi_state IN ('CANCELLED') THEN p.elchi_state ELSE 'CREATED' END
            FROM checkout.sales_order o
           WHERE o.id = p.sales_order_id AND o.source IS NOT NULL AND p.sales_order_id = $1
+            AND p.parcel_seq = $6
           RETURNING p.id`,
         [
           orderId,
@@ -52,6 +59,7 @@ export class ElchiParcelEventsService {
           event.trackingUrl ?? null,
           event.qrCodeToken ?? null,
           toBePaid,
+          parcelSeqOf(event),
         ],
       ),
     );
@@ -78,7 +86,7 @@ export class ElchiParcelEventsService {
   }
 
   private setState(
-    event: { eventId: string; orderId: string },
+    event: { eventId: string; orderId: string; parcelSeq?: number },
     state: ParcelElchiState,
     error: string | null,
   ): Promise<void> {
@@ -88,10 +96,16 @@ export class ElchiParcelEventsService {
             SET elchi_state = $2, elchi_error = $3, updated_at = now()
            FROM checkout.sales_order o
           WHERE o.id = p.sales_order_id AND o.source IS NOT NULL AND p.sales_order_id = $1
+            AND p.parcel_seq = $4
             -- bekor qilingan posilkani kech kelgan «yaratilmadi» bosib ketmaydi
             AND NOT ($2 = 'FAILED' AND p.elchi_state = 'CANCELLED')
           RETURNING p.id`,
-        [orderId, state, error ? error.slice(0, 2000) : null],
+        [
+          orderId,
+          state,
+          error ? error.slice(0, 2000) : null,
+          parcelSeqOf(event),
+        ],
       ),
     );
   }

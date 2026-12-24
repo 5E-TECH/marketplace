@@ -16,6 +16,8 @@ import {
   ErrorCode,
   INBOUND_DISPUTE_FILE_FOLDER,
   INBOUND_DISPUTE_FILE_KEY,
+  OPERATOR_DOCUMENT_FOLDER,
+  OPERATOR_DOCUMENT_KEY,
   PRIVATE_DOCUMENT_MAX_BYTES,
   PRIVATE_DOCUMENT_TYPES,
   PrivateDocumentContentType,
@@ -205,7 +207,7 @@ export class PrivateFileService {
 
   /**
    * Yopiq hujjat (faqat `private/wholesaler/…`, `private/affiliate/…`, `private/returns/…`,
-   * `private/inbound-disputes/…` va `private/wholesaler-return-acts/…`) — base64; gateway imzoni yoki egasini tekshirgandan keyin chaqiradi.
+   * `private/inbound-disputes/…`, `private/wholesaler-return-acts/…` va `private/operator-applications/…`) — base64; gateway imzoni yoki egasini tekshirgandan keyin chaqiradi.
    */
   async get(input: {
     objectKey: string;
@@ -215,7 +217,8 @@ export class PrivateFileService {
       !DOCUMENT_KEY.test(objectKey) &&
       !RETURN_PHOTO_KEY.test(objectKey) &&
       !INBOUND_DISPUTE_FILE_KEY.test(objectKey) &&
-      !WHOLESALER_RETURN_ACT_FILE_KEY.test(objectKey)
+      !WHOLESALER_RETURN_ACT_FILE_KEY.test(objectKey) &&
+      !OPERATOR_DOCUMENT_KEY.test(objectKey)
     )
       throw new BadRequestException('Fayl kaliti noto‘g‘ri');
     const stat = await this.statOrNull(objectKey);
@@ -507,6 +510,28 @@ export class PrivateFileService {
       input?.objectKey,
       WHOLESALER_RETURN_ACT_FILE_KEY,
     );
+  }
+
+  /** BE-80: YaTT operator guvohnomasi — `private/operator-applications/<operator ID>/<uuid>.<ext>`, qoida yuqoridagidek. */
+  storeOperatorDocument(input: {
+    operatorId: string;
+    fileName: string;
+    base64: string;
+    deadline: number;
+  }): Promise<StoredInboundDisputeFile> {
+    return this.storeDocument(
+      OPERATOR_DOCUMENT_FOLDER,
+      input?.operatorId,
+      'Operator ID si noto‘g‘ri',
+      input,
+    );
+  }
+
+  /** Arizaga yozilmay qolgan guvohnoma qolmasin. Faqat operator arizalari papkasi. */
+  removeOperatorDocument(input: {
+    objectKey: string;
+  }): Promise<{ removed: boolean }> {
+    return this.removeDocument(input?.objectKey, OPERATOR_DOCUMENT_KEY);
   }
 
   /**

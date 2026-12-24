@@ -17,7 +17,6 @@ import {
   AdminUpdateProductDto,
   CreateProductDto,
   AdminProductsQueryDto,
-  CatalogProductChangedEvent,
   MyProductsPageDto,
   MyProductsQueryDto,
   ProductBannedMarkDto,
@@ -90,7 +89,6 @@ export class ProductService {
     private readonly categories: Repository<Category>,
     @InjectRepository(ProductVariant)
     private readonly variants: Repository<ProductVariant>,
-    @Inject(RmqClient.SEARCH) private readonly search: ClientProxy,
     @Inject(RmqClient.NOTIFICATION)
     private readonly notifications: ClientProxy,
     // BE-64: tasdiqdagi tekshiruv ro‘yxati
@@ -210,7 +208,6 @@ export class ProductService {
       isActive: true,
     });
     await this.variants.save(defaultVariant);
-    await this.publishChanged(createdProduct, shop);
     return createdProduct;
   }
 
@@ -275,10 +272,7 @@ export class ProductService {
     if (isCover) {
       product.imageUrl = url;
     }
-    const updated = await this.save(product);
-    const shop = await this.shops.findOne({ where: { id: product.shopId } });
-    if (shop) await this.publishChanged(updated, shop);
-    return updated;
+    return this.save(product);
   }
 
   async update(
@@ -288,10 +282,7 @@ export class ProductService {
   ): Promise<Product> {
     const product = await this.getOwned(ownerUserId, id);
     await this.applyChanges(product, dto);
-    const updated = await this.save(product);
-    const shop = await this.shops.findOne({ where: { id: product.shopId } });
-    if (shop) await this.publishChanged(updated, shop);
-    return updated;
+    return this.save(product);
   }
 
   async remove(
@@ -301,7 +292,6 @@ export class ProductService {
     const product = await this.getOwned(ownerUserId, id);
     product.isDeleted = true;
     await this.products.save(product);
-    await this.publishRemoved(product);
     return { id, deleted: true };
   }
 
@@ -419,9 +409,7 @@ export class ProductService {
       // BE-90 (OPR-10): sotuvdagi mahsulotda CPA yoqilsa — offer faollashadi
       if (cpaTurnedOn) await this.offerScripts?.assertReady(product.id);
     }
-    const saved = await this.save(product);
-    await this.publish(saved);
-    return saved;
+    return this.save(product);
   }
 
   /**
@@ -479,7 +467,6 @@ export class ProductService {
     markStatusChanged(product, actorId);
     const saved = await this.save(product);
     await this.rules.recordCheck(saved.id, actorId, check);
-    await this.publish(saved);
     return saved;
   }
 
@@ -498,9 +485,7 @@ export class ProductService {
     product.status = ProductStatus.REJECTED;
     product.moderationNote = reason.trim();
     markStatusChanged(product, actorId);
-    const saved = await this.save(product);
-    await this.publishRemoved(saved);
-    return saved;
+    return this.save(product);
   }
 
   /**
@@ -561,11 +546,6 @@ export class ProductService {
       throw new BadRequestException('Bazaviy narx majburiy');
   }
 
-  private async publish(product: Product): Promise<void> {
-    const shop = await this.shops.findOne({ where: { id: product.shopId } });
-    if (shop) await this.publishChanged(product, shop);
-  }
-
   async adminSuspend(id: string, actorId?: string | null): Promise<Product> {
     const product = await this.getAdminProduct(id);
     if (product.isBlocked) {
@@ -573,9 +553,7 @@ export class ProductService {
     }
     product.isBlocked = true;
     markStatusChanged(product, actorId);
-    const saved = await this.products.save(product);
-    await this.publishRemoved(saved);
-    return saved;
+    return this.products.save(product);
   }
 
   async adminHide(
@@ -591,7 +569,6 @@ export class ProductService {
     product.blockReason = reason.trim().slice(0, 500) || null;
     markStatusChanged(product, actorId);
     const saved = await this.products.save(product);
-    await this.publishRemoved(saved);
     await this.emitProductHidden(saved, reason);
     return saved;
   }
@@ -607,12 +584,7 @@ export class ProductService {
     product.isBlocked = false;
     product.blockReason = null;
     markStatusChanged(product, actorId);
-    const saved = await this.products.save(product);
-    const shop = await this.shops.findOne({
-      where: { id: saved.shopId, isDeleted: false },
-    });
-    if (shop) await this.publishChanged(saved, shop);
-    return saved;
+    return this.products.save(product);
   }
 
   private async getShop(ownerUserId: string): Promise<Shop> {
@@ -731,51 +703,6 @@ export class ProductService {
         throw new ConflictException('Bunday slug bilan mahsulot mavjud');
       }
       throw error;
-    }
-  }
-
-  private async publishChanged(product: Product, shop: Shop): Promise<void> {
-    const event: CatalogProductChangedEvent = {
-      productId: product.id,
-      categoryId: product.categoryId,
-      title: product.name,
-      content: product.description,
-      slug: product.slug,
-      imageUrl: product.imageUrl,
-      price: product.price,
-      attributes: product.attributes,
-      active:
-        !product.isDeleted &&
-        !product.isBlocked &&
-        product.status === ProductStatus.ACTIVE &&
-        !shop.isDeleted &&
-        shop.status === ShopStatus.ACTIVE,
-    };
-    await this.emitChanged(event);
-  }
-
-  /** Qidiruvdan olib tashlash (`active: false`); arxivlash ham ishlatadi (`ProductArchiveService`). */
-  publishRemoved(product: Product): Promise<void> {
-    return this.emitChanged({
-      productId: product.id,
-      categoryId: product.categoryId,
-      title: product.name,
-      content: product.description,
-      slug: product.slug,
-      imageUrl: product.imageUrl,
-      price: product.price,
-      attributes: product.attributes,
-      active: false,
-    });
-  }
-
-  private async emitChanged(event: CatalogProductChangedEvent): Promise<void> {
-    try {
-      await firstValueFrom(this.search.emit('catalog.product.changed', event));
-    } catch (error) {
-      this.logger.warn(
-        `Mahsulot ${event.productId} search event yuborilmadi: ${(error as Error).message}`,
-      );
     }
   }
 

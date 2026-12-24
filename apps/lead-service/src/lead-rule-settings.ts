@@ -9,6 +9,8 @@ import { QUEUE_RULES, QueueRules } from './lead-schedule';
  */
 
 const K = LeadRuleSettingKey;
+/** BE-88: kechikish chegarasi sukuti, daqiqa [taklif]. */
+export const LATE_THRESHOLD_DEFAULT_MINUTES = 10;
 const U = LeadRuleSettingUnit;
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
@@ -160,6 +162,15 @@ export const LEAD_RULE_SETTINGS: readonly LeadRuleSettingDef[] = Object.freeze([
     min: 0,
     max: 1,
     defaultValue: LEAD_RULES.noAnswerSms ? 1 : 0,
+  },
+  {
+    // BE-88 (OPR-9): smena kechikish chegarasi — navbat qoidasi emas (`rule: 0`), smena hisobotida o‘qiladi
+    key: K.LATE_THRESHOLD_MINUTES,
+    rule: 0,
+    unit: U.MINUTES,
+    min: 0,
+    max: 120,
+    defaultValue: LATE_THRESHOLD_DEFAULT_MINUTES,
   },
 ]);
 

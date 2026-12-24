@@ -160,7 +160,6 @@ describeWithPostgres('BE-100 bazaviy narx so‘rovi (PostgreSQL)', () => {
       ds.getRepository(Category),
       ds.getRepository(ProductVariant),
       quiet,
-      quiet,
       new ModerationRulesService(
         ds.getRepository(BannedItem),
         ds.getRepository(ModerationCheckItem),

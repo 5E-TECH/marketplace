@@ -1,8 +1,13 @@
 import {
   LeadOrderStatus,
   OrderStatusChangedEvent,
+  WithdrawalOwnerType,
   WithdrawalPaidEvent,
 } from '@app/common';
+import {
+  be126SmsText,
+  CUSTOMER_SMS_STATUSES_BE126,
+} from './customer-order-sms';
 
 /** BE-24: SMS matnlari — dizayn taxtalaridan (xabar-mijoz-tasdiqlandi, xabar-mijoz-yolda, xabar-pul). */
 
@@ -46,6 +51,8 @@ export const CUSTOMER_SMS_STATUSES: ReadonlySet<LeadOrderStatus> = new Set([
   LeadOrderStatus.CONFIRMED,
   LeadOrderStatus.IN_TRANSIT,
   LeadOrderStatus.DELIVERED,
+  // BE-126: bekor qilindi (BUY-3), qaytarish so‘rovi qabul qilindi (MOL-4)
+  ...CUSTOMER_SMS_STATUSES_BE126,
 ]);
 
 export function customerSmsText(
@@ -83,7 +90,8 @@ export function customerSmsText(
         body: `Buyurtma ${order} yetkazildi: ${goods}. Xaridingiz uchun rahmat!`,
       };
     default:
-      return null;
+      // BE-126: bekor qilindi, qaytarish qabul qilindi
+      return be126SmsText(event);
   }
 }
 
@@ -92,6 +100,14 @@ export type { WithdrawalPaidEvent };
 
 /** xabar-pul: «Pul kartangizga o‘tkazildi: …» — karta (Uzcard *2208) BE-32 dan keyin. */
 export function withdrawalPaidText(e: WithdrawalPaidEvent): string {
+  // BE-81: YaTT operator — soliq ushlanmasligi mumkin (sozlama), pulni moliya qo‘lda o‘tkazadi
+  if (e.ownerType === WithdrawalOwnerType.OPERATOR)
+    return (
+      `Operator haqingiz o‘tkazildi: ${money(e.net)} so‘m.` +
+      (e.tax
+        ? ` So‘rov ${money(e.amount)} so‘m, 1% soliq ${money(e.tax)} so‘m.`
+        : '')
+    );
   return `Pul kartangizga o‘tkazildi: ${money(e.net)} so‘m. So‘rov ${money(e.amount)} so‘m, 1% soliq ${money(e.tax)} so‘m.`;
 }
 

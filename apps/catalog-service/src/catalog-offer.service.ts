@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -21,6 +22,8 @@ import {
   InventoryVariantStock,
   INVENTORY_STOCK_SUMMARY,
   CreativeType,
+  REPEAT_PURCHASE_SHARE_PERCENT_ENV,
+  repeatSharePercentOf,
 } from '@app/common';
 import { ProductVariant } from './entities/product-variant.entity';
 import { CategoryFlags, loadCategoryFlags } from './category-flags';
@@ -54,7 +57,15 @@ export class CatalogOfferService {
     private readonly variants: Repository<ProductVariant>,
     @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
     private readonly creatives: CreativeService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
+
+  /** BE-110 (EQ-29): takroriy xarid ulushi, %; sozlama yo‘q yoki 0 — o‘chiq. */
+  private repeatSharePercent(): number {
+    return repeatSharePercentOf(
+      this.config?.get(REPEAT_PURCHASE_SHARE_PERCENT_ENV),
+    );
+  }
 
   /**
    * BE-16: bo‘sh qoldiq HQ omborda — mahsulotning faol varianti(lari) bo‘yicha (CPA da bitta). Inventory javob
@@ -127,7 +138,10 @@ export class CatalogOfferService {
    */
   async list(
     query: CatalogOfferListQuery = {},
+    /** BE-136: ochiq offerlar ichidan faqat shu mahsulotlar (sayt to‘plami); `productIds` bilan ishlatilmaydi. */
+    only?: readonly string[],
   ): Promise<CatalogOfferSnapshot[]> {
+    if (only && !only.length) return [];
     const qb = this.base();
     if (query.productIds) {
       const ids = query.productIds.map(String).filter((id) => /^\d+$/.test(id));
@@ -142,6 +156,7 @@ export class CatalogOfferService {
         .andWhere('shop.status = :shopActive', {
           shopActive: ShopStatus.ACTIVE,
         });
+      if (only) qb.andWhere('product.id IN (:...only)', { only });
       const search = query.search?.trim();
       if (search)
         qb.andWhere(
@@ -211,13 +226,21 @@ export class CatalogOfferService {
     quantity: number,
     whereDeliver: string,
     deliveryMode?: DeliveryDisplayMode | null,
+    /** BE-110: takroriy xarid (checkout aniqlaydi) — javobda takroriy narx taklifi. */
+    repeat = false,
   ): Promise<CatalogOrderSnapshot | null> {
     if (!/^\d+$/.test(String(productId ?? ''))) return null;
     const product = await this.orderBase()
       .where('product.id = :id', { id: String(productId) })
       .getOne();
     if (!product) return null;
-    return this.snapshotOf(product, quantity, whereDeliver, deliveryMode);
+    return this.snapshotOf(
+      product,
+      quantity,
+      whereDeliver,
+      deliveryMode,
+      repeat,
+    );
   }
 
   /**
@@ -232,6 +255,8 @@ export class CatalogOfferService {
       deliveryMode?: DeliveryDisplayMode | null;
     }>,
     whereDeliver: string,
+    /** BE-110: takroriy xarid — har tovar javobida takroriy narx taklifi. */
+    repeat = false,
   ): Promise<CatalogOrderSnapshotMany> {
     const list = Array.isArray(items) ? items : [];
     const ids = list
@@ -253,6 +278,7 @@ export class CatalogOfferService {
               Number(item.quantity),
               whereDeliver,
               item.deliveryMode,
+              repeat,
             )
           : null,
       );
@@ -276,6 +302,7 @@ export class CatalogOfferService {
     quantity: number,
     whereDeliver: string,
     deliveryMode?: DeliveryDisplayMode | null,
+    repeat = false,
   ): Promise<CatalogOrderSnapshot> {
     const variant = await this.variants.findOne({
       where: {
@@ -290,6 +317,7 @@ export class CatalogOfferService {
       quantity,
       whereDeliver,
       deliveryMode,
+      repeat ? this.repeatSharePercent() : 0,
     );
     return {
       productId: String(product.id),

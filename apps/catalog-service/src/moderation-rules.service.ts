@@ -19,6 +19,7 @@ import {
   ModerationCheckItemDto,
   ModerationChecklistDto,
   ModerationCheckScope,
+  ModerationRulePlace,
   plainText,
   UpdateBannedItemDto,
   UpdateModerationCheckItemDto,
@@ -83,6 +84,7 @@ export class ModerationRulesService {
       name: requiredText(dto?.name, 'Nomi', 255),
       reason: requiredText(dto?.reason, 'Sabab', 1000),
       sourceDocument: requiredText(dto?.sourceDocument, 'Manba hujjati', 500),
+      scope: optionalText(dto?.scope, 500),
       categoryId: await this.categoryOrNull(dto?.categoryId),
       createdById: actor,
       updatedById: actor,
@@ -110,6 +112,7 @@ export class ModerationRulesService {
         'Manba hujjati',
         500,
       );
+    if (dto?.scope !== undefined) row.scope = optionalText(dto.scope, 500);
     if (dto?.categoryId !== undefined)
       row.categoryId = await this.categoryOrNull(dto.categoryId);
     row.updatedById = actorOrNull(actorId);
@@ -148,6 +151,7 @@ export class ModerationRulesService {
       description: optionalText(dto?.description),
       scope: scopeOf(dto?.scope),
       sortOrder: sortOrderOf(dto?.sortOrder),
+      places: placesOf(dto?.places),
       createdById: actor,
       updatedById: actor,
       deletedAt: null,
@@ -179,6 +183,7 @@ export class ModerationRulesService {
       row.description = optionalText(dto.description);
     if (dto?.sortOrder !== undefined)
       row.sortOrder = sortOrderOf(dto.sortOrder);
+    if (dto?.places !== undefined) row.places = placesOf(dto.places);
     row.updatedById = actorOrNull(actorId);
     return checkView(await this.checks.save(row));
   }
@@ -268,10 +273,14 @@ export class ModerationRulesService {
       });
     const flags = await loadCategoryFlags(this.checks.manager);
     const isBad = product.isBad || flags(product.categoryId).isBad;
+    // BE-25 (FE-45): faqat mahsulotda tekshiriladigan bandlar (`places` da PRODUCT) — kreativ va sahifa bandlari emas
     const required = active.filter(
       (item) =>
-        item.scope === ModerationCheckScope.ALL ||
-        (isBad && item.scope === ModerationCheckScope.BAD),
+        (item.places ?? [ModerationRulePlace.PRODUCT]).includes(
+          ModerationRulePlace.PRODUCT,
+        ) &&
+        (item.scope === ModerationCheckScope.ALL ||
+          (isBad && item.scope === ModerationCheckScope.BAD)),
     );
     const missing = required.filter((item) => !checked.has(String(item.id)));
     if (missing.length) {
@@ -451,6 +460,8 @@ function bannedViewOf(
     name: row.name,
     reason: row.reason,
     sourceDocument: row.sourceDocument,
+    scope: row.scope ?? null,
+    createdBy: row.createdById ? String(row.createdById) : null,
     categoryId: row.categoryId ? String(row.categoryId) : null,
     categoryName: row.categoryId
       ? (names.get(String(row.categoryId)) ?? null)
@@ -470,6 +481,8 @@ function checkView(row: ModerationCheckItem): ModerationCheckItemDto {
     description: row.description,
     scope: row.scope,
     sortOrder: row.sortOrder,
+    places: row.places ?? [ModerationRulePlace.PRODUCT],
+    createdBy: row.createdById ? String(row.createdById) : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -484,12 +497,29 @@ function requiredText(value: unknown, label: string, max: number): string {
   return text;
 }
 
-function optionalText(value: unknown): string | null {
+function optionalText(value: unknown, max = 2000): string | null {
   if (value === undefined || value === null) return null;
   const text = String(value).trim();
-  if (text.length > 2000)
-    throw new BadRequestException('Izoh 2000 belgidan oshmasin');
+  if (text.length > max)
+    throw new BadRequestException(`Izoh ${max} belgidan oshmasin`);
   return text || null;
+}
+
+/** BE-25 (FE-45): `places` — 1…3 ta takrorsiz joy; berilmasa — `[PRODUCT]`. */
+function placesOf(value: unknown): ModerationRulePlace[] {
+  if (value === undefined || value === null)
+    return [ModerationRulePlace.PRODUCT];
+  const allowed = Object.values(ModerationRulePlace) as string[];
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    value.some((place) => !allowed.includes(String(place)))
+  )
+    throw new BadRequestException({
+      message: 'places — PRODUCT, CREATIVE yoki LANDING (kamida bittasi)',
+      details: [{ field: 'places', error: 'Joy noto‘g‘ri' }],
+    });
+  return [...new Set(value.map(String))] as ModerationRulePlace[];
 }
 
 function scopeOf(value: unknown): ModerationCheckScope {

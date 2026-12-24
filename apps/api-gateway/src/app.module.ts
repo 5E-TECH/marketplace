@@ -15,14 +15,23 @@ import {
 } from '@app/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+// BE-85 (SOT-11): sotuvchilar akademiyasi
+import { AdminAcademyController } from './academy/admin-academy.controller';
+import { AffiliateAcademyController } from './academy/affiliate-academy.controller';
 import { AuthController } from './auth/auth.controller';
 import { CategoriesController } from './categories/categories.controller';
 import { StorefrontController } from './storefront/storefront.controller';
 import { NotificationsController } from './notifications/notifications.controller';
-import { AdminDashboardController } from './admin/admin-dashboard.controller';
+// BE-84 (SOT-10): Telegram bot — ulash va webhook
+import { TelegramNotificationsController } from './notifications/telegram-notifications.controller';
+import { TelegramWebhookController } from './webhooks/telegram-webhook.controller';
 import { AdminUsersController } from './admin/admin-users.controller';
 // BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
 import { AdminUserSecurityController } from './admin/admin-user-security.controller';
+import { AdminUserAccountsController } from './admin/admin-user-accounts.controller'; // BE-140
+// BE-80: YaTT operator arizasi va admin tasdig‘i
+import { OperatorApplicationController } from './operator-application/operator-application.controller';
+import { AdminOperatorApplicationsController } from './operator-application/admin-operator-applications.controller';
 import { AdminSellersController } from './admin/admin-sellers.controller';
 import { AdminStreamsController } from './leads/admin-streams.controller';
 import { AdminOperatorTeamsController } from './admin/admin-operator-teams.controller';
@@ -57,19 +66,24 @@ import { AdminReturnsController } from './admin/admin-returns.controller';
 import { AdminOrderReturnsController } from './admin/admin-order-returns.controller';
 import { PublicLeadsController } from './leads/public-leads.controller';
 import { AffiliateStreamsController } from './leads/affiliate-streams.controller';
+import { AffiliateDistributionController } from './leads/affiliate-distribution.controller'; // BE-82
 import { AffiliateMeasuresController } from './leads/affiliate-measures.controller';
 import { AffiliateWithdrawalsController } from './withdrawals/affiliate-withdrawals.controller';
 import { AdminWithdrawalsController } from './withdrawals/admin-withdrawals.controller';
 import { AffiliatePayoutCardController } from './withdrawals/affiliate-payout-card.controller';
 // BE-25 / FE-07: balans harakatlari va kvitansiya
 import { AffiliateBalanceController } from './withdrawals/affiliate-balance.controller';
+import { AffiliateRepeatShareController } from './withdrawals/affiliate-repeat-share.controller';
 import { AffiliateProfileController } from './affiliate-account/affiliate-profile.controller';
 import { AffiliateSelfEmployedController } from './affiliate-account/affiliate-self-employed.controller';
 import { AdminSelfEmployedController } from './withdrawals/admin-self-employed.controller';
 // BE-63: 1% soliq reestri va sotuvchi daromad ma’lumotnomasi
 import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholding.controller';
+import { AdminTurnoverTaxController } from './withdrawals/admin-turnover-tax.controller'; // BE-104
+import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
+import { AdminLegalDocumentsController } from './legal-documents/admin-legal-documents.controller'; // BE-125
 import { AdminFinanceSettingsController } from './withdrawals/admin-finance-settings.controller';
 import { AdminModerationController } from './admin/admin-moderation.controller';
 import { OpsHealthController } from './ops-health.controller';
@@ -77,6 +91,7 @@ import { AdminSettlementsController } from './withdrawals/admin-settlements.cont
 import { AdminReconciliationController } from './withdrawals/admin-reconciliation.controller';
 import { AdminActResponsesController } from './withdrawals/admin-act-responses.controller';
 import { WholesalerSettlementsController } from './withdrawals/wholesaler-settlements.controller';
+import { WholesalerMoneyController } from './wholesaler-cabinet/wholesaler-money.controller'; // BE-133
 import { AdminWholesalerCabinetController } from './wholesaler-cabinet/admin-wholesaler-cabinet.controller';
 import { SignedFilesController } from './wholesaler-cabinet/signed-files.controller';
 import { SignedLinkService } from './wholesaler-cabinet/signed-link';
@@ -91,9 +106,23 @@ import { AdminGatesController } from './metrics/admin-gates.controller'; // BE-1
 import { OperatorLeadsController } from './leads/operator-leads.controller';
 import { AdminOperatorBonusController } from './leads/admin-operator-bonus.controller';
 import { OperatorCallsController } from './leads/operator-calls.controller';
+// BE-93 (TEL-15): chiquvchi raqamlar to‘plami va telefoniya hisoboti
+import {
+  AdminPhoneNumbersController,
+  AdminPhoneNumberSettingsController,
+  CallReportController,
+} from './calls/phone-numbers.controller';
 import { AdminOperatorPhoneController } from './calls/admin-operator-phone.controller';
 import { CallRecordingsController } from './calls/call-recordings.controller';
+import { CallRecordingCopyService } from './calls/call-recording-copy.service';
 import { CallsController } from './calls/calls.controller';
+// BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash varaqasi va haftalik kvota
+import {
+  AdminCallReviewTemplateController,
+  CallReviewCreateController,
+  CallReviewsController,
+  OperatorCallReviewsController,
+} from './calls/call-reviews.controller';
 import { ExportLinkService } from './exports/export-link.service';
 // BE-79: hisobot eksportlari — rahbariyat paneli, audit, operatorlar KPI, optovik sotuvi
 import { AdminAuditExportController } from './exports/admin-audit-export.controller';
@@ -101,6 +130,11 @@ import { AdminMetricsExportController } from './exports/admin-metrics-export.con
 import { WholesalerSalesExportController } from './exports/wholesaler-sales-export.controller';
 import { RecordingLinkService } from './calls/recording-link';
 import { TelephonyWebhookController } from './webhooks/telephony-webhook.controller';
+// BE-108
+import { SmsInboundWebhookController } from './webhooks/sms-inbound-webhook.controller';
+import { EskizSmsWebhookController } from './webhooks/eskiz-sms-webhook.controller'; // BE-71
+import { MarketingConsentController } from './leads/public-marketing-consent.controller';
+import { AdminMarketingConsentsController } from './leads/admin-marketing-consents.controller';
 import { PayoutWebhookController } from './webhooks/payout-webhook.controller';
 import { OperatorOrdersController } from './leads/operator-orders.controller';
 import { WarehouseController } from './warehouse/warehouse.controller';
@@ -116,21 +150,36 @@ import { AdminLeadsController } from './leads/admin-leads.controller';
 import { AdminFraudController } from './leads/admin-fraud.controller';
 // BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati, sotuvchi reklama qoidalari, qora ro‘yxat
 import { AdminModerationRulesController } from './admin/admin-moderation-rules.controller';
+// BE-25 (FE-45 §1–§2): taqiqlangan tovarlar va reklama qoidalari — frontend nomlari bilan
+import { AdminModerationListsController } from './admin/admin-moderation-lists.controller';
 import { AffiliateAdRulesController } from './affiliate-account/affiliate-ad-rules.controller';
 import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari
 import { AdminLeadSettingsController } from './admin/admin-lead-settings.controller';
+import { AdminLeadDistributionController } from './admin/admin-lead-distribution.controller'; // BE-82
 // BE-67: mijoz shikoyatlari
 import { AdminComplaintsController } from './leads/admin-complaints.controller';
 // BE-99 (OPT-5): optovik sotuv tahlili
 import { WholesalerAnalyticsController } from './wholesaler-cabinet/wholesaler-analytics.controller';
 // BE-100: bazaviy narxni o‘zgartirish so‘rovi (optovik → admin)
 import { WholesalerPriceChangeController } from './wholesaler-cabinet/wholesaler-price-change.controller';
+// BE-118: pullik saqlash — optovik kabinetidagi xizmatlar ro‘yxati
+import { WholesalerServicesController } from './wholesaler-cabinet/wholesaler-services.controller';
+// BE-81: YaTT operator hisobi va pul yechish
+import { OperatorFinanceController } from './withdrawals/operator-finance.controller';
+// BE-120: optovikka erta to‘lov
+import { WholesalerEarlyPaymentsController } from './wholesaler-cabinet/wholesaler-early-payments.controller';
+import { AdminEarlyPaymentsController } from './withdrawals/admin-early-payments.controller';
 import { AdminBasePricesController } from './admin/admin-base-prices.controller';
 // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi ro‘yxati va «Manzil noto‘g‘ri» belgisi
 import { SupervisorProblemOrdersController } from './leads/supervisor-problem-orders.controller';
 import { OperatorOrderAddressController } from './leads/operator-order-address.controller';
 import { SupervisorLeadsController } from './leads/supervisor-leads.controller';
+// BE-88 (OPR-9): smena jadvali va ish vaqti hisoboti
+import {
+  OperatorShiftsController,
+  SupervisorShiftsController,
+} from './leads/operator-shifts.controller';
 import { AdminOfferContentController } from './leads/admin-offer-content.controller';
 // BE-65: firibgarlik qoidalari sozlamasi va sotuvchi sifati
 import { AdminFraudSettingsController } from './admin/admin-fraud-settings.controller';
@@ -139,8 +188,23 @@ import { AffiliateQualityController } from './leads/affiliate-quality.controller
 import { AdminOperatorBonusReportController } from './leads/admin-operator-bonus-report.controller';
 // BE-78 (DZ-11): operatorga masofadan ishlash ruxsati
 import { AdminOperatorRemoteAccessController } from './remote-access/admin-operator-remote-access.controller';
+import { AdminElchiForecastController } from './admin/admin-elchi-forecast.controller';
+// BE-127: shaxsiy ma’lumotni saqlash muddati sozlamasi
+import { AdminPiiRetentionController } from './admin/admin-pii-retention.controller';
+// BE-107 (SAYT-3): mijoz kabineti — SMS kod bilan kirish, buyurtmalar tarixi
+import { CustomerAuthController } from './customer/customer-auth.controller';
+import { CustomerOrdersController } from './customer/customer-orders.controller';
+// BE-136 (SAYT-1, SAYT-2): sayt to‘plamlari va «Qaytganda xabar bering»
+import { AdminCollectionsController } from './admin/admin-collections.controller';
+import { StorefrontCollectionsController } from './storefront/storefront-collections.controller';
+import { BackInStockController } from './storefront/back-in-stock.controller';
+import { OrderSupportController } from './storefront/order-support.controller'; // BE-137
+// BE-109
+import { AdminRepeatCampaignsController } from './leads/admin-repeat-campaigns.controller';
+import { RepeatOfferController } from './storefront/repeat-offer.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
+import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
 
 @Module({
   imports: [
@@ -149,6 +213,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // Rate limiting — umumiy chegara va saqlagich (BE-36: REDIS_URL bilan nusxalar orasida umumiy).
     RateLimitModule,
     gatewayThrottlerModule(),
+    HttpMetricsModule, // BE-74 (T8): so‘rov davomiyligi, GET /metrics
     // Servislarga RMQ client'lari
     ClientsModule.registerAsync([
       {
@@ -203,12 +268,6 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
           ),
       },
       {
-        name: RmqClient.SEARCH,
-        inject: [ConfigService],
-        useFactory: (config: ConfigService) =>
-          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.SEARCH),
-      },
-      {
         name: RmqClient.INTEGRATION,
         inject: [ConfigService],
         useFactory: (config: ConfigService) =>
@@ -231,9 +290,13 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     CategoriesController,
     StorefrontController,
     NotificationsController,
-    AdminDashboardController,
+    TelegramNotificationsController, // BE-84
+    TelegramWebhookController, // BE-84
     AdminUsersController,
     AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
+    AdminUserAccountsController, // BE-140
+    OperatorApplicationController, // BE-80
+    AdminOperatorApplicationsController, // BE-80
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
     AdminSellersController,
     AdminStreamsController,
@@ -263,13 +326,16 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminDeliveryTestsController, // BE-102
     PublicLeadsController,
     AffiliateStreamsController,
+    AffiliateDistributionController, // BE-82
     AffiliateMeasuresController, // BE-66: sotuvchining o‘z choralari
     AffiliateOfferCreativesController, // BE-25 (FE-05): kreativlar ZIP
     // BE-23: pul yechish
     AffiliateWithdrawalsController,
     AdminWithdrawalsController,
+    OperatorFinanceController, // BE-81
     AffiliatePayoutCardController,
     AffiliateBalanceController, // BE-25 / FE-07
+    AffiliateRepeatShareController, // BE-110
     // BE-06
     AffiliateProfileController,
     AffiliateSelfEmployedController,
@@ -286,8 +352,11 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
+    AdminTurnoverTaxController, // BE-104: aylanma solig‘i hisoboti
+    AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
     AffiliateIncomeStatementController,
     WholesalerSettlementsController,
     // BE-30: optovik kabineti
@@ -300,6 +369,8 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     WholesalerOrdersController,
     // BE-25 13-tur (FE-23 §10): profildan rekvizit va bank hisobi so‘rovi
     WholesalerProfileChangesController,
+    // BE-133 (FE-24): «Pul harakatlari»
+    WholesalerMoneyController,
     AdminWholesalerCabinetController,
     SignedFilesController,
     AdminMetricsController,
@@ -309,10 +380,17 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     OperatorLeadsController,
     AdminOperatorBonusController,
     // BE-15: telefoniya
+    CallReportController, // BE-93
+    AdminPhoneNumbersController, // BE-93
+    AdminPhoneNumberSettingsController, // BE-93
     OperatorCallsController,
     CallsController,
     CallRecordingsController,
     AdminOperatorPhoneController,
+    AdminCallReviewTemplateController, // BE-89
+    CallReviewsController, // BE-89
+    CallReviewCreateController, // BE-89
+    OperatorCallReviewsController, // BE-89
     TelephonyWebhookController,
     PayoutWebhookController,
     OperatorOrdersController,
@@ -329,13 +407,17 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     AdminLeadsController,
     AdminOfferContentController,
     SupervisorLeadsController,
+    SupervisorShiftsController, // BE-88
+    OperatorShiftsController, // BE-88
     AdminFraudController,
     // BE-64
     AdminModerationRulesController,
+    AdminModerationListsController,
     AffiliateAdRulesController,
     AdminBlacklistController,
     // BE-48
     AdminLeadSettingsController,
+    AdminLeadDistributionController, // BE-82
     // BE-67
     AdminComplaintsController,
     // BE-99
@@ -343,16 +425,45 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     // BE-100
     WholesalerPriceChangeController,
     AdminBasePricesController,
+    // BE-118
+    WholesalerServicesController,
+    // BE-120
+    WholesalerEarlyPaymentsController,
+    AdminEarlyPaymentsController,
     // BE-96
     SupervisorProblemOrdersController,
     OperatorOrderAddressController,
     // BE-65
     AdminFraudSettingsController,
     AffiliateQualityController,
+    // BE-85 (SOT-11): akademiya
+    AdminAcademyController,
+    AffiliateAcademyController,
     // BE-51
     AdminOperatorBonusReportController,
     // BE-78
     AdminOperatorRemoteAccessController,
+    // BE-101
+    AdminElchiForecastController,
+    // BE-107
+    CustomerAuthController,
+    CustomerOrdersController,
+    // BE-108
+    MarketingConsentController,
+    SmsInboundWebhookController,
+    EskizSmsWebhookController, // BE-71
+    AdminMarketingConsentsController,
+    // BE-127
+    AdminPiiRetentionController,
+    // BE-136
+    AdminCollectionsController,
+    StorefrontCollectionsController,
+    BackInStockController,
+    // BE-137
+    OrderSupportController,
+    // BE-109
+    AdminRepeatCampaignsController,
+    RepeatOfferController,
   ],
   providers: [
     AppService,
@@ -360,6 +471,7 @@ import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
     SignedLinkService, // BE-30: yopiq hujjatlarga imzolangan havola
     ExportLinkService, // BE-25 (FE-26): CSV eksport chiptasi
     RecordingLinkService, // BE-15: qo‘ng‘iroq yozuviga imzolangan havola
+    CallRecordingCopyService, // BE-52: nizoli yozuvning o‘z shifrlangan nusxasi
     WholesalerAttentionService, // BE-25 (FE-25): optoviklar «Diqqat talab qiladi» va aktlar
     CreativeArchiveService, // BE-25 (FE-05): kreativlar ZIP — MinIO dan o‘qish
     LandingRevalidateService, // BE-55 (SF-03): sahifa holati o‘zgarsa landing keshini yangilash

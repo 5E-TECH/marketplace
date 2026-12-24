@@ -30,6 +30,8 @@ export const LEAD_EVENTS = {
   ORDER_REASKED: 'lead.order.reasked',
   /** lead-service → notification-service: ikkinchi muvaffaqiyatsiz urinish — mijozga bir martalik SMS (13-qoida, BE-49). */
   NO_ANSWER_SMS: 'lead.no-answer.sms',
+  /** lead-service → notification-service: hafta tugadi, baho kvotasi bajarilmagan operatorlar (TEL-12, BE-89). */
+  CALL_REVIEW_QUOTA_SHORTFALL: 'lead.call-review.quota-shortfall',
 } as const;
 
 /** BE-34: lidni kim tasdiqladi — operator qo‘ng‘iroqda yoki mijoz SMS havola orqali (faqat asosiy sayt lidi). */

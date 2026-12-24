@@ -49,6 +49,13 @@ import {
   LOGIN_PHONE_PATTERN,
   PHONE_OPERATOR_INVALID_MESSAGE,
 } from '../affiliate-auth/phone-operator';
+import { assertSmsLoginEnabled } from '../password-login/sms-login';
+
+/** BE-140: SMS o‘chiq — kelmaydigan kod kutilmasin; bank hisobini admin optovik kartasida o‘zgartiradi. */
+export const BANK_CODE_SMS_OFF_MESSAGE =
+  'SMS kod vaqtincha o‘chiq — bank hisobini administrator o‘zgartiradi, unga murojaat qiling';
+export const PHONE_CODE_SMS_OFF_MESSAGE =
+  'SMS kod vaqtincha o‘chiq — kirish raqami hozircha almashtirilmaydi, administratorga murojaat qiling';
 
 /** Darhol yuborish: navbat javob bermasa tasdiq shuncha kutadi, keyin hodisa outboxda qoladi (relay yuboradi). */
 const EMIT_TIMEOUT_MS = 3_000;
@@ -154,6 +161,7 @@ export class AccountChangeService {
   ): Promise<AccountOtpIssueResult> {
     const purpose = accountOtpPurposeOf(input?.purpose);
     const userId = userIdOf(input?.userId);
+    assertSmsLoginEnabled(this.config, BANK_CODE_SMS_OFF_MESSAGE);
     const issued = await this.dataSource.transaction(async (m) => {
       const user = await this.lockBankOtpUser(m, userId);
       await this.assertNoRecentPhoneChange(m, userId);
@@ -217,6 +225,7 @@ export class AccountChangeService {
     input: PhoneChangeRequestInput,
   ): Promise<WholesalerChangeChallengeDto> {
     const userId = userIdOf(input?.userId);
+    assertSmsLoginEnabled(this.config, PHONE_CODE_SMS_OFF_MESSAGE);
     const phone = typeof input?.phone === 'string' ? input.phone.trim() : '';
     if (!LOGIN_PHONE_PATTERN.test(phone))
       throw phoneError(PHONE_CHANGE_MESSAGES.FORMAT);

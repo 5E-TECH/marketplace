@@ -187,6 +187,7 @@ describeWithPostgres('BE-59 ombor SKU va yacheykalar (PostgreSQL)', () => {
 
   it('migratsiya: mavjud yacheykalar (stock.cell, postavka qatori) ma’lumotnomaga, partiyaga o‘z yacheykasi', async () => {
     await receive('11', 5, 'k-01', 200);
+    await ds.undoLastMigration(); // saqlash kunlari (BE-118)
     await ds.undoLastMigration(); // brak rasmlari (BE-25, FE-18) — undan keyingi migratsiya
     await ds.undoLastMigration();
     // eski holat: BE-17 qabulida kichik harfda yozilgan yacheyka; ma’lumotnoma yo‘q

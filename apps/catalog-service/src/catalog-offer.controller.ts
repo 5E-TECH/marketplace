@@ -33,6 +33,8 @@ export class CatalogOfferController {
       whereDeliver: string;
       /** BE-102: yetkazish rejimi sinovidagi lid rejimi. */
       deliveryMode?: DeliveryDisplayMode;
+      /** BE-110: takroriy xarid — javobda takroriy narx taklifi. */
+      repeat?: boolean;
     },
   ) {
     return this.offers.orderSnapshot(
@@ -40,6 +42,7 @@ export class CatalogOfferController {
       Number(data?.quantity),
       String(data?.whereDeliver ?? ''),
       data?.deliveryMode,
+      data?.repeat === true,
     );
   }
 
@@ -54,11 +57,14 @@ export class CatalogOfferController {
         deliveryMode?: DeliveryDisplayMode;
       }>;
       whereDeliver: string;
+      /** BE-110: takroriy xarid. */
+      repeat?: boolean;
     },
   ) {
     return this.offers.orderSnapshotMany(
       data?.items ?? [],
       String(data?.whereDeliver ?? ''),
+      data?.repeat === true,
     );
   }
 

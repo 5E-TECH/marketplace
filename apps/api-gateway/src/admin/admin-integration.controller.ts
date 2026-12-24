@@ -1,15 +1,4 @@
-import {
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Inject,
-  Ip,
-  Param,
-  ParseIntPipe,
-  Post,
-  Query,
-} from '@nestjs/common';
+import { Controller, Get, Inject, Ip, Post, Query } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
   ApiBearerAuth,
@@ -26,7 +15,6 @@ import {
   CurrentUser,
   GeoSyncResultDto,
   JwtUser,
-  MarketTariffSyncResultDto,
   Role,
   Roles,
   RmqClient,
@@ -74,33 +62,6 @@ export class AdminIntegrationController {
     return result;
   }
 
-  @Post('markets/sync-tariffs')
-  @ApiOperation({
-    summary: 'Mavjud Elchi marketlari tariflarini catalog bilan sinxronlash',
-  })
-  @ApiOkResponse({ type: MarketTariffSyncResultDto })
-  @ApiUnauthorizedResponse({ type: AuthErrorResponseDto })
-  @ApiForbiddenResponse({ type: AuthErrorResponseDto })
-  async syncMarketTariffs(@CurrentUser() admin: JwtUser, @Ip() ip: string) {
-    const result = await sendRpc<MarketTariffSyncResultDto>(
-      this.integration,
-      { cmd: 'integration.market.sync-tariffs' },
-      {},
-    );
-    void sendRpc(
-      this.identity,
-      { cmd: 'identity.audit.log' },
-      {
-        actorId: admin.sub,
-        action: 'integration.market.sync-tariffs',
-        entityType: 'ElchiMarketProvision',
-        entityId: null,
-        meta: { ip: ip ?? null, ...result },
-      },
-    ).catch(() => undefined);
-    return result;
-  }
-
   @Get('shipments')
   @ApiOperation({
     summary: 'Elchi posilkalari va Elchi’ga topshirilmagan buyurtmalar',
@@ -135,38 +96,5 @@ export class AdminIntegrationController {
       { cmd: 'checkout.admin.integration.webhooks-list' },
       { query },
     );
-  }
-
-  @Post('shops/:id/reprovision')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Do‘konni Elchi marketida idempotent qayta provision',
-  })
-  @ApiOkResponse({
-    description: '{ shopId, elchiMarketId, status, reprovisioned, error }',
-  })
-  async reprovision(
-    @Param('id', ParseIntPipe) id: number,
-    @CurrentUser() admin: JwtUser,
-    @Ip() ip: string,
-  ) {
-    const shopId = String(id);
-    const result = await sendRpc(
-      this.integration,
-      { cmd: 'integration.market.reprovision' },
-      { shopId },
-    );
-    void sendRpc(
-      this.identity,
-      { cmd: 'identity.audit.log' },
-      {
-        actorId: admin.sub,
-        action: 'integration.market.reprovision',
-        entityType: 'Shop',
-        entityId: shopId,
-        meta: { ip: ip ?? null, result },
-      },
-    ).catch(() => undefined);
-    return result;
   }
 }

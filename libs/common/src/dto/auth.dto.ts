@@ -14,6 +14,7 @@ import { Role } from '../enums';
 import { SupervisorTeamRefDto } from './operator-team.dto';
 import { AdminUserBlockInfoDto } from './admin-user-security.dto';
 import { UserLanguage } from './user-names.dto';
+import { OperatorEmployment } from './operator-application.dto';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const PHONE_MSG = { message: "phone +998XXXXXXXXX formatida bo'lishi kerak" };
@@ -204,6 +205,22 @@ export class AdminUserDto extends AuthUserDto {
     description: '2FA ulangan vaqt (BE-26); ulanmagan — null',
   })
   totpEnabledAt: Date | null;
+  @ApiProperty({
+    example: false,
+    description:
+      'BE-140: sotuvchi yoki optovik vaqtinchalik parolni hali almashtirmagan — `POST /auth/password/change` gacha boshqa ' +
+      'yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false',
+  })
+  mustChangePassword: boolean;
+  @ApiProperty({
+    enum: OperatorEmployment,
+    example: null,
+    nullable: true,
+    description:
+      'BE-80: faqat OPERATOR_LEAD da (boshqa rolda null). `FREELANCE` — YaTT operator; `isActive: false` bo‘lsa arizasi ' +
+      'tasdiqlanmagan — `/operator/application` dan boshqa yo‘llar 403 `OPERATOR_NOT_APPROVED`',
+  })
+  employment: OperatorEmployment | null;
   @ApiPropertyOptional({
     type: () => SupervisorTeamRefDto,
     nullable: true,
@@ -263,6 +280,13 @@ export class AuthSuccessResponseDto {
 }
 
 export class LoginSuccessResponseDto {
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      'BE-140: faqat `POST /auth/login` da va faqat true — vaqtinchalik parol, avval `POST /auth/password/change`',
+  })
+  mustChangePassword?: boolean;
+
   @ApiPropertyOptional({
     description:
       'Himoyalangan endpointlar uchun Bearer access token. ' +

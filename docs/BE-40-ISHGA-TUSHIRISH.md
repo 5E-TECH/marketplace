@@ -10,13 +10,16 @@ repoga va Trello kartasiga yozilmaydi — faqat «olindi».
 |---|---|---|
 | Eski platforma yopildi, arxiv saqlash muddati aniq | EQ-13, SF-00 | arxivda eski mijozlarning shaxsiy ma’lumoti bor |
 | Zaxira serveri, `BACKUP_REMOTE`, SSH kaliti | BE-26 | arxiv boshqa serverda bo‘lishi shart (T8) |
-| SMS provayderi va `SMS_WEBHOOK_URL` | EQ-03, BE-24 | SMS kodsiz sotuvchi ro‘yxatdan o‘ta olmaydi (BE-06) |
+| SMS provayderi: `SMS_PROVIDER=eskiz` va kalitlari ([BE-71](BE-71-SMS-ESKIZ.md)) | EQ-03, BE-24, BE-71 | SMS kodsiz sotuvchi ro‘yxatdan o‘ta olmaydi (BE-06). MVP da `SMS_LOGIN=off` — parol bilan ([BE-140](BE-140-PAROL-BILAN-KIRISH.md)) |
 | Sotuvchi sahifasi domeni, Cloudflare hostname | EQ-05, SF-01…03 | `LANDING_*`, `MONITOR_LANDING_URL` |
 | Elchi platforma marketi va kaliti | EQ-06, BE-20 | `ELCHI_PLATFORM_MARKET_ID`, `ELCHI_PARTNER_API_KEY` |
 | Oferta va rozilik matni (yurist) | EQ-10, BE-06 | matnsiz ro‘yxat yopiq (seed 1.0 bo‘sh) |
 | Operator kodlari | QA 2026-11-21 | `LEAD_PHONE_OPERATOR_CODES` bo‘sh bo‘lsa +998 12 ham qabul qilinadi |
 
 ## 1. Kalitlar va sozlamalar (`.env.production`, serverda)
+
+Hamma sir ro‘yxati, egasi, almashtirish tartibi va shifrlash kalitlarining ikki odamdagi nusxasi —
+`docs/BE-130-SIRLAR.md`. Kalitlar qo‘yilgach **darhol** nusxa olinadi (4-bo‘lim).
 
 - **Yangi JWT sirlari** — `JWT_SECRET`, `JWT_REFRESH_SECRET` almashtiriladi: toza bazada ID lar qaytadan boshlanadi,
   eski tokenlar yangi foydalanuvchiga to‘g‘ri kelib qolmasin (BE-05 eslatmasi). `JWT_REGISTRATION_SECRET`,
@@ -40,11 +43,15 @@ Skript: eski bazaning `pg_dump` nusxasi `BACKUP_REMOTE` ga (checksum bilan, `.pa
 `elchi_marketplace_v2` yaratiladi (bor bo‘lsa — bo‘sh ekani tekshiriladi). **Eski baza o‘chirilmaydi** — orqaga
 qaytish yo‘li (6-bo‘lim); EQ-13 muddati tugagach alohida o‘chiriladi.
 
+Arxiv nomi — `elchi-arxiv-<vaqt>.dump.age` (BE-75: shifrlangan; kunlik nusxalar muddati unga tegmaydi). Shifrlash kaliti
+(`BACKUP_AGE_RECIPIENT`) oldin qo‘yilsin — [BE-75-ZAXIRA](BE-75-ZAXIRA.md).
+
 **TC4** — arxiv zaxira serverida ochiladi:
 
 ```sh
 # zaxira serverida
-BACKUP_DIR=/srv/elchi-backups sh scripts/db-restore-test.sh /srv/elchi-backups/<arxiv>.dump
+cd /srv/marketplace-restore
+sudo BACKUP_AGE_IDENTITY_FILE=/run/elchi-restore/key.txt sh scripts/db-restore-test.sh /srv/elchi-backups/elchi-arxiv-<vaqt>.dump.age
 ```
 
 ## 3. Yangi bazaga o‘tish

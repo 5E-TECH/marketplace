@@ -8,6 +8,7 @@ import {
   TaxWithholdingRegistryDto,
   TaxWithholdingRegistryResult,
   TaxWithholdingRow,
+  WithdrawalOwnerType,
 } from '@app/common';
 import { xlsx, XlsxCell } from '../exports/xlsx';
 
@@ -28,10 +29,12 @@ export function registryDto(
   return {
     month: r.month,
     rows: r.rows.map((row) => ({
+      ownerType: row.ownerType,
       affiliateId: row.affiliateId,
       applicationId: row.applicationId,
       fullName: row.fullName,
       pinflMasked: maskPinfl(row.pinflLast4),
+      tin: row.tin,
       payments: row.payments,
       gross: row.gross,
       tax: row.tax,
@@ -68,6 +71,9 @@ export const REGISTRY_COLUMNS = [
   `Ushlangan soliq ${TAX_PERCENT}% (so‘m)`,
   'Kartaga o‘tkazilgan (so‘m)',
   'To‘lov sanalari',
+  // BE-81: eski ustunlar joyida qoldi; operatorda JShShIR o‘rniga STIR
+  'Kim',
+  'STIR (YaTT)',
 ];
 
 export interface RegistryTable {
@@ -98,6 +104,10 @@ export function registryTable(
       row.tax,
       row.net,
       row.paidDates.map(dmy).join(', '),
+      row.ownerType === WithdrawalOwnerType.OPERATOR
+        ? 'YaTT operator'
+        : 'Sotuvchi',
+      row.tin ?? '',
     ];
   });
   const total = [
@@ -109,6 +119,8 @@ export function registryTable(
     r.totals.gross,
     r.totals.tax,
     r.totals.net,
+    '',
+    '',
     '',
   ];
   return { rows, total, revealed, unreadable };
@@ -159,7 +171,7 @@ export function registryXlsx(
     name: `Reestr ${r.month}`,
     rows: [...head, REGISTRY_COLUMNS, ...t.rows, t.total],
     boldRows: [0, headerRow, headerRow + t.rows.length + 1],
-    widths: [6, 12, 34, 18, 10, 18, 18, 18, 40],
+    widths: [6, 12, 34, 18, 10, 18, 18, 18, 40, 16, 14],
   });
 }
 
@@ -170,7 +182,7 @@ export function tashkentNow(now = new Date()): string {
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
-const MONTHS = [
+export const MONTHS = [
   'Yanvar',
   'Fevral',
   'Mart',

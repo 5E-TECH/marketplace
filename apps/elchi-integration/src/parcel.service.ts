@@ -36,6 +36,8 @@ interface ParcelRow {
   attempts: number;
   /** Yaratish so'rovi Elchi ga yuborilganmi (`last_create_at` bor). */
   sent: boolean;
+  /** BE-95: bo'lingan buyurtmada posilka tartib raqami (bo'linmagan — 1). */
+  parcelSeq: number;
 }
 
 /**
@@ -80,6 +82,9 @@ export function elchiItemName(name: string, productId: string): string {
   const suffix = ` #${productId}`;
   return `${name.trim().slice(0, ELCHI_ITEM_NAME_MAX - suffix.length)}${suffix}`;
 }
+
+/** Yaratish so'rovining natijasi: Elchi javobi yoki xato. */
+type SendResult = { result: ElchiShipmentResult } | { error: Error };
 
 /** BE-41: so'rovda chek maydonlari bormi (`ELCHI_FISCAL_RECEIPT=on` va ma'lumot to'liq). */
 function hasReceipt(body: CreateElchiShipmentInput): boolean {
@@ -126,6 +131,37 @@ export function fiscalProblem(event: OrderStatusChangedEvent): string | null {
     return `chek jami ${total} COD ${event.codAmount} ga teng emas`;
   return null;
 }
+
+/** BE-95: bo'lingan buyurtmaning bitta posilkasi — navbat qatori uchun o'z tovarlari va COD i bilan hodisa. */
+interface SplitPayload {
+  seq: number;
+  payload: OrderStatusChangedEvent;
+}
+
+/**
+ * `order.status.changed.parcels` (BE-95) → har posilka uchun hodisa nusxasi: tovarlar, COD va yetkazish summasi shu
+ * posilkaniki (Elchi so'rovi va chek shundan). Bo'linmagan buyurtma — bo'sh ro'yxat.
+ */
+export function splitPayloads(event: OrderStatusChangedEvent): SplitPayload[] {
+  const parcels = Array.isArray(event.parcels) ? event.parcels : [];
+  if (parcels.length < 2) return [];
+  return parcels.map((part) => {
+    const payload: OrderStatusChangedEvent = {
+      ...event,
+      items: part.items,
+      codAmount: part.codAmount,
+      delivery: { ...event.delivery, cost: part.deliveryCost },
+    };
+    delete payload.parcels;
+    return { seq: part.seq, payload };
+  });
+}
+
+/** BE-95: hodisa ID si va maydoni 2-posilka uchun (1-posilka — BE-95 gacha bo'lgan shakl, takror kaliti o'zgarmaydi). */
+const seqSuffix = (row: { parcelSeq?: number }) =>
+  (row.parcelSeq ?? 1) > 1 ? `:p${row.parcelSeq}` : '';
+const seqField = (row: { parcelSeq?: number }) =>
+  (row.parcelSeq ?? 1) > 1 ? { parcelSeq: row.parcelSeq } : {};
 
 type BuildResult =
   | { body: CreateElchiShipmentInput }
@@ -184,9 +220,15 @@ export class ParcelService {
       },
       async (manager) => {
         if (event.status === LeadOrderStatus.CONFIRMED) {
-          const problem = this.invalidReason(event);
+          const parts = splitPayloads(event);
+          const problem =
+            this.invalidReason(event) ??
+            parts
+              .map((part) => this.invalidReason(part.payload))
+              .find(Boolean) ??
+            null;
           if (problem) await this.rejectEvent(manager, event, problem);
-          else await this.enqueue(manager, event);
+          else await this.enqueue(manager, event, parts);
         } else if (event.status === LeadOrderStatus.CANCELLED) {
           await this.requestCancel(manager, event);
         }
@@ -231,7 +273,7 @@ export class ParcelService {
       const [row] = (await manager.query(
         `SELECT id::text, order_id AS "orderId", status, payload,
                 shipment_id AS "shipmentId", attempts,
-                last_create_at IS NOT NULL AS "sent"
+                last_create_at IS NOT NULL AS "sent", parcel_seq AS "parcelSeq"
            FROM integration.parcel_request
           WHERE status IN ('PENDING','CANCEL_PENDING')
             AND next_attempt_at <= now()
@@ -253,18 +295,32 @@ export class ParcelService {
   private async enqueue(
     manager: EntityManager,
     event: OrderStatusChangedEvent,
+    parts: SplitPayload[],
   ): Promise<void> {
-    // order_id UNIQUE: «Tasdiqlandi» ikki marta kelsa ham bitta posilka (TC1).
-    // Faqat FAILED qator qayta jonlanadi (yangi «Tasdiqlandi» — qayta yuborish).
-    await manager.query(
-      `INSERT INTO integration.parcel_request (order_id, payload)
-       VALUES ($1, $2::jsonb)
-       ON CONFLICT (order_id) DO UPDATE
-         SET status = 'PENDING', payload = EXCLUDED.payload, attempts = 0,
-             next_attempt_at = now(), last_error = NULL, updated_at = now()
-       WHERE parcel_request.status = 'FAILED'`,
-      [String(event.orderId), JSON.stringify(event)],
-    );
+    // (order_id, parcel_seq) UNIQUE: «Tasdiqlandi» ikki marta kelsa ham har posilka bitta (TC1; BE-95 TC3 —
+    // takroriy hodisa uchinchi posilka yaratmaydi). Faqat FAILED qator qayta jonlanadi (yangi «Tasdiqlandi»).
+    const rows = parts.length ? parts : [{ seq: 1, payload: event }];
+    for (const [index, part] of rows.entries()) {
+      await manager.query(
+        `INSERT INTO integration.parcel_request (order_id, parcel_seq, payload)
+         VALUES ($1, $2, $3::jsonb)
+         ON CONFLICT (order_id, parcel_seq) DO UPDATE
+           SET status = 'PENDING', payload = EXCLUDED.payload, attempts = 0,
+               next_attempt_at = now(), last_error = NULL, updated_at = now()
+         WHERE parcel_request.status = 'FAILED'`,
+        [String(event.orderId), part.seq, JSON.stringify(part.payload)],
+      );
+      if (index > 0 || rows.length === 1) continue;
+      // BE-95: «Bekor qilindi» «Tasdiqlandi» dan oldin kelgan bo'lsa (1-posilka qatori bekor) — qolgan posilkalar
+      // ham yaratilmaydi. 1-qator qulflangan (ON CONFLICT), bekor qilish shu qulfni kutadi.
+      const [first] = (await manager.query(
+        `SELECT status FROM integration.parcel_request
+          WHERE order_id = $1 AND parcel_seq = 1`,
+        [String(event.orderId)],
+      )) as Array<{ status: ParcelStatus }>;
+      if (first?.status === 'CANCELLED' || first?.status === 'CANCEL_PENDING')
+        return;
+    }
   }
 
   /** To'liq bo'lmagan «Tasdiqlandi»: FAILED qator va `elchi.parcel.failed`. */
@@ -277,7 +333,7 @@ export class ParcelService {
     const [row] = (await manager.query(
       `INSERT INTO integration.parcel_request (order_id, status, payload, last_error)
        VALUES ($1, 'FAILED', $2::jsonb, $3)
-       ON CONFLICT (order_id) DO UPDATE
+       ON CONFLICT (order_id, parcel_seq) DO UPDATE
          SET payload = EXCLUDED.payload, last_error = EXCLUDED.last_error,
              updated_at = now()
        WHERE parcel_request.status = 'FAILED'
@@ -309,20 +365,28 @@ export class ParcelService {
     manager: EntityManager,
     event: OrderStatusChangedEvent,
   ): Promise<void> {
-    await manager.query(
-      `INSERT INTO integration.parcel_request (order_id, status, payload)
-       VALUES ($1, 'CANCELLED', $2::jsonb)
-       ON CONFLICT (order_id) DO UPDATE
-         SET status = CASE
+    const next = `CASE
                WHEN parcel_request.status IN ('PENDING','FAILED')
                     AND parcel_request.last_create_at IS NULL THEN 'CANCELLED'
                WHEN parcel_request.status IN ('PENDING','CREATED','FAILED')
                     THEN 'CANCEL_PENDING'
                ELSE parcel_request.status
-             END,
+             END`;
+    await manager.query(
+      `INSERT INTO integration.parcel_request (order_id, status, payload)
+       VALUES ($1, 'CANCELLED', $2::jsonb)
+       ON CONFLICT (order_id, parcel_seq) DO UPDATE
+         SET status = ${next},
              next_attempt_at = now(),
              updated_at = now()`,
       [String(event.orderId), JSON.stringify(event)],
+    );
+    // BE-95: bo'lingan buyurtmaning qolgan posilkalari ham (har biri Elchi da alohida bekor qilinadi)
+    await manager.query(
+      `UPDATE integration.parcel_request
+          SET status = ${next}, next_attempt_at = now(), updated_at = now()
+        WHERE order_id = $1 AND parcel_seq > 1`,
+      [String(event.orderId)],
     );
   }
 
@@ -349,46 +413,59 @@ export class ParcelService {
     ) as unknown[];
     if (!marked.length) return;
 
-    let result: ElchiShipmentResult;
-    try {
-      result = await this.elchi.createShipment(built.body);
-    } catch (error) {
-      // BE-41: Elchi chek maydonlarini (yoki ularning qiymatini) rad etsa posilka to'xtamaydi — so'rov chek
-      // ma'lumotisiz bir marta qayta yuboriladi. 400/422 da Elchi buyurtma yaratmagan, takror xavfsiz.
-      if (
-        !hasReceipt(built.body) ||
-        !(error instanceof ElchiApiError) ||
-        !REJECT_STATUSES.has(error.status)
-      ) {
-        await this.createFailed(row, error as Error);
-        return;
-      }
-      // Qator hali PENDING bo‘lsin (shu orada bekor qilinmagan) va band muddati yangilansin — ikkinchi so‘rov
-      // ham to‘liq kutish vaqtini olsin, boshqa ishchi parallel yaratmasin.
-      const still = returningRows(
-        await this.dataSource.query(
-          `UPDATE integration.parcel_request
-              SET next_attempt_at = clock_timestamp() + make_interval(secs => $2)
-            WHERE id = $1 AND status = 'PENDING'
-            RETURNING id`,
-          [row.id, CLAIM_LEASE_S],
-        ),
-      ) as unknown[];
-      if (!still.length) {
-        await this.createFailed(row, error);
-        return;
-      }
-      this.logger.warn(
-        `Buyurtma ${row.orderId}: Elchi chek ma’lumotini rad etdi (${error.status}: ${error.message}) — chek maydonlarisiz qayta yuborildi`,
-      );
-      try {
-        result = await this.elchi.createShipment(withoutReceipt(built.body));
-      } catch (retryError) {
-        await this.createFailed(row, retryError as Error);
-        return;
-      }
+    const sent = await this.sendShipment(row, built.body);
+    if ('error' in sent) {
+      await this.createFailed(row, sent.error);
+      return;
     }
-    await this.finishCreate(row, result);
+    await this.finishCreate(row, sent.result);
+  }
+
+  /**
+   * Yaratish so'rovi (yaratish va bekor qilishdagi tiklash uchun umumiy).
+   *
+   * BE-41: Elchi chek maydonlarini (yoki ularning qiymatini) rad etsa posilka to'xtamaydi — so'rov chek
+   * ma'lumotisiz bir marta qayta yuboriladi. 400/422 da Elchi buyurtma yaratmagan, takror xavfsiz. Qaytgan xato —
+   * oxirgi yuborilgan so'rovniki: chekli so'rovning 400/422 si buyurtma yo'qligini bildirmaydi (oldingi chek
+   * maydonlarisiz so'rovning javobi yo'qolgan bo'lishi mumkin). Istisno — qator holati shu orada o'zgargan: unda
+   * birinchi xato qaytadi, chaqiruvchi esa natijani faqat qator hali o'sha holatda bo'lsa yozadi.
+   */
+  private async sendShipment(
+    row: ParcelRow,
+    body: CreateElchiShipmentInput,
+  ): Promise<SendResult> {
+    const first = await this.trySend(body);
+    if (
+      !('error' in first) ||
+      !hasReceipt(body) ||
+      !(first.error instanceof ElchiApiError) ||
+      !REJECT_STATUSES.has(first.error.status)
+    )
+      return first;
+    // Qator hali olingan holatida bo‘lsin (PENDING — bekor qilinmagan) va band muddati yangilansin — ikkinchi
+    // so‘rov ham to‘liq kutish vaqtini olsin, boshqa ishchi parallel yaratmasin.
+    const still = returningRows(
+      await this.dataSource.query(
+        `UPDATE integration.parcel_request
+            SET next_attempt_at = clock_timestamp() + make_interval(secs => $2)
+          WHERE id = $1 AND status = $3
+          RETURNING id`,
+        [row.id, CLAIM_LEASE_S, row.status],
+      ),
+    ) as unknown[];
+    if (!still.length) return first;
+    this.logger.warn(
+      `Buyurtma ${row.orderId}: Elchi chek ma’lumotini rad etdi (${first.error.status}: ${first.error.message}) — chek maydonlarisiz qayta yuborildi`,
+    );
+    return this.trySend(withoutReceipt(body));
+  }
+
+  private async trySend(body: CreateElchiShipmentInput): Promise<SendResult> {
+    try {
+      return { result: await this.elchi.createShipment(body) };
+    } catch (error) {
+      return { error: error as Error };
+    }
   }
 
   private async createFailed(row: ParcelRow, error: Error): Promise<void> {
@@ -500,8 +577,9 @@ export class ParcelService {
           aggregateId: String(row.orderId),
           eventType: ORDER_EVENTS.PARCEL_CREATED,
           payload: {
-            eventId: `${ORDER_EVENTS.PARCEL_CREATED}:${row.orderId}`,
+            eventId: `${ORDER_EVENTS.PARCEL_CREATED}:${row.orderId}${seqSuffix(row)}`,
             orderId: String(row.orderId),
+            ...seqField(row),
             shipmentId: String(result.shipment_id),
             qrCodeToken: result.qr_code_token,
             trackingUrl: result.tracking_url ?? null,
@@ -540,7 +618,7 @@ export class ParcelService {
     const receipt = this.withReceipt(row.orderId, event);
     return {
       body: {
-        external_order_id: elchiOrderRef(String(row.orderId)),
+        external_order_id: elchiOrderRef(String(row.orderId), row.parcelSeq),
         elchi_market_id: marketId,
         customer: {
           name: event.recipient.name,
@@ -641,7 +719,8 @@ export class ParcelService {
       await this.finishCancel(row, 'CANCELLED', null, null);
       return;
     }
-    const ref = row.shipmentId ?? elchiOrderRef(String(row.orderId));
+    const ref =
+      row.shipmentId ?? elchiOrderRef(String(row.orderId), row.parcelSeq);
     try {
       await this.elchi.cancelShipment(ref);
     } catch (error) {
@@ -693,7 +772,8 @@ export class ParcelService {
    * Bekor qilinadigan, lekin posilka ID si noma'lum qator: takroriy
    * (idempotent) yaratish Elchi dagi buyurtmani qaytaradi va bog'lovchi
    * yozuvni tiklaydi; ID yoziladi va keyingi urishda bekor qilinadi. Elchi
-   * so'rovni rad etsa (400/422) — buyurtma umuman yo'q. Asl so'rov Elchi ga
+   * so'rovni chek maydonlarisiz ham rad etsa (400/422, `sendShipment`) —
+   * buyurtma umuman yo'q. Asl so'rov Elchi ga
    * yetmagan bo'lsa, yangi buyurtma yaratilib darhol bekor qilinadi.
    */
   private async recoverShipment(row: ParcelRow): Promise<void> {
@@ -708,10 +788,9 @@ export class ParcelService {
       await this.finishCancel(row, 'CANCELLED', null, built.fail.message);
       return;
     }
-    let result: ElchiShipmentResult;
-    try {
-      result = await this.elchi.createShipment(built.body);
-    } catch (error) {
+    const sent = await this.sendShipment(row, built.body);
+    if ('error' in sent) {
+      const { error } = sent;
       if (
         error instanceof ElchiApiError &&
         error.status === 409 &&
@@ -730,10 +809,10 @@ export class ParcelService {
         await this.finishCancel(row, 'CANCELLED', null, error.message);
         return;
       }
-      await this.retryLater(row, (error as Error).message);
+      await this.retryLater(row, error.message);
       return;
     }
-    await this.finishCreate(row, result);
+    await this.finishCreate(row, sent.result);
   }
 
   /** Bekor qilish natijasi — faqat qator hali CANCEL_PENDING bo'lsa. */
@@ -927,6 +1006,7 @@ export class ParcelService {
         String(row.orderId),
         row.payload.eventId,
         { reason, message },
+        row.parcelSeq,
       );
     });
   }
@@ -941,15 +1021,18 @@ export class ParcelService {
      */
     sourceEventId: string,
     failure: Pick<ElchiParcelFailedEvent, 'reason' | 'message'>,
+    parcelSeq = 1,
   ): Promise<void> {
+    const seq = { parcelSeq };
     await this.outbox.record(
       {
         aggregateType: 'order',
         aggregateId: orderId,
         eventType: ORDER_EVENTS.PARCEL_FAILED,
         payload: {
-          eventId: `${ORDER_EVENTS.PARCEL_FAILED}:${orderId}:${sourceEventId}`,
+          eventId: `${ORDER_EVENTS.PARCEL_FAILED}:${orderId}:${sourceEventId}${seqSuffix(seq)}`,
           orderId,
+          ...seqField(seq),
           ...failure,
           at: new Date().toISOString(),
         } satisfies ElchiParcelFailedEvent,
@@ -972,8 +1055,9 @@ export class ParcelService {
         aggregateId: String(row.orderId),
         eventType,
         payload: {
-          eventId: `${eventType}:${row.orderId}:${row.attempts + 1}`,
+          eventId: `${eventType}:${row.orderId}:${row.attempts + 1}${seqSuffix(row)}`,
           orderId: String(row.orderId),
+          ...seqField(row),
           shipmentId: row.shipmentId,
           message,
           at: new Date().toISOString(),

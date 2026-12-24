@@ -14,6 +14,7 @@ import {
   LotNotFoundError,
   LotTooSmallError,
   writeOffLots,
+  writeOffShipmentLot,
 } from './stock-lots';
 import {
   assertLotLineFits,
@@ -30,7 +31,8 @@ import { WholesalerStockService } from './wholesaler-stock.service';
  * Qoldiqlar variant ID si (son) tartibida `lockStock`; qatorlar — variant, keyin qator ID si bo‘yicha:
  * - brak qatori (`INBOUND`, `RETURN`): qoldiq o‘zgarmaydi (brak qoldiqqa kirmagan), harakat `RETURN_TO_SUPPLIER` −q;
  * - qaytarib olish qatori (`LOT_RETURN`): R4 qoidasi (`wholesaler-return-lots`, har qator oldingisi qo‘llangandan keyin
- *   bazadan qayta), omborda −q, partiyadan hisobdan chiqarish (`Lot*Error` — 409), harakat −q.
+ *   bazadan qayta), omborda −q, partiyadan — bo‘lingan bo‘lsa (BE-59) hamma bo‘laklaridan — hisobdan chiqarish
+ *   (`Lot*Error` — 409), harakat −q.
  * Har harakat bitta akt qatoriga: `reference_type = 'WHOLESALER_RETURN_LINE'`, `reference_id` = qator ID si.
  */
 
@@ -163,12 +165,15 @@ export async function applyHandoverLines(
     stock.quantityOnHand -= line.quantity;
     await repo.save(stock);
     try {
-      await writeOffLots(
-        manager,
-        stock,
-        line.quantity,
-        line.stockLotId ? { lotId: line.stockLotId } : { goodStock: true },
-      );
+      if (line.stockLotId)
+        await writeOffShipmentLot(
+          manager,
+          stock,
+          line.shipmentItemId!,
+          line.quantity,
+        );
+      else
+        await writeOffLots(manager, stock, line.quantity, { goodStock: true });
     } catch (error) {
       if (
         error instanceof LotNotFoundError ||

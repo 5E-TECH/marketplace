@@ -309,10 +309,10 @@ describe('BE-48: lid qoidalari sozlamalari — HTTP (rollar, chegaralar, audit)'
   };
   const userRows = () => table.rows.filter((r) => r.changedBy !== null);
 
-  it('GET: ADMIN va SUPERADMIN ko‘radi — 14 kalit, chegara, birlik, amaldagi qiymat; boshqa rollar — 403', async () => {
+  it('GET: ADMIN va SUPERADMIN ko‘radi — 15 kalit (BE-88), chegara, birlik, amaldagi qiymat; boshqa rollar — 403', async () => {
     const res = await call('GET', 'admin/settings/leads', undefined, ADMIN);
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(14);
+    expect(res.body).toHaveLength(15); // BE-88: + late_threshold_minutes
     expect(
       res.body.find((s: { key: string }) => s.key === 'booking_minutes'),
     ).toMatchObject({

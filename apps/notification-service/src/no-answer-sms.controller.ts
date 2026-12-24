@@ -10,7 +10,7 @@ const PHONE = /^\+998\d{9}$/;
 
 /**
  * BE-49 (13-qoida): `lead.no-answer.sms` → mijozga bir martalik SMS. BE-24 dagi mijoz SMS yo‘li (`NotificationService`,
- * `SMS_WEBHOOK_URL` adapteri): provayder xatosida qayta urinish (24 soatgacha), 21:00–09:00 (Toshkent) da kutadi va
+ * `SmsAdapter`): provayder xatosida qayta urinish (24 soatgacha), 21:00–09:00 (Toshkent) da kutadi va
  * oyna ochilganda ketadi (`sms-quiet-hours`). Bir lidga bitta SMS: `dedupeKey = lead-no-answer:<lid>` — takror hodisa
  * yoki boshqa `eventId` bilan kelgan hodisa ham ikkinchi SMS bermaydi (TC4). Lid holatiga ta’sir qilmaydi (TC5).
  * Noto‘g‘ri hodisa logga yoziladi va tashlanadi.
