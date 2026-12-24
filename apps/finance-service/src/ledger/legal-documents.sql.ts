@@ -1,3 +1,5 @@
+import { CLOSES_PERIOD } from './storage-fee.sql';
+
 /**
  * BE-125: yuridik hujjatlar so‘rovlari — faqat o‘qish. Pul faqat `finance.ledger_entry` dan; akt jadvallari qaysi
  * yozuv qaysi aktga kirganini beradi.
@@ -89,7 +91,7 @@ const ACT_SCOPE = `s.period_end BETWEEN $1::date AND $2::date AND ($3::text IS N
 export const COMMISSION_ACTS = `
   SELECT s.id::text AS id, to_char(s.period_start, 'YYYY-MM-DD') AS "periodStart",
          to_char(s.period_end, 'YYYY-MM-DD') AS "periodEnd", s.status, s.total_amount::text AS total,
-         s.debt_deducted::text AS debt,
+         s.debt_deducted::text AS debt, s.storage_amount::text AS storage, s.early_payment_amount::text AS early,
          -- to‘langan summa — to‘lov jurnalidan (ledger), kutilayotgani — bank faylida muzlatilgani
          COALESCE(pj.gross_amount, s.exported_total)::text AS exported, ${DAY('s.paid_at')} AS "paidOn",
          COUNT(i.id)::int AS items, COALESCE(SUM(e.amount), 0)::text AS "entriesSum",
@@ -118,16 +120,27 @@ export const COMMISSION_PRODUCTS = `
    GROUP BY e.product_id ORDER BY SUM(e.amount) DESC, e.product_id`;
 
 /**
- * Hozirgi qaytarish qarzi: muzlatilgan aktlardagi keyin qaytgan tovarlar − shu paytgacha aktlardan ushlangan qarz.
- * `SettlementService.freeze` dagi formula bilan ayniyat (to‘lanmagan − (mavjud − bank faylidagi)). $1 — optovik.
+ * Hozirgi yopilmagan qarz: muzlatilgan aktlardagi keyin qaytgan tovarlar, saqlash xizmati (BE-118) va erta to‘lov
+ * (BE-120) − shu paytgacha aktlardan ushlangani (tovarlar jami − o‘tkazilgan). `SettlementService.freeze` dagi formula bilan ayniyat
+ * (to‘lanmagan − (mavjud − bank faylidagi)). $1 — optovik.
  */
 export const OUTSTANDING_DEBT = `
   SELECT ((SELECT COALESCE(SUM(e.amount), 0) FROM finance.wholesaler_settlement s
              JOIN finance.wholesaler_settlement_item i ON i.settlement_id = s.id
              JOIN finance.ledger_entry e ON e.id = i.entry_id AND e.state = 'REVERSED'
             WHERE s.wholesaler_id = $1::text AND s.status IN ${FROZEN})
-        - (SELECT COALESCE(SUM(s.debt_deducted), 0) FROM finance.wholesaler_settlement s
-            WHERE s.wholesaler_id = $1::text AND s.status IN ${FROZEN}))::text AS amount`;
+        + (SELECT COALESCE(SUM(s.storage_amount + s.early_payment_amount - (s.total_amount - COALESCE(s.exported_total, 0))), 0)
+             FROM finance.wholesaler_settlement s
+            WHERE s.wholesaler_id = $1::text AND s.status IN ${FROZEN}))::text AS amount,
+         EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
+                  WHERE s.wholesaler_id = $1::text AND s.storage_amount > 0) AS "includesStorage",
+         EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
+                  WHERE s.wholesaler_id = $1::text AND s.early_payment_amount > 0) AS "includesEarly",
+         -- BE-120: puli chiqqan, hali muzlatilgan aktda ayirilmagan erta to‘lovlar — "qarz" ga kirmaydi, alohida
+         (SELECT COALESCE(SUM(p.amount), 0) FROM finance.early_payment p
+            LEFT JOIN finance.wholesaler_settlement s ON s.id = p.settlement_id
+           WHERE p.wholesaler_id = $1::text AND p.status IN ('EXPORTED','PAID')
+             AND (s.id IS NULL OR s.status = 'READY'))::text AS "earlyOpen"`;
 
 /** $1 — optovik, $2 — davr oxiri: yetkazilgan, qaytarilmagan, hech bir aktda yo‘q bazaviy yozuvlar. */
 export const NOT_IN_ACT = `
@@ -151,12 +164,16 @@ export const RETURN_WINDOW_DAYS = `
 /**
  * Haftaga hali akt qo‘shiladimi (SettlementService.run qoidasi): bironta akti READY dan chiqmagan va muddati shu
  * haftada o‘tgan, qaytarilmagan, aktsiz sotuv bor. HOLD ham — Elchi puli kelsa, qayta ishga tushirish uni shu haftaga
- * oladi. $1 — hafta oxiri (yakshanba), $2 — optovik yoki NULL, $3 — qaytarish muddati (kun).
+ * oladi. BE-118: aktga kirmagan saqlash haqi ham akt ochadi. $1 — hafta oxiri (yakshanba), $2 — optovik yoki NULL,
+ * $3 — qaytarish muddati (kun).
  */
 export const WEEK_OPEN = `
   SELECT NOT EXISTS (SELECT 1 FROM finance.wholesaler_settlement s
-                      WHERE s.period_end = $1::date AND s.status <> 'READY')
-     AND EXISTS (
+                      WHERE s.period_end = $1::date AND ${CLOSES_PERIOD})
+     AND (EXISTS (SELECT 1 FROM finance.storage_charge c
+                   WHERE c.settlement_id IS NULL AND c.day <= $1::date
+                     AND ($2::text IS NULL OR c.wholesaler_id = $2::text))
+       OR EXISTS (
        SELECT 1 FROM finance.ledger_entry e
          JOIN finance.account a ON a.id = e.account_id AND a.type = 'WHOLESALER'
          JOIN finance.journal j ON j.id = e.journal_id AND j.kind = 'ORDER_DELIVERED'
@@ -164,7 +181,7 @@ export const WEEK_OPEN = `
           AND ($2::text IS NULL OR a.owner_id = $2::text)
           AND j.occurred_at + make_interval(days => $3::int)
               <= ($1::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'
-          AND NOT EXISTS (SELECT 1 FROM finance.wholesaler_settlement_item i WHERE i.entry_id = e.id)) AS open`;
+          AND NOT EXISTS (SELECT 1 FROM finance.wholesaler_settlement_item i WHERE i.entry_id = e.id))) AS open`;
 
 /** Muzlatilgan aktlardagi sotuv qatorlari ($1–$3 — `ACT_SCOPE`). */
 const SALES = `finance.wholesaler_settlement s

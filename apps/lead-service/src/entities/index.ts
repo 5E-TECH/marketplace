@@ -24,6 +24,11 @@ import { OfferContent } from './offer-content.entity';
 import { OperatorState } from './operator-state.entity';
 import { OperatorShift } from './operator-shift.entity'; // BE-88
 import { OperatorStateLog } from './operator-state-log.entity'; // BE-88
+import {
+  RepeatCampaign,
+  RepeatCampaignOrder,
+  RepeatCampaignRecipient,
+} from './repeat-campaign.entity'; // BE-109
 import { SellerOperator } from './seller-operator.entity'; // BE-82
 import { Stream } from './stream.entity';
 import { StreamOperator } from './stream-operator.entity'; // BE-82
@@ -54,6 +59,9 @@ export {
   OperatorShift, // BE-88
   OperatorStateLog, // BE-88
   PostbackDelivery,
+  RepeatCampaign, // BE-109
+  RepeatCampaignOrder, // BE-109
+  RepeatCampaignRecipient, // BE-109
   SellerOperator, // BE-82
   Stream,
   StreamOperator, // BE-82
@@ -90,4 +98,7 @@ export const LEAD_ENTITIES = [
   OperatorShift, // BE-88
   OperatorStateLog, // BE-88
   TiktokDelivery, // BE-111
+  RepeatCampaign, // BE-109
+  RepeatCampaignRecipient, // BE-109
+  RepeatCampaignOrder, // BE-109
 ];

@@ -83,6 +83,9 @@ export function elchiItemName(name: string, productId: string): string {
   return `${name.trim().slice(0, ELCHI_ITEM_NAME_MAX - suffix.length)}${suffix}`;
 }
 
+/** Yaratish so'rovining natijasi: Elchi javobi yoki xato. */
+type SendResult = { result: ElchiShipmentResult } | { error: Error };
+
 /** BE-41: so'rovda chek maydonlari bormi (`ELCHI_FISCAL_RECEIPT=on` va ma'lumot to'liq). */
 function hasReceipt(body: CreateElchiShipmentInput): boolean {
   return body.delivery_price !== undefined;
@@ -410,46 +413,59 @@ export class ParcelService {
     ) as unknown[];
     if (!marked.length) return;
 
-    let result: ElchiShipmentResult;
-    try {
-      result = await this.elchi.createShipment(built.body);
-    } catch (error) {
-      // BE-41: Elchi chek maydonlarini (yoki ularning qiymatini) rad etsa posilka to'xtamaydi — so'rov chek
-      // ma'lumotisiz bir marta qayta yuboriladi. 400/422 da Elchi buyurtma yaratmagan, takror xavfsiz.
-      if (
-        !hasReceipt(built.body) ||
-        !(error instanceof ElchiApiError) ||
-        !REJECT_STATUSES.has(error.status)
-      ) {
-        await this.createFailed(row, error as Error);
-        return;
-      }
-      // Qator hali PENDING bo‘lsin (shu orada bekor qilinmagan) va band muddati yangilansin — ikkinchi so‘rov
-      // ham to‘liq kutish vaqtini olsin, boshqa ishchi parallel yaratmasin.
-      const still = returningRows(
-        await this.dataSource.query(
-          `UPDATE integration.parcel_request
-              SET next_attempt_at = clock_timestamp() + make_interval(secs => $2)
-            WHERE id = $1 AND status = 'PENDING'
-            RETURNING id`,
-          [row.id, CLAIM_LEASE_S],
-        ),
-      ) as unknown[];
-      if (!still.length) {
-        await this.createFailed(row, error);
-        return;
-      }
-      this.logger.warn(
-        `Buyurtma ${row.orderId}: Elchi chek ma’lumotini rad etdi (${error.status}: ${error.message}) — chek maydonlarisiz qayta yuborildi`,
-      );
-      try {
-        result = await this.elchi.createShipment(withoutReceipt(built.body));
-      } catch (retryError) {
-        await this.createFailed(row, retryError as Error);
-        return;
-      }
+    const sent = await this.sendShipment(row, built.body);
+    if ('error' in sent) {
+      await this.createFailed(row, sent.error);
+      return;
     }
-    await this.finishCreate(row, result);
+    await this.finishCreate(row, sent.result);
+  }
+
+  /**
+   * Yaratish so'rovi (yaratish va bekor qilishdagi tiklash uchun umumiy).
+   *
+   * BE-41: Elchi chek maydonlarini (yoki ularning qiymatini) rad etsa posilka to'xtamaydi — so'rov chek
+   * ma'lumotisiz bir marta qayta yuboriladi. 400/422 da Elchi buyurtma yaratmagan, takror xavfsiz. Qaytgan xato —
+   * oxirgi yuborilgan so'rovniki: chekli so'rovning 400/422 si buyurtma yo'qligini bildirmaydi (oldingi chek
+   * maydonlarisiz so'rovning javobi yo'qolgan bo'lishi mumkin). Istisno — qator holati shu orada o'zgargan: unda
+   * birinchi xato qaytadi, chaqiruvchi esa natijani faqat qator hali o'sha holatda bo'lsa yozadi.
+   */
+  private async sendShipment(
+    row: ParcelRow,
+    body: CreateElchiShipmentInput,
+  ): Promise<SendResult> {
+    const first = await this.trySend(body);
+    if (
+      !('error' in first) ||
+      !hasReceipt(body) ||
+      !(first.error instanceof ElchiApiError) ||
+      !REJECT_STATUSES.has(first.error.status)
+    )
+      return first;
+    // Qator hali olingan holatida bo‘lsin (PENDING — bekor qilinmagan) va band muddati yangilansin — ikkinchi
+    // so‘rov ham to‘liq kutish vaqtini olsin, boshqa ishchi parallel yaratmasin.
+    const still = returningRows(
+      await this.dataSource.query(
+        `UPDATE integration.parcel_request
+            SET next_attempt_at = clock_timestamp() + make_interval(secs => $2)
+          WHERE id = $1 AND status = $3
+          RETURNING id`,
+        [row.id, CLAIM_LEASE_S, row.status],
+      ),
+    ) as unknown[];
+    if (!still.length) return first;
+    this.logger.warn(
+      `Buyurtma ${row.orderId}: Elchi chek ma’lumotini rad etdi (${first.error.status}: ${first.error.message}) — chek maydonlarisiz qayta yuborildi`,
+    );
+    return this.trySend(withoutReceipt(body));
+  }
+
+  private async trySend(body: CreateElchiShipmentInput): Promise<SendResult> {
+    try {
+      return { result: await this.elchi.createShipment(body) };
+    } catch (error) {
+      return { error: error as Error };
+    }
   }
 
   private async createFailed(row: ParcelRow, error: Error): Promise<void> {
@@ -756,7 +772,8 @@ export class ParcelService {
    * Bekor qilinadigan, lekin posilka ID si noma'lum qator: takroriy
    * (idempotent) yaratish Elchi dagi buyurtmani qaytaradi va bog'lovchi
    * yozuvni tiklaydi; ID yoziladi va keyingi urishda bekor qilinadi. Elchi
-   * so'rovni rad etsa (400/422) — buyurtma umuman yo'q. Asl so'rov Elchi ga
+   * so'rovni chek maydonlarisiz ham rad etsa (400/422, `sendShipment`) —
+   * buyurtma umuman yo'q. Asl so'rov Elchi ga
    * yetmagan bo'lsa, yangi buyurtma yaratilib darhol bekor qilinadi.
    */
   private async recoverShipment(row: ParcelRow): Promise<void> {
@@ -771,10 +788,9 @@ export class ParcelService {
       await this.finishCancel(row, 'CANCELLED', null, built.fail.message);
       return;
     }
-    let result: ElchiShipmentResult;
-    try {
-      result = await this.elchi.createShipment(built.body);
-    } catch (error) {
+    const sent = await this.sendShipment(row, built.body);
+    if ('error' in sent) {
+      const { error } = sent;
       if (
         error instanceof ElchiApiError &&
         error.status === 409 &&
@@ -793,10 +809,10 @@ export class ParcelService {
         await this.finishCancel(row, 'CANCELLED', null, error.message);
         return;
       }
-      await this.retryLater(row, (error as Error).message);
+      await this.retryLater(row, error.message);
       return;
     }
-    await this.finishCreate(row, result);
+    await this.finishCreate(row, sent.result);
   }
 
   /** Bekor qilish natijasi — faqat qator hali CANCEL_PENDING bo'lsa. */

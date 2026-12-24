@@ -15,17 +15,27 @@ export interface RepeatSeller {
 }
 
 /**
+ * Asl sotuvchi ulushi birinchi yetkazilgan xariddan shuncha oy davomida (ega qarori 2026-12-23, BE-109). Kalendar oyi,
+ * Toshkent vaqti; o‘sha kunning o‘sha soatidan — odatiy narx va ulushsiz.
+ */
+export const REPEAT_SHARE_MONTHS = 12;
+
+/**
  * Asl sotuvchi [taklif]: shu telefonning birinchi yetkazilgan (DELIVERED ga qabul qilingan o‘tish) lid buyurtmasi
  * sotuvchisi. Birinchi yetkazilgani asosiy saytdan (sotuvchisiz) bo‘lsa — takroriy emas (olib kelgan sotuvchi yo‘q).
  * Keyin qaytarilgan bo‘lsa ham «birinchi yetkazilgan» hisoblanadi [taklif — hujjatda].
+ * `at` — yangi buyurtma tasdiqlangan vaqt: birinchi yetkazilganidan `REPEAT_SHARE_MONTHS` oy o‘tgan bo‘lsa — null.
  */
 export async function findRepeatSeller(
   manager: EntityManager,
   phone: string | null | undefined,
+  at: Date,
 ): Promise<RepeatSeller | null> {
   if (!phone) return null;
   const [first] = (await manager.query(
-    `SELECT o.id::text AS "orderId", o.affiliate_id::text AS "affiliateId"
+    `SELECT o.id::text AS "orderId", o.affiliate_id::text AS "affiliateId",
+            (d.created_at AT TIME ZONE 'Asia/Tashkent') + make_interval(months => $3)
+              > $2::timestamptz AT TIME ZONE 'Asia/Tashkent' AS active
        FROM checkout.sales_order o
        JOIN LATERAL (
          SELECT h.created_at, h.id FROM checkout.order_status_history h
@@ -34,9 +44,13 @@ export async function findRepeatSeller(
       WHERE o.customer_phone = $1 AND o.lead_id IS NOT NULL
       ORDER BY d.created_at, d.id
       LIMIT 1`,
-    [phone],
-  )) as Array<{ orderId: string; affiliateId: string | null }>;
-  if (!first?.affiliateId) return null;
+    [phone, at, REPEAT_SHARE_MONTHS],
+  )) as Array<{
+    orderId: string;
+    affiliateId: string | null;
+    active: boolean;
+  }>;
+  if (!first?.affiliateId || !first.active) return null;
   return { affiliateId: first.affiliateId, firstOrderId: first.orderId };
 }
 

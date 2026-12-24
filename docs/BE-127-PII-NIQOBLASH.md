@@ -42,6 +42,10 @@ hodisalari, buyurtma yaratish so‘rovi, Meta CAPI jurnalidagi telefon xeshi, fi
 yozuvlaridagi raqam. Izoh, sabab va firibgarlik matnlarida telefon raqami `***` bo‘ladi, qolgan matn qoladi (bazadagi
 `pii_scrub_text`); «Manzil noto‘g‘ri» izohi to‘liq yopiladi.
 
+Saytdan kelgan lidsiz shikoyatda (BE-137) ism va raqam shikoyatning o‘zida turadi — yopilganidan (yopilmagan bo‘lsa,
+yozilganidan) muddat o‘tgach ular ham niqoblanadi. Tokensiz shikoyat lidni ko‘pi bilan bitta muddat ushlab turadi: uni begona
+odam ham yubora oladi.
+
 Matn qoidasining chegarasi:
 - mavjud operator yoki shahar kodi bilan boshlangan 9 xonali son (masalan, `901234567` posilka raqami) telefondan
   farqlanmaydi — u ham yopiladi;
@@ -94,7 +98,8 @@ Ochiq lid va yakunlanmagan buyurtma hech qachon niqoblanmaydi (eski saytdagi to�
 2. **Qora ro‘yxat unutadi**: muddati o‘tgan rad etish sanalmaydi. Muqobil — niqob bo‘yicha sanashda davom etish (kichik
    o‘zgarish, ma’lumot yo‘qolmaydi).
 3. **BE-110 bilan bog‘lash**: `findRepeatSeller` raqam bilan birga niqobni ham qidirsin
-   (`customer_phone = ANY([raqam, piiPhoneToken(raqam)])`), aks holda sotuvchi muddat o‘tgach ulushini yo‘qotadi. **Yoqishdan
+   (`customer_phone = ANY([raqam, piiPhoneToken(raqam)])`), aks holda sotuvchi muddat o‘tgach ulushini yo‘qotadi
+   yoki 12 oylik muddat (BE-109) keyingi sotuvchi buyurtmasidan qayta boshlanadi. **Yoqishdan
    oldin hal qilinishi shart** (kichik ish; pul qoidasi bo‘lgani uchun bu PR da o‘zgartirilmadi).
 4. **Ikki alohida muddat** (lid va buyurtma): asoslari har xil, yurist har xil muddat aytishi mumkin. Biri `null` bo‘lsa — shu
    qism ishlamaydi.

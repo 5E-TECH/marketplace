@@ -314,10 +314,12 @@ describeWithInfra(
       expect([response.status, body]).toEqual([201, expect.any(String)]);
       expect(response.headers.get('x-request-id')).toBe(REQUEST_ID);
 
-      // outbox relayi 10 s da bir ishlaydi
+      // outbox relayi 10 s da bir ishlaydi. Aynan natija qatori kutiladi: shu ID bilan undan oldin boshqa qator ham
+      // chiqishi mumkin
+      const reasked = /^Hodisa lead\.order\.reasked → ok/;
       await waitFor(
-        'checkout logi',
-        () => of('checkout-service').length > 0,
+        'checkout logida lead.order.reasked',
+        () => of('checkout-service').some((msg) => reasked.test(msg)),
         30_000,
       );
       expect(of('api-gateway')).toEqual([
@@ -325,9 +327,6 @@ describeWithInfra(
       ]);
       expect(of('lead-service')).toContainEqual(
         expect.stringMatching(/^RPC lead\.create → ok/),
-      );
-      expect(of('checkout-service')).toContainEqual(
-        expect.stringMatching(/^Hodisa lead\.order\.reasked → ok/),
       );
       // hodisa bazada ID bilan saqlangan, checkout’ga esa odatdagi shaklida yetgan
       const { rows } = await db.query(

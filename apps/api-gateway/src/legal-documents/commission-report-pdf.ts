@@ -69,21 +69,34 @@ export function commissionReportPdf(
       `${pdfDay(r.deliveredFrom)} – ${pdfDay(r.deliveredTo)}`,
     );
 
+  // BE-118: saqlash ustuni faqat haq bo‘lgan hisobotda — pullik saqlash o‘chiq bo‘lsa shakl avvalgidek
+  const storage = t.storageAmount > 0;
+  // BE-120: erta to‘lov ustuni ham shunday
+  const early = t.earlyPaymentAmount > 0;
+  const extra = Number(storage) + Number(early);
   sheet.section('Akt-sverkalar');
   if (r.acts.length)
     sheet.table(
       [
-        { title: 'Akt', w: 0.14 },
-        { title: 'Davr', w: 0.25 },
-        { title: 'Tovarlar, so‘m', w: 0.16, right: true },
-        { title: 'Qarz ushlandi', w: 0.14, right: true },
-        { title: 'O‘tkaziladi', w: 0.14, right: true },
-        { title: 'Holat', w: 0.17 },
+        { title: 'Akt', w: [0.14, 0.12, 0.11][extra] },
+        { title: 'Davr', w: [0.25, 0.22, 0.19][extra] },
+        { title: 'Tovarlar, so‘m', w: [0.16, 0.14, 0.13][extra], right: true },
+        ...(storage
+          ? [{ title: 'Saqlash', w: [0, 0.12, 0.1][extra], right: true }]
+          : []),
+        ...(early
+          ? [{ title: 'Erta to‘lov', w: [0, 0.12, 0.12][extra], right: true }]
+          : []),
+        { title: 'Qarz ushlandi', w: [0.14, 0.12, 0.11][extra], right: true },
+        { title: 'O‘tkaziladi', w: [0.14, 0.13, 0.12][extra], right: true },
+        { title: 'Holat', w: [0.17, 0.15, 0.12][extra] },
       ],
       r.acts.map((a) => [
         a.number,
         `${pdfDay(a.periodStart)}–${pdfDay(a.periodEnd)}`,
         pdfMoney(a.totalAmount),
+        ...(storage ? [pdfMoney(a.storageAmount)] : []),
+        ...(early ? [pdfMoney(a.earlyPaymentAmount)] : []),
         a.debtDeducted === null ? '—' : pdfMoney(a.debtDeducted),
         a.payable === null ? '—' : pdfMoney(a.payable),
         STATUS_TEXT[a.status],
@@ -92,6 +105,8 @@ export function commissionReportPdf(
         'Jami',
         '',
         pdfMoney(t.base),
+        ...(storage ? [pdfMoney(t.storageAmount)] : []),
+        ...(early ? [pdfMoney(t.earlyPaymentAmount)] : []),
         pdfMoney(t.debtDeducted),
         pdfMoney(t.paid + t.awaitingPayment),
         '',
@@ -152,15 +167,40 @@ export function commissionReportPdf(
       'Muzlatilmagan aktda, lekin qaytgan (aktdan chiqariladi, to‘lanmaydi)',
       som(t.readyReturnedBase),
     )
-    .field('Qaytarishlardan keyin', som(t.netBase))
-    .field('Oldingi qaytarishlar qarzi ushlandi', som(t.debtDeducted))
+    .field('Qaytarishlardan keyin', som(t.netBase));
+  if (storage)
+    sheet.field(
+      'Saqlash xizmati (90 kundan beri sotilmagan tovar)',
+      som(t.storageAmount),
+    );
+  if (early)
+    sheet.field(
+      'Aktlardan ayirilgan erta to‘lovlar',
+      som(t.earlyPaymentAmount),
+    );
+  sheet
+    .field(
+      r.debtIncludesStorage || r.debtIncludesEarlyPayment
+        ? 'Oldingi aktlardan qolgan qarz ushlandi'
+        : 'Oldingi qaytarishlar qarzi ushlandi',
+      som(t.debtDeducted),
+    )
     .field('To‘landi', som(t.paid))
     .field('Bank faylida, to‘lov kutilmoqda', som(t.awaitingPayment));
   if (t.readyBase) sheet.field('Hali muzlatilmagan aktlar', som(t.readyBase));
   if (r.outstandingDebt)
     sheet.field(
-      'Komitentning ushlanmagan qaytarish qarzi (hozir)',
+      r.debtIncludesEarlyPayment
+        ? `Komitentning ushlanmagan qarzi — qaytarish${r.debtIncludesStorage ? ', saqlash' : ''} va erta to‘lov (hozir)`
+        : r.debtIncludesStorage
+          ? 'Komitentning ushlanmagan qarzi — qaytarish va saqlash (hozir)'
+          : 'Komitentning ushlanmagan qaytarish qarzi (hozir)',
       som(r.outstandingDebt),
+    );
+  if (r.earlyPaymentsOpen)
+    sheet.field(
+      'Erta to‘langan, aktda hali ayirilmagan (hozir)',
+      som(r.earlyPaymentsOpen),
     );
   const open = r.notInAct;
   if (open.holdItems + open.availableItems)

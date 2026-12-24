@@ -16,7 +16,7 @@ yoqmaguncha SMS ketmaydi. «Javob bermadi», «band» va «telefon o‘chiq» �
 2. Bu **ikkinchi** muvaffaqiyatsiz urinish bo‘lsa va sozlama yoqilgan bo‘lsa — outbox’ga `lead.no-answer.sms` hodisasi
    yoziladi. Natija bilan bitta tranzaksiyada, lid qatori qulf ostida.
 3. Commitdan keyin relay darhol chaqiriladi (zaxira — 10 s cron). notification-service SMS ni BE-24 dagi mijoz SMS yo‘li
-   orqali yuboradi (`SMS_WEBHOOK_URL` adapteri).
+   orqali yuboradi (`SmsAdapter`, BE-71).
 4. Birinchi, uchinchi va keyingi urinishlar SMS bermaydi.
 
 Lid holati 13-qoidadan o‘zgarmaydi: navbat 1–3-qoidalar bo‘yicha yuradi (qayta qo‘ng‘iroq yoki «Aloqa bo‘lmadi»). SMS
@@ -63,7 +63,7 @@ PUT /admin/settings/leads/no_answer_sms
    lid (`review_reason` — spam shubhasi) va boshqa lidga qo‘shilgan lid.
 4. **«Aloqa bo‘lmadi».** `max_attempts` 2 ga tushirilgan bo‘lsa, ikkinchi urinish lidni «Aloqa bo‘lmadi» ga yopadi —
    SMS baribir ketadi (mijoz qo‘ng‘iroqni ko‘rgani yaxshi).
-5. **Provayder xatosi.** BE-24 qoidasi: 5 tagacha urinish (1, 2, 4, 8 daqiqa…), 24 soatdan keyin «eskirgan». SMS
+5. **Provayder xatosi.** BE-24 qoidasi: 5 tagacha urinish (15 s, 60 s, 4, 8 daqiqa — BE-71), 24 soatdan keyin «eskirgan». SMS
    jurnali buyurtma kartasida emas (buyurtma hali yo‘q) — `notification.notification` da, `type = lead_no_answer`,
    `data.leadId`.
 6. **Telefoniya ulanmagan** (EQ-02): natija qo‘lda kiritiladi — qoida bir xil ishlaydi.

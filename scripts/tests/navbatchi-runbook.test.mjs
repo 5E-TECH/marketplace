@@ -130,11 +130,19 @@ const scriptAlerts = (() => {
   const conditions = [
     ...all('uptime-check.mjs', /\bid: '(\w+)'/g).map((id) => `uptime_${id}`),
     ...all('ops-host-check.sh', /^condition (\w+) /gm),
+    // BE-112
+    ...all('wal-archive.sh', /^\s+condition (\w+) "/gm),
   ];
   const single = [
     ...all('uptime-report.mjs', /'(uptime_report\w*)'/g),
     ...all('db-backup.sh', /ops-alert\.sh" (\w+) /g),
     ...all('db-restore-test.sh', /ops-alert\.sh" (\w+) /g),
+    // BE-75
+    ...all('minio-backup.sh', /\balert (\w+) "/g),
+    ...all('restore-drill.sh', /\balert (\w+) "/g),
+    // BE-112
+    ...all('wal-archive.sh', /\balert (\w+) "/g),
+    ...all('wal-check.sh', /ops-alert\.sh" (\w+) "/g),
   ];
   return [
     ...conditions.flatMap((name) => [`${name}_firing`, `${name}_resolved`]),
@@ -182,6 +190,17 @@ test('BE-74: uptime, zaxira va disk skriptlari yuboradigan har nom qo‘llanmada
     'uptime_report_below_target',
     'backup_failed',
     'restore_test_failed',
+    'minio_backup_stale_firing',
+    'minio_backup_firing',
+    'minio_backup_resolved',
+    'restore_drill_firing',
+    'restore_drill_passed',
+    'wal_archive_firing',
+    'wal_archive_failed',
+    'wal_gap_resolved',
+    'wal_base_firing',
+    'wal_stale_firing',
+    'wal_stale_resolved',
   ])
     assert.ok(scriptAlerts.includes(known), `koddan topilmadi: ${known}`);
   for (const name of scriptAlerts)

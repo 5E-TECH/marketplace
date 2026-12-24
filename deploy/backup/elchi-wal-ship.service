@@ -1,0 +1,14 @@
+# BE-112: WAL arxivini zaxira serveriga yuborish — PROD serverda. O'rnatish: docs/BE-112-WAL-PITR.md
+[Unit]
+Description=Elchi Marketplace: WAL arxivini yuborish
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# deploy qiladigan foydalanuvchi: docker guruhida, zaxira serverining kaliti (known_hosts) unda
+User=deploy
+WorkingDirectory=/srv/marketplace
+ExecStart=/bin/sh scripts/wal-archive.sh ship
+# osilib qolsa to'xtatiladi (ogohlantirish baribir ketadi), qolganini keyingi ishga tushish yuboradi
+TimeoutStartSec=20min

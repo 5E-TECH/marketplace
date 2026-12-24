@@ -55,8 +55,8 @@ xil.
 | `CAPTCHA_SECRET_KEY` | Provayderning server kaliti. `siteverify` da majburiy, faqat serverdagi env faylida |
 
 Env sxemasi umumiy: noma’lum provayder yoki yetishmagan qiymat bilan **hamma** servis ishga tushmaydi, faqat lead-service
-emas. Deploy oldidan ishlaydigan `scripts/validate-production-env.sh` bu uch kalitni hozircha tekshirmaydi. Migratsiya
-yo‘q.
+emas. `siteverify` da manzil yoki kalit yetishmasa, `scripts/validate-production-env.sh` deployni oldindan to‘xtatadi
+(BE-130). Migratsiya yo‘q.
 
 ## Kod
 
@@ -99,6 +99,5 @@ oldin** ega hal qiladi: shunday qoldirilsinmi yoki `428` urinishlari ham sanalsi
 3. Landing: yuqoridagi tartib, vidjet, ochiq sayt kaliti (frontend env), CSP va maxfiylik matni.
 4. **Yoqish tartibi: avval landing, keyin backend.** Landing `428` ni bilmasa, shubhali ariza yo‘qoladi.
 5. Yoqishdan oldin ega qarori: `428` urinishlari sanalsinmi («Ma’lum cheklov»).
-6. Yoqishdan oldin `scripts/validate-production-env.sh` ga captcha kalitlari tekshiruvi (deploy egasi): hozir yetishmagan
-   kalit deploy oldidan emas, servislar ko‘tarilayotganda ma’lum bo‘ladi.
+6. ~~`scripts/validate-production-env.sh` ga captcha kalitlari tekshiruvi~~ — BE-130 da qo‘shildi.
 7. Sayt buyurtmasiga ham captcha kerakmi — ega qarori.

@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+  EARLY_PAYMENT_FEE_MAX_PERCENT,
+  FINANCE_PERCENT_SETTINGS,
   FinanceSettingCancelInput,
   FinanceSettingKey,
   FinanceSettingSetInput,
@@ -14,6 +16,7 @@ import {
   FinanceSettingValueDto,
   MAX_MONEY,
   moneyFromDb,
+  STORAGE_FEE_MAX,
 } from '@app/common';
 
 const KEYS = Object.values(FinanceSettingKey) as string[];
@@ -75,6 +78,31 @@ export class FinanceSettingsService {
     if (key === FinanceSettingKey.WITHDRAWAL_MIN && value < 1)
       throw new BadRequestException(
         'Minimal yechish 0 dan katta bo‘lishi kerak',
+      );
+    // BE-104: soliq sozlamalari. Foizga so‘m kiritilsa — 400
+    if (FINANCE_PERCENT_SETTINGS.has(key as FinanceSettingKey) && value > 100)
+      throw new BadRequestException('Foiz 0–100 oralig‘ida bo‘lishi kerak');
+    if (
+      (key === FinanceSettingKey.VAT_TURNOVER_LIMIT ||
+        key === FinanceSettingKey.VAT_WARNING_PERCENT) &&
+      value < 1
+    )
+      throw new BadRequestException('Chegara 0 dan katta bo‘lishi kerak');
+    // BE-118: bir dona, kuniga — ortiqcha nol optovik hisobidan har kuni yechilib ketmasin
+    if (
+      key === FinanceSettingKey.STORAGE_FEE_PER_UNIT_DAY &&
+      value > STORAGE_FEE_MAX
+    )
+      throw new BadRequestException(
+        `Saqlash narxi bir dona, kuniga ${STORAGE_FEE_MAX} so‘mdan oshmaydi`,
+      );
+    // BE-120: ortiqcha nol — optovikdan ortiqcha foiz
+    if (
+      key === FinanceSettingKey.EARLY_PAYMENT_FEE_PERCENT &&
+      value > EARLY_PAYMENT_FEE_MAX_PERCENT
+    )
+      throw new BadRequestException(
+        `Erta to‘lov foizi ${EARLY_PAYMENT_FEE_MAX_PERCENT} dan oshmaydi`,
       );
     const requested = effectiveTime(input?.effectiveFrom);
     if (requested.getTime() < Date.now() - PAST_TOLERANCE_MS)

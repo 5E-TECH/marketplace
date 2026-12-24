@@ -22,7 +22,7 @@ o‘rnatilmagan.
 |---|---|
 | Telefon: `+998901234567`, `998…`, `+998 90 123-45-67`, `90 123 45 67`, `%2B998…`, boshqa davlat `+…` | `****4567` |
 | SMS / 2FA kodi: `kod 305918`, `"code":"305918"`, SMS matni | `******` |
-| Imzolangan havola: `/call-recordings/…`, `/signed-files/…`, `/exports/…`, `/marketing-consent/unsubscribe/…` | `…/[havola]` |
+| Imzolangan havola: `/call-recordings/…`, `/signed-files/…`, `/exports/…`, `/marketing-consent/unsubscribe/…`; Eskiz callback siri: `/webhooks/sms/eskiz/…` | `…/[havola]` |
 | So‘rov qatorida: `phone`, `q`, `search`, `name`, `token`, `key`, `signature`, `X-Amz-*` | `[yashirildi]` |
 | `Authorization`, `Cookie`, `X-Api-Key`, parol, sir, JWT, Telegram bot tokeni, `elk_…` kaliti, URL dagi parol | `[yashirildi]` |
 | 32 baytli bir martalik token (SMS tasdiq havolasi) | `[yashirildi]` |
@@ -69,6 +69,9 @@ Tartib muhim: avval deploy (niqob va aylantirish), keyin yig‘uvchi — eski, n
 **1. Deploy.** `logging` o‘zgargani uchun `up -d` **hamma** konteynerni qayta yaratadi — Postgres, RabbitMQ va MinIO
 ham (volume’lar saqlanadi, bir necha o‘n soniya uzilish). Kam yuklangan vaqtda qiling. Eski konteynerlar bilan ularning
 eski, niqobsiz loglari ham o‘chadi; kerak bo‘lsa oldin ko‘chirib oling (ichida telefonlar bor — yopiq joyga).
+
+**RabbitMQ diqqat:** compose’da doimiy `hostname` yo‘q — qayta yaratilgan konteyner volume’dagi eski navbatlarni ko‘rmaydi va
+bo‘sh boshlanadi. Deploydan oldin hamma navbat va DLQ 0 bo‘lsin: [BE-130](BE-130-SIRLAR.md) 3.5.
 
 ```sh
 cd /srv/marketplace
@@ -144,8 +147,8 @@ so‘rov manzilini xato jurnaliga ham yozadi, u sayt blokidagi filtrdan o‘tmay
 - `Authorization` va `Cookie` ni Caddy o‘zi yashiradi. `X-Api-Key`, `X-Monitor-Token`, `X-Session-Id` va webhook imzolari
   o‘chiriladi.
 - BE-84 dagi Telegram webhook kaliti (`X-Telegram-Bot-Api-Secret-Token`) ham shu parchada — alohida o‘zgarish kerak emas.
-- Yangi token yo‘li qo‘shilsa — ikki joyda: `redact-url.ts` (`SIGNED`) va `Caddyfile` (`log_redacted_url`). Test
-  (`scripts/tests/caddyfile-log-redaction.test.mjs`) farqni ushlaydi.
+- Yangi token yo‘li qo‘shilsa — uch joyda: `redact-url.ts` (`SIGNED`), `Caddyfile` (`log_redacted_url`) va `config.alloy`. Test
+  (`caddyfile-log-redaction.test.mjs`, `log-retention-config.test.mjs`) farqni ushlaydi.
 
 ## Qolgani
 

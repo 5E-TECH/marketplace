@@ -18,7 +18,7 @@ export const ORDER_SMS_TYPES = [
 ] as const;
 export type OrderSmsType = (typeof ORDER_SMS_TYPES)[number];
 
-/** Frontend jurnal holatlari (`JournalState`) dan: yuborildi, navbatda, yuborilmadi. */
+/** Frontend jurnal holatlari (`JournalState`) dan: yuborildi, navbatda, yuborilmadi (yoki yetmadi, BE-71). */
 export const ORDER_SMS_STATES = ['SENT', 'PENDING', 'FAILED'] as const;
 export type OrderSmsState = (typeof ORDER_SMS_STATES)[number];
 
@@ -44,11 +44,17 @@ export class OrderSmsDto {
     type: String,
     nullable: true,
     example: null,
-    description: 'Izoh: navbatda qayta urinilmoqda yoki yuborilmadi',
+    description:
+      'Izoh: navbatda, yuborilmadi, «mijozga yetkazildi» yoki «mijozga yetkazilmadi (UNDELIV)» — provayder holati (BE-71)',
   })
   detail: string | null;
 
-  @ApiProperty({ enum: ORDER_SMS_STATES, example: 'SENT' })
+  @ApiProperty({
+    enum: ORDER_SMS_STATES,
+    example: 'SENT',
+    description:
+      '`FAILED` — yuborilmadi yoki provayder mijoz telefoniga yetkaza olmadi (sababi `detail` da)',
+  })
   state: OrderSmsState;
 }
 

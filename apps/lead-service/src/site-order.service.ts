@@ -32,7 +32,9 @@ import { LeadAddressService } from './lead-address.service';
 import {
   formMarketingConsentVersion,
   grantMarketingConsent,
+  unsubscribeSecret,
 } from './marketing-consent';
+import { recordRepeatOfferOrder } from './repeat-campaign/repeat-offer.service';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
 import { recordOrderReasked } from './order-reasked';
 import {
@@ -451,6 +453,14 @@ export class SiteOrderService {
           source: MarketingConsentSource.SITE,
           textVersion: marketingConsentVersion,
           leadId: resultLead.id,
+          now,
+        });
+      // BE-109: reklama SMS idagi shaxsiy havoladan — manba «takroriy», kampaniya natijasiga
+      if (dto.repeatOfferToken)
+        await recordRepeatOfferOrder(manager, {
+          token: dto.repeatOfferToken,
+          lead: resultLead,
+          secret: unsubscribeSecret(this.config),
           now,
         });
       return {

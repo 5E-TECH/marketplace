@@ -45,6 +45,7 @@ import {
   lockStock,
   recordInboundReceived,
   recordOfferOutOfStock,
+  recordOfferRestocked,
   saveMovement,
 } from './inventory.helpers';
 import {
@@ -596,6 +597,7 @@ export class InboundService {
         );
       const warehouseId = await this.hqWarehouseId(manager);
       let discrepancy = false;
+      const added = new Map<string, number>(); // BE-136: variant bo‘yicha qoldiqqa qo‘shilgani
       // qulf tartibi band qilish bilan bir xil (variant bo‘yicha) — parallel qabulda deadlock bo‘lmasin
       const ordered = [...lines].sort(
         (a, b) =>
@@ -641,6 +643,8 @@ export class InboundService {
         stock.quantityOnHand += good;
         stock = await stocks.save(stock);
         if (good > 0) {
+          const variantId = String(item.variantId);
+          added.set(variantId, (added.get(variantId) ?? 0) + good);
           await saveMovement(
             manager,
             stock,
@@ -701,6 +705,8 @@ export class InboundService {
         receivedQty: lines.reduce((sum, line) => sum + line.receivedQty, 0),
         defectiveQty: lines.reduce((sum, line) => sum + line.defectiveQty, 0),
       });
+      // BE-136: tugagan mahsulot qaytdi — «Qaytganda xabar bering» obunalariga
+      await recordOfferRestocked(manager, added, warehouseId, blockedByVariant);
       // BE-58: qabuldayoq sotuvdan chiqishiga ≤ 14 kun — optovikka ogohlantirish shu tranzaksiyada (kunlik ishni kutmaydi)
       if (newLots.length) await recordLotExpiryWarnings(manager, { newLots });
     });
@@ -743,8 +749,13 @@ export class InboundService {
   async dailyBlocked(): Promise<void> {
     await runAsLeader(this.dataSource, 'inventory-lot-blocked', async () => {
       const rows = (await this.dataSource.query(
-        `SELECT id::text FROM inventory.stock_lot
-          WHERE quantity > 0 AND notified_at IS NULL AND sellable_until < ${TODAY_SQL}`,
+        `SELECT l.id::text FROM inventory.stock_lot l
+          WHERE l.quantity > 0 AND l.notified_at IS NULL AND l.sellable_until < ${TODAY_SQL}
+            -- BE-59: eskiroq bo‘lagi haqida xabar berilgan — partiya haqida berilgan (yangi bo‘lak belgisi — nusxa:
+            -- eskisida belgi yo‘q bo‘lsa xabar yiqilgan, partiya qayta tanlanadi)
+            AND NOT EXISTS (SELECT 1 FROM inventory.stock_lot o
+                             WHERE o.variant_id = l.variant_id AND o.shipment_item_id = l.shipment_item_id
+                               AND o.id < l.id AND o.notified_at IS NOT NULL)`,
       )) as Array<{ id: string }>;
       // BE-47: kunlik ishda (partiya endi muddatdan chiqdi) — «qoldiq tugadi» ham tekshiriladi
       if (rows.length)
@@ -770,18 +781,20 @@ export class InboundService {
       ),
     ).map((row) => row.id);
     if (!claimed.length) return;
-    // BE-58: partiya egasi (optovik), kabinet partiyasi (postavka qatori) va postavka raqami — optovikka ham xabar
+    // BE-58: partiya egasi (optovik), kabinet partiyasi (postavka qatori) va postavka raqami — optovikka ham xabar.
+    // BE-59: yacheykalarga bo‘lingan partiya — bitta qator, hamma bo‘laklari (shu orada bo‘linganlari ham) jami bilan
     const lots = (await this.dataSource.query(
-      `SELECT l.id::text AS "lotId", i.sku, i.product_name AS "productName", l.batch,
+      `SELECT COALESCE(MIN(l.id) FILTER (WHERE l.quantity > 0), MIN(l.id))::text AS "lotId", i.sku, i.product_name AS "productName", l.batch,
               to_char(l.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
-              to_char(l.sellable_until, 'YYYY-MM-DD') AS "sellableUntil", l.quantity,
+              to_char(l.sellable_until, 'YYYY-MM-DD') AS "sellableUntil", SUM(l.quantity)::int AS quantity,
               s.wholesaler_id::text AS "wholesalerId", i.id::text AS "wholesalerLotId",
               i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId"
          FROM inventory.stock_lot l
          JOIN inventory.inbound_shipment_item i ON i.id = l.shipment_item_id
          JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
-        WHERE l.id = ANY($1::bigint[])
-        ORDER BY l.id`,
+        WHERE l.shipment_item_id IN (SELECT c.shipment_item_id FROM inventory.stock_lot c WHERE c.id = ANY($1::bigint[]))
+        GROUP BY i.id, s.id, l.batch, l.expiry_date, l.sellable_until
+        ORDER BY MIN(l.id)`,
       [claimed],
     )) as Array<LotBlockedEvent['lots'][number] & { shipmentId: string }>;
     // BE-68: har yuborishga eventId — RMQ qayta yetkazsa notification-service bir marta ishlaydi (`processOnce`)
@@ -804,8 +817,10 @@ export class InboundService {
       this.logger.warn(
         `Partiya muddati xabari yuborilmadi: ${(error as Error)?.message}`,
       );
+      // BE-59: shu orada bo‘lingan bo‘lsa, belgi yangi bo‘lakka ham ko‘chgan — hammasi bo‘shatiladi
       await this.dataSource.query(
-        `UPDATE inventory.stock_lot SET notified_at = NULL WHERE id = ANY($1::bigint[])`,
+        `UPDATE inventory.stock_lot SET notified_at = NULL
+          WHERE shipment_item_id IN (SELECT c.shipment_item_id FROM inventory.stock_lot c WHERE c.id = ANY($1::bigint[]))`,
         [claimed],
       );
       return; // ertaga qayta — «qoldiq tugadi» ham o‘shanda (ikki marta yozilmasin)

@@ -206,6 +206,8 @@ bitta IP'si bo'lib ko'rinadi: login limiti hammaga birdan ishlaydi. Batafsil:
 { "user": { "id":"1024","name":"...","role":"SELLER","shopId":"55" }, "accessToken":"...", "refreshToken":"..." }
 ```
 - Xato: `401 UNAUTHENTICATED` (phone/parol noto'g'ri — **bir xil xabar**, foydalanuvchi mavjudligini oshkor qilmaslik uchun).
+- Sotuvchi va optovik SMS kod bilan kiradi (BE-06, BE-30); `SMS_LOGIN=off` rejimda (MVP) — shu yo'l bilan, hisobni superadmin
+  `POST /admin/users` ochadi: [`BE-140-PAROL-BILAN-KIRISH.md`](./BE-140-PAROL-BILAN-KIRISH.md).
 
 **`POST /auth/refresh` · public** — `{refreshToken}` → `{accessToken, refreshToken}`. Yaroqsiz → `401`.
 **`POST /auth/logout` · auth** — `{refreshToken}` → `204`-ma'noli (`data:null`).
@@ -658,6 +660,10 @@ Shablon tahriri va yuborish auditga yoziladi.
   tur — `404`. Faqat Telegramga ta’sir qiladi.
 - **`POST /webhooks/telegram`** — faqat Telegram uchun (`X-Telegram-Bot-Api-Secret-Token`).
 
+**SMS yetkazish holati (BE-71) · `POST /webhooks/sms/eskiz/:secret`** — faqat Eskiz uchun (himoya — yo‘ldagi sir).
+Frontend uni chaqirmaydi; natija buyurtma kartasidagi `sms` jurnalida: `detail` — «mijozga yetkazildi» yoki «mijozga
+yetkazilmadi (UNDELIV)» (`state: FAILED`). Batafsil — `docs/BE-71-SMS-ESKIZ.md`.
+
 ### 8.12 Kontent / bannerlar ✅ C6.9
 **`POST /admin/content/banners/image` · ADMIN, SUPERADMIN** · `multipart/form-data`,
 maydon `file` (JPEG/PNG/WEBP, 5 MB gacha). Rasmni MinIO'ning ochiq `banners/`
@@ -695,6 +701,44 @@ eng ko'pi `12` ta: `[{ id, title, imageUrl, linkUrl, sortOrder }]`. Nofaol,
 hali boshlanmagan va muddati tugagan banner javobga tushmaydi — filtr SQL'da.
 Storefront bu endpointni keshsiz (`no-store`) chaqiradi, shuning uchun muddati
 tugagan yoki o'chirilgan banner keyingi sahifa ochilishidayoq yo'qoladi.
+
+#### Sayt to‘plamlari (BE-136)
+Bosh sahifadagi mavzuli to‘plamlar: nomi, mahsulotlari, tartibi. Batafsil — `docs/BE-136-TOPLAM-VA-QAYTGANDA-XABAR.md`.
+**`GET /admin/content/collections` · ADMIN, SUPERADMIN** — hammasi, `sortOrder`, keyin `id` bo‘yicha: `[{ id, title, sortOrder,
+isActive, isVisible, products: [{ id, name, imageUrl, onSite }], createdAt, updatedAt }]`.
+**`POST /admin/content/collections`** — `{ title, productIds?, sortOrder?, isActive? }`, `201`. `productIds` — ko‘rsatish
+tartibida, 50 tagacha, takrorsiz; topilmagan mahsulot — `400`. Jami to‘plam 50 tagacha.
+**`PATCH /admin/content/collections/:id`** — faqat yuborilgan maydonlar; `productIds` — yangi to‘liq ro‘yxat.
+**`PATCH /admin/content/collections/order`** — `{ items: [{ id, sortOrder }] }`, biri topilmasa hech biri saqlanmaydi (`404`).
+**`DELETE /admin/content/collections/:id`** — `{ id, deleted }`. Har o‘zgarish auditda (`entityType: "Collection"`).
+
+**`GET /storefront/collections` · public** — faol to‘plamlar, 10 tagacha: `[{ id, title, products, total }]`. `products` — faqat
+sotuvdagilar (`GET /storefront/products` elementi bilan bir xil), 12 tagacha; `total` — jami. Bo‘sh to‘plam chiqmaydi. Serverda
+30 s kesh. «Hammasini ko‘rish» — `GET /storefront/products?collectionId=<id>`.
+
+#### «Qaytganda xabar bering» (BE-136) · public
+SMS o‘chiq (sukut) — `{ enabled: false }`, obuna yo‘llari `503 BACK_IN_STOCK_DISABLED`.
+- **`GET /storefront/back-in-stock`** — `{ enabled }`.
+- **`POST /storefront/back-in-stock/code`** — `{ productId, phone }` → `{ expiresIn, delivery }`.
+- **`POST /storefront/back-in-stock`** — `{ productId, phone, code }` → `{ subscribed: true, unsubscribeToken }`.
+- **`POST /storefront/back-in-stock/unsubscribe`** — `{ token }` → `{ subscribed: false }`, har doim bir xil javob.
+- Xatolar: `409 PRODUCT_IN_STOCK`, `404`, `400 OTP_INVALID`, `410 OTP_EXPIRED`, `423 OTP_BLOCKED`, `429 RATE_LIMITED`.
+
+#### Buyurtma holati va shikoyat (BE-137) · public
+Batafsil — `docs/BE-137-BUYURTMA-HOLATI.md`.
+- **`GET /storefront/order-status/:token`** — SMS dagi havola: `{ orderNumber, createdAt, status, statusText, phoneMasked, items,
+  itemsAmount, deliveryFee, totalAmount, parcels }`. Begona, buzilgan yoki eskirgan token — bir xil `404`.
+- **`POST /storefront/complaints`** — `{ text, orderToken }` yoki `{ text, phone, name?, orderNumber?, captchaToken? }` → `201
+  { accepted: true }`, har doim bir xil. Admin ro‘yxatida `source: SITE_FORM`. Xatolar: `400`, `404` (`orderToken`),
+  `428 CAPTCHA_REQUIRED`, `429 RATE_LIMITED` (IP dan 10 daqiqada 5).
+
+#### Takroriy xarid kampaniyasi (BE-109)
+Roziligi bor avvalgi mijozga shaxsiy havolali SMS. Yuborish sukutda o‘chiq. Batafsil — `docs/BE-109-TAKRORIY-KAMPANIYA.md`.
+- **`POST /admin/repeat-campaigns/preview` · ADMIN, SUPERADMIN** — `{ segment? }` → segment sonlari, hech narsa yuborilmaydi.
+- **`POST /admin/repeat-campaigns`** (`DRAFT`), **`GET /admin/repeat-campaigns`**, **`GET /admin/repeat-campaigns/:id`** — natija sonlari bilan.
+- **`POST /admin/repeat-campaigns/:id/start`**, **`…/cancel`** — `409 REPEAT_CAMPAIGN_SENDING_DISABLED`, `409 REPEAT_CAMPAIGN_INVALID_STATUS`.
+- **`POST /storefront/repeat-offers/:token/open` · public** — `{ expiresAt, categoryId }`; `410 REPEAT_OFFER_EXPIRED`, `404`.
+- `POST /storefront/orders` — ixtiyoriy `repeatOfferToken`.
 
 ### 8.13 Platforma sozlamalari ✅ C6.2
 **`GET /admin/settings` · ADMIN, SUPERADMIN** — joriy `{ commissionPercent, minimumOrderAmount, supportPhone, updatedBy, updatedAt }`.
@@ -738,7 +782,7 @@ Rol o'zgartirish va o'chirish faol refresh sessiyalarni bekor qiladi. Har o'zgar
 | Route guruhi | public | SELLER | ADMIN | SUPERADMIN |
 |---|:--:|:--:|:--:|:--:|
 | `/auth/*` (register,login,refresh) | ✅ | — | — | — |
-| `/categories` GET, `/storefront/banners` GET | ✅ | ✅ | ✅ | ✅ |
+| `/categories` GET, `/storefront/banners` GET, `/storefront/collections` GET, `/storefront/back-in-stock*`, `/storefront/order-status/:token` GET, `/storefront/complaints` POST | ✅ | ✅ | ✅ | ✅ |
 | `/sellers/me`, `/products/*`, `/inventory/*`, `/seller/*`, `/files/upload` | — | ✅ | — | — |
 | `/admin/*` (shops, users, orders ko'rish, kategoriya, `/admin/content/banners*` shu jumladan rasm yuklash) | — | — | ✅ | ✅ |
 | `/admin/finance/*`, `/admin/settings` PUT, `/admin/team/*`, `/admin/payments/providers`, `/admin/returns/:id/refund`, rol | — | — | ❌ | ✅ |

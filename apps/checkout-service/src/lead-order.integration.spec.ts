@@ -1125,6 +1125,38 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
       ).toBe(251_000);
     });
 
+    it('BE-109: ulush birinchi yetkazilgan xariddan 12 oy — keyin odatiy narx, asl sotuvchi yo‘q', async () => {
+      await inbound(4, 'in-be109'); // shu testdagi to‘rt buyurtmaga
+      repeatQuote = QUOTE;
+      const firstAt = '2026-01-31T23:30:00+05:00';
+      const cases = [
+        ['8051', '8052', '+998935550106', '2027-01-31T23:29:59+05:00', true],
+        ['8053', '8054', '+998935550107', '2027-01-31T23:30:00+05:00', false],
+      ] as const;
+      for (const [firstLead, nextLead, phone, confirmedAt, repeat] of cases) {
+        const first = await deliveredLanding(firstLead, phone);
+        await checkoutDs.query(
+          `UPDATE checkout.order_status_history SET created_at = $2 WHERE order_id = $1 AND to_status = 'DELIVERED'`,
+          [first, firstAt],
+        );
+        await orders.onLeadConfirmed({
+          ...siteLead(nextLead, phone),
+          confirmedAt,
+        });
+        const { id } = await orderOfLead(nextLead);
+        expect(await itemOf(String(id))).toMatchObject(
+          repeat
+            ? { unitPrice: 200_000, affiliateFee: 6_000 }
+            : { unitPrice: 251_000 },
+        );
+        expect(await repeatRow(String(id))).toEqual(
+          repeat
+            ? { affiliateId: '77', firstOrderId: first, sharePercent: 3 }
+            : undefined,
+        );
+      }
+    });
+
     it('aralash savat: taklifli qator takroriy narxda (soni 2), taklifsiz qator odatiy, uning haqi platformaga', async () => {
       const phone = '+998935550105';
       await deliveredLanding('8041', phone);

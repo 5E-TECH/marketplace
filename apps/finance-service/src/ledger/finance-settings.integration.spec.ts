@@ -9,6 +9,7 @@ import { CreateLedger1795478400000 } from '../migrations/1795478400000-create-le
 import { AddJournalLeadIndex1795564800000 } from '../migrations/1795564800000-add-journal-lead-index';
 import { CreateWithdrawal1795651200000 } from '../migrations/1795651200000-create-withdrawal';
 import { SettingComment1797552000000 } from '../migrations/1797552000000-setting-comment';
+import { Be104TurnoverTax1800000104000 } from '../migrations/1800000104000-be104-turnover-tax';
 import { FinanceSettingsService } from './finance-settings.service';
 
 const url = process.env.FINANCE_TEST_DATABASE_URL;
@@ -51,6 +52,7 @@ describePostgres('BE-27 moliya sozlamalari (PostgreSQL)', () => {
         AddJournalLeadIndex1795564800000,
         CreateWithdrawal1795651200000,
         SettingComment1797552000000,
+        Be104TurnoverTax1800000104000,
       ],
       migrationsRun: true,
       synchronize: false,
@@ -72,11 +74,18 @@ describePostgres('BE-27 moliya sozlamalari (PostgreSQL)', () => {
     }
   });
 
-  it('ro‘yxat: seed qiymatlari amalda (rad to‘lovi 20 000, minimal yechish 50 000)', async () => {
+  it('ro‘yxat: seed qiymatlari amalda (rad to‘lovi 20 000, minimal yechish 50 000, BE-104 soliq: 4%, 5 mlrd, 80%)', async () => {
     const list = await svc.list();
     expect(list.map((s) => [s.key, s.current?.value])).toEqual([
       ['refusal_fee', 20000],
       ['withdrawal_min', 50000],
+      ['turnover_tax_percent', 4],
+      ['vat_turnover_limit', 5_000_000_000],
+      ['vat_warning_percent', 80],
+      // BE-118: kiritilmaguncha o‘chiq
+      ['storage_fee_per_unit_day', undefined],
+      ['early_payment_fee_percent', undefined],
+      ['early_payment_limit', undefined],
     ]);
     expect(list[0].scheduled).toEqual([]);
   });
@@ -161,6 +170,22 @@ describePostgres('BE-27 moliya sozlamalari (PostgreSQL)', () => {
     await expect(
       svc.set({ ...base, key: 'refusal_fee', value: 31000, effectiveFrom: at }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('BE-104: foiz sozlamasi 0–100 (so‘m kiritilsa — 400); chegara va ogohlantirish foizi 0 bo‘lmaydi', async () => {
+    const base = { actorId: '7', comment: 'Buxgalter so‘rovi' };
+    for (const [key, value] of [
+      ['turnover_tax_percent', 101],
+      ['vat_warning_percent', 4_000_000_000],
+      ['vat_warning_percent', 0],
+      ['vat_turnover_limit', 0],
+    ] as const)
+      await expect(svc.set({ ...base, key, value })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    await expect(
+      svc.set({ ...base, key: 'turnover_tax_percent', value: 3 }),
+    ).resolves.toMatchObject({ before: 4, after: 3 });
   });
 
   it('rejalashtirilgan qiymat: hozirgi o‘zgarish javobida ogohlantirish; bekor qilinadi; kuchga kirgani bekor qilinmaydi; izoh qatorda', async () => {

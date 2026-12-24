@@ -28,7 +28,12 @@ export type LineKind =
   | 'WITHDRAWAL_TAX'
   | 'WITHDRAWAL_NET'
   // BE-33 optovikka haftalik o‘tkazma: WHOLESALER −summa, COD_CLEARING +summa
-  | 'WHOLESALER_PAYOUT';
+  | 'WHOLESALER_PAYOUT'
+  // BE-118 pullik saqlash: WHOLESALER −summa, PLATFORM_SERVICE +summa
+  | 'STORAGE_FEE'
+  // BE-120 erta to‘lov: WHOLESALER −so‘ralgan, COD_CLEARING +o‘tkazilgani, PLATFORM_SERVICE +foiz
+  | 'EARLY_PAYMENT'
+  | 'EARLY_PAYMENT_FEE';
 
 export interface SplitLine {
   account: AccountType;
