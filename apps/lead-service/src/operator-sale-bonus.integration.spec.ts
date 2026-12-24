@@ -1,4 +1,4 @@
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   CheckoutDeliveryDestination,
@@ -25,6 +25,7 @@ import { LeadAddressService } from './lead-address.service';
 import { LeadOrderService } from './lead-order.service';
 import { LeadQueueService } from './lead-queue.service';
 import { LeadStatsService } from './lead-stats.service';
+import { OperatorBonusEmploymentService } from './operator-bonus-employment.service';
 import { OperatorBonusService } from './operator-bonus.service';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -141,6 +142,96 @@ describeWithPostgres(
         affiliateId: '77',
         productId: '501',
         salePrice: '189000',
+      });
+    });
+
+    describe('BE-81: YaTT operatorga ish haqi bonusi yo‘q', () => {
+      const employment = { down: false, freelance: ['61'] };
+      const checks = () =>
+        new OperatorBonusEmploymentService(db, {
+          send: (
+            _: unknown,
+            data: { items: Array<{ operatorId: string; at: string }> },
+          ) =>
+            employment.down
+              ? throwError(() => new Error('identity yo‘q'))
+              : of(
+                  data.items.map((i) => ({
+                    ...i,
+                    employment: employment.freelance.includes(i.operatorId)
+                      ? 'FREELANCE'
+                      : 'STAFF',
+                  })),
+                ),
+        } as never);
+      const checked = () =>
+        new OperatorBonusService(db, names as never, checks());
+      const deliver = (lead: Lead) =>
+        new LeadOrderService(
+          db,
+          undefined,
+          undefined,
+          checked(),
+        ).onOrderStatusChanged(
+          orderEvent({
+            eventId: `be81-${++seq}`,
+            orderId: String(90_000 + Number(lead.id)),
+            leadId: lead.id,
+            streamId: lead.streamId,
+            affiliateId: lead.affiliateId,
+            status: LeadOrderStatus.DELIVERED,
+            occurredAt: new Date().toISOString(),
+          }),
+        );
+      const totals = async () =>
+        (await checked().report({ month: thisMonth() })).items.map((r) => [
+          r.operatorId,
+          r.salesBonus,
+          r.upsellBonus,
+        ]);
+
+      beforeEach(() => {
+        employment.down = false;
+      });
+
+      it('YaTT tasdiqlagan buyurtmada sotuv va upsell bonusi yo‘q, shtatdagida bor', async () => {
+        await bonus().updateSettings('1', {
+          saleBonus: 5_000,
+          upsellBonus: 10_000,
+        });
+        const upsell = (lead: Lead, addedBy: string) =>
+          db.query(
+            `INSERT INTO lead.lead_item (lead_id, position, product_id, product_name, quantity, sale_price, is_upsell, added_by)
+             VALUES ($1, 1, 502, 'Choynak', 1, 50000, true, $2)`,
+            [lead.id, addedBy],
+          );
+        const yatt = await confirmedLead('61');
+        await upsell(yatt, '61');
+        const staff = await confirmedLead('62');
+        await upsell(staff, '62');
+        await deliver(yatt);
+        await deliver(staff);
+        expect(await rowsOf(yatt.id)).toEqual([]);
+        expect(await totals()).toEqual([['62', 5_000, 10_000]]);
+        // keyingi holat va takror tekshiruv bonusni qaytarmaydi
+        await deliver(yatt);
+        await checks().resolve();
+        expect(await rowsOf(yatt.id)).toEqual([]);
+      });
+
+      it('identity javob bermadi: bonus hisobga kirmay kutadi; keyin shtatdagiga yoziladi, YaTT niki o‘chadi', async () => {
+        await setSale(5_000);
+        employment.down = true;
+        const yatt = await confirmedLead('61');
+        const staff = await confirmedLead('62');
+        await deliver(yatt);
+        await deliver(staff);
+        expect(await totals()).toEqual([]);
+        expect(await rowsOf(staff.id)).toHaveLength(1);
+        employment.down = false;
+        await Promise.all([checks().resolve(), checks().resolve()]);
+        expect(await totals()).toEqual([['62', 5_000, 0]]);
+        expect(await rowsOf(yatt.id)).toEqual([]);
       });
     });
 

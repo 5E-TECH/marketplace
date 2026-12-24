@@ -1,4 +1,8 @@
-import { LeadOrderStatus, OrderStatusChangedEvent } from '@app/common';
+import {
+  LeadOrderStatus,
+  OrderStatusChangedEvent,
+  WithdrawalOwnerType,
+} from '@app/common';
 import {
   customerSmsText,
   withdrawalFailedText,
@@ -86,6 +90,21 @@ describe('BE-24: SMS matnlari (dizayn taxtalari bilan bir xil)', () => {
       }),
     ).toBe(
       'Pul kartangizga o‘tkazildi: 5 940 000 so‘m. So‘rov 6 000 000 so‘m, 1% soliq 60 000 so‘m.',
+    );
+  });
+
+  it('BE-81: YaTT operatorga — soliq ushlangan bo‘lsagina aytiladi', () => {
+    const paid = {
+      withdrawalId: '6',
+      ownerType: WithdrawalOwnerType.OPERATOR,
+      affiliateId: '71',
+      amount: 60000,
+    };
+    expect(withdrawalPaidText({ ...paid, tax: 0, net: 60000 })).toBe(
+      'Operator haqingiz o‘tkazildi: 60 000 so‘m.',
+    );
+    expect(withdrawalPaidText({ ...paid, tax: 600, net: 59400 })).toBe(
+      'Operator haqingiz o‘tkazildi: 59 400 so‘m. So‘rov 60 000 so‘m, 1% soliq 600 so‘m.',
     );
   });
 
