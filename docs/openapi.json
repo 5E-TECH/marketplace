@@ -14423,7 +14423,7 @@
     },
     "/api/v1/admin/finance/withdrawals/{id}/approve": {
       "post": {
-        "description": "5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi; bir xodim ikki marta tasdiqlay olmaydi. Maqomi tasdiqlanmagan sotuvchi — 400. BE-81: operator o‘rniga ochilgan so‘rovni ochgan xodim tasdiqlamaydi — 409.",
+        "description": "5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi; bir xodim ikki marta tasdiqlay olmaydi. Maqomi tasdiqlanmagan sotuvchi — 400. BE-81: o‘z puliga — 409; operator o‘rniga ochilgan so‘rovni ochgan xodim tasdiqlamaydi — 409; o‘zi so‘rov yuborgan operatorning ish joyi yopilgan bo‘lsa — 409 (rad etib, operator o‘rniga oching).",
         "operationId": "AdminWithdrawalsController_approve",
         "parameters": [
           {
