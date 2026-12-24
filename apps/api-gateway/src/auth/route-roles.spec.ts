@@ -189,6 +189,12 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /operator/shifts/report',
     // BE-80: YaTT operator arizasi (shtatdagi operator — identity 403); qaror — ADMIN, SUPERADMIN (snapshotda)
     ...OPERATOR_APPLICATION_ROUTES,
+    // BE-81: YaTT operator hisobi va pul yechish (shtatdagi operator — 403 kontrollerda)
+    'GET /operator/balance',
+    'GET /operator/balance/movements',
+    'GET /operator/withdrawals',
+    'POST /operator/withdrawals',
+    'GET /operator/withdrawals/:id/receipt',
     PASSWORD_CHANGE_ROUTE,
   ],
   // Operator ishi + navbat xulosasi, o‘tkazish va qizil ro‘yxat, lidlar ro‘yxati (qayta ochish — faqat admin).
@@ -359,6 +365,7 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'POST /admin/finance/withdrawals/:id/paid',
     'POST /admin/finance/withdrawals/:id/payout-result',
     'POST /admin/finance/withdrawals/:id/reject',
+    'POST /admin/finance/operators/:id/withdrawals', // BE-81
     'PUT /admin/finance/affiliates/:id/self-employed',
     // FE-19 §7: sverkada Elchi tarifi bilan solishtirish — faqat o‘qish (yangi tarif — SUPERADMIN)
     'GET /admin/pricing/elchi-tariffs',

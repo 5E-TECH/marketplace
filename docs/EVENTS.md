@@ -292,6 +292,8 @@ Qaytarish so‘rovi (`RETURN_REQUESTED` → `RETURNING` yoki `DELIVERED`) — BE
 | `delivery.elchiTariff` | number, ixtiyoriy | Jami og‘irlik bo‘yicha Elchi tarifi — platforma Elchi’ga to‘laydi |
 | `codAmount` | number | Kuryer mijozdan oladigan summa, butun so‘m |
 | `parcel` | obyekt \| null | Elchi posilkasi: `shipmentId`, `trackingUrl`; yaratilguncha `null` |
+| `confirmedBy` | string \| null, ixtiyoriy | BE-81: lidni tasdiqlagan operator (YaTT operator haqi uchun); mijoz SMS bilan tasdiqlagan — `null`; eski hodisada yo‘q |
+| `confirmedAt` | string \| null, ixtiyoriy | BE-81: lid tasdiqlangan vaqt, ISO 8601 |
 | `occurredAt` | string | Vaqt, ISO 8601 |
 
 `items[]` qatori:
@@ -995,7 +997,8 @@ yo‘l: moliya qo‘lda «To‘landi» bosdi (BE-23); kartaga yuborilgan pul pro
 RabbitMQ uzilgan paytda «To‘landi» bosilsa — hodisa `PENDING` da kutadi, broker qaytgach sotuvchiga SMS ketadi (TC1).
 
 **Maydonlar** (`WithdrawalPaidEvent`, `libs/common/src/dto/payout-card.dto.ts`): `eventId` (UUID), `withdrawalId`,
-`affiliateId`, `amount`, `tax`, `net` (so‘m).
+`affiliateId`, `amount`, `tax`, `net` (so‘m). BE-81: `ownerType` — `AFFILIATE` yoki `OPERATOR` (YaTT operator; `affiliateId` —
+uning ID si, SMS matni boshqa); yo‘q bo‘lsa — sotuvchi.
 
 **Qabul qiluvchi:** notification-service, `OrderSmsController.onWithdrawalPaid`
 (`apps/notification-service/src/order-sms.controller.ts`) — telefon identity dan (RPC), SMS; bir hodisaga bir marta

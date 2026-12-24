@@ -12,21 +12,7 @@ import {
   RemittanceViewState,
   SettlementDisputeStatus,
 } from '@app/common';
-import { CreateFinanceTables1724673600000 } from '../migrations/1724673600000-create-finance-tables';
-import { CreateCodReconciliation1724932800000 } from '../migrations/1724932800000-create-cod-reconciliation';
-import { CreatePayoutSchedule1727568000000 } from '../migrations/1727568000000-create-payout-schedule';
-import { CreateLedger1795478400000 } from '../migrations/1795478400000-create-ledger';
-import { AddJournalLeadIndex1795564800000 } from '../migrations/1795564800000-add-journal-lead-index';
-import { CreateWithdrawal1795651200000 } from '../migrations/1795651200000-create-withdrawal';
-import { CreateWholesalerSettlement1795737600000 } from '../migrations/1795737600000-create-wholesaler-settlement';
-import { CreateFeeHold1795824000000 } from '../migrations/1795824000000-create-fee-hold';
-import { AddRemittanceResolution1796860800000 } from '../migrations/1796860800000-add-remittance-resolution';
-import { CreateSettlementResponse1796947200000 } from '../migrations/1796947200000-create-settlement-response';
-import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
-import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
-import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
-import { Be118StorageFee1800000118000 } from '../migrations/1800000118000-be118-storage-fee';
-import { Be120EarlyPayment1800000120000 } from '../migrations/1800000120000-be120-early-payment';
+import { FINANCE_DB } from '../database';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
@@ -143,25 +129,7 @@ describePostgres(
         type: 'postgres',
         url,
         schema: 'finance',
-        migrations: [
-          CreateFinanceTables1724673600000,
-          CreateCodReconciliation1724932800000,
-          CreatePayoutSchedule1727568000000,
-          CreateLedger1795478400000,
-          AddJournalLeadIndex1795564800000,
-          CreateWithdrawal1795651200000,
-          CreateWholesalerSettlement1795737600000,
-          CreateFeeHold1795824000000,
-          AddRemittanceResolution1796860800000,
-          CreateSettlementResponse1796947200000,
-          CreateReturnPending1799193600000,
-          CreateOrderFact1799280000000,
-          AddDeliveryRoundingLineKind1799452800000,
-          // BE-118: aktdagi saqlash xizmati
-          Be118StorageFee1800000118000,
-          // BE-120: aktdagi erta to‘lov
-          Be120EarlyPayment1800000120000,
-        ],
+        migrations: FINANCE_DB.migrations as never,
         migrationsRun: true,
         synchronize: false,
         logging: false,
@@ -186,7 +154,7 @@ describePostgres(
     beforeEach(async () => {
       await ds.query(`TRUNCATE finance.early_payment_approval, finance.early_payment, finance.storage_charge, finance.settlement_dispute, finance.wholesaler_settlement_item,
       finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request,
-      finance.affiliate_payout_profile, finance.ledger_entry, finance.journal, finance.remittance_item,
+      finance.affiliate_payout_profile, finance.ledger_entry, finance.operator_fee, finance.journal, finance.remittance_item,
       finance.elchi_remittance, finance.balance_check, finance.processed_event, finance.event_failure,
       finance.fee_hold, finance.order_fact`);
       await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);

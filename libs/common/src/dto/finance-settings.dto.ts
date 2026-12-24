@@ -40,6 +40,16 @@ export enum FinanceSettingKey {
   EARLY_PAYMENT_FEE_PERCENT = 'early_payment_fee_percent',
   /** BE-120: bir optovikning hali aktda ayirilmagan erta to‘lovlari jami, so‘m [taklif]. */
   EARLY_PAYMENT_LIMIT = 'early_payment_limit',
+  /**
+   * BE-81: YaTT operator haqi — yetkazilgan har buyurtma uchun, so‘m. Seed yo‘q: kiritilmaguncha 0 (haq yozilmaydi).
+   * Yetkazilgan paytda amaldagisi olinadi; narxdagi «Qo‘ng‘iroq markazi» qatoridan ortig‘i qabul qilinmaydi.
+   */
+  OPERATOR_ORDER_FEE = 'operator_order_fee',
+  /**
+   * BE-81 [taklif, EQ-23]: YaTT operator pul yechganda ushlanadigan soliq, %: 1 — sotuvchidagi kabi (seed), 0 —
+   * ushlanmaydi (YaTT soliqni o‘zi to‘laydi). So‘rov yuborilgan paytdagisi muhrlanadi.
+   */
+  OPERATOR_WITHDRAWAL_TAX_PERCENT = 'operator_withdrawal_tax_percent',
 }
 
 /** Foizdagi sozlamalar; qolganlari — butun so‘m. */
@@ -48,8 +58,12 @@ export const FINANCE_PERCENT_SETTINGS: ReadonlySet<FinanceSettingKey> = new Set(
     FinanceSettingKey.TURNOVER_TAX_PERCENT,
     FinanceSettingKey.VAT_WARNING_PERCENT,
     FinanceSettingKey.EARLY_PAYMENT_FEE_PERCENT,
+    FinanceSettingKey.OPERATOR_WITHDRAWAL_TAX_PERCENT,
   ],
 );
+
+/** BE-81: soliq ushlanadi (1%, sotuvchi va reestrdagi stavka) yoki ushlanmaydi (0) — boshqa stavka yo‘q. */
+export const OPERATOR_WITHDRAWAL_TAX_MAX_PERCENT = 1;
 
 export const FINANCE_SETTINGS_RPC = {
   LIST: 'finance.settings.list',

@@ -261,3 +261,5 @@ export * from './dto/customer-marketing.dto';
 export * from './dto/user-account.dto';
 // BE-80: YaTT operator — o‘zi ro‘yxatdan o‘tadi, admin tasdiqlaydi
 export * from './dto/operator-application.dto';
+// BE-81: YaTT operator haqi — hisob va pul yechish
+export * from './dto/operator-fee.dto';

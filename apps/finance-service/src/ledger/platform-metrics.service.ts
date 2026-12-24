@@ -106,7 +106,7 @@ export class PlatformMetricsService {
                   percentile_cont(0.5) WITHIN GROUP
                     (ORDER BY EXTRACT(EPOCH FROM (w.paid_at - w.created_at)) / 3600) AS hours
              FROM finance.withdrawal_request w
-            WHERE w.status = 'PAID' AND ${RANGE('w.paid_at')}
+            WHERE w.status = 'PAID' AND w.owner_type = 'AFFILIATE' AND ${RANGE('w.paid_at')}
             GROUP BY GROUPING SETS ((${TASHKENT_DAY('w.paid_at')}), ())`,
           [from, to],
         ),

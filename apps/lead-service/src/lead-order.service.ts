@@ -147,5 +147,8 @@ export class LeadOrderService {
         await this.recordings?.onOrderStatus(manager, event, lead.id);
       },
     );
+    // BE-81: yozilgan bonus egasi YaTT emasmi (identity javob bermasa, cron qayta urinadi)
+    if (DELIVERED_LIKE.has(event.status))
+      await this.bonus?.resolveEmployment(leadId);
   }
 }

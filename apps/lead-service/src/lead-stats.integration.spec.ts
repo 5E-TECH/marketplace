@@ -34,6 +34,7 @@ import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
 import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
+import { Be81BonusEmployment1800000140081 } from './migrations/1800000140081-be81-bonus-employment';
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
@@ -200,6 +201,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         StreamDistribution1800000010915, // BE-82: stream.distribution_mode, stream_operator, seller_operator
         Be111TiktokEvents1800000011100, // BE-111: stream va click ustunlari, tiktok_delivery
         Be109RepeatCampaign1800000109000, // BE-109: TRUNCATE LEAD_ENTITIES
+        Be81BonusEmployment1800000140081, // BE-81: bonus hisobidagi `employment_checked`
       ],
       synchronize: false,
       logging: false,
@@ -925,6 +927,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
 
   describe('migratsiya', () => {
     it('mavjud tasdiqlangan lidlarga tasdiq vaqti va operatori oxirgi CONFIRMED urinishidan yoziladi; down/up', async () => {
+      await db.undoLastMigration(); // BE-81 (bonus egasining ish turi)
       await db.undoLastMigration(); // BE-109 (takroriy xarid kampaniyasi)
       await db.undoLastMigration(); // BE-111 (TikTok hodisalari)
       await db.undoLastMigration(); // BE-82 (taqsimlash rejimlari)

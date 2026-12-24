@@ -14324,6 +14324,7 @@
     },
     "/api/v1/admin/finance/withdrawals": {
       "get": {
+        "description": "BE-81: YaTT operator so‘rovlari ham shu yerda — `ownerType = OPERATOR`, pul `payeeName` (STIR `payeeTin`) ga.",
         "operationId": "AdminWithdrawalsController_list",
         "parameters": [
           {
@@ -14367,9 +14368,33 @@
             "name": "affiliateId",
             "required": false,
             "in": "query",
+            "description": "Sotuvchi ID si",
             "schema": {
               "example": "42",
               "type": "string"
+            }
+          },
+          {
+            "name": "operatorId",
+            "required": false,
+            "in": "query",
+            "description": "BE-81: YaTT operator ID si",
+            "schema": {
+              "example": "71",
+              "type": "string"
+            }
+          },
+          {
+            "name": "ownerType",
+            "required": false,
+            "in": "query",
+            "description": "BE-81: berilmasa — sotuvchilar ham, YaTT operatorlar ham",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "AFFILIATE",
+                "OPERATOR"
+              ]
             }
           }
         ],
@@ -14390,7 +14415,7 @@
             "bearer": []
           }
         ],
-        "summary": "Pul yechish so‘rovlari (holat, sotuvchi filtri)",
+        "summary": "Pul yechish so‘rovlari (holat, sotuvchi yoki operator filtri)",
         "tags": [
           "admin-finance"
         ]
@@ -14398,7 +14423,7 @@
     },
     "/api/v1/admin/finance/withdrawals/{id}/approve": {
       "post": {
-        "description": "5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi; bir xodim ikki marta tasdiqlay olmaydi. Maqomi tasdiqlanmagan sotuvchi — 400.",
+        "description": "5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi; bir xodim ikki marta tasdiqlay olmaydi. Maqomi tasdiqlanmagan sotuvchi — 400. BE-81: o‘z puliga — 409; operator o‘rniga ochilgan so‘rovni ochgan xodim tasdiqlamaydi — 409; o‘zi so‘rov yuborgan operatorning ish joyi yopilgan bo‘lsa — 409 (rad etib, operator o‘rniga oching).",
         "operationId": "AdminWithdrawalsController_approve",
         "parameters": [
           {
@@ -14587,6 +14612,62 @@
         ]
       }
     },
+    "/api/v1/admin/finance/operators/{id}/withdrawals": {
+      "post": {
+        "description": "Tasdig‘i qaytarilgan, bloklangan, roli almashgan yoki o‘chirilgan YaTT operator kabinetga kira olmaydi, ishlagan puli esa hisobida qoladi [taklif]. Ishlayotgan operator so‘rovni o‘zi yuboradi — 409. Eng kam summa qo‘llanmaydi; so‘rovni boshqa xodim tasdiqlaydi. Izoh majburiy, auditga yoziladi.",
+        "operationId": "AdminWithdrawalsController_createForOperator",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOperatorWithdrawalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WITHDRAWAL_DAILY_LIMIT` (bugun so‘rov bor), `WITHDRAWAL_OVER_AVAILABLE`; izoh yoki summa noto‘g‘ri"
+          },
+          "404": {
+            "description": "Operator topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE: operator ishlayapti yoki tasdiqlangan YaTT arizasi yo‘q"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ish joyi yopilgan operator o‘rniga pul yechish so‘rovi (BE-81)",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
     "/api/v1/admin/finance/affiliates/{id}/self-employed": {
       "put": {
         "description": "Belgisiz sotuvchining so‘rovi rad etiladi (T01:471). Sotuvchi ariza yuborgan bo‘lsa — `admin/finance/self-employed` da tasdiqlanadi (bu yerda 409 ALREADY_PENDING).",
@@ -14631,6 +14712,316 @@
         "summary": "O‘zini o‘zi band qilganlik belgisi — arizasiz, qo‘lda",
         "tags": [
           "admin-finance"
+        ]
+      }
+    },
+    "/api/v1/operator/balance": {
+      "get": {
+        "description": "Haq yetkazilgan buyurtma uchun: avval `hold`, Elchi pulni o‘tkazgach `available`; qaytarilsa ayiriladi. `blockReason` bo‘sh bo‘lmasa so‘rov tugmasi yopiq.",
+        "operationId": "OperatorFinanceController_balance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorBalanceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Shtatdagi operator — hisob yo‘q; OPERATOR_NOT_APPROVED — YaTT arizasi tasdiqlanmagan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hisobim: ushlab turilgan, mavjud, yechish mumkin va hozirgi haq",
+        "tags": [
+          "operator-finance"
+        ]
+      }
+    },
+    "/api/v1/operator/balance/movements": {
+      "get": {
+        "description": "`from`/`to` — Toshkent kuni (ikkalasi ham kiradi).",
+        "operationId": "OperatorFinanceController_movements",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Sahifa hajmi; 100 dan kattasi 100 ga tushiriladi (javobdagi `limit`)",
+            "schema": {
+              "minimum": 1,
+              "default": 10,
+              "type": "number"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi), `at` bo‘yicha",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni (kiradi), `at` bo‘yicha",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "Holat; `PAID` — to‘langan pul yechishlar",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HOLD",
+                "AVAILABLE",
+                "REVERSED",
+                "PAID"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorMovementPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: holat yoki sana noto‘g‘ri; from > to"
+          },
+          "403": {
+            "description": "Shtatdagi operator — hisob yo‘q; OPERATOR_NOT_APPROVED — YaTT arizasi tasdiqlanmagan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Hisob harakatlari: haq, qaytarish, pul yechish (yangisi birinchi)",
+        "tags": [
+          "operator-finance"
+        ]
+      }
+    },
+    "/api/v1/operator/withdrawals": {
+      "post": {
+        "description": "Sotuvchidagi oqim: kuniga 1 ta, eng kam summa — `minAmount`; 5 mln dan katta — ikki tasdiq. Pulni moliya tasdiqlangan arizadagi YaTT ga qo‘lda o‘tkazadi. Soliq — `taxPercent` [taklif, EQ-23].",
+        "operationId": "OperatorFinanceController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWithdrawalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WITHDRAWAL_BELOW_MIN`, `WITHDRAWAL_DAILY_LIMIT`, `WITHDRAWAL_OVER_AVAILABLE`; `VALIDATION_ERROR` — summa butun musbat son emas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Shtatdagi operator — hisob yo‘q; OPERATOR_NOT_APPROVED — YaTT arizasi tasdiqlanmagan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pul yechish so‘rovi",
+        "tags": [
+          "operator-finance"
+        ]
+      },
+      "get": {
+        "operationId": "OperatorFinanceController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "REQUESTED",
+                "APPROVED",
+                "PAYING",
+                "PAID",
+                "REJECTED",
+                "FAILED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalPageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Shtatdagi operator — hisob yo‘q; OPERATOR_NOT_APPROVED — YaTT arizasi tasdiqlanmagan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mening so‘rovlarim (yangilari birinchi)",
+        "tags": [
+          "operator-finance"
+        ]
+      }
+    },
+    "/api/v1/operator/withdrawals/{id}/receipt": {
+      "get": {
+        "description": "Faqat o‘z `PAID` so‘rovi, boshqasi — 404.",
+        "operationId": "OperatorFinanceController_receipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF, `kvitansiya_<id>.pdf`"
+          },
+          "403": {
+            "description": "Shtatdagi operator — hisob yo‘q; OPERATOR_NOT_APPROVED — YaTT arizasi tasdiqlanmagan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Kvitansiya topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "To‘langan so‘rov kvitansiyasi (PDF)",
+        "tags": [
+          "operator-finance"
         ]
       }
     },
@@ -15739,7 +16130,9 @@
                 "vat_warning_percent",
                 "storage_fee_per_unit_day",
                 "early_payment_fee_percent",
-                "early_payment_limit"
+                "early_payment_limit",
+                "operator_order_fee",
+                "operator_withdrawal_tax_percent"
               ],
               "type": "string"
             }
@@ -15826,7 +16219,9 @@
                 "vat_warning_percent",
                 "storage_fee_per_unit_day",
                 "early_payment_fee_percent",
-                "early_payment_limit"
+                "early_payment_limit",
+                "operator_order_fee",
+                "operator_withdrawal_tax_percent"
               ],
               "type": "string"
             }
@@ -17159,7 +17554,7 @@
     },
     "/api/v1/admin/finance/accounts": {
       "get": {
-        "description": "Har tur bo‘yicha jami — doim 7 qator `FinanceAccountType` tartibida (hisobi yo‘q turda nollar). `hold`, `available`, `balance` (= hold + available) — hisob keshidan; `reversed` — qaytarish bilan bekor qilingan asl yozuvlar, asl ishorasi bilan; balansga kirmaydi («qaytarish bilan bekor qilingan daromad») [taklif]. `feeHeld` — sotuvchi hisobida lid to‘lovi ushlangan (HELD/CANCELLED) HOLD yozuvlar — bo‘shamaydi. COD_CLEARING — mijoz puli kliringi, texnik hisob (`technical: true`) [taklif]: usiz Σ balans 0 bo‘lmaydi. `totals.zeroSum` — jonli: Σ balans = 0 va Σ reversed = 0. `check` — oxirgi kechki (03:00) MOL-1 tekshiruvi, hali bo‘lmagan bo‘lsa null; `stale` — 26 soatdan eski [taklif]. `nightlyDiff` — shu tekshiruvdagi farq: ro‘yxatda bo‘lmagan eski hisobda 0, tekshiruv bo‘lmasa yoki hisob undan keyin ochilgan bo‘lsa null. `owners` — faqat type=WHOLESALER yoki AFFILIATE bilan: egalar sahifasi, balans kamayishi bo‘yicha [taklif]; `ownerId` — aniq filtr, noma’lum ega — `total: 0`. Ega ismi yo‘q — frontend o‘zi topadi [taklif]. FE havolasi `/finance/accounts?sotuvchi=42` → `?type=AFFILIATE&ownerId=42`, qator bosilsa — `accounts/{type}/{ownerId}/entries`.",
+        "description": "Har tur bo‘yicha jami — doim 8 qator `FinanceAccountType` tartibida (hisobi yo‘q turda nollar). `hold`, `available`, `balance` (= hold + available) — hisob keshidan; `reversed` — qaytarish bilan bekor qilingan asl yozuvlar, asl ishorasi bilan; balansga kirmaydi («qaytarish bilan bekor qilingan daromad») [taklif]. `feeHeld` — sotuvchi hisobida lid to‘lovi ushlangan (HELD/CANCELLED) HOLD yozuvlar — bo‘shamaydi. COD_CLEARING — mijoz puli kliringi, texnik hisob (`technical: true`) [taklif]: usiz Σ balans 0 bo‘lmaydi. `totals.zeroSum` — jonli: Σ balans = 0 va Σ reversed = 0. `check` — oxirgi kechki (03:00) MOL-1 tekshiruvi, hali bo‘lmagan bo‘lsa null; `stale` — 26 soatdan eski [taklif]. `nightlyDiff` — shu tekshiruvdagi farq: ro‘yxatda bo‘lmagan eski hisobda 0, tekshiruv bo‘lmasa yoki hisob undan keyin ochilgan bo‘lsa null. `owners` — faqat type=WHOLESALER, AFFILIATE yoki OPERATOR bilan: egalar sahifasi, balans kamayishi bo‘yicha [taklif]; `ownerId` — aniq filtr, noma’lum ega — `total: 0`. Ega ismi yo‘q — frontend o‘zi topadi [taklif]. FE havolasi `/finance/accounts?sotuvchi=42` → `?type=AFFILIATE&ownerId=42`, qator bosilsa — `accounts/{type}/{ownerId}/entries`.",
         "operationId": "AdminFinanceAccountsController_accounts",
         "parameters": [
           {
@@ -17191,7 +17586,7 @@
             "name": "type",
             "required": false,
             "in": "query",
-            "description": "Hisob turi; WHOLESALER yoki AFFILIATE bo‘lsa javobda egalar sahifasi (`owners`) ham keladi",
+            "description": "Hisob turi; WHOLESALER, AFFILIATE yoki OPERATOR bo‘lsa javobda egalar sahifasi (`owners`) ham keladi",
             "schema": {
               "example": "AFFILIATE",
               "type": "string",
@@ -17200,6 +17595,7 @@
                 "CALL_CENTER",
                 "WHOLESALER",
                 "AFFILIATE",
+                "OPERATOR",
                 "ELCHI",
                 "TAX",
                 "COD_CLEARING"
@@ -17210,7 +17606,7 @@
             "name": "ownerId",
             "required": false,
             "in": "query",
-            "description": "Optovik yoki sotuvchi ID si (aniq); faqat type=WHOLESALER yoki AFFILIATE bilan — aks holda 400 «ownerId faqat WHOLESALER yoki AFFILIATE bilan»",
+            "description": "Optovik, sotuvchi yoki operator ID si (aniq); faqat type=WHOLESALER, AFFILIATE yoki OPERATOR bilan — aks holda 400 «ownerId faqat WHOLESALER, AFFILIATE yoki OPERATOR bilan»",
             "schema": {
               "example": "42",
               "type": "string"
@@ -17229,7 +17625,7 @@
             }
           },
           "400": {
-            "description": "`type` noto‘g‘ri; `ownerId` raqam emas yoki WHOLESALER/AFFILIATE siz («ownerId faqat WHOLESALER yoki AFFILIATE bilan»); `page`/`limit` chegaradan tashqari; noma’lum parametr"
+            "description": "`type` noto‘g‘ri; `ownerId` raqam emas yoki WHOLESALER/AFFILIATE/OPERATOR siz («ownerId faqat WHOLESALER, AFFILIATE yoki OPERATOR bilan»); `page`/`limit` chegaradan tashqari; noma’lum parametr"
           },
           "403": {
             "description": "FINANCE va SUPERADMIN dan boshqa rol (ADMIN ham) — «Bu amal uchun ruxsat yetarli emas»"
@@ -17265,6 +17661,7 @@
                 "CALL_CENTER",
                 "WHOLESALER",
                 "AFFILIATE",
+                "OPERATOR",
                 "ELCHI",
                 "TAX",
                 "COD_CLEARING"
@@ -17338,7 +17735,8 @@
                 "WITHDRAWAL_PAID",
                 "WHOLESALER_PAID",
                 "STORAGE_FEE",
-                "EARLY_PAYMENT"
+                "EARLY_PAYMENT",
+                "OPERATOR_FEE"
               ]
             }
           },
@@ -18036,7 +18434,7 @@
     },
     "/api/v1/admin/finance/tax/withholding/export": {
       "get": {
-        "description": "Ustunlar: №, sotuvchi ID, F.I.Sh., JShShIR, to‘lovlar soni, to‘langan summa, ushlangan 1%, kartaga o‘tkazilgan, to‘lov sanalari; oxirida «Jami». CSV — UTF-8 BOM, «;». Audit (`tax-withholding.export`) yozilmasa — 503.",
+        "description": "Ustunlar: №, sotuvchi ID, F.I.Sh., JShShIR, to‘lovlar soni, to‘langan summa, ushlangan 1%, kartaga o‘tkazilgan, to‘lov sanalari, kim (sotuvchi yoki YaTT operator — BE-81), YaTT STIR i; oxirida «Jami». CSV — UTF-8 BOM, «;». Audit (`tax-withholding.export`) yozilmasa — 503.",
         "operationId": "AdminTaxWithholdingController_export",
         "parameters": [
           {
@@ -37972,9 +38370,19 @@
             "type": "string",
             "example": "12"
           },
+          "ownerType": {
+            "type": "string",
+            "enum": [
+              "AFFILIATE",
+              "OPERATOR"
+            ],
+            "example": "AFFILIATE",
+            "description": "BE-81: kim yechmoqda — sotuvchi yoki YaTT operator"
+          },
           "affiliateId": {
             "type": "string",
-            "example": "42"
+            "example": "42",
+            "description": "Pul egasi ID si: sotuvchi; `ownerType = OPERATOR` da — operator"
           },
           "amount": {
             "type": "number",
@@ -37984,7 +38392,12 @@
           "taxAmount": {
             "type": "number",
             "example": 10000,
-            "description": "Ushlanadigan 1% soliq"
+            "description": "Ushlanadigan soliq (`taxPercent`)"
+          },
+          "taxPercent": {
+            "type": "number",
+            "example": 1,
+            "description": "So‘rov paytidagi stavka, %: sotuvchida 1; operatorda sozlamadan (BE-81)"
           },
           "netAmount": {
             "type": "number",
@@ -38093,13 +38506,39 @@
             "example": null,
             "nullable": true,
             "description": "BE-32: provayder natijasi holatga zid kelgan (moliya tekshiradi) — nima bo‘lgani; faqat moliya ro‘yxatida"
+          },
+          "payeeName": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "BE-81: operator — tasdiqlangan YaTT arizasidagi ism-familiya (pul shu shaxsga); sotuvchida null"
+          },
+          "payeeTin": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "BE-81: YaTT operator STIR i; sotuvchida null"
+          },
+          "requestedBy": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "BE-81: so‘rovni operator o‘rniga ochgan moliya xodimi (ish joyi yopilgan operator); o‘zi yuborgan bo‘lsa null"
+          },
+          "comment": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "BE-81: operator o‘rniga ochilgan so‘rov izohi"
           }
         },
         "required": [
           "id",
+          "ownerType",
           "affiliateId",
           "amount",
           "taxAmount",
+          "taxPercent",
           "netAmount",
           "status",
           "requiredApprovals",
@@ -38116,7 +38555,11 @@
           "failReason",
           "failedAt",
           "autoPayout",
-          "payoutConflict"
+          "payoutConflict",
+          "payeeName",
+          "payeeTin",
+          "requestedBy",
+          "comment"
         ]
       },
       "WithdrawalPageDto": {
@@ -49158,6 +49601,25 @@
           "note"
         ]
       },
+      "CreateOperatorWithdrawalDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "example": 1000000,
+            "description": "So‘ralgan summa, butun so‘m (soliq shundan ushlanadi)"
+          },
+          "comment": {
+            "type": "string",
+            "example": "Tasdig‘i qaytarilgan, qoldiqni so‘radi (telefon, 2027-01-14)",
+            "description": "Nega operator o‘rniga ochilyapti (3–500 belgi)"
+          }
+        },
+        "required": [
+          "amount",
+          "comment"
+        ]
+      },
       "SetSelfEmployedDto": {
         "type": "object",
         "properties": {
@@ -49197,6 +49659,193 @@
           "selfEmployed",
           "updatedBy",
           "updatedAt"
+        ]
+      },
+      "OperatorBalanceDto": {
+        "type": "object",
+        "properties": {
+          "hold": {
+            "type": "number",
+            "example": 130000,
+            "description": "Ushlab turilgan (HOLD), so‘m"
+          },
+          "available": {
+            "type": "number",
+            "example": 1200000,
+            "description": "Mavjud (AVAILABLE), so‘m; qaytarishdan keyin manfiy bo‘lishi mumkin"
+          },
+          "reserved": {
+            "type": "number",
+            "example": 0,
+            "description": "Ochiq so‘rovlarda band (So‘raldi va Tasdiqlandi), so‘m"
+          },
+          "withdrawable": {
+            "type": "number",
+            "example": 1200000,
+            "description": "Yechish mumkin: mavjud − band (0 dan kam emas)"
+          },
+          "minAmount": {
+            "type": "number",
+            "example": 50000,
+            "description": "Eng kam so‘rov, so‘m"
+          },
+          "twoApprovalAbove": {
+            "type": "number",
+            "example": 5000000,
+            "description": "Bundan katta so‘rov ikki xodim tasdig‘ini talab qiladi"
+          },
+          "returnedOrders": {
+            "type": "number",
+            "example": 1,
+            "description": "BE-25 / FE-07 §7 [taklif]: haqi teskari yozilgan (qaytarilgan) buyurtmalar soni, hamma vaqt"
+          },
+          "taxPercent": {
+            "type": "number",
+            "example": 1,
+            "description": "Hozir ushlanadigan soliq, %: 0 — ushlanmaydi (YaTT o‘zi to‘laydi) [taklif, EQ-23]"
+          },
+          "orderFee": {
+            "type": "number",
+            "example": 5000,
+            "description": "Hozirgi haq: yetkazilgan har buyurtma uchun, so‘m; superadmin kiritmagan bo‘lsa 0"
+          },
+          "blockReason": {
+            "type": "string",
+            "enum": [
+              "DAILY_LIMIT",
+              "BELOW_MIN"
+            ],
+            "nullable": true,
+            "example": null,
+            "description": "Bo‘sh — so‘rov yuborish mumkin"
+          }
+        },
+        "required": [
+          "hold",
+          "available",
+          "reserved",
+          "withdrawable",
+          "minAmount",
+          "twoApprovalAbove",
+          "returnedOrders",
+          "taxPercent",
+          "orderFee",
+          "blockReason"
+        ]
+      },
+      "OperatorMovementDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "9134",
+            "description": "Harakat ID si (ledger jurnali ID si)"
+          },
+          "amount": {
+            "type": "number",
+            "example": 86250,
+            "description": "Ishorali, so‘m: haq +, teskari yozuv va pul yechish −"
+          },
+          "releasedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Haq «Mavjud» ga o‘tgan vaqt (Elchi pulni o‘tkazgan yoki tekshiruv yopilgan); HOLD da null"
+          },
+          "withdrawalId": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "taxAmount": {
+            "type": "number",
+            "example": null,
+            "nullable": true
+          },
+          "netAmount": {
+            "type": "number",
+            "example": null,
+            "nullable": true
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "FEE",
+              "REVERSAL",
+              "WITHDRAWAL"
+            ],
+            "example": "FEE",
+            "description": "`FEE` — yetkazilgan buyurtma haqi, `REVERSAL` — qaytarilgan buyurtma, `WITHDRAWAL` — to‘langan so‘rov"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "HOLD",
+              "AVAILABLE",
+              "REVERSED",
+              "PAID"
+            ],
+            "example": "HOLD"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2027-01-14T08:42:00.000Z",
+            "description": "Yetkazilgan, qaytarilgan yoki to‘langan vaqt"
+          },
+          "orderNumber": {
+            "type": "string",
+            "example": "L-1183",
+            "nullable": true,
+            "description": "Buyurtma raqami; pul yechishda null"
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "releasedAt",
+          "withdrawalId",
+          "taxAmount",
+          "netAmount",
+          "kind",
+          "state",
+          "at",
+          "orderNumber"
+        ]
+      },
+      "OperatorMovementPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorMovementDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 14
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 10
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 2
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
         ]
       },
       "PayoutCardDto": {
@@ -50187,7 +50836,9 @@
               "vat_warning_percent",
               "storage_fee_per_unit_day",
               "early_payment_fee_percent",
-              "early_payment_limit"
+              "early_payment_limit",
+              "operator_order_fee",
+              "operator_withdrawal_tax_percent"
             ],
             "example": "refusal_fee"
           },
@@ -51913,6 +52564,7 @@
               "CALL_CENTER",
               "WHOLESALER",
               "AFFILIATE",
+              "OPERATOR",
               "ELCHI",
               "TAX",
               "COD_CLEARING"
@@ -52037,6 +52689,7 @@
               "CALL_CENTER",
               "WHOLESALER",
               "AFFILIATE",
+              "OPERATOR",
               "ELCHI",
               "TAX",
               "COD_CLEARING"
@@ -52184,6 +52837,7 @@
               "CALL_CENTER",
               "WHOLESALER",
               "AFFILIATE",
+              "OPERATOR",
               "ELCHI",
               "TAX",
               "COD_CLEARING"
@@ -52291,7 +52945,7 @@
             "example": "2027-01-17T06:00:00.000Z"
           },
           "types": {
-            "description": "Har tur bo‘yicha jami — doim 7 qator, `FinanceAccountType` tartibida; hisobi yo‘q turda nollar",
+            "description": "Har tur bo‘yicha jami — doim 8 qator, `FinanceAccountType` tartibida; hisobi yo‘q turda nollar",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FinanceAccountTypeTotalDto"
@@ -52312,7 +52966,7 @@
           },
           "owners": {
             "nullable": true,
-            "description": "Egalar sahifasi — faqat type=WHOLESALER yoki AFFILIATE so‘ralganda; aks holda null",
+            "description": "Egalar sahifasi — faqat type=WHOLESALER, AFFILIATE yoki OPERATOR so‘ralganda; aks holda null",
             "type": "object",
             "allOf": [
               {
@@ -52400,7 +53054,8 @@
               "WITHDRAWAL_PAID",
               "WHOLESALER_PAID",
               "STORAGE_FEE",
-              "EARLY_PAYMENT"
+              "EARLY_PAYMENT",
+              "OPERATOR_FEE"
             ],
             "example": "ORDER_DELIVERED"
           },
@@ -52424,7 +53079,8 @@
               "WHOLESALER_PAYOUT",
               "STORAGE_FEE",
               "EARLY_PAYMENT",
-              "EARLY_PAYMENT_FEE"
+              "EARLY_PAYMENT_FEE",
+              "OPERATOR_FEE"
             ],
             "example": "AFFILIATE_FEE"
           },
@@ -52829,7 +53485,8 @@
               "WHOLESALER_PAYOUT",
               "STORAGE_FEE",
               "EARLY_PAYMENT",
-              "EARLY_PAYMENT_FEE"
+              "EARLY_PAYMENT_FEE",
+              "OPERATOR_FEE"
             ],
             "example": "HIDDEN_DELIVERY",
             "description": "HIDDEN_DELIVERY, REFUSAL_FEE yoki ELCHI_KEPT"
@@ -53383,7 +54040,8 @@
               "WITHDRAWAL_PAID",
               "WHOLESALER_PAID",
               "STORAGE_FEE",
-              "EARLY_PAYMENT"
+              "EARLY_PAYMENT",
+              "OPERATOR_FEE"
             ]
           },
           "lineKind": {
@@ -53406,7 +54064,8 @@
               "WHOLESALER_PAYOUT",
               "STORAGE_FEE",
               "EARLY_PAYMENT",
-              "EARLY_PAYMENT_FEE"
+              "EARLY_PAYMENT_FEE",
+              "OPERATOR_FEE"
             ]
           },
           "orders": {
@@ -54079,9 +54738,18 @@
       "TaxWithholdingRowDto": {
         "type": "object",
         "properties": {
+          "ownerType": {
+            "type": "string",
+            "enum": [
+              "AFFILIATE",
+              "OPERATOR"
+            ],
+            "description": "BE-81: sotuvchi yoki YaTT operator"
+          },
           "affiliateId": {
             "type": "string",
-            "example": "42"
+            "example": "42",
+            "description": "Sotuvchi yoki (`ownerType = OPERATOR`) operator ID si"
           },
           "applicationId": {
             "type": "string",
@@ -54098,6 +54766,12 @@
             "nullable": true,
             "example": "**********1234",
             "description": "JShShIR niqobi (oxirgi 4 raqam). To‘liq raqam faqat eksportda — yuklash auditga yoziladi"
+          },
+          "tin": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "BE-81: YaTT operator STIR i; sotuvchida null"
           },
           "payments": {
             "type": "number",
@@ -54138,10 +54812,12 @@
           }
         },
         "required": [
+          "ownerType",
           "affiliateId",
           "applicationId",
           "fullName",
           "pinflMasked",
+          "tin",
           "payments",
           "gross",
           "tax",
@@ -54155,6 +54831,10 @@
         "properties": {
           "sellers": {
             "type": "number"
+          },
+          "operators": {
+            "type": "number",
+            "description": "BE-81: YaTT operatorlar soni"
           },
           "payments": {
             "type": "number"
@@ -54175,6 +54855,7 @@
         },
         "required": [
           "sellers",
+          "operators",
           "payments",
           "gross",
           "tax",
@@ -54194,7 +54875,7 @@
           },
           "withdrawnSum": {
             "type": "number",
-            "description": "Shu jurnallarda sotuvchi hisobidan yechilgan summa"
+            "description": "Shu jurnallarda sotuvchi va operator hisobidan yechilgan summa"
           },
           "diff": {
             "type": "number"
@@ -54284,7 +54965,8 @@
               "WHOLESALER_PAYOUT",
               "STORAGE_FEE",
               "EARLY_PAYMENT",
-              "EARLY_PAYMENT_FEE"
+              "EARLY_PAYMENT_FEE",
+              "OPERATOR_FEE"
             ],
             "example": "PLATFORM_SERVICE",
             "description": "Ledger qator turi (`PLATFORM_SERVICE` hisobi)"
@@ -54323,12 +55005,18 @@
           "callCenter": {
             "type": "number",
             "example": 1200000,
-            "description": "Qo‘ng‘iroq markazi haqi (`CALL_CENTER` hisobi, shu oy, qaytarishlar ayirilgan) — platforma ulushi emas"
+            "description": "Qo‘ng‘iroq markazi haqi (narxdagi qator, shu oy, qaytarishlar ayirilgan) — platforma ulushi emas"
+          },
+          "operatorFee": {
+            "type": "number",
+            "example": 300000,
+            "description": "BE-81: shundan YaTT operatorlarga yozilgan haq (`OPERATOR` hisobi)"
           }
         },
         "required": [
           "refusalFee",
-          "callCenter"
+          "callCenter",
+          "operatorFee"
         ]
       },
       "TurnoverTaxLateEntriesDto": {

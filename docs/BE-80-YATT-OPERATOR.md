@@ -55,8 +55,8 @@ STIR va fayl kaliti auditda yo‘q.
 
 `users.employment` — hozirgi holat, buyurtmadan keyin o‘zgarishi mumkin. Lekin o‘zgarish bitta: superadmin rolni almashtirsa FREELANCE → STAFF,
 qaytish yo‘q (FREELANCE faqat yangi ro‘yxatda beriladi), va o‘sha payt `users.freelance_ended_at` da qoladi. Kim va qachon tasdiqlagani
-`lead.confirmed` hodisasida bor (`confirmedBy`, `confirmedAt`). Demak finance `(confirmedBy, confirmedAt)` ni identity dan so‘raydi (yangi RPC — BE-81 da) va
-javobni o‘z yozuvida saqlaydi: `employment = 'FREELANCE' OR COALESCE(freelance_ended_at > confirmedAt, false)` → FREELANCE, aks holda STAFF. Tasdiqni
+`lead.confirmed` hodisasida bor (`confirmedBy`, `confirmedAt`). Demak finance `(confirmedBy, confirmedAt)` ni identity dan so‘raydi (RPC
+`identity.operator.employment-at`, [BE-81](BE-81-YATT-OPERATOR-HAQI.md)) va javobni o‘z yozuvida saqlaydi: `employment = 'FREELANCE' OR COALESCE(freelance_ended_at > confirmedAt, false)` → FREELANCE, aks holda STAFF. Tasdiqni
 qaytarib olish, blok va hisobni o‘chirish ish turini o‘zgartirmaydi: qaror paytida yo‘lda bo‘lgan buyurtma ham YaTT niki. `confirmedBy` null (mijoz SMS
 bilan tasdiqlagan) — operator yo‘q.
 

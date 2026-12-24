@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum, IsOptional, Matches } from 'class-validator';
+import { WithdrawalOwnerType } from './withdrawal.dto';
 
 /**
  * BE-63 (TZ 8 «Sotuvchilar», 6.8 MOL-8, №277, №279): platforma soliq agenti — har oy har sotuvchi (JShShIR) bo‘yicha
@@ -62,6 +63,9 @@ export class TaxIncomeStatementQueryDto {
 
 /** Reestr qatori: bitta sotuvchi va bitta JShShIR (oy ichida JShShIR almashsa — ikki qator). */
 export interface TaxWithholdingRow {
+  /** BE-81: YaTT operatordan ham ushlansa (`operator_withdrawal_tax_percent` = 1) — alohida qator. */
+  ownerType: WithdrawalOwnerType;
+  /** Sotuvchi yoki operator ID si (`ownerType`). */
   affiliateId: string;
   /** To‘lov paytidagi tasdiqlangan ariza (BE-25 5-tur); qo‘lda belgilangan maqomda — `null`. */
   applicationId: string | null;
@@ -69,6 +73,8 @@ export interface TaxWithholdingRow {
   /** AES-256-GCM shifr (`sealPinfl`) — ochiq raqam servislararo xabarda yo‘q. */
   pinflSealed: string | null;
   pinflLast4: string | null;
+  /** YaTT operator STIR i (JShShIR o‘rniga); sotuvchida `null`. */
+  tin: string | null;
   payments: number;
   /** To‘langan summa — so‘ralgan (brutto, soliqdan oldin). */
   gross: number;
@@ -83,11 +89,13 @@ export interface TaxWithholdingRow {
 
 export interface TaxWithholdingTotals {
   sellers: number;
+  /** BE-81: soliq ushlangan YaTT operatorlar soni. */
+  operators: number;
   payments: number;
   gross: number;
   tax: number;
   net: number;
-  /** JShShIRsiz qatorlar (maqom qo‘lda belgilangan) — soliq hisobotida to‘ldirish kerak. */
+  /** JShShIRsiz sotuvchi qatorlari (maqom qo‘lda belgilangan) — soliq hisobotida to‘ldirish kerak. */
   withoutPinfl: number;
 }
 
@@ -96,7 +104,7 @@ export interface TaxWithholdingLedgerCheck {
   /** TAX hisobidagi shu oy yozuvlari yig‘indisi (hamma qator turi, teskari yozuvlar ham). */
   taxEntriesSum: number;
   taxEntries: number;
-  /** Shu jurnallardagi sotuvchi hisobidan yechilgan (−AFFILIATE `WITHDRAWAL`) summa. */
+  /** Shu jurnallardagi sotuvchi va operator hisobidan yechilgan (−`WITHDRAWAL`) summa. */
   withdrawnSum: number;
   /** `|reestr soliq − taxEntriesSum| + |reestr brutto − withdrawnSum|`. */
   diff: number;
@@ -142,7 +150,15 @@ export interface TaxIncomeStatementResult {
 // ------------------------------------------------------------------ gateway javobi (JSON)
 
 export class TaxWithholdingRowDto {
-  @ApiProperty({ example: '42' })
+  @ApiProperty({
+    enum: WithdrawalOwnerType,
+    description: 'BE-81: sotuvchi yoki YaTT operator',
+  })
+  ownerType!: WithdrawalOwnerType;
+  @ApiProperty({
+    example: '42',
+    description: 'Sotuvchi yoki (`ownerType = OPERATOR`) operator ID si',
+  })
   affiliateId!: string;
   @ApiProperty({ type: String, nullable: true, example: '7' })
   applicationId!: string | null;
@@ -156,6 +172,13 @@ export class TaxWithholdingRowDto {
       'JShShIR niqobi (oxirgi 4 raqam). To‘liq raqam faqat eksportda — yuklash auditga yoziladi',
   })
   pinflMasked!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: null,
+    description: 'BE-81: YaTT operator STIR i; sotuvchida null',
+  })
+  tin!: string | null;
   @ApiProperty({ example: 1 })
   payments!: number;
   @ApiProperty({ example: 1000000, description: 'To‘langan summa (brutto)' })
@@ -172,6 +195,8 @@ export class TaxWithholdingRowDto {
 
 export class TaxWithholdingTotalsDto {
   @ApiProperty() sellers!: number;
+  @ApiProperty({ description: 'BE-81: YaTT operatorlar soni' })
+  operators!: number;
   @ApiProperty() payments!: number;
   @ApiProperty() gross!: number;
   @ApiProperty() tax!: number;
@@ -187,7 +212,8 @@ export class TaxWithholdingLedgerCheckDto {
   taxEntriesSum!: number;
   @ApiProperty() taxEntries!: number;
   @ApiProperty({
-    description: 'Shu jurnallarda sotuvchi hisobidan yechilgan summa',
+    description:
+      'Shu jurnallarda sotuvchi va operator hisobidan yechilgan summa',
   })
   withdrawnSum!: number;
   @ApiProperty() diff!: number;

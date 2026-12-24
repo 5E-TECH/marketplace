@@ -158,6 +158,8 @@ import { WholesalerAnalyticsController } from './wholesaler-cabinet/wholesaler-a
 import { WholesalerPriceChangeController } from './wholesaler-cabinet/wholesaler-price-change.controller';
 // BE-118: pullik saqlash — optovik kabinetidagi xizmatlar ro‘yxati
 import { WholesalerServicesController } from './wholesaler-cabinet/wholesaler-services.controller';
+// BE-81: YaTT operator hisobi va pul yechish
+import { OperatorFinanceController } from './withdrawals/operator-finance.controller';
 // BE-120: optovikka erta to‘lov
 import { WholesalerEarlyPaymentsController } from './wholesaler-cabinet/wholesaler-early-payments.controller';
 import { AdminEarlyPaymentsController } from './withdrawals/admin-early-payments.controller';
@@ -323,6 +325,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     // BE-23: pul yechish
     AffiliateWithdrawalsController,
     AdminWithdrawalsController,
+    OperatorFinanceController, // BE-81
     AffiliatePayoutCardController,
     AffiliateBalanceController, // BE-25 / FE-07
     AffiliateRepeatShareController, // BE-110
