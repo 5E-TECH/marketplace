@@ -136,9 +136,10 @@ shu so‘rovda ketadi. Qolgan saqlashlar o‘zgarmaydi. Token va cookie o‘zgar
 
 - **Sessiyalar yopilmaydi** [taklif]. Parol almashganda ular yopiladi, chunki eski parol bilan ochilgan; raqam almashganda parol
   o‘sha-o‘sha va hozirgina tasdiqlangan. Sessiya o‘g‘irlangan deb gumon qilinsa — parolni almashtirish (hamma qurilma chiqadi).
+  Eski raqamga ogohlantirish SMS ham ketmaydi (optovikda bor).
 - **Hozirgi parolini unutgan** xodim: admin (admin va superadminnikini — superadmin) parolni tiklaydi, xodim eski raqam va yangi
   parol bilan kirib, raqamni almashtiradi.
-- **Poyga:** tekshiruv bilan saqlash orasida admin parolni tiklasa, rol yoki blok o‘zgarsa, sessiyalar tugatilsa — 409.
+- **Poyga:** tekshiruv bilan saqlash orasida admin parolni tiklasa, rol yoki blok o‘zgarsa, hamma sessiya tugatilsa — 409.
 - **Yangi raqam SMS bilan tasdiqlanmaydi** (avvalgidek): xato yozilsa, rejim `on` da o‘sha raqam egasi parolni tiklay oladi.
 - **Optovikda** (`on`) kod faqat yangi raqamga boradi — tegilmagan ([BE-25](BE-25-FE23-OPTOVIK-KABINETI.md), ega savoli 99).
 
@@ -184,7 +185,7 @@ shu so‘rovda ketadi. Qolgan saqlashlar o‘zgarmaydi. Token va cookie o‘zgar
 4. Kirish raqamini (optovik, sotuvchi, YaTT operator) superadmin almashtirishi kerakmi? Hozir SMS siz yo‘l yo‘q, sotuvchi va
    YaTT operatorda — SMS bilan ham yo‘q.
 5. Xodim kirish raqamini almashtirganda hozirgi parol so‘ralsinmi? — **Ha** (2026-12-24), bajarildi. Qolgani: bunda boshqa
-   qurilmalar ham chiqarilsinmi? Hozir yo‘q [taklif].
+   qurilmalar ham chiqarilsinmi va eski raqamga ogohlantirish ketsinmi (optovikdagi kabi)? Hozir yo‘q [taklif].
 
 ## Testlar
 

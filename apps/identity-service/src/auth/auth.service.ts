@@ -380,6 +380,9 @@ export class AuthService {
       assertSmsLoginEnabled(this.config, PHONE_CODE_SMS_OFF_MESSAGE);
       throw new ForbiddenException(PHONE_CHANGE_MESSAGES.CLOSED);
     }
+    // gateway tekshiruvidan keyin bloklangan bo‘lsa (parolni almashtirishdagi kabi)
+    if (user.isBlocked || !maySignIn(user))
+      throw new ForbiddenException('Hisob faol emas');
     this.assertTwoFactorPassed(user, mfa);
     if (!dto.currentPassword)
       throw fieldError('currentPassword', PHONE_NEEDS_PASSWORD_MESSAGE);

@@ -333,6 +333,30 @@ describe('AuthService (C0.4)', () => {
         ).resolves.toMatchObject(change);
       },
     );
+
+    it.each([
+      ['bloklangan', { isBlocked: true }],
+      ['faol emas', { isActive: false }],
+    ])(
+      '%s xodim (gateway tekshiruvidan keyin): to‘g‘ri parol bilan ham — 403, hech narsa saqlanmaydi',
+      async (_, state) => {
+        const user = await add({
+          role: Role.WAREHOUSE,
+          passwordHash: await bcrypt.hash('Xodim-Parol-1', 4),
+          ...state,
+        });
+        expect(
+          await errorOf(
+            service.updateProfile(user.id, {
+              phone: '+998935554433',
+              currentPassword: 'Xodim-Parol-1',
+            }),
+          ),
+        ).toEqual([403, undefined, 'Hisob faol emas']);
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(user.phone).toBe(PHONE);
+      },
+    );
   });
 
   it('TC4: dublikat telefon -> 409', async () => {
