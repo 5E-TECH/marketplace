@@ -28,6 +28,7 @@ import { TelegramWebhookController } from './webhooks/telegram-webhook.controlle
 import { AdminUsersController } from './admin/admin-users.controller';
 // BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
 import { AdminUserSecurityController } from './admin/admin-user-security.controller';
+import { AdminUserAccountsController } from './admin/admin-user-accounts.controller'; // BE-140
 import { AdminSellersController } from './admin/admin-sellers.controller';
 import { AdminStreamsController } from './leads/admin-streams.controller';
 import { AdminOperatorTeamsController } from './admin/admin-operator-teams.controller';
@@ -281,6 +282,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     TelegramWebhookController, // BE-84
     AdminUsersController,
     AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
+    AdminUserAccountsController, // BE-140
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
     AdminSellersController,
     AdminStreamsController,
