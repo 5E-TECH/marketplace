@@ -35,6 +35,7 @@ import { Be127PiiMask1800000127000 } from './migrations/1800000127000-be127-pii-
 import { Be137SiteComplaint1800000137000 } from './migrations/1800000137000-be137-site-complaint';
 import { Be109RepeatCampaign1800000109000 } from './migrations/1800000109000-be109-repeat-campaign';
 import { Be81BonusEmployment1800000140081 } from './migrations/1800000140081-be81-bonus-employment';
+import { Be141LeadLinks1800000141000 } from './migrations/1800000141000-be141-lead-links';
 import { LEAD_ENTITIES } from './entities';
 
 /**
@@ -81,5 +82,6 @@ export const LEAD_DB: DatabaseDefinition = {
     Be137SiteComplaint1800000137000, // BE-137
     Be109RepeatCampaign1800000109000, // BE-109
     Be81BonusEmployment1800000140081, // BE-81
+    Be141LeadLinks1800000141000, // BE-141
   ],
 };
