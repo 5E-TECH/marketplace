@@ -30,6 +30,8 @@ const KEYS = Object.values(FinanceSettingKey) as string[];
 /** Soat farqi va so‘rov yo‘li uchun: «hozir» deb yuborilgan vaqt bir necha soniya orqada bo‘lishi mumkin. */
 const PAST_TOLERANCE_MS = 60_000;
 const HISTORY_LIMIT = 20;
+/** Gateway javobni 10 s kutadi — katalog jim qolsa aniq 503 shundan oldin qaytsin. */
+const CATALOG_TIMEOUT_MS = 3_000;
 
 interface Row {
   key: string;
@@ -196,6 +198,7 @@ export class FinanceSettingsService {
           this.catalog,
           { cmd: 'catalog.pricing.policy-get' },
           { scope: 'GLOBAL', scopeId: null },
+          CATALOG_TIMEOUT_MS,
         ).catch(() => null)
       : null;
     const limit = policy?.callCenterFee;

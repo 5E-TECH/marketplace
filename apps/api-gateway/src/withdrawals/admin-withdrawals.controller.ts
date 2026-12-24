@@ -88,7 +88,7 @@ export class AdminWithdrawalsController {
   @ApiOperation({
     summary: 'Tasdiqlash',
     description:
-      '5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi; bir xodim ikki marta tasdiqlay olmaydi. Maqomi tasdiqlanmagan sotuvchi — 400. BE-81: operator o‘rniga ochilgan so‘rovni ochgan xodim tasdiqlamaydi — 409.',
+      '5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi; bir xodim ikki marta tasdiqlay olmaydi. Maqomi tasdiqlanmagan sotuvchi — 400. BE-81: o‘z puliga — 409; operator o‘rniga ochilgan so‘rovni ochgan xodim tasdiqlamaydi — 409; o‘zi so‘rov yuborgan operatorning ish joyi yopilgan bo‘lsa — 409 (rad etib, operator o‘rniga oching).',
   })
   @ApiOkResponse({ type: WithdrawalDto })
   @ApiNotFoundResponse({ description: 'So‘rov topilmadi' })
@@ -107,23 +107,28 @@ export class AdminWithdrawalsController {
       { cmd: FINANCE_WITHDRAWAL_RPC.GET },
       { id },
     );
-    const approve = (currentFullName?: string) =>
+    const approve = (payee: {
+      currentFullName?: string;
+      payeeActive?: boolean;
+    }) =>
       sendRpc<WithdrawalDto>(
         this.finance,
         { cmd: FINANCE_WITHDRAWAL_RPC.APPROVE },
-        { id, approverId, currentFullName },
+        { id, approverId, ...payee },
       );
     const { affiliateId } = before;
     let result: WithdrawalDto;
-    // BE-81: YaTT operatorda maqom yo‘q, ism va STIR so‘rovga tasdiqlangan arizadan muhrlangan
+    // BE-81: YaTT operatorda maqom yo‘q, ism va STIR so‘rovga muhrlangan — hozir ishlayotgani tekshiriladi
     if (before.ownerType === WithdrawalOwnerType.OPERATOR)
-      result = await approve();
+      result = await approve({
+        payeeActive: (await this.operatorPayee(affiliateId)).active,
+      });
     else {
       const fullName = await currentFullName(this.identity, affiliateId);
       result = await recheckOnNameChange(
         { finance: this.finance, identity: this.identity },
         { affiliateId, fullName, actorId: approverId },
-        () => approve(fullName),
+        () => approve({ currentFullName: fullName }),
       );
     }
     // har tasdiq yoziladi: 5 mln dan katta so‘rovda birinchi tasdiqdan keyin holat o‘zgarmaydi, tasdiqlar soni oshadi
@@ -265,13 +270,8 @@ export class AdminWithdrawalsController {
     @Body() dto: CreateOperatorWithdrawalDto,
     @Ip() ip?: string,
   ): Promise<WithdrawalDto> {
-    const payee = await sendRpc<OperatorPayee>(
-      this.identity,
-      { cmd: OPERATOR_FEE_RPC.PAYEE },
-      { operatorId },
-    );
     const input: OperatorWithdrawalInput = {
-      payee,
+      payee: await this.operatorPayee(operatorId),
       amount: dto.amount,
       requestedBy,
       comment: dto.comment,
@@ -334,6 +334,14 @@ export class AdminWithdrawalsController {
       ip,
     });
     return result;
+  }
+
+  private operatorPayee(operatorId: string): Promise<OperatorPayee> {
+    return sendRpc(
+      this.identity,
+      { cmd: OPERATOR_FEE_RPC.PAYEE },
+      { operatorId },
+    );
   }
 
   /** Pul yechish amali auditi: sotuvchi, summa, eski va yangi holat (`before`/`after`) va amalga xos maydonlar. */

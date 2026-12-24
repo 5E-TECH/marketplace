@@ -59,8 +59,12 @@ Bir foydalanuvchi oldin YaTT operator, keyin sotuvchi bo‘lsa, ikkala hisobi, k
 **Tasdig‘i qaytarilgan, bloklangan, roli almashgan yoki o‘chirilgan operator** [taklif]: ishlagan puli hisobida qoladi, yo‘ldagi
 buyurtmalar haqi ham yoziladi. O‘zi yecha olmaydi — BE-80 dagi yopiq yo‘llar ochilmadi. Qoldiqni moliya chiqaradi:
 `POST /admin/finance/operators/{id}/withdrawals`, izoh majburiy, eng kam summasiz; so‘rovni ochgan xodim o‘zi tasdiqlay olmaydi.
-Ishlayotgan operator o‘rniga ochib bo‘lmaydi (409). Ochiq so‘rovi bor operator tasdiqdan mahrum bo‘lsa, so‘rov qoladi — moliya
-to‘laydi yoki rad etadi. Qayta tasdiqlansa, kabinetdan o‘zi yechadi.
+Ishlayotgan operator o‘rniga ochib bo‘lmaydi (409). Operator so‘rov yuborgach ish joyi yopilsa, so‘rov tasdiqlanmaydi (409): moliya
+rad etadi va kerak bo‘lsa shu yo‘l bilan qayta ochadi (rad etilgan so‘rov kunni band qilmaydi). Tasdiqlangandan keyin yopilsa —
+to‘lanadi. Qayta tasdiqlangan operator kabinetdan o‘zi yechadi.
+
+Hech kim o‘z pulini o‘zi tasdiqlay olmaydi (409): operator yoki sotuvchi keyin moliya xodimi bo‘lishi mumkin. Qoida sotuvchi
+so‘roviga ham qo‘shildi.
 
 ## BE-51 va BE-45 bonuslari [taklif]
 
@@ -111,17 +115,24 @@ Migratsiyalar: finance `1800000140081-be81-operator-fee` (`operator_fee`, `withd
 `1800000140081-be81-bonus-employment` (`operator_bonus.employment_checked`). Yangi env yo‘q.
 
 Tartib: identity → checkout → finance → lead → notification → api-gateway. **Haq summasini hamma servis yangilangandan keyin
-kiriting:** eski checkout hodisasida tasdiqlagan operator yo‘q, bunday buyurtmaga haq yozilmaydi va keyin tiklanmaydi.
+kiriting:** eski checkout hodisasida tasdiqlagan operator yo‘q, bunday buyurtmaga haq yozilmaydi va keyin tiklanmaydi (logda xato).
 
-**Orqaga qaytarish.** Eski finance-service operator haqini `AVAILABLE` qilmaydi va qaytarishda teskari yozmaydi. Avval
-`operator_order_fee` ni 0 qiling, `PENDING` qatorlar yopilganini va yo‘lda haqli buyurtma qolmaganini tekshiring. Haq yozilgan bazada
-migratsiyaning `down` i to‘xtaydi (pul yozuvi o‘chirilmaydi).
+SMS ishlasa (Eskiz), yangi matnni kabinetga kiriting — [BE-71](BE-71-SMS-ESKIZ.md) «Matn shablonlari».
+
+**Orqaga qaytarish.** Quyidagi uch servisdan istalgan birini qaytarishdan oldin `operator_order_fee` ni 0 qiling:
+
+- **finance** — eski versiya haqni `AVAILABLE` qilmaydi va qaytarishda teskari yozmaydi: `PENDING` qatorlar yopilganini, `HOLD` dagi haq
+  qolmaganini ham tekshiring;
+- **checkout** — hodisada tasdiqlagan operator bo‘lmaydi, haq yozilmaydi;
+- **lead** — YaTT operatorga BE-51 bonusi yozila boshlaydi (haq bilan ikki marta), keyin qayta tekshirilmaydi: bonus sozlamasi ham 0 bo‘lsin.
+
+Haq yozilgan bazada migratsiyaning `down` i to‘xtaydi (pul yozuvi o‘chirilmaydi).
 
 ## Qarorlar [taklif]
 
 1. Haq — bir buyurtmaga bitta, yetkazilgan paytdagi sozlama bo‘yicha; qatordan oshsa — qatorgacha kesiladi.
 2. Eng kam summa sotuvchiniki bilan umumiy; soliq — alohida sozlama, boshlanishiga 1%.
-3. Ish joyi yopilgan operatorning puli kuymaydi; qoldiqni moliya ochadi, boshqa xodim tasdiqlaydi.
+3. Ish joyi yopilgan operatorning puli kuymaydi; qoldiqni moliya ochadi, boshqa xodim tasdiqlaydi. O‘zi oldin yuborgan so‘rovi rad etiladi.
 4. YaTT operatorga BE-51 va BE-45 bonuslari yo‘q.
 5. Operator so‘rovlari sotuvchilarniki bilan bitta moliya ro‘yxatida.
 6. Sotuvchi haqi firibgarlik tekshiruvida ushlansa, operator haqi ushlanmaydi.

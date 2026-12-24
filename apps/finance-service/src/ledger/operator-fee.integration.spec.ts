@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'pg';
-import { Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   FinanceAccountType,
@@ -47,6 +47,8 @@ const STAFF = '72';
 const SELLER = '42';
 const CONFIRMED_AT = '2026-12-19T08:00:00.000Z';
 const FEE = 5_000;
+
+jest.setTimeout(20_000);
 
 describe('operatorFeeAmount', () => {
   const items = (...callCenter: number[]) => ({
@@ -222,7 +224,7 @@ describePostgres('BE-81 YaTT operator haqi (PostgreSQL)', () => {
   /** So‘rov → tasdiq → «To‘landi». */
   const withdraw = async (amount: number) => {
     const w = await accounts.create({ payee: payee(), amount });
-    await withdrawals.approve({ id: w.id, approverId: '7' });
+    await withdrawals.approve({ id: w.id, approverId: '7', payeeActive: true });
     return withdrawals.markPaid({ id: w.id, paidBy: '7' });
   };
   const nextDay = () =>
@@ -629,7 +631,11 @@ describePostgres('BE-81 YaTT operator haqi (PostgreSQL)', () => {
         autoPayout: false,
       });
       // maqom (o‘zini o‘zi band qilganlik) so‘ralmaydi — u sotuvchi uchun
-      await withdrawals.approve({ id: w.id, approverId: '7' });
+      await withdrawals.approve({
+        id: w.id,
+        approverId: '7',
+        payeeActive: true,
+      });
       const paid = await withdrawals.markPaid({ id: w.id, paidBy: '7' });
       expect(paid.status).toBe(WithdrawalStatus.PAID);
       await withdrawals.markPaid({ id: w.id, paidBy: '7' });
@@ -657,7 +663,11 @@ describePostgres('BE-81 YaTT operator haqi (PostgreSQL)', () => {
       await earn(20);
       const old = await accounts.create({ payee: payee(), amount: 50_000 });
       await setTax(0);
-      await withdrawals.approve({ id: old.id, approverId: '7' });
+      await withdrawals.approve({
+        id: old.id,
+        approverId: '7',
+        payeeActive: true,
+      });
       expect(
         await withdrawals.markPaid({ id: old.id, paidBy: '7' }),
       ).toMatchObject({ taxPercent: 1, taxAmount: 500 });
@@ -727,7 +737,11 @@ describePostgres('BE-81 YaTT operator haqi (PostgreSQL)', () => {
       expect(await operator()).toEqual([0, 50_000]);
       await nextDay();
       const w = await accounts.create({ payee: payee(), amount: 50_000 });
-      await withdrawals.approve({ id: w.id, approverId: '7' });
+      await withdrawals.approve({
+        id: w.id,
+        approverId: '7',
+        payeeActive: true,
+      });
       await giveBack(more[0]);
       await expect(
         withdrawals.markPaid({ id: w.id, paidBy: '7' }),
@@ -778,11 +792,49 @@ describePostgres('BE-81 YaTT operator haqi (PostgreSQL)', () => {
         comment: 'Tasdig‘i qaytarilgan, qoldiqni so‘radi',
       });
       await expect(
-        withdrawals.approve({ id: w.id, approverId: '7' }),
+        withdrawals.approve({ id: w.id, approverId: '7', payeeActive: true }),
       ).rejects.toMatchObject({ status: 409 });
       await withdrawals.approve({ id: w.id, approverId: '8' });
       await withdrawals.markPaid({ id: w.id, paidBy: '7' });
       expect(await operator()).toEqual([0, 0]);
+    });
+
+    it('tasdiq: o‘z pulini hech kim o‘zi tasdiqlamaydi; so‘rovdan keyin ish joyi yopilgan operatorga to‘lanmaydi — rad va moliya yo‘li', async () => {
+      await earn(12);
+      const own = await accounts.create({ payee: payee(), amount: 50_000 });
+      // roli moliyaga almashgan operatorning o‘zi
+      await expect(
+        withdrawals.approve({
+          id: own.id,
+          approverId: YATT,
+          payeeActive: true,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      for (const payeeActive of [false, undefined])
+        await expect(
+          withdrawals.approve({ id: own.id, approverId: '7', payeeActive }),
+        ).rejects.toMatchObject({
+          status: 409,
+          message: expect.stringContaining('ish joyi yopilgan'),
+        });
+      await withdrawals.reject({
+        id: own.id,
+        rejectedBy: '7',
+        reason: 'Tasdig‘i qaytarilgan',
+      });
+      // rad etilgan so‘rov kunni band qilmaydi — moliya shu kuni qayta ochadi
+      const again = await accounts.create({
+        payee: payee({ active: false }),
+        amount: 60_000,
+        requestedBy: '7',
+        comment: 'Hisob yopildi',
+      });
+      await expect(
+        withdrawals.approve({ id: again.id, approverId: YATT }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(
+        await withdrawals.approve({ id: again.id, approverId: '8' }),
+      ).toMatchObject({ status: WithdrawalStatus.APPROVED });
     });
 
     it('bitta odamda sotuvchi va operator hisobi: so‘rov, band summa, ro‘yxat va kartaga to‘lov aralashmaydi', async () => {
@@ -844,7 +896,7 @@ describePostgres('BE-81 YaTT operator haqi (PostgreSQL)', () => {
         PAYOUT_SECRET_KEY: 's'.repeat(32),
       });
       const auto = new WithdrawalService(ds, ledger, config);
-      await auto.approve({ id: own.id, approverId: '7' });
+      await auto.approve({ id: own.id, approverId: '7', payeeActive: true });
       expect(await auto.one({ id: own.id })).toMatchObject({
         autoPayout: false,
       });
@@ -934,6 +986,19 @@ describePostgres('BE-81 YaTT operator haqi (PostgreSQL)', () => {
       expect(await set(12_000)).toMatchObject({ before: FEE, after: 12_000 });
       callCenterFee = null;
       await expect(set(6_000)).rejects.toMatchObject({ status: 503 });
+      const silent = new FinanceSettingsService(ds, {
+        send: () => NEVER,
+      } as never);
+      const started = Date.now();
+      await expect(
+        silent.set({
+          key: FinanceSettingKey.OPERATOR_ORDER_FEE,
+          value: 6_000,
+          actorId: '1',
+          comment: 'Ega qarori',
+        }),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(Date.now() - started).toBeLessThan(8_000); // gateway 10 s kutadi
       expect(await set(0)).toMatchObject({ after: 0 });
       const list = await settings.list();
       expect(

@@ -499,6 +499,38 @@ describeWithPostgres('BE-81 YaTT operator haqi: gateway zanjiri', () => {
     expect((await onBehalf(finance.token, '999999')).status).toBe(404);
   });
 
+  it('so‘rov yuborgandan keyin tasdig‘i qaytarildi → tasdiq 409; bloklansa ham; roli moliyaga o‘tgan egasi o‘zi tasdiqlay olmaydi', async () => {
+    const operator = await freelancer();
+    await earn(operator.id, 11);
+    const { id } = (
+      await call('POST', '/operator/withdrawals', operator.token, {
+        amount: 50_000,
+      })
+    ).body.data;
+    const approve = (token: string) =>
+      call('POST', `/admin/finance/withdrawals/${id}/approve`, token);
+    const setUser = (columns: string) =>
+      identityDb.query(`UPDATE identity.users SET ${columns} WHERE id = $1`, [
+        operator.id,
+      ]);
+    await setUser('is_blocked = true');
+    expect(code(await approve(finance.token))).toEqual([409, 'INVALID_STATE']);
+    await setUser(
+      `is_blocked = false, employment = 'STAFF', freelance_ended_at = now(), role = 'FINANCE'`,
+    );
+    expect((await approve(finance.token)).status).toBe(409);
+    const own = jwt.sign({
+      sub: operator.id,
+      role: Role.FINANCE,
+      authVersion: 1,
+    });
+    expect((await approve(own)).status).toBe(409);
+    await setUser(
+      `employment = 'FREELANCE', freelance_ended_at = NULL, role = 'OPERATOR_LEAD'`,
+    );
+    expect((await approve(finance.token)).status).toBe(200);
+  });
+
   it('identity: ish turi tasdiq paytidagi — rol almashgandan keyin ham eski buyurtma YaTT niki; bloklangan va o‘chirilgan ham', async () => {
     const operator = await freelancer();
     const before = new Date(Date.now() - 1_000).toISOString();

@@ -471,14 +471,17 @@ export class WithdrawalService {
   /**
    * Tasdiq (MOL-5). 5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi;
    * bir xodim ikkinchi marta tasdiqlay olmaydi (TC4). Pul shundan keyin o‘tkaziladi — maqom va ism shu yerda
-   * tekshiriladi (BE-25 5-tur). BE-81: operator so‘rovida maqom yo‘q, to‘lov ma’lumoti so‘rovga muhrlangan; operator
-   * o‘rniga ochilgan so‘rovni ochgan xodimning o‘zi tasdiqlamaydi.
+   * tekshiriladi (BE-25 5-tur). BE-81: pul egasining o‘zi tasdiqlamaydi (roli moliyaga almashgan bo‘lishi mumkin).
+   * Operator so‘rovida maqom yo‘q, to‘lov ma’lumoti so‘rovga muhrlangan; o‘zi yuborgan so‘rov faqat hozir ishlayotgan
+   * operatorga tasdiqlanadi, operator o‘rniga ochilganini esa ochgan xodimdan boshqasi tasdiqlaydi.
    */
   async approve(input: {
     id: string;
     approverId: string;
-    /** Sotuvchining hozirgi ism-familiyasi (identity); operator so‘rovida kerak emas. */
+    /** Sotuvchining hozirgi ism-familiyasi (identity). */
     currentFullName?: string;
+    /** YaTT operator hozir ishlaydimi (identity). */
+    payeeActive?: boolean;
   }): Promise<WithdrawalDto> {
     const id = validId(input?.id, 'id');
     const approverId = validId(input?.approverId, 'approverId');
@@ -488,11 +491,17 @@ export class WithdrawalService {
       const row = await this.lockRow(m, id);
       if (row.status !== WithdrawalStatus.REQUESTED)
         throw state(`So‘rov ${row.status} holatida — tasdiqlab bo‘lmaydi`);
+      if (row.affiliateId === approverId)
+        throw state('Bu — o‘z pulingiz: so‘rovni boshqa xodim tasdiqlaydi');
       if (!isOperator(row))
         await assertPayable(m, row.affiliateId, input.currentFullName);
       else if (row.requestedBy === approverId)
         throw state(
           'Bu so‘rovni operator o‘rniga siz ochgansiz — boshqa xodim tasdiqlaydi',
+        );
+      else if (!row.requestedBy && !input.payeeActive)
+        throw state(
+          'Operatorning ish joyi yopilgan (tasdig‘i qaytarilgan yoki bloklangan) — so‘rovni rad eting; qoldiqni operator o‘rniga izoh bilan oching',
         );
       const inserted = (await m.query(
         `INSERT INTO finance.withdrawal_approval (request_id, approver_id) VALUES ($1, $2)

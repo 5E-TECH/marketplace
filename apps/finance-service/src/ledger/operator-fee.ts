@@ -45,7 +45,20 @@ export async function recordOperatorFee(
   manager: EntityManager,
   event: OrderStatusChangedEvent,
 ): Promise<void> {
-  if (event.confirmedBy === null || event.confirmedBy === undefined) return; // mijoz SMS bilan tasdiqlagan yoki eski hodisa
+  if (event.confirmedBy === null) return; // mijoz SMS havola bilan tasdiqlagan — operator yo‘q
+  const setting = await settingAt(
+    manager,
+    FinanceSettingKey.OPERATOR_ORDER_FEE,
+    event.occurredAt,
+  );
+  if (event.confirmedBy === undefined) {
+    // eski checkout hodisasi: haq yoqilgan bo‘lsa bu — yo‘qolgan haq, izsiz qolmasin
+    if (setting)
+      logger.error(
+        `Buyurtma ${event.orderId}: hodisada tasdiqlagan operator yo‘q (eski checkout-service?) — YaTT operator haqi yozilmadi`,
+      );
+    return;
+  }
   const operatorId = String(event.confirmedBy);
   if (!isLeadBigintId(operatorId)) {
     logger.error(
@@ -53,14 +66,7 @@ export async function recordOperatorFee(
     );
     return;
   }
-  const amount = operatorFeeAmount(
-    await settingAt(
-      manager,
-      FinanceSettingKey.OPERATOR_ORDER_FEE,
-      event.occurredAt,
-    ),
-    event,
-  );
+  const amount = operatorFeeAmount(setting, event);
   if (amount <= 0) return;
   const confirmedAt = Date.parse(String(event.confirmedAt));
   await manager.query(
