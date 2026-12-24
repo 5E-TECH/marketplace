@@ -64,7 +64,16 @@ case "$backup" in
     ;;
   *) docker cp "$backup" "$container:/tmp/backup.dump" ;;
 esac
-docker exec "$container" pg_restore --exit-on-error -U postgres -d restore_test --no-owner --no-acl /tmp/backup.dump
+# pg_restore xatosida baza qatori (telefon, ism) bo'lishi mumkin, CI logi esa ochiq — matni faqat serverda, nusxa yonida;
+# muddati nusxa bilan birga tugaydi (db-backup.sh)
+errors="$backup.restore-error.log"
+(umask 077 && : > "$errors")
+docker exec "$container" pg_restore --exit-on-error -U postgres -d restore_test --no-owner --no-acl /tmp/backup.dump 2> "$errors" || {
+  code=$?
+  printf 'pg_restore yiqildi, sababi serverda: %s\n' "$errors" >&2
+  exit "$code"
+}
+rm -f "$errors"
 # A blank database already has the public schema; count(*) on schemas is not proof.
 # BE-13 TC9: lid-sotuv jadvallari ham — lidlar (BE-10), posilka (BE-19), yangi moliya hisoblari (BE-22, BE-23, BE-33, BE-35).
 # BE-75: jadval hozirgi sxemada bo'lishi shart (backup.test.mjs migratsiyalar bilan solishtiradi) — BE-70 finance.payout ni o'chirgan.

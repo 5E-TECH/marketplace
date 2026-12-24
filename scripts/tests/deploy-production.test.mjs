@@ -52,7 +52,7 @@ function workspace(t) {
   );
   writeFileSync(
     join(server, '.env.production'),
-    'DOMAIN=http://api.example.com\nDB_USERNAME=u\nDB_NAME=d\n',
+    'DOMAIN=http://api.example.com\nDB_USERNAME=u\nDB_NAME=d\nJWT_SECRET=maxfiy-qiymat\n',
   );
   writeFileSync(join(dir, 'services'), `${services.join('\n')}\n`);
   const setQueues = (silent = []) =>
@@ -64,6 +64,27 @@ function workspace(t) {
         .join('')}`,
     );
   setQueues();
+  // Gateway javoblari navbat bilan, oxirgisi takrorlanadi: HTTP kodi, `refused` yoki `hang`
+  const setReady = (...answers) =>
+    writeFileSync(join(dir, 'ready'), answers.join(' '));
+  setReady('200');
+  // Probe'ning o'zi haqiqiy node'da yuradi, faqat fetch almashtirilgan
+  writeFileSync(
+    join(dir, 'fetch.cjs'),
+    `const fs = require('node:fs');
+globalThis.fetch = async (url, { signal } = {}) => {
+  if (url !== 'http://127.0.0.1:3000/api/v1/health/readiness') process.exit(9);
+  const [answer, ...rest] = fs.readFileSync('${dir}/ready', 'utf8').split(' ');
+  if (rest.length) fs.writeFileSync('${dir}/ready', rest.join(' '));
+  if (answer === 'refused') throw new TypeError('fetch failed');
+  if (answer === 'hang') {
+    if (!(signal instanceof AbortSignal)) process.exit(9);
+    throw new DOMException('', 'TimeoutError');
+  }
+  return { status: Number(answer), ok: answer === '200' };
+};
+`,
+  );
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   const tool = (name, body) =>
@@ -84,9 +105,9 @@ sed 's#/srv/marketplace#${server}#g' | sh -c "$(printf '%s' "$*" | sed 's#/srv/m
     'docker',
     `printf 'docker %s\\n' "$*" | tr '\\n' ' ' >> "${dir}/calls"; echo >> "${dir}/calls"
 case "$*" in *' exec '*|*' -i '*) cat > /dev/null ;; esac
-if [ -n "\${FAIL:-}" ]; then case "$*" in *"$FAIL"*) echo "HTTP 503"; exit 1 ;; esac; fi
+if [ -n "\${FAIL:-}" ]; then case "$*" in *"$FAIL"*) echo maxfiy-qiymat >&2; exit 1 ;; esac; fi
 case "$*" in
-  *health/readiness*) echo 'HTTP 200' ;;
+  *health/readiness*) for probe in "$@"; do :; done; exec node -r "${dir}/fetch.cjs" -e "$probe" ;;
   *list_queues*) cat "${dir}/queues" ;;
   *'config --services') cat "${dir}/services" ;;
   *pg_dump*) printf 'dump' ;;
@@ -100,6 +121,7 @@ esac
 out=/dev/stdout
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; url=$1; shift; done
 echo "$url" > "${dir}/url"
+if [ -n "\${SMOKE_REFUSED:-}" ]; then printf 000; exit 7; fi
 printf '%s' "$SMOKE_BODY" > "$out"
 [ "$out" = /dev/stdout ] || printf '%s' "\${SMOKE_CODE:-200}"
 `,
@@ -127,9 +149,10 @@ printf '%s' "$SMOKE_BODY" > "$out"
     const calls = existsSync(join(dir, 'calls'))
       ? readFileSync(join(dir, 'calls'), 'utf8').split('\n')
       : [];
-    return { ...result, calls, log: `${result.stdout}\n${result.stderr}` };
+    const log = `${result.stdout}\n${result.stderr}`;
+    return { ...result, calls, log };
   };
-  return { dir, server, run, setQueues };
+  return { dir, server, run, setQueues, setReady };
 }
 
 const deploy = 'Docker stackni yangilash';
@@ -168,9 +191,10 @@ test('deploy: readiness dan keyingi qadamlar ham yuradi (stdin ichki buyruqqa ke
 });
 
 test('deploy: servis tayyor bo‘lmasa — muddat ichida qizil, servis nomi ko‘rinadi, loglar chiqmaydi', (t) => {
-  const { run, setQueues } = workspace(t);
+  const { run, setQueues, setReady } = workspace(t);
   setQueues(['lead_queue_v2', 'integration_queue_v2']);
-  const result = run(deploy, { FAIL: 'health/readiness' });
+  setReady('hang');
+  const result = run(deploy);
   assert.notEqual(result.status, 0, result.log);
   assert.deepEqual(notReady(result.stdout), [
     'elchi-integration',
@@ -178,15 +202,17 @@ test('deploy: servis tayyor bo‘lmasa — muddat ichida qizil, servis nomi ko�
   ]);
   assert.equal(position(result.calls, 'pg_dump'), -1);
   assert.doesNotMatch(result.stdout, /DEPLOY_TUGADI/);
+  assert.match(result.stdout, /javob yo‘q \(15 s\)/);
   // repo ochiq — Actions logini hamma o'qiydi
   assert.equal(position(result.calls, ' logs '), -1);
+  assert.doesNotMatch(result.log, /maxfiy-qiymat/);
 });
 
 test('deploy: har servis o‘z navbati bilan tekshiriladi; hammasi tinglayotgan bo‘lsa — baza yoki osilib qolgan servis', (t) => {
-  const { run, setQueues } = workspace(t);
-  const fail = { FAIL: 'health/readiness' };
+  const { run, setQueues, setReady } = workspace(t);
+  setReady('503');
   setQueues(queues);
-  const all = notReady(run(deploy, fail).stdout);
+  const all = notReady(run(deploy).stdout);
   assert.equal(queues.length, 10);
   assert.deepEqual(
     all,
@@ -195,10 +221,36 @@ test('deploy: har servis o‘z navbati bilan tekshiriladi; hammasi tinglayotgan 
   assert.equal(all.length, queues.length);
 
   setQueues();
-  const listening = run(deploy, fail);
+  const listening = run(deploy);
   assert.notEqual(listening.status, 0);
   assert.deepEqual(notReady(listening.stdout), []);
-  assert.match(listening.stdout, /bazaga ulana olmayotgani yoki osilib/);
+  assert.match(
+    listening.stdout,
+    /HTTP 503[^]*bazaga ulana olmayotgani yoki osilib/,
+  );
+});
+
+test('deploy: sekin ko‘tarilgan servisni kutadi; gateway yoki RabbitMQ ning o‘zi yiqilsa — shuni aytadi', (t) => {
+  const { run, setReady } = workspace(t);
+  setReady('refused', 'hang', '503', '200');
+  const slow = run(deploy, { DEPLOY_READY_TIMEOUT: '30' });
+  assert.equal(slow.status, 0, slow.log);
+  assert.equal(slow.stdout.match(/^Hali tayyor emas/gm).length, 3);
+
+  setReady('refused');
+  assert.deepEqual(notReady(run(deploy).stdout), ['api-gateway']);
+  setReady('200');
+  for (const [FAIL, name] of [
+    ['exec -T api-gateway', 'api-gateway'], // konteyner to'xtagan
+    ['exec -T rabbitmq', 'rabbitmq'],
+  ]) {
+    if (name === 'rabbitmq') setReady('503');
+    const result = run(deploy, { FAIL });
+    assert.notEqual(result.status, 0, name);
+    assert.deepEqual(notReady(result.stdout), [name]);
+    assert.doesNotMatch(result.stdout, /bazaga ulana olmayotgani/);
+    assert.doesNotMatch(result.log, /maxfiy-qiymat/);
+  }
 });
 
 test('deploy: skript yurmay 0 bilan tugasa, zaxira yoki tiklash sinovi yiqilsa — qizil', (t) => {
@@ -263,6 +315,9 @@ test('public smoke: faqat 200 va readiness tanasi; 301, Cloudflare sahifasi va 5
     assert.match(result.stdout, new RegExp(`::error::.*${code}`));
     assert.equal(result.calls.filter(Boolean).length, 12);
   }
+  const refused = run('Public smoke', { SMOKE_URL, SMOKE_REFUSED: '1' });
+  assert.notEqual(refused.status, 0);
+  assert.equal(refused.calls.filter(Boolean).length, 12, 'qayta urinadi');
 });
 
 test('concurrency: `main` deployi bekor bo‘lmaydi va bitta guruhda; PR bekor bo‘ladi; `dev` — har commit alohida', () => {
@@ -275,8 +330,14 @@ test('concurrency: `main` deployi bekor bo‘lmaydi va bitta guruhda; PR bekor b
     block,
     /^ {2}group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\$\{\{ github\.ref == 'refs\/heads\/dev' && format\('-\{0\}', github\.sha\) \|\| '' \}\}$/m,
   );
-  const job = workflow.split(/^ {2}deploy-production:$/m)[1];
-  assert.match(job, /^ {4}timeout-minutes: \d+$/m);
+  // osilgan ish navbatdagi deployni to'smasin: har job muddatli
+  const jobs = workflow
+    .split(/^jobs:$/m)[1]
+    .split(/^ {2}(?=[\w-]+:$)/m)
+    .slice(1);
+  assert.equal(jobs.length, 3);
+  for (const text of jobs) assert.match(text, /^ {4}timeout-minutes: \d+/m);
+  const job = jobs.find((text) => text.startsWith('deploy-production:'));
   assert.match(
     job,
     /if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/,

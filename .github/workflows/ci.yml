@@ -11,8 +11,9 @@ permissions:
   contents: read
 
 concurrency:
-  # `main`: bitta guruh, bekor qilinmaydi — yurayotgan deploy oxirigacha boradi, keyingi push navbatda kutadi (ikki
-  # deploy bir vaqtda yurmaydi, eskisi yangisidan keyin tushmaydi). Navbatda faqat eng oxirgi push qoladi.
+  # `main`: bitta guruh, bekor qilinmaydi — yurayotgan deploy oxirigacha boradi, keyingi push navbatda kutadi, ikki
+  # deploy bir vaqtda yurmaydi. Navbatda faqat eng oxirgi push qoladi. Eski run'ni qo'lda qayta yurgizish (Re-run)
+  # eski kodni qaytaradi.
   # BE-134: `dev` push’ida har commit o‘z natijasini oladi — guruh commit bo‘yicha, aks holda navbatdagi oraliq
   # commit bekor bo‘lardi. PR — avvalgidek: yangi push eskisini bekor qiladi.
   group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/dev' && format('-{0}', github.sha) || '' }}
@@ -23,6 +24,7 @@ jobs:
   # qiymat logga chiqmaydi. Alohida ish: testlarni ham, deployni ham to'smaydi — PR da qizil bo'ladi.
   secrets-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # `main` da osilgan ish keyingi deployni to‘sib turmasin
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +37,7 @@ jobs:
 
   lint-build-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16-alpine
