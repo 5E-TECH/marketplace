@@ -897,7 +897,14 @@ export class AuthController {
     status: HttpStatus.FORBIDDEN,
     description:
       'Optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat ' +
-      '`POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi',
+      '`POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi; sotuvchi yoki YaTT operator hozirgisidan ' +
+      'boshqa `phone` yuborsa — raqam hozircha almashtirilmaydi, administratorga murojaat',
+  })
+  @ApiConflictResponse({
+    description:
+      'Raqam band (CONFLICT); SMS_LOGIN_DISABLED — SMS kod o‘chiq rejimda sotuvchi yoki YaTT operator boshqa `phone` ' +
+      'yuborsa (BE-140)',
+    type: AuthErrorResponseDto,
   })
   updateProfile(@CurrentUser() user: JwtUser, @Body() dto: UpdateProfileDto) {
     // BE-25 13-tur: optovik kirish raqamini faqat `POST /wholesaler/profile/phone-change` (yangi raqamga SMS kod) bilan

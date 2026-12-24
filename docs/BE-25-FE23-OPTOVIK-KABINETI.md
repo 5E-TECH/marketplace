@@ -311,7 +311,9 @@ null, kalit doim bor). Kabinetda `PENDING` yoki 30 kun ichidagi `REJECTED` (`not
 `PENDING`. Omborchi (`WAREHOUSE`) ro‘yxatida bu kalitlar yo‘q.
 
 `PATCH /auth/profile` — WHOLESALER `phone` yuborsa 403 «Kirish raqami profil sahifasida SMS kod bilan almashtiriladi»
-(gateway va identity). Boshqa rollar va `name`, `avatar`, `password` o‘zgarmadi.
+(gateway va identity). `name`, `avatar`, `password` o‘zgarmadi. Sotuvchi va YaTT operator ham (2026-12-24): hozirgisidan
+boshqa `phone` — 403 «Kirish raqami hozircha almashtirilmaydi — administratorga murojaat qiling», `SMS_LOGIN=off` da 409
+`SMS_LOGIN_DISABLED`; o‘sha raqam yuborilsa — xato yo‘q. Xodim rollari o‘zgarmadi.
 
 ### Rekvizit va bank so‘rovi
 
@@ -487,8 +489,11 @@ Ega qarori yoki M2:
 - §4 qoralama (`draft`, `submit`) — ega savoli 43 tavsiyasi: taxtadan olinadi.
 - `contractFile` — shartnoma skani saqlanmaydi (ega savoli 35).
 - Kirish raqamini almashtirishda eski raqamga ham kod (ega savoli 99) — jadval tayyor (`old_code_verified_at`).
-- `PATCH /auth/profile` orqali parol eski parolsiz o‘zgaradi, AFFILIATE kirish raqamini kodsiz o‘zgartiradi — ochiq xavf,
-  ega qarori.
+- `PATCH /auth/profile` orqali parol eski parolsiz o‘zgaradi — ochiq xavf, ega qarori.
+- Sotuvchi va YaTT operator kirish raqamini almashtirishi: kodsiz yo‘l yopildi (2026-12-24), o‘rniga alohida yo‘l **hali
+  yo‘q** — o‘zi almashtira olmaydi, adminda ham bunday amal yo‘q. Optovik oqimi aynan ishlatilmadi [taklif]: u kodni
+  faqat yangi raqamga yuboradi, o‘g‘irlangan sessiyani to‘xtatmaydi. Ega savoli: eski va yangi raqamga kod (jadval
+  tayyor) yoki superadmin almashtiradimi?
 
 Ma’lum cheklov: o‘chirilgan mahsulot braki `/stock/defects` da bor, panel `stockTotals.defective` esa faqat
 o‘chirilmagan mahsulotlarni sanaydi — bunday optovikda ro‘yxat jami paneldan ko‘p bo‘lishi mumkin.

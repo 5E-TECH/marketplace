@@ -55,7 +55,7 @@ Xato: `{statusCode, message, errorCode, details?}`.
 
 | Status, `errorCode` | Qachon |
 |---|---|
-| 409 `SMS_LOGIN_DISABLED` | SMS o‘chiq: `auth/otp/send`, `auth/otp/verify`, `auth/register/affiliate`, `auth/register/wholesaler`, `auth/register/operator` (BE-80), `auth/forgot-password`, `auth/reset-password`, `wholesaler/profile/phone-change`, `wholesaler/profile/bank-change` |
+| 409 `SMS_LOGIN_DISABLED` | SMS o‘chiq: `auth/otp/send`, `auth/otp/verify`, `auth/register/affiliate`, `auth/register/wholesaler`, `auth/register/operator` (BE-80), `auth/forgot-password`, `auth/reset-password`, `wholesaler/profile/phone-change`, `wholesaler/profile/bank-change`; `PATCH /auth/profile` — sotuvchi yoki YaTT operator boshqa `phone` yuborsa |
 | 409 `SMS_LOGIN_ENABLED` | SMS yoqiq: `POST /admin/users`, `POST /auth/password/change` |
 | 409 `PHONE_ALREADY_REGISTERED` | Raqam band (o‘chirilgan foydalanuvchiniki ham) yoki shu raqamga hisob allaqachon ochilgan |
 | 409 `OFFER_NOT_ACCEPTED` | `POST /admin/users`: oferta yoki rozilik matni e’lon qilinmagan |
@@ -98,6 +98,8 @@ Xato: `{statusCode, message, errorCode, details?}`.
 - **Optovik bank hisobi** — 409, kod kutib qolinmaydi, so‘rov bekor bo‘ladi. Yo‘li bor: admin `PATCH /admin/wholesalers/{id}`.
 - **Optovik kirish raqami** — 409. Admin uchun raqam almashtirish yo‘li **yo‘q** (ega savoli 4). Eski raqam va parol
   ishlayveradi: SMS kerak emas.
+- **Sotuvchi va YaTT operator kirish raqami** — `PATCH /auth/profile` da boshqa `phone` ham 409 (2026-12-24, avval kodsiz va
+  parolsiz almashardi). Rejim `on` da — 403: tasdiqlab almashtirish yo‘li hali yo‘q (ega savoli 4).
 - **Pul yechish, karta ulash, JShShIR arizasi** — bizda SMS kod yo‘q (karta tasdig‘i provayder sahifasida).
 - `auth/resend-code`, `auth/verify-phone` (telefonni tasdiqlash) — o‘zgarmagan, kirishga ta’sir qilmaydi.
 
@@ -120,7 +122,8 @@ Xato: `{statusCode, message, errorCode, details?}`.
 2. Vaqtinchalik parolga muddat (masalan 7 kun) kerakmi? Hozir muddatsiz, almashtirilguncha.
 3. 10 xato va 15 daqiqa — to‘g‘rimi? Raqamni bilgan begona odam sotuvchining **yangi** kirishini shu bilan to‘sib turishi
    mumkin (SMS kodda ham shunday: 3 xato). Ochiq sessiyalarga ta’siri yo‘q.
-4. Optovik kirish raqamini admin almashtirishi kerakmi? Hozir SMS siz yo‘l yo‘q.
+4. Kirish raqamini (optovik, sotuvchi, YaTT operator) superadmin almashtirishi kerakmi? Hozir SMS siz yo‘l yo‘q, sotuvchi va
+   YaTT operatorda — SMS bilan ham yo‘q.
 
 ## Testlar
 

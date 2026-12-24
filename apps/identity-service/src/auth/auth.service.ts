@@ -47,6 +47,7 @@ import { normalizeClient } from '../user-security/client-info';
 import { recordLoginAttempt } from '../user-security/login-attempts';
 import { withBlockInfo } from '../user-security/user-block-info';
 import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
+import { PHONE_CODE_SMS_OFF_MESSAGE } from '../account-change/account-change.service';
 // BE-140: SMS o‘chiq rejim (`SMS_LOGIN=off`) — sotuvchi va optovik parol bilan kiradi
 import {
   clearPasswordAttempts,
@@ -341,9 +342,16 @@ export class AuthService {
   ): Promise<void> {
     if (dto.phone && dto.phone !== user.phone) {
       // BE-25 13-tur: optovik kirish raqamini faqat kabinetda SMS kod bilan almashtiradi (gateway ham rad etadi) —
-      // kodsiz almashtirish bank hisobi o‘zgarishining 72 soatlik cheklovini chetlab o‘tardi. AFFILIATE — o‘zgarmagan.
+      // kodsiz almashtirish bank hisobi o‘zgarishining 72 soatlik cheklovini chetlab o‘tardi.
       if (user.role === Role.WHOLESALER)
         throw new ForbiddenException(PHONE_CHANGE_MESSAGES.VIA_PROFILE);
+      // Sotuvchi va YaTT operator ham shu raqamga kelgan SMS kod bilan kiradi: tasdiqsiz almashtirilsa, o‘g‘irlangan
+      // sessiya hisobni butunlay egallardi. Optovik oqimi kodni faqat YANGI raqamga yuboradi — bunga to‘siq emas,
+      // shuning uchun eski raqam tasdig‘i qurilguncha yo‘l yopiq [taklif]. SMS o‘chiq — optovikdagi kabi 409.
+      if (signsInBySms(user)) {
+        assertSmsLoginEnabled(this.config, PHONE_CODE_SMS_OFF_MESSAGE);
+        throw new ForbiddenException(PHONE_CHANGE_MESSAGES.CLOSED);
+      }
       const duplicate = await m.getRepository(User).findOne({
         where: { phone: dto.phone },
       });
