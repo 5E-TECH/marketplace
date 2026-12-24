@@ -154,6 +154,7 @@ joyda saqlanmasin**.
 | --- | --- |
 | `AUTH_TOKENS_IN_BODY` | `true/false` bayroq |
 | `MARKET_WEBHOOK_URL` | O‘z ochiq manzilimiz (`setup-elchi-integration.sh`) |
+| `SMS_LOGIN` | `on/off` bayroq: sotuvchi va optovik SMS kod bilan kiradimi (BE-140) |
 | `TELEGRAM_WEBHOOK_URL` | O‘z ochiq manzilimiz |
 | `TEST_DATABASE_URL` | Faqat CI va lokal test bazasi |
 | `PAYMENT_TEST_DATABASE_URL` | Faqat CI va lokal test bazasi |
