@@ -35,7 +35,8 @@ Yozish amallari — omborchi va superadmin (jismoniy ish, BE-17 saralashi kabi);
   `GET /warehouse/returns` (BE-17) ro‘yxati o‘zgarmadi — §3.1 dagi `arrivedAt` qo‘shilmadi (qo‘shilsa, qabul aktini
   ishlatmagan ombor saralash ro‘yxatini bo‘sh ko‘rardi). Ega savoli: qabul skani `REFUSED` buyurtmani `RETURNING` ga o‘tkazsinmi?
 - Ikki posilkaga bo‘lingan buyurtma (BE-95): hisob buyurtma bo‘yicha, BE-17 saralash ro‘yxati kabi — aktda bitta qator
-  (skanerlangan posilka, tovarlar butun buyurtma), ikkinchi posilka skani `DUPLICATE`, `atCourier` da bitta. Bo‘lish hozir
+  (skanerlangan posilka, tovarlar butun buyurtma), ikkinchi posilka skani `DUPLICATE`, `atCourier` da bitta. Shu sabab
+  `expectedCount` posilka bo‘yicha kiritilsa, ikkalasi kelgan bo‘lsa ham akt `SHORT` bo‘ladi (izoh so‘raladi). Bo‘lish hozir
   o‘chiq (`ORDER_SPLIT_WEIGHT_GRAMS` bo‘sh); posilka bo‘yicha qabul — EQ-28 javobidan keyin, BE-95 ning qaytish tarmog‘i
   bilan birga [taklif].
 - Yakunlash: kamida bitta posilka (aks holda 409 — bo‘sh aktni bekor qiling). `expectedCount` berilgan va qabul qilingani
@@ -77,7 +78,7 @@ hali yo‘q (frontend so‘ramagan).
 ## Migratsiyalar
 
 - checkout `1800000011710-return-receipt` — `return_receipt`, `return_receipt_line`, `return_parcel_alert`.
-- inventory `1800000010710-return-defect-photo` — `return_inspection_photo`, `return_inspection` ga ikki indeks.
+- inventory `1800000010710-return-defect-photo` — `return_inspection_photo`; `return_inspection` ga brak qatorlari uchun qisman indeks.
 - Env yo‘q. Deploy tartibi: migratsiyalar → checkout, inventory, file, notification → api-gateway.
 
 ## Frontend (Bahodir) uchun

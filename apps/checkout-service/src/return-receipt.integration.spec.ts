@@ -7,6 +7,7 @@ import { Client } from 'pg';
 import { DataSource } from 'typeorm';
 import {
   OutboxService,
+  piiPhoneToken,
   RETURN_PARCEL_ALERT_EVENT,
   ReturnReceiptScanResult,
   ReturnReceiptStatus,
@@ -15,6 +16,7 @@ import {
 } from '@app/common';
 import { inspectPdf } from '@app/common/pdf/pdf-inspect';
 import { CHECKOUT_DB } from './database';
+import { maskOrderCopies } from './pii/order-pii-mask.sql';
 import { returnReceiptPdf } from './return-receipt-pdf';
 import { ReturnReceiptService } from './return-receipt.service';
 import { ReturnReceiptViews } from './return-receipt.views';
@@ -338,6 +340,40 @@ describeWithPostgres(
           products: { '842': 'Bolalar konstruktori', '843': 'Termos' },
         }),
       ]);
+    });
+
+    it('BE-127: kuryer izohidagi telefon aktning hamma buyurtmasi niqoblangandan keyin yashiriladi', async () => {
+      const orders = [await addOrder('RETURNING'), await addOrder('RETURNING')];
+      const receipt = await service.create({
+        expectedCount: 3,
+        actorId: STAFF,
+      });
+      for (const order of orders)
+        await service.scan({
+          receiptId: receipt.id,
+          code: order.qr,
+          actorId: STAFF,
+        });
+      await service.finish({
+        receiptId: receipt.id,
+        note: 'Bittasi mijozda, +998901234567 ga qo‘ng‘iroq qiling',
+        actorId: STAFF,
+      });
+      const mask = async (orderId: string) => {
+        await db.query(
+          `UPDATE checkout.sales_order
+              SET buyer_name = '***', delivery_address = NULL, customer_phone = $2, pii_masked_at = now()
+            WHERE id = $1`,
+          [orderId, piiPhoneToken('+998901234567', 'test-secret')],
+        );
+        await maskOrderCopies(db.manager, [orderId]);
+        return (await service.get(receipt.id)).courierNote;
+      };
+      // ikkinchi buyurtma muddati hali tugamagan — izoh o‘zgarmaydi
+      expect(await mask(orders[0].orderId)).toContain('+998901234567');
+      expect(await mask(orders[1].orderId)).toBe(
+        'Bittasi mijozda, *** ga qo‘ng‘iroq qiling',
+      );
     });
 
     it('bo‘sh aktni yakunlab bo‘lmaydi, bekor qilinadi; noto‘g‘ri ID — 404', async () => {

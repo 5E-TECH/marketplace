@@ -21,6 +21,7 @@ const REFERENCES = [
   ['identity.academy_lesson', 'video_key'],
   ['inventory.inbound_dispute_file', 'object_key'],
   ['inventory.wholesaler_return_act', 'signed_object_key'],
+  ['inventory.return_inspection_photo', 'object_key'],
   ['checkout.return_photo', 'object_key'],
   ['finance.self_employed_application', 'document_key'],
 ];
