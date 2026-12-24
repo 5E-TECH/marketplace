@@ -39,12 +39,12 @@ export interface OfferSalesRates {
  * va operator qo‘shgan qo‘shimcha tovar (BE-45) qatorlari `lead.lead_item` da — 0-qator lidning o‘z tovari, tasdiqda
  * lid soniga moslanadi (`enqueueLeadConfirmed`); «Mijoz olmadi» qatorlari u yerda qolmaydi. Qator bo‘lmasa — bitta
  * tovarli lid: `sale_price × quantity`. Offer kesimida butun buyurtma lidning offeriga (lidni olib kelgan mahsulot)
- * yoziladi — yetkazilganlar soni ham shu offerda [taklif].
+ * yoziladi — yetkazilganlar soni ham shu offerda [taklif]. S1/S3 sinov hisoboti ham shu qoidadan (`variant-report`).
  */
-const LEAD_ITEMS_JOIN = `
+export const LEAD_ITEMS_JOIN = `
       LEFT JOIN LATERAL (SELECT sum(i.sale_price * i.quantity) AS goods
                            FROM lead.lead_item i WHERE i.lead_id = l.id) li ON true`;
-const LEAD_GOODS = 'COALESCE(li.goods, l.sale_price * l.quantity)';
+export const LEAD_GOODS = 'COALESCE(li.goods, l.sale_price * l.quantity)';
 
 /** Toshkent kuni (kun kesimi kaliti). */
 const tashkentDay = (ts: string) =>
