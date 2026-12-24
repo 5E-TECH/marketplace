@@ -1355,6 +1355,36 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       });
     });
 
+    it('parol: YaTT operator sessiyasining o‘zi bilan qo‘yib bo‘lmaydi — PATCH /auth/profile 400, POST /auth/password/change 409 (SMS yoqiq) yoki 400 (SMS o‘chiq)', async () => {
+      const { token, phone } = await approved();
+      const password = 'Begona-Parol-2026';
+      for (const mode of ['on', 'off']) {
+        settings.SMS_LOGIN = mode;
+        expect(
+          await call('PATCH', '/auth/profile', { token, body: { password } }),
+        ).toMatchObject({
+          status: 400,
+          body: { details: [{ field: 'password' }] },
+        });
+        const answer = await call('POST', '/auth/password/change', {
+          token,
+          body: { currentPassword: 'Taxmin-Parol-1', newPassword: password },
+        });
+        if (mode === 'on')
+          expect(code(answer)).toEqual([409, 'SMS_LOGIN_ENABLED']);
+        else
+          expect(answer).toMatchObject({
+            status: 400,
+            body: { details: [{ field: 'currentPassword' }] },
+          });
+        expect(
+          (await call('POST', '/auth/login', { body: { phone, password } }))
+            .status,
+        ).toBe(401);
+      }
+      delete settings.SMS_LOGIN;
+    });
+
     it('SMS_LOGIN=off: ro‘yxat yopiq (409), superadmin qo‘shgan shtatdagi operator parol bilan kirib lid oladi', async () => {
       const phone = freshPhone();
       settings.SMS_LOGIN = 'off';
@@ -1391,15 +1421,16 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       await online(token);
       const lead = await addLead();
       expect((await takeNext(token)).body.data.id).toBe(lead.id);
-      // shtatdagi xodim parolini avvalgidek profilda almashtiradi
-      expect(
-        (
-          await call('POST', '/auth/password/change', {
-            token,
-            body: { currentPassword: 'x', newPassword: 'Yangi-Parol-2026' },
-          })
-        ).status,
-      ).toBe(403);
+      // shtatdagi xodim parolini hozirgi parol bilan almashtiradi
+      const change = (currentPassword: string) =>
+        call('POST', '/auth/password/change', {
+          token,
+          body: { currentPassword, newPassword: 'Yangi-Parol-2026' },
+        });
+      expect((await change('x')).status).toBe(400);
+      expect((await change(created.body.data.temporaryPassword)).status).toBe(
+        200,
+      );
     });
 
     it('SMS_LOGIN=off: ilgari ro‘yxatdan o‘tgan YaTT operator sessiyasi va tasdiq ishlaydi; admin bergan parol bilan kirsa — almashtiradi, darvoza qoladi', async () => {

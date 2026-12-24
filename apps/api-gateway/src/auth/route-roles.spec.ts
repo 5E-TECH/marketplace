@@ -104,6 +104,8 @@ const ANY_SIGNED_IN = [
   'PATCH /notifications/:id/read',
   'PATCH /notifications/read-all',
   'POST /auth/logout',
+  // BE-140: parolni hozirgi parol bilan almashtirish; SMS bilan kiradigan rollarga SMS yoqiq rejimda identity 409
+  'POST /auth/password/change',
   // BE-15 (TEL-7): guard’siz — har rolning urinishi auditga tushsin; ruxsatni lead-service hal qiladi (`recordingAccess`)
   'POST /calls/:id/recording-link',
   'POST /support/tickets',
@@ -117,9 +119,6 @@ const TELEGRAM_ROUTES = [
   'PATCH /notifications/telegram/topics/:topic',
   'POST /notifications/telegram/link',
 ];
-
-/** BE-140: parolni almashtirish (SMS kod o‘chiq rejimda) — sotuvchi, optovik va YaTT operator (BE-80; shtatdagi — identity 403). */
-const PASSWORD_CHANGE_ROUTE = 'POST /auth/password/change';
 
 /** BE-80: tasdiqlanmagan YaTT operatorga ochiq yagona bo‘lim. */
 const OPERATOR_APPLICATION_ROUTES = [
@@ -135,7 +134,6 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
   [Role.AFFILIATE]: [
     ...routeKeys.filter((key) => /^[A-Z]+ \/affiliate\//.test(key)),
     ...TELEGRAM_ROUTES,
-    PASSWORD_CHANGE_ROUTE,
   ],
   // BE-46: o‘z akt-sverkalari — qabul va e’tiroz (FE-24). BE-30: kabinet — profil, panel, mahsulot taklifi va narx
   // hisobi, postavka arizasi, yopiq hujjatlar (OPT-1–4). BE-61: buyurtmalar (tovar taqdiri) va qaytganlar (OPT-3).
@@ -144,7 +142,6 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
   [Role.WHOLESALER]: [
     ...routeKeys.filter((key) => /^[A-Z]+ \/wholesaler\//.test(key)),
     ...TELEGRAM_ROUTES,
-    PASSWORD_CHANGE_ROUTE,
   ],
   // Lidni bron qilish va natija kiritish; buyurtmani topshirilgunga qadar bekor qilish (BE-18, BUY-3).
   // BE-25 (FE-08): joriy holat, mahsulot paneli, bugungi urinishlar, navbat hajmi (boshqa operatorlarsiz).
@@ -195,7 +192,6 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /operator/withdrawals',
     'POST /operator/withdrawals',
     'GET /operator/withdrawals/:id/receipt',
-    PASSWORD_CHANGE_ROUTE,
   ],
   // Operator ishi + navbat xulosasi, o‘tkazish va qizil ro‘yxat, lidlar ro‘yxati (qayta ochish — faqat admin).
   // BE-18: buyurtmalar ro‘yxati va kartasi (TC12, FE-26), bekor qilish (BUY-3).

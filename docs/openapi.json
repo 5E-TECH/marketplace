@@ -503,7 +503,7 @@
             }
           },
           "409": {
-            "description": "SMS_LOGIN_ENABLED — SMS kod yoqiq, parol ishlatilmaydi; CONFLICT — parol shu orada o‘zgargan (qayta kiring)",
+            "description": "SMS_LOGIN_ENABLED — SMS kod yoqiq, sotuvchi, optovik va YaTT operatorda parol ishlatilmaydi; CONFLICT — parol shu orada o‘zgargan (qayta kiring)",
             "content": {
               "application/json": {
                 "schema": {
@@ -521,7 +521,7 @@
             "bearer": []
           }
         ],
-        "summary": "Parolni almashtirish (sotuvchi, optovik, YaTT operator; SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma yangi token oladi",
+        "summary": "Parolni almashtirish (xodim — doim; sotuvchi, optovik va YaTT operator — SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma yangi token oladi",
         "tags": [
           "auth"
         ]
@@ -1006,7 +1006,7 @@
             }
           },
           "400": {
-            "description": "Maydon noto‘g‘ri; SMS kod o‘chiq rejimda sotuvchi yoki optovik `password` yuborsa — `details[password]`, parol `POST /auth/password/change` bilan (BE-140)"
+            "description": "Maydon noto‘g‘ri; `password` yuborilsa (har qanday rol) — `details[password]`, hech narsa saqlanmaydi: parol faqat `POST /auth/password/change` bilan, hozirgi parol so‘raladi (BE-140)"
           },
           "403": {
             "description": "Optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat `POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi; sotuvchi yoki YaTT operator hozirgisidan boshqa `phone` yuborsa — raqam hozircha almashtirilmaydi, administratorga murojaat"
@@ -1027,7 +1027,7 @@
             "bearer": []
           }
         ],
-        "summary": "Joriy foydalanuvchi o‘z profili yoki parolini yangilashi",
+        "summary": "Joriy foydalanuvchi o‘z profilini yangilashi (parol — `POST /auth/password/change`)",
         "tags": [
           "auth"
         ]
@@ -36485,7 +36485,9 @@
           "password": {
             "type": "string",
             "example": "1234",
-            "minLength": 4
+            "minLength": 4,
+            "deprecated": true,
+            "description": "Yopiq: yuborilsa — 400 `details[password]`, parol faqat `POST /auth/password/change` bilan (hozirgi parol kerak). Bo‘sh qiymat e’tiborsiz"
           },
           "language": {
             "type": "string",

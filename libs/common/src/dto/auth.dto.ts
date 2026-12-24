@@ -116,7 +116,15 @@ export class UpdateProfileDto {
   @MaxLength(500)
   avatarUrl?: string;
 
-  @ApiPropertyOptional({ example: '1234', minLength: 4 })
+  // Yopiq, lekin DTO da qoldi: eski frontend «property password should not exist» emas, aniq xabar oladi
+  @ApiPropertyOptional({
+    example: '1234',
+    minLength: 4,
+    deprecated: true,
+    description:
+      'Yopiq: yuborilsa — 400 `details[password]`, parol faqat `POST /auth/password/change` bilan (hozirgi parol kerak). ' +
+      'Bo‘sh qiymat e’tiborsiz',
+  })
   @Transform(({ value }) =>
     typeof value === 'string' && value.trim() === '' ? undefined : value,
   )

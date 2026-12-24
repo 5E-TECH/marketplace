@@ -49,7 +49,10 @@ export function assertSmsLoginEnabled(
     );
 }
 
-/** Parol yo‘llari (hisob ochish, parolni almashtirish) faqat SMS o‘chiq rejimda: aks holda 409 `SMS_LOGIN_ENABLED`. */
+/**
+ * Sotuvchi va optovikning parol yo‘llari (hisob ochish, parolni almashtirish) faqat SMS o‘chiq rejimda: aks holda 409
+ * `SMS_LOGIN_ENABLED`. Xodimga taalluqli emas.
+ */
 export function assertSmsLoginDisabled(
   config: Pick<ConfigService, 'get'>,
 ): void {

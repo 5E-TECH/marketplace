@@ -75,7 +75,6 @@ import {
   RegisterDto,
   RmqClient,
   Role,
-  Roles,
   UpdateProfileDto,
   VerifyPhoneDto,
   rawResponse,
@@ -564,11 +563,10 @@ export class AuthController {
   }
 
   /**
-   * BE-140: sotuvchi va optovik (BE-80: YaTT operator ham) parolini almashtiradi (vaqtinchalik parolni — majburiy). Hamma qurilmadagi sessiyalar
-   * yopiladi, shu qurilmaga yangisi beriladi — qayta kirish shart emas.
+   * BE-140: har kim o‘z parolini hozirgi parol bilan almashtiradi (vaqtinchalik parolni — majburiy) — hamma rol uchun
+   * yagona yo‘l. Hamma qurilmadagi sessiyalar yopiladi, shu qurilmaga yangisi beriladi — qayta kirish shart emas.
    */
   @ApiBearerAuth()
-  @Roles(Role.AFFILIATE, Role.WHOLESALER, Role.OPERATOR_LEAD)
   @AllowAccountGate(
     AccountGate.PASSWORD_CHANGE_REQUIRED,
     AccountGate.OFFER_NOT_ACCEPTED,
@@ -579,8 +577,8 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Parolni almashtirish (sotuvchi, optovik, YaTT operator; SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma ' +
-      'yangi token oladi',
+      'Parolni almashtirish (xodim — doim; sotuvchi, optovik va YaTT operator — SMS kod o‘chiq rejimda) — boshqa ' +
+      'sessiyalar yopiladi, bu qurilma yangi token oladi',
   })
   @ApiOkResponse({
     description:
@@ -595,7 +593,7 @@ export class AuthController {
   })
   @ApiConflictResponse({
     description:
-      'SMS_LOGIN_ENABLED — SMS kod yoqiq, parol ishlatilmaydi; CONFLICT — parol shu orada o‘zgargan (qayta kiring)',
+      'SMS_LOGIN_ENABLED — SMS kod yoqiq, sotuvchi, optovik va YaTT operatorda parol ishlatilmaydi; CONFLICT — parol shu orada o‘zgargan (qayta kiring)',
     type: AuthErrorResponseDto,
   })
   @ApiResponse({
@@ -612,7 +610,12 @@ export class AuthController {
     const result = await sendRpc<{ accessToken: string; refreshToken: string }>(
       this.identity,
       { cmd: ACCOUNT_RPC.PASSWORD_CHANGE },
-      { ...dto, userId: user.sub, client: AuthController.clientOf(request) },
+      {
+        ...dto,
+        userId: user.sub,
+        mfa: user.mfa === true,
+        client: AuthController.clientOf(request),
+      },
     );
     this.setAuthCookies(request, response, result);
     return rawResponse(
@@ -879,7 +882,8 @@ export class AuthController {
   @ApiBearerAuth()
   @Patch('profile')
   @ApiOperation({
-    summary: 'Joriy foydalanuvchi o‘z profili yoki parolini yangilashi',
+    summary:
+      'Joriy foydalanuvchi o‘z profilini yangilashi (parol — `POST /auth/password/change`)',
     description:
       'BE-90 (OPR-10): `language` (uz | ru) — operator keyingi lid kartasida shu tildagi offer skriptini oladi',
   })
@@ -890,8 +894,8 @@ export class AuthController {
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
     description:
-      'Maydon noto‘g‘ri; SMS kod o‘chiq rejimda sotuvchi yoki optovik `password` yuborsa — `details[password]`, ' +
-      'parol `POST /auth/password/change` bilan (BE-140)',
+      'Maydon noto‘g‘ri; `password` yuborilsa (har qanday rol) — `details[password]`, hech narsa saqlanmaydi: parol ' +
+      'faqat `POST /auth/password/change` bilan, hozirgi parol so‘raladi (BE-140)',
   })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,

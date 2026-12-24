@@ -7,6 +7,7 @@ export interface JwtUser {
   role: Role; // BE-05: tokenda do‘kon (shopId) yo‘q
   authVersion?: number; // C6.5: eski access tokenni darhol bekor qilish versiyasi
   sid?: string; // BE-25 (FE-15 §7): sessiya (qurilma) ID si — admin shu sessiyani tugatsa token darhol 401
+  mfa?: boolean; // BE-26: sessiya 2FA dan o‘tib ochilgan
   iat?: number;
   exp?: number;
 }
