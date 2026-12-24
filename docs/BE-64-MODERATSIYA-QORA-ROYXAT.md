@@ -41,7 +41,7 @@ reason, categoryId}` belgisi bilan chiqadi. Tasdiq **to‘silmaydi** — admin q
 
 ## Qora ro‘yxat (TC5)
 
-- BE-141: bog‘langan lidlarni (bitta mijoz, bir necha sotuvchi) rad etish — bitta rad.
+- BE-141: bog‘langan lidlarni (bitta mijoz, bir necha sotuvchi) bitta suhbatda rad etish — bitta rad.
 - Qoida o‘zgarmagan (TZ 7, BE-12): raqam 2 marta rad etgan (asosiy lid, `REJECTED`, birlashtirilmagan) — qora ro‘yxatda;
   BE-35 `BLACKLIST` chorasi ham shu.
 - Qo‘lda chiqarish — `lead.blacklist_release` ga yozuv: o‘sha paytdagi hisobdagi rad etilgan lidlar (`lead_ids`)

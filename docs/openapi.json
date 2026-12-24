@@ -23045,7 +23045,7 @@
     },
     "/api/v1/operator/leads/{id}/result": {
       "post": {
-        "description": "CONFIRMED faqat manzil tasdiqlangan lidga, aks holda 400 va lead.confirmed ketmaydi. REJECTED da sabab majburiy (OPR-3, BE-13). BE-141: CONFIRMED da boshqa sotuvchilarning bog‘langan ochiq lidlari «Takror» bilan yopiladi (`closedAsDuplicate`), haq va postback faqat tasdiqlanganiga; DUPLICATE — «Takror»: `duplicateOfLeadId` boshqa sotuvchining lidi ham, u shu operatorda bo‘lsa bron yangilanadi; «javob bermadi», «keyinroq» kabi natijada bog‘langan lidlar shu vaqtga birga rejalanadi.",
+        "description": "CONFIRMED faqat manzil tasdiqlangan lidga, aks holda 400 va lead.confirmed ketmaydi. REJECTED da sabab majburiy (OPR-3, BE-13). BE-141: CONFIRMED da boshqa sotuvchilarning bog‘langan ochiq lidlari «Takror» bilan yopiladi (`closedAsDuplicate`), haq va postback faqat tasdiqlanganiga; DUPLICATE — «Takror»: `duplicateOfLeadId` boshqa sotuvchining ochiq yoki tasdiqlangan lidi ham. Yakuniy natijada qolgan bog‘langan lidlarning broni yangilanadi; «javob bermadi», «keyinroq» kabi natijada ular shu vaqtga birga rejalanadi.",
         "operationId": "OperatorLeadsController_submitResult",
         "parameters": [
           {
@@ -49328,7 +49328,6 @@
           "clicks",
           "leads",
           "validLeads",
-          "repeatLeads",
           "confirmed",
           "delivered",
           "refused",
@@ -49457,7 +49456,6 @@
           "sub5",
           "phoneLast4",
           "status",
-          "repeat",
           "orderStatus",
           "commission",
           "commissionState"
@@ -60254,8 +60252,6 @@
           "attempts",
           "history",
           "previousLeads",
-          "streamCode",
-          "linkedLeads",
           "createdAt"
         ]
       },
@@ -60645,8 +60641,7 @@
         "required": [
           "leadId",
           "status",
-          "nextAttemptAt",
-          "closedAsDuplicate"
+          "nextAttemptAt"
         ]
       },
       "UpdateLeadAddressDto": {
@@ -65135,8 +65130,6 @@
           "attempts",
           "history",
           "previousLeads",
-          "streamCode",
-          "linkedLeads",
           "createdAt",
           "operator",
           "bookedAt",

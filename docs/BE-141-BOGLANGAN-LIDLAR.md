@@ -51,12 +51,13 @@ lidlari operatordan operatorga ajralmaydi [taklif]:
 | 1-qoida zinapoyasi, 13-qoida SMS i, 8-qoida eslatmasi | guruhga bitta |
 | bron muddati, admin «bo‘shatish», hisobi yopilgan operator (BE-78, #241) | birga navbatga; birida suhbat ketayotgan bo‘lsa — hech biri |
 | o‘tkazish (transfer) | birga, bitta bron |
-| «Rad etildi» yoki «Yaroqsiz» | faqat shu lid; qolgani operatorda qoladi |
+| «Rad etildi», «Yaroqsiz», «Takror» | faqat shu lid; qolgani operatorda qoladi va broni shu paytdan yangilanadi |
+| qo‘ng‘iroq (BE-15) | birinchi operator hali gaplashayotgan bo‘lsa, guruhning hech bir kartasidan ikkinchi qo‘ng‘iroq boshlanmaydi |
 | «Tasdiqlandi» | boshqa sotuvchilarning ochiq lidlari «Takror» bilan yopiladi |
 
 - **Taqsimlash (BE-82):** guruh bitta lidi orqali olinadi — `SELECTED` sahifadagi bog‘langan lid ham birga beriladi. OWN
-  rejimida (sukutda o‘chiq) sotuvchining o‘z operatoriga boshqa sotuvchi lidi bor guruh berilmaydi va ko‘rsatilmaydi: u
-  tanlovni o‘z sotuvchisi foydasiga hal qilib qo‘ymasin.
+  rejimida (sukutda o‘chiq) sotuvchining o‘z operatoriga boshqa sotuvchining lidi berilmaydi, kartada ko‘rsatilmaydi va u
+  tasdiqlaganda yopilmaydi (platforma operatori hal qiladi): tanlovni o‘z sotuvchisi foydasiga hal qilib qo‘ymasin.
 - **Tekshiruvdagi ariza (LID-5)** guruhga kiradi, lekin operatorga berilmaydi, `linkedLeads` da ko‘rinmaydi va «Takror»
   uchun asosiy lid bo‘lolmaydi (400). Admin navbatga qo‘ysa — guruhga qo‘shiladi; guruhdan biri tasdiqlansa — u ham
   «Takror».
@@ -84,7 +85,8 @@ tanlovini aytgan.
   `quantity`, `salePrice`) — vaqt bo‘yicha, bog‘lanmagan lidda `[]`.
 - `LeadResultAcceptedDto.closedAsDuplicate: string[]` — hamma natijada bor, tasdiqdan boshqasida `[]`.
 - `POST /operator/leads/{id}/result` `DUPLICATE`: `duplicateOfLeadId` boshqa sotuvchining lidi ham; tanlangan bog‘langan lid
-  shu operatorda bo‘lsa — guruhning qolgan bronlari yangilanadi.
+  shu operatorda bo‘lsa — bron yangilanadi. Boshqa sotuvchining yopilgan (rad etilgan, «Aloqa bo‘lmadi», «Yaroqsiz») lidiga
+  «Takror» — 400: mijoz navbatdan jim yo‘qolardi.
 - `409 LINKED_LEAD_CONFIRMED` + `confirmedLeadId` — faqat shu lid yopilganda uni ushlab turgan operatorga; boshqaga — 404.
 - `GET /affiliate/stats`: `repeatLeads`; `GET /affiliate/leads`: `repeat`.
 
@@ -108,8 +110,10 @@ FE-108 taklifidan farqi (shakl bir xil, tarkibi):
 - **Firibgarlik (BE-35, BE-65):** sifat hodisasi dalilida `repeat` alohida va matnda «shundan N ta «Takror»» — admin sababni
   ko‘rib qaror qiladi. Bir manzil va bir qurilma qoidalari sotuvchi bo‘yicha sanaydi — ikki sahifadagi bitta mijoz ularni
   oshirmaydi.
-- **Qora ro‘yxat (BE-12, BE-64):** bir guruhdagi rad etishlar — bitta rad. Aks holda ikki arizani bitta suhbatda rad etgan
-  mijoz darhol qora ro‘yxatga tushardi.
+- **Qora ro‘yxat (BE-12, BE-64):** ikki sotuvchi arizasini bitta suhbatda rad etish — bitta rad, aks holda mijoz darhol qora
+  ro‘yxatga tushardi. Guruhda har sotuvchining nechanchi radi ekani sanaladi: bir sotuvchidan uch marta rad — uch marta.
+- **Qo‘ng‘iroq yozuvi (BE-52):** buyurtma nizosida «Takror» bilan yopilgan bog‘langan ariza kartasidan qilingan qo‘ng‘iroq ham
+  1 yil saqlanadi — suhbat bitta.
 
 ## Spam
 
@@ -144,10 +148,19 @@ bo‘lib ololmaydi; ikkalasini bir vaqtda tasdiqlashda bitta buyurtma, ikkinchis
 2. Sayt — alohida «sotuvchi»; sotuvchi lidi bilan bog‘langan sayt buyurtmasiga SMS tasdiq yo‘q, operator so‘raydi.
 3. «Rad etildi» / «Yaroqsiz» bog‘langan lidga o‘tmaydi — har sotuvchining natijasi o‘ziniki.
 4. Ko‘p tovarli savat avtomatik «Takror» bo‘lmaydi.
-5. Guruhdagi radlar qora ro‘yxatda bitta.
+5. Bitta suhbatdagi radlar qora ro‘yxatda bitta.
 6. 24 soatda 3 rad — spam to‘sig‘i.
 7. «Takror» sifat reytingida dublikat kabi (yaroqli emas), dalilda alohida.
 8. Rad etilgan va yakunlangan lidlar `linkedLeads` da emas, `previousLeads` da.
+9. Guruhning bir lidiga yakuniy natija kiritilsa, qolganlarining broni yangilanadi (FE-108 da faqat «Takror» uchun edi).
+
+## Ma’lum chegaralar
+
+- Buyurtma yaratilmasa va sabab tanlangan sahifaga xos bo‘lsa (`PRICE_CHANGED`), «Takror» lid o‘zi qayta ochilmaydi.
+- Avvalgi buyurtma yo‘lda ekan kelgan boshqa sotuvchi arizasi operatorga ham, BE-96 bo‘yicha nazoratchiga ham ko‘rinadi.
+- Savatning ikkinchi va keyingi tovarlari bo‘yicha guruh ochilmaydi — tarixda «dublikatni operator belgilaydi» (BE-34).
+- Bog‘langan lidga urinish yozuvi yozilmaydi (faqat soni) — kartada tarix izohi bor, «birinchi qo‘ng‘iroq» medianasi
+  bunday lidda kechroq ko‘rinishi mumkin.
 
 ## Egaga savollar
 
@@ -159,10 +172,12 @@ bo‘lib ololmaydi; ikkalasini bir vaqtda tasdiqlashda bitta buyurtma, ikkinchis
 
 ## Testlar
 
-- `apps/lead-service/src/lead-links.integration.spec.ts` (31) — TC1–TC5, guruh, parallel holatlar, spam va qora ro‘yxat, sayt,
+- `apps/lead-service/src/lead-links.integration.spec.ts` (35) — TC1–TC5, guruh, parallel holatlar, spam va qora ro‘yxat, sayt,
   API, statistika, S1/S3, eski ma’lumot.
 - `lead-rules.spec.ts`, `lead.integration.spec.ts`, `lead-finished-order.integration.spec.ts`,
   `test/be107-customer-cabinet.integration.spec.ts` — eski 9/10-qoida kutilmalari yangilandi.
+- `telephony/call.integration.spec.ts`, `telephony/call-recording-retention.integration.spec.ts` — guruhda qo‘ng‘iroq dalili,
+  ikkinchi qo‘ng‘iroq to‘sig‘i, nizoli yozuv.
 
 ```bash
 TEST_DATABASE_URL=postgresql://.../marketplace_test npx jest lead-links.integration --runInBand
