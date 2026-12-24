@@ -166,5 +166,7 @@ export type OpenAccountResult = Omit<OpenUserAccountResultDto, 'wholesaler'>;
 /** Ichki: `auth.password.change`. */
 export interface ChangePasswordInput extends ChangePasswordDto {
   userId: string;
+  /** Hozirgi sessiya 2FA dan o‘tgan (tokendagi belgi, BE-26) — yangi sessiya ham shunday bo‘ladi. */
+  mfa?: boolean;
   client?: AuthClientInfo;
 }

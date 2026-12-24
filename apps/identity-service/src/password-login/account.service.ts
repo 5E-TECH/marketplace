@@ -168,12 +168,12 @@ export class AccountService {
   }
 
   /**
-   * Sotuvchi yoki optovik parolini o‘zi almashtiradi (birinchi kirishda — majburiy): hozirgi parol tekshiriladi, hamma
-   * sessiya yopiladi va shu qurilmaga yangisi ochiladi. Noto‘g‘ri hozirgi parol — 400 (401 emas: frontend uni sessiya
-   * tugagan deb o‘ylardi), ketma-ket 10 xato — 429.
+   * Foydalanuvchi parolini o‘zi almashtiradi — hamma rol uchun yagona yo‘l (vaqtinchalik parolni birinchi kirishda —
+   * majburiy): hozirgi parol tekshiriladi, hamma sessiya yopiladi va shu qurilmaga yangisi ochiladi (2FA dan o‘tgani —
+   * `mfa` — saqlanadi). Noto‘g‘ri hozirgi parol — 400 (401 emas: frontend uni sessiya tugagan deb o‘ylardi), ketma-ket
+   * 10 xato — 429. Xodim — ikkala rejimda; SMS kod bilan kiradigan rollar — faqat SMS o‘chiq rejimda (409).
    */
   async changePassword(input: ChangePasswordInput): Promise<AuthResult> {
-    assertSmsLoginDisabled(this.config);
     const users = this.dataSource.getRepository(User);
     const user = isLeadBigintId(String(input?.userId ?? ''))
       ? await users.findOne({
@@ -182,10 +182,7 @@ export class AccountService {
       : null;
     if (!user || user.isBlocked || !maySignIn(user))
       throw new ForbiddenException('Hisob faol emas');
-    if (!signsInBySms(user))
-      throw new ForbiddenException(
-        'Xodim parolini «Mening profilim»da almashtiradi',
-      );
+    if (signsInBySms(user)) assertSmsLoginDisabled(this.config);
     const current = String(input.currentPassword ?? '');
     const next = String(input.newPassword ?? '');
     if (next.length < 8 || Buffer.byteLength(next) > PASSWORD_MAX_BYTES)
@@ -221,7 +218,8 @@ export class AccountService {
       const sessionsRevoked = await replacePassword(m, fresh.id, {
         passwordHash,
         mustChangePassword: false,
-        smsOffPasswordAt: new Date(),
+        // xodim paroli rejimga bog‘liq emas
+        smsOffPasswordAt: signsInBySms(fresh) ? new Date() : null,
       });
       await this.audit(m, user.id, 'user.password.change', user.id, {
         temporary,
@@ -231,7 +229,7 @@ export class AccountService {
     });
     return this.auth.buildAuthResult(
       await users.findOneByOrFail({ id: user.id }),
-      { client: input.client },
+      { client: input.client, mfa: input.mfa === true },
     );
   }
 

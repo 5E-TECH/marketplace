@@ -320,14 +320,20 @@ export class AuthService {
     return (await withBlockInfo(this.dataSource, [withTeam]))[0]; // BE-25 (FE-15 §5)
   }
 
-  /** Admin profil/user ma'lumotlarini, zarur bo'lsa eski parolsiz yangilaydi. */
+  /**
+   * Foydalanuvchi o‘z profilini yangilaydi. Parol bu yerda hech bir rolga va hech bir rejimda almashmaydi (2026-12-24):
+   * hozirgi parol so‘ralmasa, o‘g‘irlangan sessiya yangi parol qo‘yib hisobni egallardi. Yo‘li —
+   * `POST /auth/password/change`. So‘rovdagi boshqa maydonlar ham saqlanmaydi.
+   */
   async updateProfile(userId: string, dto: UpdateProfileDto) {
-    const passwordHash = dto.password
-      ? await bcrypt.hash(dto.password, BCRYPT_ROUNDS)
-      : null;
+    if (dto.password)
+      throw new BadRequestException({
+        message: PASSWORD_VIA_CHANGE_MESSAGE,
+        details: [{ field: 'password', error: PASSWORD_VIA_CHANGE_MESSAGE }],
+      });
     const saved = await this.changeLocked(
       { id: String(userId), isDeleted: false },
-      (user, m) => this.applyProfile(user, dto, passwordHash, m),
+      (user, m) => this.applyProfile(user, dto, m),
     );
     if (!saved) throw BusinessException.conflict('Foydalanuvchi topilmadi');
     return this.sanitize(saved);
@@ -337,7 +343,6 @@ export class AuthService {
   private async applyProfile(
     user: User,
     dto: UpdateProfileDto,
-    passwordHash: string | null,
     m: EntityManager,
   ): Promise<void> {
     if (dto.phone && dto.phone !== user.phone) {
@@ -369,27 +374,6 @@ export class AuthService {
       if (!Object.values(UserLanguage).includes(dto.language))
         throw new BadRequestException('language uz yoki ru bo‘lishi kerak');
       user.language = dto.language;
-    }
-
-    if (passwordHash) {
-      // BE-140: SMS o‘chiq rejimda parol — sotuvchi va optovikning yagona kaliti: hozirgisini tekshirmasdan
-      // almashtirilsa, ochiq qolgan sessiya hisobni egallab olishga yetardi
-      if (!smsLoginEnabled(this.config) && signsInBySms(user))
-        throw new BadRequestException({
-          message: PASSWORD_VIA_CHANGE_MESSAGE,
-          details: [{ field: 'password', error: PASSWORD_VIA_CHANGE_MESSAGE }],
-        });
-      user.passwordHash = passwordHash;
-      user.authVersion = (user.authVersion ?? 1) + 1;
-      user.mustChangePassword = false;
-      user.smsOffPasswordAt = null;
-      // Yangi parol o'rnatilgach o'g'irlangan/eski refresh tokenlar ishlamasin.
-      await m
-        .getRepository(AuthSession)
-        .update(
-          { userId: String(user.id), revokedAt: IsNull() },
-          { revokedAt: new Date() },
-        );
     }
   }
 
