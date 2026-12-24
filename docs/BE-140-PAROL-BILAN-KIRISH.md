@@ -100,7 +100,7 @@ yo‘llar:
 | `POST /admin/users/{id}/password/reset` | ADMIN yoki SUPERADMIN, boshqa odamga; o‘ziga 403 |
 | `POST /admin/team`, `POST /admin/users` | SUPERADMIN, faqat yangi (hali ochilmagan) hisob |
 | SMS kod bilan ro‘yxat va birinchi kirish, `POST /admin/wholesalers/{id}/owner` | parol tasodifiy, uni hech kim bilmaydi |
-| `SEED_ADMIN_*` (identity ishga tushganda) | faqat yangi superadmin; bor foydalanuvchi paroliga tegmaydi |
+| `SEED_ADMIN_*` (identity ishga tushganda) | faqat birinchi superadmin (bazada superadmin yo‘q bo‘lsa); bor foydalanuvchiga tegmaydi |
 
 **Frontend (majburiy):** «Mening profilim» parolni `PATCH /auth/profile` bilan yuborsa, endi 400 oladi. O‘tish kerak:
 `POST /auth/password/change` `{currentPassword, newPassword}` — «hozirgi parol» maydoni qo‘shiladi, yangi parol kamida 8 belgi.
