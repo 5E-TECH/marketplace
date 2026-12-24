@@ -63,7 +63,7 @@ sozlamasida, kiritilmaguncha o‘chiq. `[taklif]` — ega yoki buxgalter tasdiql
 | --- | --- | --- |
 | `GET /wholesaler/services?settlementId=&from=&to=&page=&limit=` | optovik (faqat o‘ziniki) | Kunlar ro‘yxati: `type: STORAGE`, `day`, `quantity`, `unitPrice`, `amount`, `settlement {id, number}` yoki null, `lots[]`. Yuqorida `unitPrice` (bugungi narx, null — o‘chiq), `amount` (filtr jami), `notInActAmount` |
 | `GET /wholesaler/settlements`, `/{id}`, admin `/admin/finance/settlements`, `/{id}` | avvalgidek | Yangi maydonlar: `storageAmount`, `storage[]`, `payoutAmount`, `carriedDebt` |
-| `GET /wholesaler/stock/stale-lots`, `GET /admin/inventory/stale-lots` | avvalgidek | Yangi `totalOnHand` — haq olinadigan dona. Partiya bir necha yacheykaga bo‘lingan bo‘lsa `onHand` dan katta |
+| `GET /wholesaler/stock/stale-lots`, `GET /admin/inventory/stale-lots` | avvalgidek | Yangi `totalOnHand` — haq olinadigan dona. `onHand` ga teng: u ham partiyaning hamma yacheykadagi bo‘laklarini qamraydi (BE-59) |
 | `GET /wholesaler/dashboard` | optovik | `money.storageFees` — jami yechilgan; `payable` dan ayirilgan, manfiy bo‘lishi mumkin |
 | `GET/PUT /admin/finance/settings` | o‘zgartirish — SUPERADMIN | Yangi kalit `storage_fee_per_unit_day` |
 | `GET /admin/finance/legal/commission-report` (va PDF) | avvalgidek | `acts[].storageAmount`, `totals.storageAmount`, `debtIncludesStorage` |
@@ -107,8 +107,6 @@ BE-46 `platformShare` (bir sotuvga hissa) ga kirmaydi: u sotuvga bog‘liq emas.
 - **Yurist:** komissiya shartnomasida saqlash haqi va narx o‘zgarishi haqida band bormi. Narx kiritilishidan oldin
   optoviklarni ogohlantirish kerak bo‘lishi mumkin — hozir alohida xabar yo‘q.
 - **Buxgalter:** saqlash xizmati uchun optovikka alohida hisob-faktura (ESF) kerakmi. BE-125 ESF ma’lumotida yo‘q.
-- Yacheykalarga bo‘lingan partiyada (BE-59) `GET /wholesaler/stock/lots` va qaytarib olish so‘rovi faqat bitta bo‘lakni
-  ko‘radi — bu kartadan oldingi kamchilik, bu yerda tuzatilmadi. Saqlash haqi hamma bo‘lakni sanaydi.
 - Xato hisoblangan kunni qaytarish (storno) yo‘li yo‘q: e’tiroz (BE-46) matn bilan hal qilinadi, summa o‘zgarmaydi.
 
 ## Baza va deploy

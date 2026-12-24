@@ -548,7 +548,7 @@ yuboriladi — yo‘qolmaydi.
 
 **Maydonlar** — `LotBlockedEvent` (`libs/common/src/dto/warehouse-inbound.dto.ts`): `eventId` (UUID, BE-68), `lots[]` —
 `lotId` (ombor partiyasi, `stock_lot`), `sku`, `productName`, `batch` (string \| null), `expiryDate`, `sellableUntil`
-(muddat − 60 kun), `quantity`. BE-58 dan har partiyada yana: `wholesalerId` (partiya egasi), `wholesalerLotId` (kabinet
+(muddat − 60 kun), `quantity`. Yacheykalarga bo‘lingan partiya (BE-59) — bitta element, jami dona bilan. BE-58 dan har partiyada yana: `wholesalerId` (partiya egasi), `wholesalerLotId` (kabinet
 partiyasi — postavka qatori, `GET /wholesaler/stock/lots` dagi `id`), `lotNumber` (`PS-…`), `productId`. Eski hodisada
 ular yo‘q — faqat admin xabari.
 
@@ -590,7 +590,7 @@ ogohlantirilmaydi — uning xabari `inventory.lot.blocked`.
 | `batch` | string \| null | Seriya |
 | `expiryDate`, `sellableUntil` | string | `YYYY-MM-DD`; `sellableUntil` — oxirgi sotuv kuni (muddat − 60 kun) |
 | `daysLeft` | number | `sellableUntil` − bugun, 0…14 |
-| `quantity` | number | Partiya qoldig‘i |
+| `quantity` | number | Partiya qoldig‘i (yacheykalarga bo‘lingan bo‘lsa — hamma bo‘laklar, BE-59) |
 
 **Qabul qiluvchi:** notification-service, `LotExpiryMessagesController.onLotExpiryWarning`
 (`apps/notification-service/src/lot-expiry-messages.controller.ts`) — optovik kabineti egasiga xabar
