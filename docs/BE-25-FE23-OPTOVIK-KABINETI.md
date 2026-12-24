@@ -490,9 +490,10 @@ Ega qarori yoki M2:
 - `contractFile` — shartnoma skani saqlanmaydi (ega savoli 35).
 - Kirish raqamini almashtirishda eski raqamga ham kod (ega savoli 99) — jadval tayyor (`old_code_verified_at`).
 - `PATCH /auth/profile` orqali parol eski parolsiz o‘zgaradi — ochiq xavf, ega qarori.
-- Sotuvchi va YaTT operator kirish raqamini almashtirishi: kodsiz yo‘l yopildi (2026-12-24), o‘rniga yo‘l **hali yo‘q** —
-  o‘zi ham, admin ham almashtira olmaydi. Optovik oqimi aynan ishlatilmadi [taklif]: u kodni faqat yangi raqamga yuboradi,
-  o‘g‘irlangan sessiyani to‘xtatmaydi. Ega savoli: eski va yangi raqamga kod (jadval tayyor) yoki superadmin almashtiradimi?
+- Sotuvchi va YaTT operator kirish raqamini almashtirishi: kodsiz yo‘l yopildi (2026-12-24), o‘rniga alohida yo‘l **hali
+  yo‘q** — o‘zi almashtira olmaydi, adminda ham bunday amal yo‘q. Optovik oqimi aynan ishlatilmadi [taklif]: u kodni
+  faqat yangi raqamga yuboradi, o‘g‘irlangan sessiyani to‘xtatmaydi. Ega savoli: eski va yangi raqamga kod (jadval
+  tayyor) yoki superadmin almashtiradimi?
 
 Ma’lum cheklov: o‘chirilgan mahsulot braki `/stock/defects` da bor, panel `stockTotals.defective` esa faqat
 o‘chirilmagan mahsulotlarni sanaydi — bunday optovikda ro‘yxat jami paneldan ko‘p bo‘lishi mumkin.

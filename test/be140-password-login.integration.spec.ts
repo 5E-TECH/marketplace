@@ -1399,9 +1399,13 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
         (await call('GET', '/auth/me', { token: stolen })).body.data,
       ).toMatchObject({ phone, name: expect.not.stringContaining('Begona') });
       const sent = sms.length;
-      await call('POST', '/auth/otp/send', {
-        body: { phone: thief, purpose: 'LOGIN' },
-      });
+      expect(
+        code(
+          await call('POST', '/auth/otp/send', {
+            body: { phone: thief, purpose: 'LOGIN' },
+          }),
+        ),
+      ).toEqual([404, 'ACCOUNT_NOT_FOUND']);
       expect(sms).toHaveLength(sent);
       expect((await loginBySms(phone)).status).toBe(200);
     });

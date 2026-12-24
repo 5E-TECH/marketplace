@@ -24,6 +24,7 @@ import {
   LeadStatus,
   OperatorEmployment,
   OperatorWorkState,
+  PHONE_CHANGE_MESSAGES,
   RmqClient,
   Role,
   RolesGuard,
@@ -1333,7 +1334,10 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       const patch = (bearer: string, body: object) =>
         call('PATCH', '/auth/profile', { token: bearer, body });
       const foreign = freshPhone();
-      expect((await patch(token, { phone: foreign })).status).toBe(403);
+      expect(await patch(token, { phone: foreign })).toMatchObject({
+        status: 403,
+        body: { message: PHONE_CHANGE_MESSAGES.CLOSED },
+      });
       settings.SMS_LOGIN = 'off';
       expect(code(await patch(token, { phone: foreign }))).toEqual([
         409,
