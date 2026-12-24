@@ -7,7 +7,8 @@ container="marketplace-restore-test-$$"
 on_exit() {
   code=$?
   trap '' HUP PIPE # SSH uzilgan bo'lsa ham xabar ketsin
-  docker rm -f "$container" >/dev/null 2>&1 || true
+  # BE-75, -v: postgres image'ining nomsiz volume'i ham — aks holda har sinovdan bazaning ochiq nusxasi diskda qoladi
+  docker rm -fv "$container" >/dev/null 2>&1 || true
   if [ "$code" -ne 0 ]; then
     sh "$script_dir/ops-alert.sh" restore_test_failed "Zaxirani tiklash sinovi yiqildi (${backup:-nusxa topilmadi}, chiqish kodi $code)" || true
   fi
@@ -25,7 +26,8 @@ case "$ready_attempts" in
 esac
 
 if [ -z "$backup" ]; then
-  backup=$(find "${BACKUP_DIR:-backups}" -type f -name 'elchi-marketplace-*.dump' | sort | tail -n 1)
+  # yopiq kalit berilgan — zaxira serveri: shifrlangan nusxalar (BE-75)
+  backup=$(find "${BACKUP_DIR:-backups}" -type f -name "elchi-marketplace-*.dump${BACKUP_AGE_IDENTITY_FILE:+.age}" | sort | tail -n 1)
 fi
 test -n "$backup"
 test -s "$backup"
@@ -43,10 +45,27 @@ until docker exec "$container" pg_isready -U postgres -d restore_test >/dev/null
   fi
   sleep 1
 done
-docker cp "$backup" "$container:/tmp/backup.dump"
+case "$backup" in
+  *.age)
+    # BE-75: shifrlangan nusxa to'g'ridan-to'g'ri konteynerga ochiladi — serverda ochiq fayl ham, Docker logi ham qolmaydi
+    identity=${BACKUP_AGE_IDENTITY_FILE:?shifrlangan nusxa: yopiq kalit fayli kerak (BACKUP_AGE_IDENTITY_FILE)}
+    # quvurda faqat oxirgi buyruqning kodi ko'rinadi — ochish natijasi 3-deskriptor orqali
+    decrypted=$({
+      {
+        docker run --rm -i --network none --log-driver none --user "$(id -u):$(id -g)" \
+          -v "$(cd "$(dirname "$0")" && pwd):/app/scripts:ro" \
+          -v "$(cd "$(dirname "$identity")" && pwd)/$(basename "$identity"):/run/identity:ro" elchi-marketplace:latest \
+          node scripts/backup/age.mjs decrypt /run/identity < "$backup" && echo ok >&3
+      } | docker exec -i "$container" sh -c 'cat > /tmp/backup.dump' >&2
+    } 3>&1)
+    [ "$decrypted" = ok ] || { printf 'Nusxa ochilmadi: %s\n' "$backup" >&2; exit 1; }
+    ;;
+  *) docker cp "$backup" "$container:/tmp/backup.dump" ;;
+esac
 docker exec "$container" pg_restore --exit-on-error -U postgres -d restore_test --no-owner --no-acl /tmp/backup.dump
 # A blank database already has the public schema; count(*) on schemas is not proof.
 # BE-13 TC9: lid-sotuv jadvallari ham — lidlar (BE-10), posilka (BE-19), yangi moliya hisoblari (BE-22, BE-23, BE-33, BE-35).
+# BE-75: jadval hozirgi sxemada bo'lishi shart (backup.test.mjs migratsiyalar bilan solishtiradi) — BE-70 finance.payout ni o'chirgan.
 docker exec "$container" psql -U postgres -d restore_test -v ON_ERROR_STOP=1 -Atqc '
   SELECT count(*) FROM identity.users;
   SELECT count(*) FROM catalog.shop;
@@ -54,7 +73,7 @@ docker exec "$container" psql -U postgres -d restore_test -v ON_ERROR_STOP=1 -At
   SELECT count(*) FROM checkout.sales_order;
   SELECT count(*) FROM checkout.parcel;
   SELECT count(*) FROM payment.payment;
-  SELECT count(*) FROM finance.payout;
+  SELECT count(*) FROM finance.account;
   SELECT count(*) FROM lead.lead;
   SELECT count(*) FROM finance.journal;
   SELECT count(*) FROM finance.ledger_entry;

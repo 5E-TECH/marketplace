@@ -68,13 +68,38 @@ export class CaptchaGateService {
         HttpStatus.PRECONDITION_REQUIRED,
       );
     }
-    const result = await this.verify(this.verifier, token);
+    return (await this.check(this.verifier, token)) === CaptchaResult.VALID;
+  }
+
+  /**
+   * BE-137: ochiq forma (tokensiz shikoyat) — captcha yoqilgan bo‘lsa har safar kerak. Provayder javob bermasa mijoz
+   * to‘xtatilmaydi: shikoyatni baribir admin ko‘radi, IP chegarasi ham bor.
+   */
+  async required(token: string | undefined): Promise<void> {
+    if (!this.verifier) return;
+    if (!token)
+      throw new HttpException(
+        {
+          message: 'Yuborish uchun captcha tekshiruvidan o‘ting',
+          errorCode: LeadErrorCode.CAPTCHA_REQUIRED,
+        },
+        HttpStatus.PRECONDITION_REQUIRED,
+      );
+    await this.check(this.verifier, token);
+  }
+
+  /** Yaroqsiz token — 400; aks holda `VALID` yoki `UNAVAILABLE`. */
+  private async check(
+    verifier: CaptchaVerifier,
+    token: string,
+  ): Promise<CaptchaResult> {
+    const result = await this.verify(verifier, token);
     if (result === CaptchaResult.INVALID)
       throw new BadRequestException({
         message: 'Captcha tekshiruvidan o‘tmadi, qayta urinib ko‘ring',
         errorCode: LeadErrorCode.CAPTCHA_INVALID,
       });
-    return result === CaptchaResult.VALID;
+    return result;
   }
 
   /** Adapterdagi kutilmagan xato ham lidni yo‘qotmaydi. */

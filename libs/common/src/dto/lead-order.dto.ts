@@ -1,3 +1,4 @@
+import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import { LeadOrderStatus } from './order-events.dto';
 import { CatalogRepeatQuote } from './repeat-purchase.dto';
 
@@ -180,6 +181,34 @@ export interface CatalogOrderSnapshotMany {
   items: Array<CatalogOrderSnapshot | null>;
   /** Butun posilka: jami og‘irlik bo‘yicha Elchi tarifi va mijozga ko‘rinadigan yetkazish [taklif BE-34]. */
   delivery: CatalogOrderSnapshot['delivery'] | null;
+}
+
+/** `catalog.order.snapshot-many` so‘rovidagi qator. */
+export interface CatalogOrderSnapshotItem {
+  productId: string;
+  quantity: number;
+  /** BE-102: sinovdagi lid tovari — shu rejimda. */
+  deliveryMode?: DeliveryDisplayMode;
+}
+
+/**
+ * Ko‘p tovarli lid → `catalog.order.snapshot-many` qatorlari. Karta, `/quote` va buyurtma uchun bitta qoida: operator
+ * aytgan summa buyurtmaniki bilan teng bo‘lsin. BE-102: sinov rejimi faqat lidning o‘z tovariga; qo‘shimcha tovar
+ * (BE-45) — sukut rejimida.
+ */
+export function parcelSnapshotItems(
+  lines: Array<{ productId: string; quantity: number; upsell?: boolean }>,
+  lead: { productId: string; deliveryMode?: DeliveryDisplayMode | null },
+): CatalogOrderSnapshotItem[] {
+  return lines.map(({ productId, quantity, upsell }) => ({
+    productId,
+    quantity,
+    ...(!upsell &&
+    String(productId) === String(lead.productId) &&
+    lead.deliveryMode
+      ? { deliveryMode: lead.deliveryMode }
+      : {}),
+  }));
 }
 
 export enum LeadOrderActorType {

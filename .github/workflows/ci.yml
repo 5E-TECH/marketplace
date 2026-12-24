@@ -13,6 +13,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # BE-130 (TC4): shu branch tarixida (hamma commit) kalit yo'qligi. Sozlama: .gitleaks.toml. `--redact` — topilgan
+  # qiymat logga chiqmaydi. Alohida ish: testlarni ham, deployni ham to'smaydi — PR da qizil bo'ladi.
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Kalit skaneri (gitleaks)
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --config /repo/.gitleaks.toml --log-opts=HEAD --redact --no-banner --verbose
+
   lint-build-test:
     runs-on: ubuntu-latest
     services:
@@ -71,6 +85,13 @@ jobs:
         run: npm ci
         env:
           HUSKY: 0 # CI'da git hook o'rnatish shart emas
+
+      # BE-130 (TC3): kalitlar nusxasi testlari (`scripts/keys-backup.sh`); bo'lmasa ular o'tkazib yuboriladi
+      - name: age o'rnatish
+        run: |
+          # apt ko'zgusi ishlamasa CI (va deploy) to'xtamasin
+          { sudo apt-get update -qq && sudo apt-get install -y -qq age; } ||
+            echo "::warning::age o'rnatilmadi — BE-130 TC3 testlari o'tkazib yuboriladi"
 
       - name: Lint (ESLint)
         run: npm run lint

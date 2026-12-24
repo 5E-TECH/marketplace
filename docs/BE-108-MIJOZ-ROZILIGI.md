@@ -39,8 +39,8 @@ antivirus havolani oldindan ochsa obunadan chiqib ketmaydi.
 
 ### Server darajasidagi filtr (qabul mezoni)
 
-Hozir **mijozlarga reklama kampaniyasi yuboradigan yo‘l yo‘q** (C6.8/BE-87 ommaviy xabari — faqat sotuvchilarga). Shuning
-uchun filtr servisi tayyorlandi [taklif]:
+Mijozlarga reklamani takroriy xarid kampaniyasi yuboradi ([BE-109](BE-109-TAKRORIY-KAMPANIYA.md), sukutda o‘chiq); C6.8/BE-87
+ommaviy xabari — faqat sotuvchilarga. Filtr servisi [taklif]:
 
 ```
 RPC { cmd: 'lead.marketing-consent.recipients' }  { phones: string[] }   (≤ 5000 bir so‘rovda)
@@ -90,7 +90,7 @@ Katakcha **oldindan belgilanmagan** va oferta/maxfiylik roziligidan (`consentVer
 4. **Sotuvchi API lidi** (`POST /partner/leads`) — rozilik maydoni yo‘q: mijozning o‘z harakati isbotlanmaydi.
 5. **Kabinet manbai** — RPC tayyor, gateway yo‘li mijoz kabineti (login) bilan qo‘shiladi.
 6. **Yuborish oynasi** — ommaviy xabar oynasi bilan bir xil (`SMS_QUIET_HOURS` 18:00–09:00); 18:00 ning o‘zi oynaga kiradi.
-7. **Kampaniya yo‘li** — yo‘q; filtr servisi va oyna tayyor (yuqoridagi 3 qadam).
+7. **Kampaniya yo‘li** — BE-109 (yuqoridagi 3 qadam bilan).
 8. **Ochiq formadan qayta rozilik**: STOP/admin orqali chiqqan raqam ochiq formada (boshqa odam ham yuborishi mumkin) yana
    belgilasa — rozilik qayta beriladi. Muqobil: `SMS_STOP`/`ADMIN` bekor qilishini faqat tasdiqlangan yo‘l (SMS tasdiq,
    kabinet) qaytarsin — ega/yurist qarori kerak.

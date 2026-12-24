@@ -138,7 +138,10 @@ export class CatalogOfferService {
    */
   async list(
     query: CatalogOfferListQuery = {},
+    /** BE-136: ochiq offerlar ichidan faqat shu mahsulotlar (sayt to‘plami); `productIds` bilan ishlatilmaydi. */
+    only?: readonly string[],
   ): Promise<CatalogOfferSnapshot[]> {
+    if (only && !only.length) return [];
     const qb = this.base();
     if (query.productIds) {
       const ids = query.productIds.map(String).filter((id) => /^\d+$/.test(id));
@@ -153,6 +156,7 @@ export class CatalogOfferService {
         .andWhere('shop.status = :shopActive', {
           shopActive: ShopStatus.ACTIVE,
         });
+      if (only) qb.andWhere('product.id IN (:...only)', { only });
       const search = query.search?.trim();
       if (search)
         qb.andWhere(

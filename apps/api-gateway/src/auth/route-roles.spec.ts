@@ -6,6 +6,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { of, throwError } from 'rxjs';
 import {
+  AccountGate,
   IS_PUBLIC_KEY,
   JwtAuthGuard,
   LegacyRole,
@@ -117,12 +118,16 @@ const TELEGRAM_ROUTES = [
   'POST /notifications/telegram/link',
 ];
 
+/** BE-140: parolni almashtirish (SMS kod o‘chiq rejimda) — sotuvchi va optovik. */
+const PASSWORD_CHANGE_ROUTE = 'POST /auth/password/change';
+
 /** TZ 3-bo‘lim jadvali bo‘yicha har rolga ochiq yo‘llar (ANY_SIGNED_IN dan tashqari). */
 const EXPECTED: Partial<Record<Role, string[]>> = {
   // Offerlar, oqim va postback, o‘z lidlari statistikasi, pul yechish — faqat sotuvchi.
   [Role.AFFILIATE]: [
     ...routeKeys.filter((key) => /^[A-Z]+ \/affiliate\//.test(key)),
     ...TELEGRAM_ROUTES,
+    PASSWORD_CHANGE_ROUTE,
   ],
   // BE-46: o‘z akt-sverkalari — qabul va e’tiroz (FE-24). BE-30: kabinet — profil, panel, mahsulot taklifi va narx
   // hisobi, postavka arizasi, yopiq hujjatlar (OPT-1–4). BE-61: buyurtmalar (tovar taqdiri) va qaytganlar (OPT-3).
@@ -131,6 +136,7 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
   [Role.WHOLESALER]: [
     ...routeKeys.filter((key) => /^[A-Z]+ \/wholesaler\//.test(key)),
     ...TELEGRAM_ROUTES,
+    PASSWORD_CHANGE_ROUTE,
   ],
   // Lidni bron qilish va natija kiritish; buyurtmani topshirilgunga qadar bekor qilish (BE-18, BUY-3).
   // BE-25 (FE-08): joriy holat, mahsulot paneli, bugungi urinishlar, navbat hajmi (boshqa operatorlarsiz).
@@ -304,6 +310,9 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     // BE-63: 1% soliq reestri va eksporti (CSV/XLSX) — faqat FINANCE va SUPERADMIN
     'GET /admin/finance/tax/withholding',
     'GET /admin/finance/tax/withholding/export',
+    // BE-104: aylanma solig‘i hisoboti va XLSX — faqat FINANCE va SUPERADMIN
+    'GET /admin/finance/tax/turnover',
+    'GET /admin/finance/tax/turnover/export',
     'GET /admin/finance/reconciliation/days',
     // FE-19 §6: kun eksporti (CSV/PDF) [taklif: TZ «eksport faqat admin»]
     'GET /admin/finance/reconciliation/days/:day/export',
@@ -324,6 +333,13 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     // BE-27: moliya sozlamalarini ko‘radi (o‘zgartirish — faqat SUPERADMIN)
     'GET /admin/finance/settings',
     'GET /admin/finance/withdrawals',
+    // BE-120: optovikka erta to‘lov
+    'GET /admin/finance/early-payments',
+    'GET /admin/finance/early-payments/:id',
+    'GET /admin/finance/early-payments/:id/bank-file',
+    'POST /admin/finance/early-payments/:id/approve',
+    'POST /admin/finance/early-payments/:id/reject',
+    'POST /admin/finance/early-payments/:id/paid',
     'POST /admin/finance/act-responses/disputes/:id/answer',
     'POST /admin/finance/reconciliation/items/:id/resolve',
     'POST /admin/finance/settlements/:id/paid',
@@ -369,12 +385,20 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
 const jwt = new JwtService({ secret: 'be05-route-roles-test' });
 const reflector = new Reflector();
 const BLOCKED = 'blocked-user';
+/** BE-140: hisobda qadam qolgan foydalanuvchilar — identity javobida `gate`. */
+const GATED: Record<string, AccountGate> = {
+  'vaqtinchalik-parol': AccountGate.PASSWORD_CHANGE_REQUIRED,
+  'ofertasiz-sotuvchi': AccountGate.OFFER_NOT_ACCEPTED,
+};
 // identity: bloklangan (authVersion oshgan) foydalanuvchi tokeni — 401 (C6.5, `identity.user.authorize-token`).
 const identity = {
   send: jest.fn((_pattern: unknown, data: { userId: string }) =>
     data.userId === BLOCKED
       ? throwError(() => ({ status: 401, message: 'Token bekor qilingan' }))
-      : of({ authorized: true }),
+      : of({
+          authorized: true,
+          ...(GATED[data.userId] ? { gate: GATED[data.userId] } : {}),
+        }),
   ),
 };
 const guards = [
@@ -408,12 +432,11 @@ async function statusOf(
   }
 }
 
-async function reachable(role: Role): Promise<string[]> {
+async function reachable(role: Role, sub = '7'): Promise<string[]> {
   const open: string[] = [];
   for (const route of routes) {
     if (route.isPublic) continue;
-    if ((await statusOf(route, { sub: '7', role })) === 200)
-      open.push(route.key);
+    if ((await statusOf(route, { sub, role })) === 200) open.push(route.key);
   }
   return open;
 }
@@ -555,14 +578,22 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       [
         'DELETE /storefront/cart',
         'DELETE /storefront/cart/items/:id',
+        'GET /storefront/back-in-stock', // BE-136
         'GET /storefront/banners',
         'GET /storefront/cart',
+        'GET /storefront/collections', // BE-136
+        'GET /storefront/order-status/:token', // BE-137
         'GET /storefront/products',
         'GET /storefront/products/:id',
         'PATCH /storefront/cart/items/:id',
+        'POST /storefront/back-in-stock', // BE-136
+        'POST /storefront/back-in-stock/code',
+        'POST /storefront/back-in-stock/unsubscribe',
         'POST /storefront/cart/items',
+        'POST /storefront/complaints', // BE-137
         'POST /storefront/orders',
         'POST /storefront/orders/confirm',
+        'POST /storefront/repeat-offers/:token/open', // BE-109
       ]
         .map((key) => [key, true])
         .sort(),
@@ -637,6 +668,15 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
       ).toEqual([]);
   });
 
+  it('BE-104: aylanma solig‘i hisoboti va eksporti — faqat FINANCE va SUPERADMIN (ADMIN 403)', async () => {
+    const isTurnover = (k: string) =>
+      k.startsWith('GET /admin/finance/tax/turnover');
+    for (const role of Object.values(Role))
+      expect((await reachable(role)).filter(isTurnover)).toHaveLength(
+        role === Role.FINANCE || role === Role.SUPERADMIN ? 2 : 0,
+      );
+  });
+
   it('BE-124 (TC3): moliya hujjatlari — faqat FINANCE va SUPERADMIN; sotuvchi kvitansiyasi — faqat AFFILIATE', async () => {
     const finance = [
       'GET /admin/finance/operator-bonuses/pdf',
@@ -699,6 +739,31 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
         [],
       ]);
     }
+  });
+
+  it('BE-140: vaqtinchalik parol almashtirilmaguncha va oferta tasdiqlanmaguncha faqat shu qadam yo‘llari ochiq', async () => {
+    const always = [
+      'GET /auth/me',
+      'POST /auth/logout',
+      'POST /auth/password/change',
+    ];
+    for (const role of [Role.AFFILIATE, Role.WHOLESALER])
+      expect(await reachable(role, 'vaqtinchalik-parol')).toEqual(always);
+    expect(await reachable(Role.AFFILIATE, 'ofertasiz-sotuvchi')).toEqual([
+      'GET /affiliate/profile',
+      'GET /auth/me',
+      'POST /affiliate/agreements',
+      'POST /auth/logout',
+      'POST /auth/password/change',
+    ]);
+  });
+
+  it('BE-140: sotuvchi va optovik hisobini faqat SUPERADMIN ochadi', async () => {
+    for (const role of Object.values(Role))
+      expect([
+        role,
+        (await reachable(role)).includes('POST /admin/users'),
+      ]).toEqual([role, role === Role.SUPERADMIN]);
   });
 
   it('TC2: AFFILIATE token bilan admin API — 403 (har bir /admin yo‘li)', async () => {

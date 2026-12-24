@@ -9,6 +9,7 @@ import {
 import { Notification } from './entities/notification.entity';
 import { NOTIFICATION_DB } from './database';
 import { NotificationService } from './notification.service';
+import { SmsProviderError } from './sms/sms-provider';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 /** notification sxemasini DROP/CREATE qiladigan spec’lar bilan bir qulf (ketma-ket). */
@@ -16,6 +17,7 @@ const NOTIFICATION_SCHEMA_TEST_LOCK = 2_304_024;
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
 
 const PHONE = '+998901234567';
+const DAY = 24 * 60 * 60_000;
 /** Toshkent vaqti (UTC+5) → Date. */
 const tashkent = (iso: string) => new Date(`${iso}+05:00`);
 
@@ -35,7 +37,7 @@ describeWithPostgres('BE-108 reklama SMS yuborish oynasi (PostgreSQL)', () => {
   let notifications: NotificationService;
   let now: Date;
   /** BE-108: lead-service rozilik filtri o‘rnida — raqam rozimi (sukutda ha). */
-  let consent: { allows: jest.Mock };
+  let consent: { allows: jest.Mock; enabled: () => boolean };
 
   const deliveries = () =>
     ds.getRepository(NotificationDelivery).find({ order: { id: 'ASC' } });
@@ -106,7 +108,7 @@ describeWithPostgres('BE-108 reklama SMS yuborish oynasi (PostgreSQL)', () => {
       isConfigured: () => true,
       send: jest.fn(async () => undefined),
     };
-    consent = { allows: jest.fn(async () => true) };
+    consent = { allows: jest.fn(async () => true), enabled: () => true };
     notifications = new NotificationService(
       ds.getRepository(Notification),
       ds.getRepository(NotificationDelivery),
@@ -208,5 +210,60 @@ describeWithPostgres('BE-108 reklama SMS yuborish oynasi (PostgreSQL)', () => {
       status: DeliveryStatus.SKIPPED,
       lastError: 'Reklama roziligi tekshiruvi sozlanmagan',
     });
+  });
+
+  it('BE-109: yuborish o‘chirildi — navbatda turgan reklama SMS i ham ketmaydi (SKIPPED); xizmat SMS i ketadi', async () => {
+    now = tashkent('2026-12-22T18:30:00');
+    await send();
+    let on = false;
+    consent.enabled = () => on;
+    await runRetry(new Date(Date.now() + DAY), tashkent('2026-12-23T09:00:00'));
+    expect(sms.send).not.toHaveBeenCalled();
+    expect(consent.allows).not.toHaveBeenCalled();
+    expect((await deliveries())[0]).toMatchObject({
+      status: DeliveryStatus.SKIPPED,
+      lastError: 'Reklama SMS o‘chiq (CUSTOMER_MARKETING_SMS_ENABLED)',
+    });
+    await send('order_status');
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    on = true;
+    await send();
+    expect(sms.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('BE-109: provayder javobsiz qoldi — ikkinchi marta yuborilmaydi; aniq rad etdi (429) — qayta uriniladi', async () => {
+    now = tashkent('2026-12-22T11:00:00');
+    for (const [error, status] of [
+      [new Error('The operation was aborted due to timeout'), 'FAILED'],
+      [new SmsProviderError('eskiz HTTP 502', true, true), 'FAILED'],
+      [new SmsProviderError('eskiz HTTP 429', true), 'RETRY'],
+    ] as const) {
+      sms.send.mockReset().mockRejectedValueOnce(error);
+      await send();
+      const [last] = (await deliveries()).slice(-1);
+      expect(last).toMatchObject({ status, attempts: 1 });
+      await runRetry(new Date(Date.now() + 10 * 60_000), now);
+      expect(sms.send).toHaveBeenCalledTimes(status === 'RETRY' ? 2 : 1);
+    }
+    expect((await deliveries()).slice(-1)[0]).toMatchObject({
+      status: DeliveryStatus.SENT,
+      attempts: 2,
+    });
+    // provayder raqamni yoki matnni rad etdi (400): mijozga ketmagani aniq — SKIPPED, qayta urinilmaydi
+    sms.send
+      .mockReset()
+      .mockRejectedValueOnce(new SmsProviderError('eskiz HTTP 400', false));
+    await send();
+    await runRetry(new Date(Date.now() + 10 * 60_000), now);
+    expect(sms.send).toHaveBeenCalledTimes(1);
+    expect((await deliveries()).slice(-1)[0]).toMatchObject({
+      status: DeliveryStatus.SKIPPED,
+      lastError: 'eskiz HTTP 400',
+    });
+    // xizmat SMS i avvalgidek: javobsiz qolsa ham qayta uriniladi
+    sms.send.mockReset().mockRejectedValueOnce(new Error('timeout'));
+    await send('order_status');
+    await runRetry(new Date(Date.now() + 10 * 60_000), now);
+    expect(sms.send).toHaveBeenCalledTimes(2);
   });
 });

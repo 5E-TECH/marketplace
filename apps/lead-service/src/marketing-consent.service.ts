@@ -25,8 +25,8 @@ import {
   isStopReply,
   normalizeUzPhone,
   revokeMarketingConsent,
-  UNSUBSCRIBE_SECRET_MIN_LENGTH,
-  unsubscribeToken,
+  unsubscribeLinkBuilder,
+  unsubscribeSecret,
   verifyUnsubscribeToken,
 } from './marketing-consent';
 
@@ -71,7 +71,7 @@ export class MarketingConsentService {
           [valid],
         )) as Array<{ id: string; phone: string }>)
       : [];
-    const link = this.linkBuilder();
+    const link = unsubscribeLinkBuilder(this.config);
     return {
       recipients: rows.map((row) => ({
         phone: row.phone,
@@ -226,7 +226,7 @@ export class MarketingConsentService {
 
   /** Noto‘g‘ri imzo, sozlanmagan kalit va mavjud bo‘lmagan rozilik — bir xil 404 (taxmin qilib bo‘lmasin). */
   private async byToken(token: string): Promise<MarketingConsent> {
-    const secret = this.secret();
+    const secret = unsubscribeSecret(this.config);
     const id = secret
       ? verifyUnsubscribeToken(String(token ?? ''), secret)
       : null;
@@ -235,22 +235,5 @@ export class MarketingConsentService {
       : null;
     if (!consent) throw new NotFoundException(NOT_FOUND);
     return consent;
-  }
-
-  private secret(): string | null {
-    const secret = (
-      this.config.get<string>('MARKETING_UNSUBSCRIBE_SECRET') ?? ''
-    ).trim();
-    return secret.length >= UNSUBSCRIBE_SECRET_MIN_LENGTH ? secret : null;
-  }
-
-  /** `MARKETING_UNSUBSCRIBE_URL` (https) + kalit — havola; biri yo‘q bo‘lsa null. */
-  private linkBuilder(): ((consentId: string) => string) | null {
-    const secret = this.secret();
-    const base = (this.config.get<string>('MARKETING_UNSUBSCRIBE_URL') ?? '')
-      .trim()
-      .replace(/\/+$/, '');
-    if (!secret || !/^https:\/\/\S+$/.test(base)) return null;
-    return (consentId) => `${base}/${unsubscribeToken(consentId, secret)}`;
   }
 }

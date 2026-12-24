@@ -3,6 +3,7 @@
 // Config
 export * from './config/config.module';
 export * from './config/env.validation';
+export * from './config/staging-guard'; // BE-129
 
 // Enums & konstantalar
 export * from './enums';
@@ -61,6 +62,7 @@ export * from './dto/lead-captcha-fields'; // BE-86
 export * from './dto/lead-affiliate.dto';
 export * from './dto/tiktok-events.dto'; // BE-111
 export * from './dto/lead-operator.dto';
+export * from './dto/lead-phone-reveal.dto'; // BE-139
 export * from './dto/lead-upsell.dto';
 export * from './dto/lead-events.dto';
 export * from './dto/lead-fraud.dto';
@@ -95,6 +97,7 @@ export * from './dto/finance-reconciliation.dto';
 export * from './dto/finance-accounts.dto';
 // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
 export * from './dto/tax-withholding.dto';
+export * from './dto/turnover-tax.dto'; // BE-104
 export * from './dto/legal-documents.dto'; // BE-125: Elchi oylik akti, komissioner hisoboti, ESF ma’lumoti
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
@@ -156,6 +159,7 @@ export * from './outbox/outbox.service';
 export * from './outbox/outbox-sql';
 export * from './outbox/processed-event';
 export * from './scheduling/leader-lock';
+export * from './scheduling/sms-quiet-hours'; // BE-87, BE-109
 export * from './activity-log/activity-log.entity';
 export * from './activity-log/activity-log.service';
 // BE-39: S1 va S3 sinovi hisoboti
@@ -201,7 +205,10 @@ export * from './dto/base-price-change.dto';
 // BE-98: 90 kun sotilmagan tovar — optovikka haftalik ro‘yxat (OMB-8)
 export * from './dto/stale-lots.dto';
 export * from './dto/landing-builder.dto';
+export * from './dto/storage-fee.dto'; // BE-118
+export * from './dto/early-payment.dto'; // BE-120
 export * from './dto/order-sms.dto';
+export * from './dto/sms-delivery.dto'; // BE-71
 export * from './dto/return-photo.dto';
 // PDF: Unicode shrift (kirill, ʻ/ʼ) — hamma PDF generatorlar
 export * from './pdf/pdf-fonts';
@@ -238,3 +245,18 @@ export * from './dto/customer-cabinet.dto';
 export * from './security/customer-token.util';
 // BE-84 (SOT-10): Telegram bot — ulash, xabar turlari
 export * from './dto/telegram-bot.dto';
+// BE-136 (SAYT-1, SAYT-2): sayt to‘plamlari va «Qaytganda xabar bering» obunasi
+export * from './dto/collection.dto';
+export * from './dto/back-in-stock.dto';
+export * from './config/back-in-stock';
+// BE-137 (SF-18, SF-19): tokenli buyurtma holati va saytdan shikoyat
+export * from './dto/order-status.dto';
+export * from './dto/site-complaint.dto';
+export * from './security/order-status-token.util';
+// BE-109
+export * from './config/env-flag';
+export * from './config/customer-marketing';
+export * from './dto/repeat-campaign.dto';
+export * from './dto/customer-marketing.dto';
+// BE-140: SMS o‘chiq rejim — hisobni superadmin ochadi, parol bilan kirish
+export * from './dto/user-account.dto';

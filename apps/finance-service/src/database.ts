@@ -27,6 +27,12 @@ import { BalanceMovements1800000010407 } from './migrations/1800000010407-balanc
 import { DropLegacyFinance1800000011701 } from './migrations/1800000011701-drop-legacy-finance';
 // BE-110: takroriy xarid ulushi belgisi
 import { Be110RepeatPurchaseShare1800000011811 } from './migrations/1800000011811-be110-repeat-purchase-share';
+// BE-104: aylanma solig‘i sozlamalari va yillik tushum ogohlantirishi
+import { Be104TurnoverTax1800000104000 } from './migrations/1800000104000-be104-turnover-tax';
+// BE-118: pullik saqlash — kunlik hisob, akt ustunlari, ledger turlari
+import { Be118StorageFee1800000118000 } from './migrations/1800000118000-be118-storage-fee';
+// BE-120: optovikka erta to‘lov — so‘rovlar, akt ustuni, ledger turlari
+import { Be120EarlyPayment1800000120000 } from './migrations/1800000120000-be120-early-payment';
 
 /**
  * finance-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`finance.module.ts`) va migratsiya CLI
@@ -66,5 +72,11 @@ export const FINANCE_DB: DatabaseDefinition = {
     DropLegacyFinance1800000011701,
     // BE-110
     Be110RepeatPurchaseShare1800000011811,
+    // BE-104
+    Be104TurnoverTax1800000104000,
+    // BE-118
+    Be118StorageFee1800000118000,
+    // BE-120
+    Be120EarlyPayment1800000120000,
   ],
 };

@@ -170,7 +170,7 @@ export function tashkentNow(now = new Date()): string {
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
-const MONTHS = [
+export const MONTHS = [
   'Yanvar',
   'Fevral',
   'Mart',

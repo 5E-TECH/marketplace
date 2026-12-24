@@ -240,10 +240,22 @@ export class CommissionReportActDto {
   totalAmount!: number;
 
   @ApiProperty({
+    example: 0,
+    description: 'BE-118: aktdan ushlanadigan saqlash xizmati',
+  })
+  storageAmount!: number;
+
+  @ApiProperty({
+    example: 0,
+    description: 'BE-120: aktdan ayriladigan erta to‘lovlar',
+  })
+  earlyPaymentAmount!: number;
+
+  @ApiProperty({
     type: Number,
     nullable: true,
     description:
-      'Oldingi qaytarishlar qarzi; READY aktda hali noma’lum — `null`',
+      'Oldingi qarz (qaytarishlar, yopilmagan saqlash haqi va erta to‘lov); READY aktda hali noma’lum — `null`',
   })
   debtDeducted!: number | null;
 
@@ -323,6 +335,12 @@ export class CommissionReportTotalsDto {
 
   @ApiProperty({ description: 'sale − returnedSale − readyReturnedSale' })
   netSale!: number;
+  @ApiProperty({ description: 'BE-118: aktlardagi saqlash xizmati jami' })
+  storageAmount!: number;
+
+  @ApiProperty({ description: 'BE-120: aktlardagi erta to‘lovlar jami' })
+  earlyPaymentAmount!: number;
+
   @ApiProperty({ description: 'Muzlatilgan aktlarda ushlangan qarz' })
   debtDeducted!: number;
 
@@ -411,9 +429,28 @@ export class CommissionReportDto {
 
   @ApiProperty({
     description:
-      'Komitentning hali ushlanmagan qaytarish qarzi — hisobot tuzilgan paytda (davr oxirida emas)',
+      'Komitentning hali ushlanmagan qarzi (qaytarishlar, saqlash xizmati, erta to‘lov) — hisobot tuzilgan paytda (davr oxirida emas)',
   })
   outstandingDebt!: number;
+
+  @ApiProperty({
+    description:
+      'BE-118: optovikda saqlash haqi bo‘lgan — `debtDeducted` va `outstandingDebt` faqat qaytarish qarzi emas',
+  })
+  debtIncludesStorage!: boolean;
+
+  @ApiProperty({
+    description:
+      'BE-120: optovik aktlarida erta to‘lov ayirilgan — `debtDeducted` va `outstandingDebt` ga uning yopilmagan qismi ham kiradi',
+  })
+  debtIncludesEarlyPayment!: boolean;
+
+  @ApiProperty({
+    example: 0,
+    description:
+      'BE-120: puli chiqqan, hali muzlatilgan aktda ayirilmagan erta to‘lovlar (hozir); `outstandingDebt` ga kirmaydi',
+  })
+  earlyPaymentsOpen!: number;
 
   @ApiProperty({
     type: CommissionReportNotInActDto,

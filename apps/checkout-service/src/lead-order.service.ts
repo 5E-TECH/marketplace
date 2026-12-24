@@ -22,6 +22,7 @@ import {
   OrderRepeatPurchase,
   orderCodAmount,
   OutboxService,
+  parcelSnapshotItems,
   RmqClient,
   runAsLeader,
   sendRpc,
@@ -176,7 +177,12 @@ export class LeadOrderService {
     // BE-110 (SAYT-5): asosiy saytdagi takroriy xarid — katalog narxni «takroriy» rejimda ham hisoblaydi
     const repeatSeller =
       event.source === LeadSource.SITE
-        ? await findRepeatSeller(this.dataSource.manager, event.customerPhone)
+        ? await findRepeatSeller(
+            this.dataSource.manager,
+            event.customerPhone,
+            // BE-109: 12 oy — mijoz tasdiqlagan vaqtga (qayta urinish kechiksa ham); yaroqsiz bo‘lsa — hozir
+            new Date(Date.parse(event.confirmedAt) || Date.now()),
+          )
         : null;
     const repeatFlag = repeatSeller ? { repeat: true } : {};
     let snapshots: Array<CatalogOrderSnapshot | null>;
@@ -203,16 +209,8 @@ export class LeadOrderService {
           this.catalog,
           { cmd: LEAD_ORDER_RPC.CATALOG_SNAPSHOT_MANY },
           {
-            items: lines.map(({ productId, quantity, upsell }) => ({
-              productId,
-              quantity,
-              // BE-102: sinov rejimi faqat lidning o‘z tovariga; qo‘shimcha tovar — sukut rejimida
-              ...(!upsell &&
-              productId === String(event.productId) &&
-              event.deliveryMode
-                ? { deliveryMode: event.deliveryMode }
-                : {}),
-            })),
+            // BE-102: sinov rejimi faqat lidning o‘z tovariga — operator kartasi bilan bitta qoida
+            items: parcelSnapshotItems(lines, event),
             whereDeliver: event.whereDeliver,
             ...repeatFlag,
           },
@@ -492,7 +490,7 @@ export class LeadOrderService {
           head ??= item.id;
         }
       }
-      // BE-19: yig‘ish vazifasi (har posilkaga); kun — operator tasdiqlagan vaqtdan (14:00 chegarasi, OMB-4)
+      // BE-19: yig‘ish vazifasi (har posilkaga); kun — operator tasdiqlagan Toshkent kuni (OMB-4, BE-60)
       for (const [k, group] of plan.entries())
         await manager.query(
           `INSERT INTO checkout.fulfillment_task

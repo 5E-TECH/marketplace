@@ -1,7 +1,8 @@
 # BE-15: telefoniya (TZ 6.4 TEL-1–5, TEL-7; OPR-6)
 
 Provayder EQ-02 da tanlanadi. Bu yerda provayderga bog‘liq bo‘lmagan yadro va unga ulanadigan umumiy HTTP shakl.
-`TELEPHONY_API_URL` bo‘sh bo‘lsa hammasi o‘chiq: «Qo‘ng‘iroq» tugmasi ishlamaydi, natija BE-13 dagidek qo‘lda.
+`TELEPHONY_API_URL` bo‘sh bo‘lsa hammasi o‘chiq: «Qo‘ng‘iroq» tugmasi ishlamaydi, natija BE-13 dagidek qo‘lda. Provayder
+ulanguncha operator o‘z telefonidan qo‘ng‘iroq qilishi uchun — [vaqtincha rejim](#vaqtincha-rejim-telefoniyasiz-toliq-raqam-be-139).
 
 ## Yoqish (deploy, Dilshod)
 
@@ -15,6 +16,46 @@ Provayder EQ-02 da tanlanadi. Bu yerda provayderga bog‘liq bo‘lmagan yadro v
 **Provayder ishlamay qolsa:** «javob bermadi», «band», «o‘chiq» faqat qo‘ng‘iroq holatidan qabul qilinadi (TEL-4), shuning
 uchun operator bu natijalarni kirita olmaydi. `TELEPHONY_API_URL` ni bo‘shatib lead-service va gateway qayta ishga
 tushiriladi (yoki operator telefoni olib tashlanadi) — natija yana qo‘lda.
+
+## Vaqtincha rejim: telefoniyasiz to‘liq raqam (BE-139)
+
+Ega qarori (2026-12-23): «Hozircha MVP uchun raqamlarni ochamiz, keyinchalik telefoniyaga ulaymiz, hozir tezroq sinashimiz
+muhim!»; ko‘radigan — «lidni bron qilgan operator va nazoratchi» (50-javob). DZ-11 dagi «raqam yashirin» qarori provayder
+(EQ-02) ulangach yana to‘liq kuchga kiradi.
+
+**Yoqish (Dilshod):** `.env.production` da `OPERATOR_PHONE_REVEAL=on`, `compose up -d lead-service`. Sukut — `off`.
+`TELEPHONY_API_URL` berilgan bo‘lsa sozlama e’tiborsiz. **Provayder ulangach `off` qiling:** aks holda telefoniya uzilib,
+manzil bo‘shatilganda raqamlar yana ochiladi (`validate-production-env.sh` ogohlantiradi). Stagingda telefoniya stubi ulangan —
+sinash uchun `.env.staging` da `TELEPHONY_API_URL=` ni bo‘shatish kerak.
+
+Lid kartasida yangi `phone` (E.164) maydoni, `phoneMasked` o‘zgarmaydi. `phone` quyidagi hollarda to‘ladi, aks holda `null`:
+
+| Kim | Qayerda | Shart |
+| --- | --- | --- |
+| Operator | `POST /operator/leads/next`, `GET /operator/leads/{id}`, `PATCH …/address`, `POST …/items`, `DELETE …/items/{itemId}` | Lid o‘zining bronida, muddati o‘tmagan |
+| Nazoratchi | Yuqoridagilar | Lidni o‘zi bron qilgan |
+| Nazoratchi | `GET /admin/leads/{id}` | Lid **o‘z jamoasi** operatorining (BE-55 qoidasi, hozirgi jamoa) yoki nazoratchining o‘zining bronida |
+
+- **Nazoratchi va jamoa [taklif]:** boshqa jamoa operatorining lidi kartasi avvalgidek ochiladi, lekin raqam yashirin. Jamoasi
+  yo‘q nazoratchi faqat o‘zi bron qilgan lidning raqamini ko‘radi.
+- Admin va superadmin ko‘rmaydi — superadmin lidni o‘zi bron qilgan bo‘lsa ham [taklif]: qarorda faqat operator va nazoratchi.
+- Masofadan ishlovchi operatorlar (BE-78) ham ko‘radi [taklif]; mobil raqam sharti (409 `OPERATOR_MOBILE_MISSING`) o‘zgarmagan.
+- Rejalashtirilgan qo‘ng‘iroq (`CALLBACK`) — bron emas: raqam lid «Keyingi lid» bilan qayta olinganda ochiladi.
+- Ro‘yxatlar, CSV eksport, buyurtma kartasi, sotuvchi va boshqa javoblar o‘zgarmagan.
+
+**Audit:** har berilish — `lead.phone.reveal`, obyekt `Lead` + lid ID si, kim va qachon; `meta`: `role`, `operatorId` (bron egasi),
+`ip`. Raqamning o‘zi auditda ham, logda ham yo‘q. Ko‘rish: `GET /admin/audit?action=lead.phone.reveal`. Audit yozilmasa yoki
+jamoa olinmasa (identity 2 s ichida javob bermasa [taklif]) karta `phone: null` bilan ochiladi, sababi lead-service logida —
+operator kartani qayta ochadi. Identity sekinlashsa yozuv keyinroq, o‘sha paytdagi vaqt bilan tushishi mumkin — ya’ni auditda
+raqam yetib bormagan so‘rov ham bo‘ladi, teskarisi (raqam berildi, yozuv yo‘q) bo‘lmaydi.
+
+**Frontend (FE-106):** `phone` bor — raqam va `tel:` havolasi, yo‘q — `phoneMasked`. Kartani fonda takror so‘ramang (har so‘rov —
+auditda bitta yozuv) va raqamni brauzer xotirasida saqlamang. Bron tugagach (`bookedUntil`) raqamni ekrandan oling.
+
+**Xavf:** operator raqamlarni ko‘chirib olishi mumkin; bitta operator qancha raqam ko‘rgani auditdan bilinadi. Qo‘ng‘iroq
+operatorning o‘z telefonidan bo‘ladi: yozuv, davomiylik va TEL-4 tekshiruvi yo‘q, bron esa odatdagidek 10 daqiqa.
+
+Kod: `apps/lead-service/src/telephony/phone-reveal.service.ts`; testlar yonidagi `phone-reveal.integration.spec.ts` da.
 
 ## Provayder shakli (bitta adapter — `apps/lead-service/src/telephony/telephony.provider.ts`)
 

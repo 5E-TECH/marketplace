@@ -3,6 +3,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   ACCOUNT_PHONE_CHANGED_EVENT,
+  BACK_IN_STOCK_CONFIRMED_EVENT,
   NotificationOutboxRelay,
   OutboxMessage,
   OutboxService,
@@ -18,6 +19,7 @@ import {
 export const IDENTITY_NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   VERIFICATION_CODE_EVENT,
   ACCOUNT_PHONE_CHANGED_EVENT,
+  BACK_IN_STOCK_CONFIRMED_EVENT, // BE-136
 ]);
 
 /**

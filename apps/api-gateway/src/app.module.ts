@@ -28,6 +28,7 @@ import { TelegramWebhookController } from './webhooks/telegram-webhook.controlle
 import { AdminUsersController } from './admin/admin-users.controller';
 // BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
 import { AdminUserSecurityController } from './admin/admin-user-security.controller';
+import { AdminUserAccountsController } from './admin/admin-user-accounts.controller'; // BE-140
 import { AdminSellersController } from './admin/admin-sellers.controller';
 import { AdminStreamsController } from './leads/admin-streams.controller';
 import { AdminOperatorTeamsController } from './admin/admin-operator-teams.controller';
@@ -78,6 +79,7 @@ import { AffiliateSelfEmployedController } from './affiliate-account/affiliate-s
 import { AdminSelfEmployedController } from './withdrawals/admin-self-employed.controller';
 // BE-63: 1% soliq reestri va sotuvchi daromad ma’lumotnomasi
 import { AdminTaxWithholdingController } from './withdrawals/admin-tax-withholding.controller';
+import { AdminTurnoverTaxController } from './withdrawals/admin-turnover-tax.controller'; // BE-104
 import { AdminFinanceDocumentsController } from './withdrawals/admin-finance-documents.controller'; // BE-124
 import { AffiliateIncomeStatementController } from './withdrawals/affiliate-income-statement.controller';
 import { LegalDocumentsController } from './affiliate-account/legal-documents.controller';
@@ -129,6 +131,7 @@ import { RecordingLinkService } from './calls/recording-link';
 import { TelephonyWebhookController } from './webhooks/telephony-webhook.controller';
 // BE-108
 import { SmsInboundWebhookController } from './webhooks/sms-inbound-webhook.controller';
+import { EskizSmsWebhookController } from './webhooks/eskiz-sms-webhook.controller'; // BE-71
 import { MarketingConsentController } from './leads/public-marketing-consent.controller';
 import { AdminMarketingConsentsController } from './leads/admin-marketing-consents.controller';
 import { PayoutWebhookController } from './webhooks/payout-webhook.controller';
@@ -153,6 +156,11 @@ import { AdminComplaintsController } from './leads/admin-complaints.controller';
 import { WholesalerAnalyticsController } from './wholesaler-cabinet/wholesaler-analytics.controller';
 // BE-100: bazaviy narxni o‘zgartirish so‘rovi (optovik → admin)
 import { WholesalerPriceChangeController } from './wholesaler-cabinet/wholesaler-price-change.controller';
+// BE-118: pullik saqlash — optovik kabinetidagi xizmatlar ro‘yxati
+import { WholesalerServicesController } from './wholesaler-cabinet/wholesaler-services.controller';
+// BE-120: optovikka erta to‘lov
+import { WholesalerEarlyPaymentsController } from './wholesaler-cabinet/wholesaler-early-payments.controller';
+import { AdminEarlyPaymentsController } from './withdrawals/admin-early-payments.controller';
 import { AdminBasePricesController } from './admin/admin-base-prices.controller';
 // BE-96 (BUY-7): muammoli buyurtmalar — nazoratchi ro‘yxati va «Manzil noto‘g‘ri» belgisi
 import { SupervisorProblemOrdersController } from './leads/supervisor-problem-orders.controller';
@@ -177,6 +185,14 @@ import { AdminPiiRetentionController } from './admin/admin-pii-retention.control
 // BE-107 (SAYT-3): mijoz kabineti — SMS kod bilan kirish, buyurtmalar tarixi
 import { CustomerAuthController } from './customer/customer-auth.controller';
 import { CustomerOrdersController } from './customer/customer-orders.controller';
+// BE-136 (SAYT-1, SAYT-2): sayt to‘plamlari va «Qaytganda xabar bering»
+import { AdminCollectionsController } from './admin/admin-collections.controller';
+import { StorefrontCollectionsController } from './storefront/storefront-collections.controller';
+import { BackInStockController } from './storefront/back-in-stock.controller';
+import { OrderSupportController } from './storefront/order-support.controller'; // BE-137
+// BE-109
+import { AdminRepeatCampaignsController } from './leads/admin-repeat-campaigns.controller';
+import { RepeatOfferController } from './storefront/repeat-offer.controller';
 import { RateLimitModule } from './rate-limit/rate-limit.module';
 import { gatewayThrottlerModule } from './rate-limit/gateway-throttler.module';
 import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
@@ -269,6 +285,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     TelegramWebhookController, // BE-84
     AdminUsersController,
     AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
+    AdminUserAccountsController, // BE-140
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
     AdminSellersController,
     AdminStreamsController,
@@ -328,6 +345,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
+    AdminTurnoverTaxController, // BE-104: aylanma solig‘i hisoboti
     AdminFinanceDocumentsController, // BE-124: bonus vedomosti PDF, moliya kvitansiyasi
     AffiliateIncomeStatementController,
     WholesalerSettlementsController,
@@ -391,6 +409,11 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     // BE-100
     WholesalerPriceChangeController,
     AdminBasePricesController,
+    // BE-118
+    WholesalerServicesController,
+    // BE-120
+    WholesalerEarlyPaymentsController,
+    AdminEarlyPaymentsController,
     // BE-96
     SupervisorProblemOrdersController,
     OperatorOrderAddressController,
@@ -412,9 +435,19 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     // BE-108
     MarketingConsentController,
     SmsInboundWebhookController,
+    EskizSmsWebhookController, // BE-71
     AdminMarketingConsentsController,
     // BE-127
     AdminPiiRetentionController,
+    // BE-136
+    AdminCollectionsController,
+    StorefrontCollectionsController,
+    BackInStockController,
+    // BE-137
+    OrderSupportController,
+    // BE-109
+    AdminRepeatCampaignsController,
+    RepeatOfferController,
   ],
   providers: [
     AppService,

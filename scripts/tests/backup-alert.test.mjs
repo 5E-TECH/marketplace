@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { alertWebhook, run } from './ops-webhook.mjs';
 
 async function setup(t) {
@@ -175,4 +175,32 @@ test('BE-74, BE-75: zaxira serveridagi shifrlangan nusxa (.dump.age) yangi sanal
   await utimes(encrypted, old, old);
   await sh('ops-host-check.sh');
   assert.deepEqual(statuses().slice(2), ['backup_stale_firing']);
+});
+
+test('BE-75: MinIO nusxasi 26 soatdan beri yangilanmagan — ogohlantirish (prodda ham, zaxira serverida ham); o‘rnatilmagan bo‘lsa — jim', async (t) => {
+  for (const mark of [
+    'last-success.json', // prod: minio-backup.sh yozadi
+    'snapshots/20261222T232000Z-1.sha256', // zaxira serveri: e'lon qilingan nusxa
+  ]) {
+    const { env, sh, webhook } = await setup(t);
+    const statuses = () =>
+      webhook.sent
+        .map((alert) => alert.status)
+        .filter((status) => status.startsWith('minio'));
+    await mkdir(env.BACKUP_DIR);
+    await sh('ops-host-check.sh');
+    assert.deepEqual(statuses(), []);
+
+    const file = join(env.BACKUP_DIR, 'minio', mark);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, 'x');
+    const old = new Date(Date.now() - 27 * 3_600_000);
+    await utimes(file, old, old);
+    await sh('ops-host-check.sh');
+    assert.deepEqual(statuses(), ['minio_backup_stale_firing']);
+
+    await utimes(file, new Date(), new Date());
+    await sh('ops-host-check.sh');
+    assert.deepEqual(statuses().slice(1), ['minio_backup_stale_resolved']);
+  }
 });

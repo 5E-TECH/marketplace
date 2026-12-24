@@ -194,7 +194,7 @@ const ENTRY_FILTER = `($2::text IS NULL OR e.state = $2::text)
 
 /**
  * E0: aniq qidiruv → jurnallar: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari) yoki faqat
- * WITHDRAWAL_PAID / WHOLESALER_PAID manbasi — qaytarish so‘rovi ID si buyurtma ID si bilan to‘qnashmasin.
+ * WITHDRAWAL_PAID / WHOLESALER_PAID / STORAGE_FEE / EARLY_PAYMENT manbasi — qaytarish so‘rovi ID si buyurtma ID si bilan to‘qnashmasin.
  * UNION: har tarmoq o‘z indeksi bilan (`order_number` indekssiz — bitta skan).
  */
 const SEARCH_JOURNALS_SQL = `SELECT COALESCE(array_agg(s.id), '{}')::bigint[] AS ids FROM (
@@ -205,7 +205,7 @@ const SEARCH_JOURNALS_SQL = `SELECT COALESCE(array_agg(s.id), '{}')::bigint[] AS
                               WHERE o.order_number = $1::text AND o.order_id IS NOT NULL)
        UNION
        SELECT j.id FROM finance.journal j
-        WHERE j.kind IN ('WITHDRAWAL_PAID','WHOLESALER_PAID') AND j.reference_id = $1::text
+        WHERE j.kind IN ('WITHDRAWAL_PAID','WHOLESALER_PAID','STORAGE_FEE','EARLY_PAYMENT') AND j.reference_id = $1::text
      ) s`;
 
 /** E2: jonli MOL-1 (butun hisob, filtrlarsiz) va filtrlangan jami — hisob yozuvlarining bitta o‘tishida. */

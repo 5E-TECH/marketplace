@@ -40,3 +40,12 @@ fresh=$(find "$backup_dir" -type f \( -name 'elchi-marketplace-*.dump' -o -name 
 stale=''
 if [ -z "$fresh" ]; then stale="Oxirgi $backup_hours soatda zaxira nusxa yo‘q: $backup_dir"; fi
 condition backup_stale "$stale" 'Yangi zaxira nusxa bor'
+
+# BE-75: MinIO fayllari nusxasi — prodda oxirgi muvaffaqiyat belgisi, zaxira serverida e'lon qilingan nusxa. O'rnatilmagan
+# bo'lsa (minio/ yo'q) tekshirilmaydi; skript yiqilsa minio-backup.sh o'zi xabar beradi, bu — umuman ishga tushmagan holat.
+minio_stale=''
+if [ -d "$backup_dir/minio" ] && [ -z "$(find "$backup_dir/minio" -type f \( -name last-success.json -o -path '*/snapshots/*.sha256' \) \
+  -mmin "-$((backup_hours * 60))" 2>/dev/null | head -n 1)" ]; then
+  minio_stale="Oxirgi $backup_hours soatda MinIO fayllari nusxasi yo‘q: $backup_dir/minio"
+fi
+condition minio_backup_stale "$minio_stale" 'MinIO fayllarining yangi nusxasi bor'

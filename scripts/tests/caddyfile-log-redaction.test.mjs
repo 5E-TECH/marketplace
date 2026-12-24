@@ -95,6 +95,17 @@ test(
         '/api/v1/marketing-consent/unsubscribe/42.MAXFIY',
         '/api/v1/marketing-consent/unsubscribe/[yashirildi]',
       ],
+      // BE-137: buyurtma holati tokeni
+      [
+        '/api/v1/storefront/order-status/7001.MAXFIY',
+        '/api/v1/storefront/order-status/[yashirildi]',
+      ],
+      ['/buyurtma/holat/7001.MAXFIY', '/buyurtma/holat/[yashirildi]'],
+      // BE-71: Eskiz callback siri
+      [
+        '/api/v1/webhooks/sms/eskiz/MAXFIY',
+        '/api/v1/webhooks/sms/eskiz/[yashirildi]',
+      ],
       [
         '/media/a.mp4?X-Amz-Credential=MAXFIY%2Fus&X-Amz-Signature=MAXFIY&partNumber=1',
         '/media/a.mp4?X-Amz-Credential=[yashirildi]&X-Amz-Signature=[yashirildi]&partNumber=1',

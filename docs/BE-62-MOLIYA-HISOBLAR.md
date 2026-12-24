@@ -57,7 +57,7 @@ Noma’lum parametr — 400.
 - Tartib: yaratilgan vaqt kamayishi, keyin ID (indeks tartibi). OFFSET sahifalash (repo odati).
 - Filtrlar: `state`, `journalKind`, `from`/`to` — yozuv yaratilgan Toshkent kuni, chegaralar kiradi [taklif:
   ishlov vaqti — indeks bo‘yicha]. `search` — aniq: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari —
-  yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID manbasi (`withdrawal:15`,
+  yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID / STORAGE_FEE / EARLY_PAYMENT manbasi (`withdrawal:15`,
   `settlement:7`) — qaytarish so‘rovi ID si buyurtma ID si bilan to‘qnashmaydi. `total` — filtrlangan yozuvlar soni.
 - `orderNumber` / `leadId` jurnalda bo‘lmasa — o‘sha buyurtmaning boshqa jurnallaridan (MAX); `L-` raqam
   to‘qib chiqarilmaydi.

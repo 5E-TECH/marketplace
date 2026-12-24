@@ -163,7 +163,7 @@ export class AdminLeadOrderDto {
   @ApiProperty({ example: 292000 }) totalAmount: number;
 }
 
-/** `GET /admin/leads/{id}`: operator kartasi + admin bloklari. Telefon niqoblangan (134-savol). */
+/** `GET /admin/leads/{id}`: operator kartasi + admin bloklari. Telefon niqoblangan (134-savol; `phone` — BE-139). */
 export class AdminLeadCardDto extends LeadCardDto {
   @ApiProperty({
     type: AdminLeadOperatorDto,

@@ -246,6 +246,19 @@ describe('Lid shartnomasi (BE-25)', () => {
     }
   });
 
+  it('BE-139: to‘liq raqam maydoni faqat lid kartasida — ro‘yxatlar va oldingi lidlarda yo‘q', () => {
+    expect(swaggerProps(LeadCardDto)).toEqual(
+      expect.arrayContaining(['phone', 'phoneMasked']),
+    );
+    for (const dto of [
+      OperatorLeadListItemDto,
+      AdminLeadListItemDto,
+      LeadPreviousDto,
+      LeadHistoryEntryDto,
+    ])
+      expect(swaggerProps(dto)).not.toContain('phone');
+  });
+
   it('sotuvchining lid qatorida ism, manzil va to‘liq raqam yo‘q (BE-28)', () => {
     const props = swaggerProps(AffiliateLeadRowDto);
     for (const hidden of [
@@ -380,13 +393,23 @@ describe('Lid shartnomasi (BE-25)', () => {
     it('keyingi lid, ro‘yxat, karta, natija, manzil, summa, holat, xulosa', async () => {
       const send = jest.fn(() => of({}));
       const op = new OperatorLeadsController({ send } as never);
+      // BE-139: karta qaytadigan so‘rovda — kim, rol va IP (to‘liq raqam qoidasi va auditi lead-service da)
+      const phoneViewer = {
+        userId: '41',
+        role: Role.OPERATOR_LEAD,
+        ip: '10.0.0.1',
+      };
       const calls: Array<[() => unknown, string, unknown]> = [
-        [() => op.takeNext('41'), 'lead.queue.next', { operatorId: '41' }],
+        [
+          () => op.takeNext('41', Role.OPERATOR_LEAD, '10.0.0.1'),
+          'lead.queue.next',
+          { operatorId: '41', phoneViewer },
+        ],
         [() => op.listMine('41'), 'lead.queue.mine', { operatorId: '41' }],
         [
-          () => op.getCard('41', '7001'),
+          () => op.getCard('41', '7001', Role.OPERATOR_LEAD, '10.0.0.1'),
           'lead.card.get',
-          { operatorId: '41', leadId: '7001' },
+          { operatorId: '41', leadId: '7001', phoneViewer },
         ],
         [
           () => op.submitResult('41', '7001', { outcome: 'BUSY' } as never),
@@ -394,9 +417,21 @@ describe('Lid shartnomasi (BE-25)', () => {
           { operatorId: '41', leadId: '7001', result: { outcome: 'BUSY' } },
         ],
         [
-          () => op.updateAddress('41', '7001', { addressLine: 'x' } as never),
+          () =>
+            op.updateAddress(
+              '41',
+              '7001',
+              { addressLine: 'x' } as never,
+              Role.OPERATOR_LEAD,
+              '10.0.0.1',
+            ),
           'lead.queue.update-address',
-          { operatorId: '41', leadId: '7001', address: { addressLine: 'x' } },
+          {
+            operatorId: '41',
+            leadId: '7001',
+            address: { addressLine: 'x' },
+            phoneViewer,
+          },
         ],
         [
           () =>
@@ -483,10 +518,14 @@ describe('Lid shartnomasi (BE-25)', () => {
         { cmd: 'lead.admin.list' },
         { query: { status: 'NEW', page: 2 }, viewer: { admin: false } },
       );
-      await admin.getCard('7001', user(Role.SUPERADMIN));
+      await admin.getCard('7001', user(Role.SUPERADMIN), '10.0.0.1');
       expect(send).toHaveBeenLastCalledWith(
         { cmd: 'lead.admin.card' },
-        { leadId: '7001', viewer: { admin: true } },
+        {
+          leadId: '7001',
+          viewer: { admin: true },
+          phoneViewer: { userId: '7', role: Role.SUPERADMIN, ip: '10.0.0.1' },
+        },
       );
       expect(Reflect.getMetadata(ROLES_KEY, AdminLeadsController)).toEqual([
         Role.ADMIN,
@@ -507,6 +546,7 @@ describe('Lid shartnomasi (BE-25)', () => {
       const card = await adminLeads(send, () => of(order)).getCard(
         '7001',
         user,
+        '10.0.0.1',
       );
       expect(card.order).toEqual({
         id: '9001',
@@ -518,7 +558,7 @@ describe('Lid shartnomasi (BE-25)', () => {
         (
           await adminLeads(send, () =>
             throwError(() => new Error('checkout yo‘q')),
-          ).getCard('7001', user)
+          ).getCard('7001', user, '10.0.0.1')
         ).order,
       ).toBeNull();
       const checkout = jest.fn(() => of(order));
@@ -527,7 +567,7 @@ describe('Lid shartnomasi (BE-25)', () => {
           await adminLeads(
             jest.fn(() => of({ id: '7002', orderId: null })),
             checkout,
-          ).getCard('7002', user)
+          ).getCard('7002', user, '10.0.0.1')
         ).order,
       ).toBeNull();
       expect(checkout).not.toHaveBeenCalled();

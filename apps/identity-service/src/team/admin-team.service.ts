@@ -13,12 +13,12 @@ import {
   UpdateAdminTeamRoleDto,
 } from '@app/common';
 import * as bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
 import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
 import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
+import { temporaryPassword } from '../password-login/temporary-password';
 
 const BCRYPT_ROUNDS = 10;
 /** BE-05: jamoa — platforma xodimlari (TZ 3-bo‘lim): operator, nazoratchi, omborchi, moliya, admin, superadmin. */
@@ -40,7 +40,7 @@ export class AdminTeamService {
 
   async create(actorId: string, dto: CreateAdminTeamMemberDto, ip?: string) {
     this.assertTeamRole(dto?.role);
-    const password = dto.password ?? randomBytes(12).toString('base64url');
+    const password = dto.password ?? temporaryPassword();
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
     return this.dataSource.transaction(async (manager) => {
