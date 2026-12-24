@@ -62,7 +62,8 @@ export class SupervisorLeadsController {
   @ApiNotFoundResponse({ description: 'Lid topilmadi' })
   @ApiConflictResponse({
     description:
-      'OPERATOR_ON_BREAK, OPERATOR_OFFLINE, BOOKING_LIMIT_REACHED, LEAD_NOT_TRANSFERABLE',
+      'OPERATOR_ON_BREAK; OPERATOR_OFFLINE — «Ishda» emas, hisobi faol emas yoki roli endi lid bilan ishlamaydi; ' +
+      'BOOKING_LIMIT_REACHED; LEAD_NOT_TRANSFERABLE',
   })
   transfer(
     @CurrentUser('sub') actorId: string,

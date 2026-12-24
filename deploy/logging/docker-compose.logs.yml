@@ -1,0 +1,92 @@
+# BE-73 — markaziy loglar: Alloy (yig'uvchi) → Loki (saqlash, 30 kun) → Grafana
+# (qidiruv). NAMUNA: prod compose'ga ulanmagan va deploy'da o'zi ko'tarilmaydi —
+# Dilshod qo'lda yoqadi. Qo'llanma: docs/BE-73-LOGLAR.md
+#
+#   docker compose --env-file .env.production \
+#     -f deploy/logging/docker-compose.logs.yml up -d
+#
+# Alohida loyiha nomi: prod stackning `up --remove-orphans` i bularga tegmaydi.
+name: elchi-logs
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+    labels: "com.docker.compose.service"
+
+services:
+  loki:
+    image: grafana/loki:3.5.8
+    restart: unless-stopped
+    logging: *logging
+    command: -config.file=/etc/loki/loki.yaml
+    volumes:
+      - ./loki.yaml:/etc/loki/loki.yaml:ro
+      - loki_data:/loki
+    # Port ochilmaydi: Loki'da parol yo'q, unga faqat shu tarmoqdagi Alloy va
+    # Grafana yetadi.
+    networks:
+      - logs
+
+  alloy:
+    image: grafana/alloy:v1.12.0
+    restart: unless-stopped
+    logging: *logging
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    environment:
+      # Saqlovchi boshqa serverda bo'lsa — uning manzili (faqat yopiq tarmoq,
+      # masalan WireGuard: logda niqoblangan bo'lsa ham mijoz IP'lari bor).
+      LOKI_URL: ${LOKI_URL:-http://loki:3100/loki/api/v1/push}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      # Docker soketi EMAS (u root huquqi bilan teng) — faqat log fayllari, o'qishga.
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      # O'qilgan joy (offset): qayta ishga tushsa takror yoki tushib qolish bo'lmaydi
+      - alloy_data:/var/lib/alloy/data
+    networks:
+      - logs
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - loki
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        test -n "$$GF_SECURITY_ADMIN_PASSWORD" || { echo 'GRAFANA_ADMIN_PASSWORD kerak' >&2; exit 1; };
+        exec /run.sh
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_LOG_LEVEL: warn
+    volumes:
+      - ./grafana/datasources.yaml:/etc/grafana/provisioning/datasources/loki.yaml:ro
+      - ./grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/elchi.yaml:ro
+      - ./grafana/loglar.json:/etc/grafana/elchi/loglar.json:ro
+      - grafana_data:/var/lib/grafana
+    # Faqat serverning o'zidan — navbatchi SSH tunnel bilan kiradi. Internetga
+    # ochmang.
+    ports:
+      - "127.0.0.1:3300:3000"
+    networks:
+      - logs
+
+volumes:
+  loki_data:
+  alloy_data:
+  grafana_data:
+
+networks:
+  logs:

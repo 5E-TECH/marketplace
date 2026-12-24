@@ -10,11 +10,13 @@ import {
 import {
   CallChannel,
   CallEndReason,
+  CallRecordingDisputeReason,
   CallStatus,
   OperatorPhoneKind,
 } from '@app/common';
 
-/** Qo‘ng‘iroq (BE-15; TZ T4 `call`). Mijoz raqami saqlanmaydi — faqat xesh; yozuv provayderda (TEL-6, EQ-02). */
+/** Qo‘ng‘iroq (BE-15; TZ T4 `call`). Mijoz raqami saqlanmaydi — faqat xesh; yozuv provayderda (TEL-6, EQ-02),
+ * nizolisining shifrlangan nusxasi — `call_recording` (BE-52). */
 @Entity('call')
 @Index('idx_lead_call_lead', ['leadId', 'id'])
 @Index('idx_lead_call_operator', ['operatorId', 'requestedAt'])
@@ -104,6 +106,48 @@ export class Call {
 
   @Column({ name: 'recording_ready_at', type: 'timestamptz', nullable: true })
   recordingReadyAt: Date | null;
+
+  /** BE-52 (TEL-6): oddiy saqlash muddati — yozuv kelgan paytdagi `recording_retention_days` bilan. */
+  @Column({ name: 'retain_until', type: 'timestamptz', nullable: true })
+  retainUntil: Date | null;
+
+  /** BE-52: nizo belgisi (manba); `dispute_until` muddatni 1 yilga uzaytiradi. */
+  @Column({
+    name: 'dispute_reason',
+    type: 'varchar',
+    length: 20,
+    nullable: true,
+  })
+  disputeReason: CallRecordingDisputeReason | null;
+
+  @Column({
+    name: 'dispute_note',
+    type: 'varchar',
+    length: 300,
+    nullable: true,
+  })
+  disputeNote: string | null;
+
+  @Column({ name: 'dispute_by', type: 'bigint', nullable: true })
+  disputeBy: string | null;
+
+  @Column({ name: 'dispute_at', type: 'timestamptz', nullable: true })
+  disputeAt: Date | null;
+
+  @Column({ name: 'dispute_until', type: 'timestamptz', nullable: true })
+  disputeUntil: Date | null;
+
+  /** Admin nizo belgisini olgan payt: undan oldingi firibgarlik hodisasi qayta belgilamaydi. */
+  @Column({ name: 'dispute_cleared_at', type: 'timestamptz', nullable: true })
+  disputeClearedAt: Date | null;
+
+  /** BE-52: muddat tugab havola o‘chirilgan payt — yozuv tinglanmaydi. */
+  @Column({
+    name: 'recording_expired_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  recordingExpiredAt: Date | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

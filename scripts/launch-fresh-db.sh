@@ -50,7 +50,8 @@ if [ "$apply" != --apply ]; then
 fi
 
 # 1. Eski bazaning arxivi — boshqa serverga, checksum bilan (db-backup.sh, BE-26)
-BACKUP_REMOTE_REQUIRED=on sh scripts/db-backup.sh
+# BACKUP_NAME: arxiv kunlik nusxalar muddati (BE-75, BACKUP_REMOTE_KEEP_DAYS) bilan o'chmasin — muddati EQ-13 da
+BACKUP_REMOTE_REQUIRED=on BACKUP_NAME=elchi-arxiv sh scripts/db-backup.sh
 
 # 2. Yangi bo'sh baza
 if [ "$exists" = 1 ]; then

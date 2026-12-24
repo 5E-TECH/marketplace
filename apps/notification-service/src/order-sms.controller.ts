@@ -1,4 +1,10 @@
-import { Controller, Inject, Logger, UseFilters } from '@nestjs/common';
+import {
+  Controller,
+  Inject,
+  Logger,
+  Optional,
+  UseFilters,
+} from '@nestjs/common';
 import {
   ClientProxy,
   EventPattern,
@@ -20,6 +26,7 @@ import {
 } from '@app/common';
 import { NotificationChannel } from './entities/notification-delivery.entity';
 import { EVENT_CONSUMERS, NotificationService } from './notification.service';
+import { OrderStatusLinkService } from './order-status-link.service';
 import { OrderSmsJournalService } from './order-sms-journal.service';
 import {
   CUSTOMER_SMS_STATUSES,
@@ -36,7 +43,7 @@ export { WITHDRAWAL_PAID_EVENT };
 /**
  * BE-24 (BUY-6, TZ 6.12): mijozga buyurtma SMS lari (tasdiqlandi, yo‘lga chiqdi + trek, yetkazildi) va sotuvchiga
  * «pul o‘tkazildi». Yetkazish va qayta urinish — `NotificationService` (provayder javob bermasa 24 soatgacha).
- * Bir hodisaga bir SMS (`dedupeKey`). Hamma SMS bitta adapter orqali (`SMS_WEBHOOK_URL`; EQ-03 dan keyin provayder).
+ * Bir hodisaga bir SMS (`dedupeKey`). Hamma SMS bitta adapter orqali (`SmsAdapter`, provayder — `SMS_PROVIDER`, BE-71).
  */
 @Controller()
 export class OrderSmsController {
@@ -47,6 +54,7 @@ export class OrderSmsController {
     private readonly journal: OrderSmsJournalService,
     @Inject(RmqClient.INTEGRATION) private readonly integration: ClientProxy,
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
+    @Optional() private readonly statusLink?: OrderStatusLinkService, // BE-137
   ) {}
 
   @EventPattern(ORDER_EVENTS.STATUS_CHANGED)
@@ -78,6 +86,7 @@ export class OrderSmsController {
     await this.notifications.create({
       recipient: { userId: null, phone, channels: [NotificationChannel.SMS] },
       ...text,
+      body: this.statusLink?.append(text.body, event) ?? text.body,
       data: {
         orderId: event.orderId,
         orderNumber: event.orderNumber,

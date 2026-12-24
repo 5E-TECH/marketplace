@@ -1,4 +1,5 @@
 import { Client } from 'pg';
+import { GatewayTimeoutException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
@@ -18,6 +19,7 @@ import {
   OperatorWorkState,
   OutboxEvent,
   RedListReason,
+  Role,
 } from '@app/common';
 import {
   LEAD_ENTITIES,
@@ -28,6 +30,7 @@ import {
   OperatorState,
   Stream,
 } from './entities';
+import type { DistributionIdentityClient } from './distribution-identity.client';
 import { FraudService } from './fraud.service';
 import { LeadCardService } from './lead-card.service';
 import { LeadAddressService } from './lead-address.service';
@@ -55,6 +58,13 @@ import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blackl
 import { OfferScriptRu1800000010090 } from './migrations/1800000010090-offer-script-ru';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
+import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
+import { Be108MarketingConsent1800000010808 } from './migrations/1800000010808-be108-marketing-consent';
+import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-shift';
+import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
+import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
+import { Be111TiktokEvents1800000011100 } from './migrations/1800000011100-be111-tiktok-events';
+import { Be109RepeatCampaign1800000109000 } from './migrations/1800000109000-be109-repeat-campaign';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 /** lead.integration.spec.ts dagi bilan bir xil: lead sxemasini DROP/CREATE qiladigan spec’lar ketma-ket. */
@@ -84,7 +94,13 @@ describeWithPostgres('BE-35 nazoratchi va firibgarlik (PostgreSQL)', () => {
       return phones.get(id) ?? null;
     }),
   };
-  const supervisor = () => new LeadSupervisorService(db, catalogFake as never);
+  const supervisor = (identity?: Pick<DistributionIdentityClient, 'user'>) =>
+    new LeadSupervisorService(
+      db,
+      catalogFake as never,
+      undefined,
+      identity as never,
+    );
   const fraud = () => new FraudService(db, identityFake as never);
   /** Lid `created_at` baza soatida (mikrosoniya) — `now` (millisoniya) undan 1 ms orqada qolib, lid ko‘rinmay qolmasin. */
   const soon = () => new Date(Date.now() + 1_000);
@@ -164,6 +180,13 @@ describeWithPostgres('BE-35 nazoratchi va firibgarlik (PostgreSQL)', () => {
         OfferScriptRu1800000010090, // BE-90: offer_content.call_script_ru
         PostbackTestDetail1800000010310, // BE-25 / FE-28
         LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
+        DeliveryTest1800000010760, // BE-102: Lead entity’dagi sinov va `platform_income` ustunlari
+        Be108MarketingConsent1800000010808, // BE-108: TRUNCATE LEAD_ENTITIES va lid qabulidagi rozilik jadvali
+        OperatorShift1800000010880, // BE-88: smena va holat jurnali (LEAD_ENTITIES da)
+        CallRecordingRetention1800000005210, // BE-52: Call entity’dagi muddat/nizo ustunlari va call_recording
+        StreamDistribution1800000010915, // BE-82: stream.distribution_mode, stream_operator, seller_operator
+        Be111TiktokEvents1800000011100, // BE-111: stream va click ustunlari, tiktok_delivery
+        Be109RepeatCampaign1800000109000, // BE-109: TRUNCATE LEAD_ENTITIES
       ],
       synchronize: false,
       logging: false,
@@ -365,6 +388,54 @@ describeWithPostgres('BE-35 nazoratchi va firibgarlik (PostgreSQL)', () => {
       await new LeadQueueService(db, {} as never).sweep(
         new Date(now.getTime() + 11 * MIN),
       );
+      expect(await reload(lead.id)).toMatchObject({
+        status: LeadStatus.NEW,
+        operatorId: null,
+      });
+    });
+
+    it.each(Object.values(Role))(
+      'o‘tkazish: «Ishda» bo‘lib qolgan %s — faqat «Keyingi lid» ola oladigan rolga, qolganiga 409 va lid joyida',
+      async (role) => {
+        await operator('43', OperatorWorkState.ONLINE);
+        const lead = await addLead();
+        const transfer = supervisor({
+          user: async () => ({ role, isActive: true }),
+        }).transfer('7', lead.id, { operatorId: '43' });
+        // gateway «operator/leads» yo‘llari shu rollarga ochiq — boshqasi lidni ocholmaydi
+        if (
+          [Role.OPERATOR_LEAD, Role.SUPERVISOR, Role.SUPERADMIN].includes(role)
+        ) {
+          await expect(transfer).resolves.toMatchObject({ toOperatorId: '43' });
+          return;
+        }
+        await expect(transfer).rejects.toMatchObject({
+          status: 409,
+          response: {
+            errorCode: LeadErrorCode.OPERATOR_OFFLINE,
+            message: expect.stringContaining('lid bilan ishlamaydi'),
+          },
+        });
+        expect(await reload(lead.id)).toMatchObject({
+          status: LeadStatus.NEW,
+          operatorId: null,
+        });
+        expect(
+          await db.getRepository(LeadHistory).countBy({ leadId: lead.id }),
+        ).toBe(0);
+      },
+    );
+
+    it('o‘tkazish: identity javob bermasa — xato o‘zi qaytadi, lid joyida', async () => {
+      await operator('43', OperatorWorkState.ONLINE);
+      const lead = await addLead();
+      await expect(
+        supervisor({
+          user: async () => {
+            throw new GatewayTimeoutException('identity javob bermadi');
+          },
+        }).transfer('7', lead.id, { operatorId: '43' }),
+      ).rejects.toMatchObject({ status: 504 });
       expect(await reload(lead.id)).toMatchObject({
         status: LeadStatus.NEW,
         operatorId: null,

@@ -1,11 +1,17 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { ClientProxy } from '@nestjs/microservices';
 import { DataSource } from 'typeorm';
 import {
+  EARLY_PAYMENT_FEE_MAX_PERCENT,
+  FINANCE_PERCENT_SETTINGS,
   FinanceSettingCancelInput,
   FinanceSettingKey,
   FinanceSettingSetInput,
@@ -14,12 +20,18 @@ import {
   FinanceSettingValueDto,
   MAX_MONEY,
   moneyFromDb,
+  OPERATOR_WITHDRAWAL_TAX_MAX_PERCENT,
+  RmqClient,
+  sendRpc,
+  STORAGE_FEE_MAX,
 } from '@app/common';
 
 const KEYS = Object.values(FinanceSettingKey) as string[];
 /** Soat farqi va so‘rov yo‘li uchun: «hozir» deb yuborilgan vaqt bir necha soniya orqada bo‘lishi mumkin. */
 const PAST_TOLERANCE_MS = 60_000;
 const HISTORY_LIMIT = 20;
+/** Gateway javobni 10 s kutadi — katalog jim qolsa aniq 503 shundan oldin qaytsin. */
+const CATALOG_TIMEOUT_MS = 3_000;
 
 interface Row {
   key: string;
@@ -34,7 +46,13 @@ interface Row {
  */
 @Injectable()
 export class FinanceSettingsService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    // BE-81: operator haqi chegarasi — narx sozlamasidagi «Qo‘ng‘iroq markazi» qatori
+    @Optional()
+    @Inject(RmqClient.CATALOG)
+    private readonly catalog?: ClientProxy,
+  ) {}
 
   async list(): Promise<FinanceSettingStateDto[]> {
     const rows = (await this.dataSource.query(
@@ -76,6 +94,41 @@ export class FinanceSettingsService {
       throw new BadRequestException(
         'Minimal yechish 0 dan katta bo‘lishi kerak',
       );
+    // BE-104: soliq sozlamalari. Foizga so‘m kiritilsa — 400
+    if (FINANCE_PERCENT_SETTINGS.has(key as FinanceSettingKey) && value > 100)
+      throw new BadRequestException('Foiz 0–100 oralig‘ida bo‘lishi kerak');
+    if (
+      (key === FinanceSettingKey.VAT_TURNOVER_LIMIT ||
+        key === FinanceSettingKey.VAT_WARNING_PERCENT) &&
+      value < 1
+    )
+      throw new BadRequestException('Chegara 0 dan katta bo‘lishi kerak');
+    // BE-118: bir dona, kuniga — ortiqcha nol optovik hisobidan har kuni yechilib ketmasin
+    if (
+      key === FinanceSettingKey.STORAGE_FEE_PER_UNIT_DAY &&
+      value > STORAGE_FEE_MAX
+    )
+      throw new BadRequestException(
+        `Saqlash narxi bir dona, kuniga ${STORAGE_FEE_MAX} so‘mdan oshmaydi`,
+      );
+    // BE-120: ortiqcha nol — optovikdan ortiqcha foiz
+    if (
+      key === FinanceSettingKey.EARLY_PAYMENT_FEE_PERCENT &&
+      value > EARLY_PAYMENT_FEE_MAX_PERCENT
+    )
+      throw new BadRequestException(
+        `Erta to‘lov foizi ${EARLY_PAYMENT_FEE_MAX_PERCENT} dan oshmaydi`,
+      );
+    // BE-81: soliq reestri va hisobotlar bitta stavka (1%) bilan — ushlanadi yoki yo‘q
+    if (
+      key === FinanceSettingKey.OPERATOR_WITHDRAWAL_TAX_PERCENT &&
+      value > OPERATOR_WITHDRAWAL_TAX_MAX_PERCENT
+    )
+      throw new BadRequestException(
+        'Operatordan ushlanadigan soliq: 0 (ushlanmaydi) yoki 1 foiz',
+      );
+    if (key === FinanceSettingKey.OPERATOR_ORDER_FEE && value > 0)
+      await this.assertWithinCallCenterFee(value);
     const requested = effectiveTime(input?.effectiveFrom);
     if (requested.getTime() < Date.now() - PAST_TOLERANCE_MS)
       throw new BadRequestException(
@@ -132,6 +185,31 @@ export class FinanceSettingsService {
         laterScheduled: later.map((r) => view({ ...r, key })),
       };
     });
+  }
+
+  /**
+   * BE-81: operator haqi narxdagi «Qo‘ng‘iroq markazi» qatoridan to‘lanadi — hozirgi umumiy qiymatdan katta bo‘lsa 400.
+   * Mahsulot yoki kategoriyada qator kichikroq (yoki keyin kamaytirilgan) bo‘lsa, haq o‘sha buyurtma qatori bilan
+   * cheklanadi (`operatorFeeAmount`). Katalog javob bermasa — 503: tekshirilmagan summa saqlanmaydi.
+   */
+  private async assertWithinCallCenterFee(value: number): Promise<void> {
+    const policy = this.catalog
+      ? await sendRpc<{ callCenterFee?: number | null }>(
+          this.catalog,
+          { cmd: 'catalog.pricing.policy-get' },
+          { scope: 'GLOBAL', scopeId: null },
+          CATALOG_TIMEOUT_MS,
+        ).catch(() => null)
+      : null;
+    const limit = policy?.callCenterFee;
+    if (typeof limit !== 'number')
+      throw new ServiceUnavailableException(
+        'Narx sozlamasidagi «Qo‘ng‘iroq markazi» summasi olinmadi — birozdan so‘ng qayta urinib ko‘ring',
+      );
+    if (value > limit)
+      throw new BadRequestException(
+        `Operator haqi narxdagi «Qo‘ng‘iroq markazi» summasidan (${limit} so‘m) oshmaydi`,
+      );
   }
 
   /**

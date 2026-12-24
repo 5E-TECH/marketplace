@@ -42,6 +42,7 @@ const sale = (over: Partial<WholesalerSaleRow> = {}): WholesalerSaleRow => ({
   state: 'HOLD',
   reversedAt: null,
   paidAt: null,
+  netted: false,
   ...over,
 });
 
@@ -169,6 +170,7 @@ describe('WholesalerSalesExportController (BE-79)', () => {
       rows: [
         [sale(), sale({ entryId: '899', state: 'AVAILABLE' })],
         [
+          sale({ entryId: '897', state: 'AVAILABLE', netted: true }),
           sale({
             entryId: '898',
             state: 'REVERSED',
@@ -190,8 +192,9 @@ describe('WholesalerSalesExportController (BE-79)', () => {
       'L-1001;2027-01-10 12:30;42;Simsiz quloqchin;2;140000;280000;Ushlab turilgan (Elchi puli kutilmoqda);;',
     );
     expect(out[2]).toContain(';To‘lanadigan;');
-    expect(out[3]).toContain(';Qaytarilgan;2027-01-20 15:00;');
-    expect(out).toHaveLength(5);
+    expect(out[3]).toContain(';Aktda hisoblangan (o‘tkazmasiz);'); // BE-120
+    expect(out[4]).toContain(';Qaytarilgan;2027-01-20 15:00;');
+    expect(out).toHaveLength(6);
     for (const [pattern, data] of finance.mock.calls)
       expect([pattern, data.wholesalerId]).toEqual([pattern, '15']);
   });

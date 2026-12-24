@@ -133,6 +133,8 @@ export interface WholesalerSaleRow {
   reversedAt: string | null;
   /** Haftalik hisob-kitob to‘langan vaqti (akt «To‘landi»); to‘lanmagan — null. */
   paidAt: string | null;
+  /** Akti o‘tkazmasiz yopilgan (NETTED): puli qarz, saqlash haqi yoki erta to‘lovga (BE-120) hisoblangan. */
+  netted: boolean;
 }
 
 export interface WholesalerSalesChunk {

@@ -16,6 +16,20 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/dev' || github.event_name == 'pull_request' }}
 
 jobs:
+  # BE-130 (TC4): shu branch tarixida (hamma commit) kalit yo'qligi. Sozlama: .gitleaks.toml. `--redact` — topilgan
+  # qiymat logga chiqmaydi. Alohida ish: testlarni ham, deployni ham to'smaydi — PR da qizil bo'ladi.
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Kalit skaneri (gitleaks)
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --config /repo/.gitleaks.toml --log-opts=HEAD --redact --no-banner --verbose
+
   lint-build-test:
     runs-on: ubuntu-latest
     services:
@@ -75,6 +89,13 @@ jobs:
         env:
           HUSKY: 0 # CI'da git hook o'rnatish shart emas
 
+      # BE-130 (TC3): kalitlar nusxasi testlari (`scripts/keys-backup.sh`); bo'lmasa ular o'tkazib yuboriladi
+      - name: age o'rnatish
+        run: |
+          # apt ko'zgusi ishlamasa CI (va deploy) to'xtamasin
+          { sudo apt-get update -qq && sudo apt-get install -y -qq age; } ||
+            echo "::warning::age o'rnatilmadi — BE-130 TC3 testlari o'tkazib yuboriladi"
+
       - name: Lint (ESLint)
         run: npm run lint
 
@@ -105,6 +126,9 @@ jobs:
       - name: Ops script sintaksisi
         run: |
           node --check scripts/health-monitor.mjs
+          node --check scripts/ops-notify.mjs
+          node --check scripts/uptime-check.mjs
+          node --check scripts/uptime-report.mjs
           node --check scripts/rmq-migrate-v2.mjs
           node --check scripts/rmq-dlq-replay.mjs
           node --check scripts/e2e-smoke.mjs
@@ -113,9 +137,21 @@ jobs:
           node --check scripts/ci-create-databases.mjs
           sh -n scripts/db-backup.sh
           sh -n scripts/db-restore-test.sh
+          sh -n scripts/ops-alert.sh
+          sh -n scripts/ops-host-check.sh
           sh -n scripts/setup-elchi-integration.sh
           sh -n scripts/verify-elchi-integration.sh
           sh -n scripts/apply-domain.sh
+
+      # BE-74 TC1: p95 qoidalari sintaksisi va yonishi (docker-compose.prod.yml dagi versiya bilan)
+      - name: Prometheus qoidalari (promtool)
+        run: |
+          promtool() {
+            docker run --rm --entrypoint promtool \
+              -v "$PWD/deploy/monitoring:/m:ro" prom/prometheus:v3.13.7 "$@"
+          }
+          promtool check config --syntax-only /m/prometheus.yml
+          promtool test rules /m/alert-rules.test.yml
 
       - name: Ops regression testlar
         run: npm run test:ops

@@ -9,11 +9,15 @@ import {
 import { CapiService } from './capi.service';
 import { Lead } from './entities';
 import { PostbackService } from './postback.service';
+import { CallRecordingRetentionService } from './telephony/call-recording-retention.service';
 import {
   OperatorBonusService,
   RETURNED_AFTER_DELIVERY,
 } from './operator-bonus.service';
-import { expectedAffiliateCommission } from './order-commission';
+import {
+  expectedAffiliateCommission,
+  expectedPlatformIncome,
+} from './order-commission';
 
 /** Yetkazilgan buyurtmaning keyingi holatlari: DELIVERED hodisasi kelmay qolsa ham yetkazilgan kun yoziladi. */
 export const DELIVERED_LIKE = new Set<LeadOrderStatus>([
@@ -47,6 +51,8 @@ export class LeadOrderService {
     @Optional() private readonly postback?: PostbackService,
     // BE-45 TC6: operatorga upsell bonusi, BE-51: sotuv bonusi (mijoz olganda; qaytarilsa bekor)
     @Optional() private readonly bonus?: OperatorBonusService,
+    // BE-52 (TEL-6): qaytarish so‘rovi — lid qo‘ng‘iroqlari yozuvi nizoli (1 yil)
+    @Optional() private readonly recordings?: CallRecordingRetentionService,
   ) {}
 
   async onOrderStatusChanged(event: OrderStatusChangedEvent): Promise<void> {
@@ -111,6 +117,9 @@ export class LeadOrderService {
           lead.refusedAt = at;
         const expected = expectedAffiliateCommission(event.items);
         if (expected !== null) lead.expectedCommission = String(expected);
+        // BE-102: sinov hisobotidagi platforma natijasi uchun
+        const platform = expectedPlatformIncome(event.items);
+        if (platform !== null) lead.platformIncome = String(platform);
         await leads.save(lead);
         // BE-31: Meta CAPI Purchase — birinchi yetkazilganda (lead_id + event unikal), summa — mijoz to‘lagan jami
         if (DELIVERED_LIKE.has(event.status) && lead.deliveredAt) {
@@ -135,7 +144,11 @@ export class LeadOrderService {
         // BE-44 qaytarish tasdiqlangan (yetkazilgandan keyin «Qaytmoqda») — sotuv va upsell bonusi bekor (qaytarish oyida)
         if (RETURNED_AFTER_DELIVERY.has(event.status) && lead.deliveredAt)
           await this.bonus?.cancel(manager, lead.id, at);
+        await this.recordings?.onOrderStatus(manager, event, lead.id);
       },
     );
+    // BE-81: yozilgan bonus egasi YaTT emasmi (identity javob bermasa, cron qayta urinadi)
+    if (DELIVERED_LIKE.has(event.status))
+      await this.bonus?.resolveEmployment(leadId);
   }
 }

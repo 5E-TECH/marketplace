@@ -2,6 +2,7 @@ import { Column, Entity, Index } from 'typeorm';
 import {
   BaseEntity,
   CheckoutDeliveryDestination,
+  DeliveryDisplayMode,
   LeadRejectReason,
   LeadReviewReason,
   LeadSource,
@@ -289,4 +290,23 @@ export class Lead extends BaseEntity {
   /** «Kutilmoqda» haqi, so‘m: buyurtma narx nusxasidan sotuvchi haqi + ustamaning 85% i (yetkazilguncha). */
   @Column({ name: 'expected_commission', type: 'bigint', nullable: true })
   expectedCommission: string | null;
+
+  /** BE-102: yetkazish rejimi sinovi — lid yozilgan paytdagi sinov va rejim (narx nusxasi shu rejimda, NRX-10). */
+  @Column({ name: 'delivery_test_id', type: 'bigint', nullable: true })
+  deliveryTestId: string | null;
+
+  @Column({
+    name: 'delivery_test_mode',
+    type: 'varchar',
+    length: 10,
+    nullable: true,
+  })
+  deliveryTestMode: DeliveryDisplayMode | null;
+
+  /**
+   * BE-102: platforma ulushi, so‘m — buyurtma narx nusxasidan platforma xizmati + ustamaning 15% i [taklif]
+   * (`expectedPlatformIncome`). Sinov hisobotidagi «platforma natijasi» uchun.
+   */
+  @Column({ name: 'platform_income', type: 'bigint', nullable: true })
+  platformIncome: string | null;
 }

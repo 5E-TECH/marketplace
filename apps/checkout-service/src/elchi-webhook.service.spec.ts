@@ -38,7 +38,7 @@ describe('ElchiWebhookService (C2.4)', () => {
         if (sql.includes('SELECT event_id')) {
           return options.duplicate ? [{ event_id: 'evt' }] : [];
         }
-        if (sql.includes('FROM checkout.sales_order_seller s')) {
+        if (sql.includes('FROM checkout.parcel s')) {
           return [
             {
               id: '55',
@@ -64,16 +64,6 @@ describe('ElchiWebhookService (C2.4)', () => {
     };
     const inventory = { send: jest.fn(() => of({ operation: 'INBOUND' })) };
     const payment = { send: jest.fn(() => of({ status: 'REFUNDED' })) };
-    // BE-03: moliya hodisalari outbox ga yoziladi; `finance.emit` — yozilgan
-    // hodisalarning qulay ko'rinishi (relay ularni xuddi shunday yuboradi).
-    const finance = { emit: jest.fn() };
-    const outbox = {
-      record: jest.fn(
-        async (input: { eventType: string; payload: unknown }) => {
-          finance.emit(input.eventType, input.payload);
-        },
-      ),
-    };
     // BE-21: lid buyurtmasi (`mp-order:`) alohida servisga
     const leadWebhook = {
       orderIdOf: jest.fn((e: { externalOrderId: string }) =>
@@ -86,14 +76,11 @@ describe('ElchiWebhookService (C2.4)', () => {
         dataSource as never,
         inventory as never,
         payment as never,
-        outbox as never,
         leadWebhook as never,
       ),
       leadWebhook,
       inventory,
       payment,
-      finance,
-      outbox,
       manager,
       queries,
     };
@@ -106,7 +93,7 @@ describe('ElchiWebhookService (C2.4)', () => {
       result: 'APPLIED',
     });
     const update = queries.find((entry) =>
-      entry.sql.includes('UPDATE checkout.sales_order_seller'),
+      entry.sql.includes('UPDATE checkout.parcel'),
     );
     expect(update?.params).toEqual(['ON_THE_ROAD', '55']);
   });
@@ -115,7 +102,7 @@ describe('ElchiWebhookService (C2.4)', () => {
     const { service, queries } = setup();
     await service.process(event('received'));
     const update = queries.find((entry) =>
-      entry.sql.includes('UPDATE checkout.sales_order_seller'),
+      entry.sql.includes('UPDATE checkout.parcel'),
     );
     expect(update?.params).toEqual(['RECEIVED', '55']);
   });
@@ -134,7 +121,7 @@ describe('ElchiWebhookService (C2.4)', () => {
   });
 
   it('TC4: bir event ikkinchi marta kelganda side effect qilmaydi', async () => {
-    const { service, inventory, payment, finance, queries } = setup({
+    const { service, inventory, payment, queries } = setup({
       duplicate: true,
     });
     await expect(service.process(event())).resolves.toEqual({
@@ -143,16 +130,13 @@ describe('ElchiWebhookService (C2.4)', () => {
     });
     expect(inventory.send).not.toHaveBeenCalled();
     expect(payment.send).not.toHaveBeenCalled();
-    expect(finance.emit).not.toHaveBeenCalled();
     expect(
-      queries.some((entry) =>
-        entry.sql.includes('UPDATE checkout.sales_order_seller'),
-      ),
+      queries.some((entry) => entry.sql.includes('UPDATE checkout.parcel')),
     ).toBe(false);
   });
 
-  it('C3.6 TC1-TC3: online returned payment, inventory va ledger refund qiladi', async () => {
-    const { service, inventory, payment, finance } = setup({
+  it('C3.6 TC1-TC3: online returned payment va inventory refund qiladi', async () => {
+    const { service, inventory, payment } = setup({
       paymentMethod: CheckoutPaymentMethod.ONLINE,
     });
     await service.process(event('returned'));
@@ -170,14 +154,10 @@ describe('ElchiWebhookService (C2.4)', () => {
         idempotencyKey: 'elchi-refund:evt_returned',
       }),
     );
-    expect(finance.emit).toHaveBeenCalledWith(
-      'finance.refund.requested',
-      expect.objectContaining({ sellerOrderId: '55', shopId: '7' }),
-    );
   });
 
   it('C3.6: online cancelled paymentni refund qiladi, inbound qilmaydi', async () => {
-    const { service, inventory, payment, finance } = setup({
+    const { service, inventory, payment } = setup({
       paymentMethod: CheckoutPaymentMethod.ONLINE,
     });
     await service.process(event('cancelled'));
@@ -187,59 +167,26 @@ describe('ElchiWebhookService (C2.4)', () => {
       expect.objectContaining({ idempotencyKey: 'elchi-refund:evt_cancelled' }),
     );
     expect(inventory.send).not.toHaveBeenCalled();
-    expect(finance.emit).not.toHaveBeenCalled();
   });
 
-  it('delivered online order uchun payout event chiqaradi', async () => {
-    const { service, finance } = setup({
-      paymentMethod: CheckoutPaymentMethod.ONLINE,
-    });
-    await service.process(event('sold'));
-    expect(finance.emit).toHaveBeenCalledWith(
-      'finance.payout.requested',
-      expect.objectContaining({
-        eventId: 'evt_sold',
-        shopId: '7',
-        amount: 499000,
-      }),
-    );
-  });
-
-  it('BE-03 TC1: moliya hodisasi webhook tranzaksiyasi ichida outbox ga yoziladi', async () => {
-    const { service, outbox, manager } = setup({
-      paymentMethod: CheckoutPaymentMethod.ONLINE,
-    });
-    await service.process(event('sold'));
-    expect(outbox.record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        aggregateType: 'sales_order_seller',
-        aggregateId: '55',
-        eventType: 'finance.payout.requested',
-      }),
-      manager,
-    );
-  });
-
-  it('C4.3 TC1: COD settled finance reconciliation event chiqaradi', async () => {
-    const { service, finance } = setup({
-      paymentMethod: CheckoutPaymentMethod.COD,
-    });
-    await service.process({ ...event('settled'), codCollected: 499000 });
-    expect(finance.emit).toHaveBeenCalledWith(
-      'finance.cod.settled',
-      expect.objectContaining({
-        sellerOrderId: '55',
-        expectedAmount: 499000,
-        collectedAmount: 499000,
-      }),
-    );
+  it('BE-70: eski yo‘l eski moliyaga (payout, COD sverka v1) hodisa yozmaydi', async () => {
+    for (const [status, paymentMethod] of [
+      ['sold', CheckoutPaymentMethod.ONLINE],
+      ['settled', CheckoutPaymentMethod.COD],
+    ] as const) {
+      const { service, queries } = setup({ paymentMethod });
+      await expect(
+        service.process({ ...event(status), codCollected: 499000 }),
+      ).resolves.toEqual({ received: true, result: 'APPLIED' });
+      expect(queries.some((entry) => entry.sql.includes('outbox_event'))).toBe(
+        false,
+      );
+    }
   });
 
   describe('BE-21: faqat oldinga, pul holatlari, lid buyurtmasi', () => {
     const updated = (queries: Array<{ sql: string }>) =>
-      queries.some((entry) =>
-        entry.sql.includes('UPDATE checkout.sales_order_seller'),
-      );
+      queries.some((entry) => entry.sql.includes('UPDATE checkout.parcel'));
     const journaled = (queries: Array<{ sql: string; params: unknown[] }>) =>
       queries.find((entry) =>
         entry.sql.includes('INSERT INTO checkout.elchi_webhook_event'),
@@ -265,15 +212,13 @@ describe('ElchiWebhookService (C2.4)', () => {
       expect(updated(queries)).toBe(false);
     });
 
-    it('T9-7: Elchi `paid` — eski COD hisob-kitobi (yig‘ilgan summa `collected_from_customer` dan)', async () => {
-      const { service, finance } = setup({ current: 'DELIVERED' });
-      await service.process({
-        ...event('paid'),
-        collectedFromCustomer: 499000,
-      });
-      expect(finance.emit).toHaveBeenCalledWith(
-        'finance.cod.settled',
-        expect.objectContaining({ collectedAmount: 499000 }),
+    it('T9-7: Elchi `paid` — `collected_from_customer` bilan qabul qilinadi (BE-70: moliyaga hodisa yo‘q)', async () => {
+      const { service, queries } = setup({ current: 'DELIVERED' });
+      await expect(
+        service.process({ ...event('paid'), collectedFromCustomer: 499000 }),
+      ).resolves.toEqual({ received: true, result: 'APPLIED' });
+      expect(queries.some((entry) => entry.sql.includes('outbox_event'))).toBe(
+        false,
       );
     });
 
@@ -292,13 +237,12 @@ describe('ElchiWebhookService (C2.4)', () => {
 
     it('`partly_paid` va `closed` — holatga ta’sir yo‘q, jurnalda IGNORED', async () => {
       for (const status of ['partly_paid', 'closed'] as const) {
-        const { service, queries, finance } = setup({ current: 'DELIVERED' });
+        const { service, queries } = setup({ current: 'DELIVERED' });
         await expect(service.process(event(status))).resolves.toEqual({
           received: true,
           result: 'IGNORED',
         });
         expect(updated(queries)).toBe(false);
-        expect(finance.emit).not.toHaveBeenCalled();
       }
     });
 

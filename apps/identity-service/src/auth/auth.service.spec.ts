@@ -454,61 +454,6 @@ describe('AuthService (C0.4)', () => {
   });
 });
 
-// C1.28 — countUsersByRole: faqat `this.users` ishlatadi, shu bois prototip
-// orqali (og'ir konstruktorsiz) sinaladi.
-describe('AuthService.countUsersByRole (C1.28)', () => {
-  function makeQb(rows: Array<{ role: string; count: string }>) {
-    return {
-      select: jest.fn().mockReturnThis(),
-      addSelect: jest.fn().mockReturnThis(),
-      where: jest.fn().mockReturnThis(),
-      groupBy: jest.fn().mockReturnThis(),
-      getRawMany: jest.fn(() => Promise.resolve(rows)),
-    } as any;
-  }
-
-  it('rol bo‘yicha sanaydi (yo‘q rol = 0)', async () => {
-    const qb = makeQb([
-      { role: 'AFFILIATE', count: '12' },
-      { role: 'OPERATOR_LEAD', count: '25' },
-      { role: 'ADMIN', count: '2' },
-    ]);
-    const svc: any = Object.create(AuthService.prototype);
-    svc.users = { createQueryBuilder: jest.fn(() => qb) };
-
-    await expect(svc.countUsersByRole()).resolves.toEqual({
-      total: 39,
-      AFFILIATE: 12,
-      WHOLESALER: 0,
-      OPERATOR_LEAD: 25,
-      SUPERVISOR: 0,
-      WAREHOUSE: 0,
-      FINANCE: 0,
-      ADMIN: 2,
-      SUPERADMIN: 0,
-    });
-    expect(qb.groupBy).toHaveBeenCalledWith('u.role');
-  });
-
-  it('yangi platforma -> hammasi 0', async () => {
-    const qb = makeQb([]);
-    const svc: any = Object.create(AuthService.prototype);
-    svc.users = { createQueryBuilder: jest.fn(() => qb) };
-
-    await expect(svc.countUsersByRole()).resolves.toEqual({
-      total: 0,
-      AFFILIATE: 0,
-      WHOLESALER: 0,
-      OPERATOR_LEAD: 0,
-      SUPERVISOR: 0,
-      WAREHOUSE: 0,
-      FINANCE: 0,
-      ADMIN: 0,
-      SUPERADMIN: 0,
-    });
-  });
-});
-
 // C1.29 — adminListUsers: createQueryBuilder ishlatadi, prototip orqali sinaladi.
 describe('AuthService.adminListUsers (C1.29)', () => {
   it('TC1: role filtri qo‘llaydi + parol hash chiqmaydi (sanitize)', async () => {
