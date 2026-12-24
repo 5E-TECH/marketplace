@@ -6,7 +6,13 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { of } from 'rxjs';
-import { Role } from '@app/common';
+import {
+  ErrorCode,
+  OperatorEmployment,
+  PHONE_CHANGE_MESSAGES,
+  Role,
+} from '@app/common';
+import { PHONE_CODE_SMS_OFF_MESSAGE } from '../account-change/account-change.service';
 import { AuthSession } from '../entities/auth-session.entity';
 import { AuthResult, AuthService } from './auth.service';
 
@@ -18,6 +24,7 @@ describe('AuthService (C0.4)', () => {
   let managerQuery: jest.Mock;
   let transaction: jest.Mock;
   let notificationEmit: jest.Mock;
+  let smsLogin: string | undefined;
   const jwt = new JwtService({ secret: 'test-access-secret' });
   const config = {
     get: (key: string, def?: unknown) =>
@@ -26,11 +33,13 @@ describe('AuthService (C0.4)', () => {
           JWT_EXPIRES_IN: '1h',
           JWT_REFRESH_SECRET: 'test-refresh-secret',
           JWT_REFRESH_EXPIRES_IN: '7d',
+          SMS_LOGIN: smsLogin,
         }) as Record<string, unknown>
       )[key] ?? def,
   } as any;
 
   beforeEach(() => {
+    smsLogin = undefined;
     const store: any[] = [];
     saveSpy = jest.fn(async (u: any) => {
       if (!store.includes(u)) store.push(u);
@@ -233,6 +242,69 @@ describe('AuthService (C0.4)', () => {
         name: 'Yangi',
       }),
     ).resolves.toMatchObject({ phone: '+998901112244', name: 'Yangi' });
+  });
+
+  describe('PATCH /auth/profile: SMS bilan kiradigan rol kirish raqamini tasdiqsiz almashtira olmaydi', () => {
+    const seller = { role: Role.AFFILIATE };
+    const freelancer = {
+      role: Role.OPERATOR_LEAD,
+      employment: OperatorEmployment.FREELANCE,
+    };
+    const staff = {
+      role: Role.OPERATOR_LEAD,
+      employment: OperatorEmployment.STAFF,
+    };
+    const PHONE = '+998901112255';
+    const add = async (fields: object) => {
+      const users = (service as any).users;
+      const user = await users.save(
+        users.create({ name: 'Eski', phone: PHONE, isActive: true, ...fields }),
+      );
+      saveSpy.mockClear();
+      return user;
+    };
+    const errorOf = (promise: Promise<unknown>) =>
+      promise.then(
+        () => null,
+        (e) => [e.getStatus(), e.errorCode, e.message],
+      );
+
+    it.each([
+      ['sotuvchi', seller],
+      ['YaTT operator', freelancer],
+    ])(
+      '%s: yangi raqam — 403, SMS o‘chiq rejimda 409; hech narsa saqlanmaydi; o‘sha raqam bilan ism — mumkin',
+      async (_, fields) => {
+        const user = await add(fields);
+        const change = { phone: '+998935554433', name: 'Begona' };
+        expect(await errorOf(service.updateProfile(user.id, change))).toEqual([
+          403,
+          undefined,
+          PHONE_CHANGE_MESSAGES.CLOSED,
+        ]);
+        smsLogin = 'off';
+        expect(await errorOf(service.updateProfile(user.id, change))).toEqual([
+          409,
+          ErrorCode.SMS_LOGIN_DISABLED,
+          PHONE_CODE_SMS_OFF_MESSAGE,
+        ]);
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(user).toMatchObject({ phone: PHONE, name: 'Eski' });
+        await expect(
+          service.updateProfile(user.id, { phone: PHONE, name: 'Yangi' }),
+        ).resolves.toMatchObject({ phone: PHONE, name: 'Yangi' });
+      },
+    );
+
+    it.each([
+      ['shtatdagi operator', staff],
+      ['admin', { role: Role.ADMIN }],
+    ])('%s (xodim) — avvalgidek almashtiradi', async (_, fields) => {
+      const user = await add(fields);
+      await expect(
+        service.updateProfile(user.id, { phone: '+998935554433' }),
+      ).resolves.toMatchObject({ phone: '+998935554433' });
+    });
   });
 
   it('TC4: dublikat telefon -> 409', async () => {
