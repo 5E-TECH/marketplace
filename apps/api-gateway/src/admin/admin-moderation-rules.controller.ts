@@ -166,8 +166,9 @@ export class AdminModerationRulesController {
   @ApiOperation({
     summary: 'Mahsulot tasdig‘idagi tekshiruv bandlari',
     description:
-      '`scope=ALL` — har mahsulotda, `BAD` — BAD mahsulotda (o‘z belgisi yoki toifasi). `code` bor band — tizim bandi ' +
-      '(«Dori vositasi emas»): o‘chirilmaydi, doirasi o‘zgarmaydi.',
+      '`scope=ALL` — har mahsulotda, `BAD` — BAD mahsulotda (o‘z belgisi yoki toifasi); tasdiqda faqat `places` ida `PRODUCT` ' +
+      'bor bandlar majburiy. `code` bor band — tizim bandi («Dori vositasi emas»): o‘chirilmaydi, doirasi o‘zgarmaydi, ' +
+      '`places` idan `PRODUCT` olinmaydi.',
   })
   @ApiOkResponse({ type: ModerationChecklistDto })
   checklist(): Promise<ModerationChecklistDto> {
@@ -207,7 +208,8 @@ export class AdminModerationRulesController {
   @ApiOkResponse({ type: ModerationCheckItemDto })
   @ApiNotFoundResponse({ description: 'Band topilmadi' })
   @ApiConflictResponse({
-    description: 'O‘chirilgan band; tizim bandining doirasini o‘zgartirish',
+    description:
+      'O‘chirilgan band; tizim bandining doirasini o‘zgartirish yoki `places` idan `PRODUCT` ni olish',
   })
   async updateCheck(
     @Param('id', ParseLeadIdPipe) id: string,

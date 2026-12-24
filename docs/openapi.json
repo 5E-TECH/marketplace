@@ -29254,7 +29254,7 @@
     },
     "/api/v1/admin/moderation/checklist": {
       "get": {
-        "description": "`scope=ALL` — har mahsulotda, `BAD` — BAD mahsulotda (o‘z belgisi yoki toifasi). `code` bor band — tizim bandi («Dori vositasi emas»): o‘chirilmaydi, doirasi o‘zgarmaydi.",
+        "description": "`scope=ALL` — har mahsulotda, `BAD` — BAD mahsulotda (o‘z belgisi yoki toifasi); tasdiqda faqat `places` ida `PRODUCT` bor bandlar majburiy. `code` bor band — tizim bandi («Dori vositasi emas»): o‘chirilmaydi, doirasi o‘zgarmaydi, `places` idan `PRODUCT` olinmaydi.",
         "operationId": "AdminModerationRulesController_checklist",
         "parameters": [],
         "responses": {
@@ -29413,7 +29413,7 @@
             "description": "Band topilmadi"
           },
           "409": {
-            "description": "O‘chirilgan band; tizim bandining doirasini o‘zgartirish"
+            "description": "O‘chirilgan band; tizim bandining doirasini o‘zgartirish yoki `places` idan `PRODUCT` ni olish"
           }
         },
         "security": [
@@ -41546,7 +41546,7 @@
               "1",
               "2"
             ],
-            "description": "Belgilangan tekshiruv bandlari (`GET /admin/moderation/checklist`). Doirasi `ALL` bo‘lgan hamma band, BAD mahsulotda `BAD` bandlari ham (jumladan «Dori vositasi emas») majburiy; mahsulotga taalluqli band bo‘lmasa — `[]`",
+            "description": "Belgilangan tekshiruv bandlari (`GET /admin/moderation/checklist`). `places` ida `PRODUCT` bor bandlardan doirasi `ALL` bo‘lgan hammasi, BAD mahsulotda `BAD` bandlari ham (jumladan «Dori vositasi emas») majburiy; mahsulotga taalluqli band bo‘lmasa — `[]`",
             "type": "array",
             "items": {
               "type": "string"
@@ -65684,7 +65684,7 @@
             ],
             "nullable": true,
             "example": "NOT_MEDICINE",
-            "description": "Tizim qoidasi (o‘chirilmaydi, `badOnly` o‘zgarmaydi); qo‘lda qo‘shilgan — null"
+            "description": "Tizim qoidasi (o‘chirilmaydi, `badOnly` o‘zgarmaydi, `places` ida `PRODUCT` qoladi); qo‘lda qo‘shilgan — null"
           },
           "title": {
             "type": "string",

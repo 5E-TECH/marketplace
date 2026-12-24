@@ -305,8 +305,9 @@ export class ApproveProductDto {
     type: [String],
     example: ['1', '2'],
     description:
-      'Belgilangan tekshiruv bandlari (`GET /admin/moderation/checklist`). Doirasi `ALL` bo‘lgan hamma band, BAD mahsulotda ' +
-      '`BAD` bandlari ham (jumladan «Dori vositasi emas») majburiy; mahsulotga taalluqli band bo‘lmasa — `[]`',
+      'Belgilangan tekshiruv bandlari (`GET /admin/moderation/checklist`). `places` ida `PRODUCT` bor bandlardan doirasi `ALL` ' +
+      'bo‘lgan hammasi, BAD mahsulotda `BAD` bandlari ham (jumladan «Dori vositasi emas») majburiy; mahsulotga taalluqli band ' +
+      'bo‘lmasa — `[]`',
   })
   @IsArray({
     message:

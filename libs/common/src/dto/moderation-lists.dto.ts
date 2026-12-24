@@ -162,7 +162,7 @@ export class AdRuleDto {
     nullable: true,
     example: ModerationCheckCode.NOT_MEDICINE,
     description:
-      'Tizim qoidasi (o‘chirilmaydi, `badOnly` o‘zgarmaydi); qo‘lda qo‘shilgan — null',
+      'Tizim qoidasi (o‘chirilmaydi, `badOnly` o‘zgarmaydi, `places` ida `PRODUCT` qoladi); qo‘lda qo‘shilgan — null',
   })
   code: ModerationCheckCode | null;
   @ApiProperty({ example: 'Kasallikni davolash va’dasi yo‘q' }) title: string;
