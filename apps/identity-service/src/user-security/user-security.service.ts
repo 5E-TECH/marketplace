@@ -21,7 +21,7 @@ import { User } from '../entities/user.entity';
 import { neverActivated } from '../password-login/never-activated';
 import { clearPasswordAttempts } from '../password-login/password-attempts';
 import { replacePassword } from '../password-login/replace-password';
-import { SMS_LOGIN_ROLES, smsLoginEnabled } from '../password-login/sms-login';
+import { signsInBySms, smsLoginEnabled } from '../password-login/sms-login';
 import {
   hashPassword,
   temporaryPassword,
@@ -215,10 +215,10 @@ export class UserSecurityService {
       const actor = await this.assertManager(m, actorId);
       const user = await this.target(m, userId, true);
       this.assertCanManage(actor, user, 'password');
-      const smsRole = SMS_LOGIN_ROLES.has(user.role);
+      const smsRole = signsInBySms(user);
       if (smsRole && smsLoginEnabled(this.config))
         throw new ConflictException(
-          'Sotuvchi va optovik SMS kod bilan kiradi — parol tiklanmaydi',
+          `${user.role === Role.OPERATOR_LEAD ? 'YaTT operator' : 'Sotuvchi va optovik'} SMS kod bilan kiradi — parol tiklanmaydi`,
         );
       // BE-140: kabinetga hali biror marta kirilmagan hisobga (`POST /admin/wholesalers/:id/owner`, rol almashtirish)
       // birinchi parol — hisob ochish, uni faqat superadmin qiladi
@@ -236,7 +236,7 @@ export class UserSecurityService {
         ...(opening ? { accountOpenedAt: new Date() } : {}),
       });
       // noto‘g‘ri parollar bloki ham olinadi — yangi parol bilan darhol kirsin
-      await clearPasswordAttempts(m, user.phone);
+      await clearPasswordAttempts(m, [user.phone, String(user.id)]);
       const smsSent = false;
       await this.audit(m, actorId, 'user.password.reset', user.id, {
         delivery: requested,

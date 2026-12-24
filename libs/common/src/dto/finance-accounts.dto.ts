@@ -39,6 +39,8 @@ export enum FinanceAccountType {
   CALL_CENTER = 'CALL_CENTER',
   WHOLESALER = 'WHOLESALER',
   AFFILIATE = 'AFFILIATE',
+  /** BE-81: YaTT operator haqi — egasi operator; qo‘ng‘iroq markazi qatoridan ajraladi. */
+  OPERATOR = 'OPERATOR',
   ELCHI = 'ELCHI',
   TAX = 'TAX',
   /** Mijoz naqd puli kliringi — texnik hisob [taklif]; usiz Σ balans 0 bo‘lmaydi. */
@@ -64,9 +66,11 @@ export enum LedgerJournalKind {
   STORAGE_FEE = 'STORAGE_FEE',
   /** BE-120: optovikka erta to‘lov — so‘rov bo‘yicha bitta jurnal, buyurtmasiz. */
   EARLY_PAYMENT = 'EARLY_PAYMENT',
+  /** BE-81: YaTT operator haqi — yetkazilgan buyurtmaga bitta jurnal (CALL_CENTER −, OPERATOR +). */
+  OPERATOR_FEE = 'OPERATOR_FEE',
 }
 
-/** Yozuv qatori turi (`chk_finance_entry_line_kind`, 18 ta). */
+/** Yozuv qatori turi (`chk_finance_entry_line_kind`, 19 ta). */
 export enum LedgerLineKind {
   WHOLESALER_BASE = 'WHOLESALER_BASE',
   AFFILIATE_FEE = 'AFFILIATE_FEE',
@@ -90,6 +94,8 @@ export enum LedgerLineKind {
   EARLY_PAYMENT = 'EARLY_PAYMENT',
   /** BE-120: erta to‘lov foizi — PLATFORM_SERVICE + */
   EARLY_PAYMENT_FEE = 'EARLY_PAYMENT_FEE',
+  /** BE-81: YaTT operator haqi — CALL_CENTER −, OPERATOR + */
+  OPERATOR_FEE = 'OPERATOR_FEE',
 }
 
 /**
@@ -118,10 +124,11 @@ export enum ElchiTariffGapState {
   OPEN = 'OPEN',
 }
 
-/** Egasi bor hisob turlari (`chk_finance_account_owner`): optovik va sotuvchi; qolganlari — bitta tizim hisobi. */
+/** Egasi bor hisob turlari (`chk_finance_account_owner`): optovik, sotuvchi, YaTT operator; qolganlari — bitta tizim hisobi. */
 export const FINANCE_OWNER_ACCOUNT_TYPES: readonly FinanceAccountType[] = [
   FinanceAccountType.WHOLESALER,
   FinanceAccountType.AFFILIATE,
+  FinanceAccountType.OPERATOR,
 ];
 
 export function isOwnerAccountType(type: unknown): boolean {
@@ -136,14 +143,14 @@ export const SYSTEM_OWNER = '-';
 
 export const FINANCE_ACCOUNT_TYPE_INVALID = 'Hisob turi noto‘g‘ri';
 export const FINANCE_ACCOUNT_OWNER_INVALID =
-  'ownerId: tizim hisobi uchun «-», optovik/sotuvchi uchun raqam';
+  'ownerId: tizim hisobi uchun «-», optovik, sotuvchi va operator uchun raqam';
 
 const ACCOUNT_TYPES = Object.values(FinanceAccountType) as string[];
 const OWNER_ID = /^\d{1,19}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Yo‘ldagi `{type}/{ownerId}` → bazadagi `owner_id`: WHOLESALER/AFFILIATE — raqam (1–19 ta), o‘zi qaytadi; tizim
+ * Yo‘ldagi `{type}/{ownerId}` → bazadagi `owner_id`: WHOLESALER/AFFILIATE/OPERATOR — raqam (1–19 ta), o‘zi qaytadi; tizim
  * hisoblari — faqat `SYSTEM_OWNER` («-»), `''` qaytadi. Aks holda 400 (gateway handlerida ham, finance’da ham).
  */
 export function parseAccountOwner(type: unknown, ownerId: unknown): string {
@@ -225,7 +232,7 @@ export class FinanceAccountsQueryDto extends FinanceAccountsPagingQueryDto {
     enum: FinanceAccountType,
     example: FinanceAccountType.AFFILIATE,
     description:
-      'Hisob turi; WHOLESALER yoki AFFILIATE bo‘lsa javobda egalar sahifasi (`owners`) ham keladi',
+      'Hisob turi; WHOLESALER, AFFILIATE yoki OPERATOR bo‘lsa javobda egalar sahifasi (`owners`) ham keladi',
   })
   @IsOptional()
   @IsEnum(FinanceAccountType)
@@ -234,7 +241,7 @@ export class FinanceAccountsQueryDto extends FinanceAccountsPagingQueryDto {
   @ApiPropertyOptional({
     example: '42',
     description:
-      'Optovik yoki sotuvchi ID si (aniq); faqat type=WHOLESALER yoki AFFILIATE bilan — aks holda 400 «ownerId faqat WHOLESALER yoki AFFILIATE bilan»',
+      'Optovik, sotuvchi yoki operator ID si (aniq); faqat type=WHOLESALER, AFFILIATE yoki OPERATOR bilan — aks holda 400 «ownerId faqat WHOLESALER, AFFILIATE yoki OPERATOR bilan»',
   })
   @IsOptional()
   @Matches(OWNER_ID)
@@ -686,7 +693,7 @@ export class FinanceAccountsDto {
   @ApiProperty({
     type: [FinanceAccountTypeTotalDto],
     description:
-      'Har tur bo‘yicha jami — doim 7 qator, `FinanceAccountType` tartibida; hisobi yo‘q turda nollar',
+      'Har tur bo‘yicha jami — doim 8 qator, `FinanceAccountType` tartibida; hisobi yo‘q turda nollar',
   })
   types: FinanceAccountTypeTotalDto[];
 
@@ -704,7 +711,7 @@ export class FinanceAccountsDto {
     type: FinanceAccountPageDto,
     nullable: true,
     description:
-      'Egalar sahifasi — faqat type=WHOLESALER yoki AFFILIATE so‘ralganda; aks holda null',
+      'Egalar sahifasi — faqat type=WHOLESALER, AFFILIATE yoki OPERATOR so‘ralganda; aks holda null',
   })
   owners: FinanceAccountPageDto | null;
 }

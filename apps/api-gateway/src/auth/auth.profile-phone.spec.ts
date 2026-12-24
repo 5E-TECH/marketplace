@@ -29,25 +29,37 @@ describe('BE-25 13-tur: PATCH /auth/profile — optovik kirish raqamini faqat SM
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('WHOLESALER ism (va parol) — avvalgidek identity ga; AFFILIATE telefoni — o‘zgarmagan xatti-harakat', async () => {
+  it('WHOLESALER ism — avvalgidek identity ga; AFFILIATE telefoni ham gatewayda to‘silmaydi (hozirgi raqam bilan solishtirish — identity da)', async () => {
     const { controller, send } = make();
     await controller.updateProfile(wholesaler, { name: 'Ali' });
-    // parol — avvalgidek (ochiq xavf, hujjatda): bu qismda faqat raqam yopiladi
-    await controller.updateProfile(wholesaler, { password: 'NewSecret123' });
     await controller.updateProfile(
       { sub: '43', role: Role.AFFILIATE } as never,
       { phone: '+998935554433' },
     );
+    const session = { mfa: false, ip: null };
     expect(send.mock.calls).toEqual([
-      [{ cmd: 'auth.profile.update' }, { userId: '42', dto: { name: 'Ali' } }],
       [
         { cmd: 'auth.profile.update' },
-        { userId: '42', dto: { password: 'NewSecret123' } },
+        { userId: '42', dto: { name: 'Ali' }, ...session },
       ],
       [
         { cmd: 'auth.profile.update' },
-        { userId: '43', dto: { phone: '+998935554433' } },
+        { userId: '43', dto: { phone: '+998935554433' }, ...session },
       ],
     ]);
+  });
+
+  it('xodim: hozirgi parol, sessiyaning 2FA belgisi va IP identity ga uzatiladi (tekshiruv — identity da)', async () => {
+    const { controller, send } = make();
+    const dto = { phone: '+998935554433', currentPassword: 'Xodim-Parol-1' };
+    await controller.updateProfile(
+      { sub: '44', role: Role.ADMIN, mfa: true } as never,
+      dto,
+      '10.0.0.7',
+    );
+    expect(send).toHaveBeenCalledWith(
+      { cmd: 'auth.profile.update' },
+      { userId: '44', dto, mfa: true, ip: '10.0.0.7' },
+    );
   });
 });

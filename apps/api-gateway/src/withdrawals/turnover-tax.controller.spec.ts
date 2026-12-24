@@ -56,7 +56,11 @@ const report = (
   base: 10_000_000,
   ratePercent: 4,
   tax: 400_000,
-  excluded: { refusalFee: -40_000, callCenter: 1_200_000 },
+  excluded: {
+    refusalFee: -40_000,
+    callCenter: 1_200_000,
+    operatorFee: 300_000,
+  },
   lateEntries: { count: 0, amount: 0 },
   withholding: { payments: 3, gross: 2_350_050, tax: 23_501 },
   reconciliation: {

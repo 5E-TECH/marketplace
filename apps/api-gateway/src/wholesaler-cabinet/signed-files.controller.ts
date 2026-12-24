@@ -21,6 +21,8 @@ import {
   InboundDisputeFileRecord,
   LegalDocumentDto,
   LegalDocumentType,
+  OPERATOR_APPLICATION_RPC,
+  OperatorDocumentFile,
   Public,
   RETURN_PHOTO_RPC,
   RmqClient,
@@ -132,6 +134,24 @@ export class SignedFilesController {
       return labelPdf(res, {
         fileName: `${safeFileName(String(record.fileName ?? '').replace(/\.[^.]*$/, ''))}${EXTENSION[contentType] ?? ''}`,
         contentType,
+        base64: file.base64,
+      });
+    }
+    if (target.t === 'operator-doc') {
+      // BE-80: egalik va audit havola berilganda; tur — saqlangan yozuvdan (file-service baytlardan aniqlagan)
+      const record = await sendRpc<OperatorDocumentFile>(
+        this.identity,
+        { cmd: OPERATOR_APPLICATION_RPC.FILE },
+        { id: target.id },
+      );
+      const file = await sendRpc<{ contentType: string; base64: string }>(
+        this.files,
+        { cmd: RPC.PRIVATE_GET },
+        { objectKey: record.objectKey },
+      );
+      return labelPdf(res, {
+        fileName: `${safeFileName(record.fileName.replace(/\.[^.]*$/, ''))}${EXTENSION[record.contentType] ?? ''}`,
+        contentType: record.contentType,
         base64: file.base64,
       });
     }

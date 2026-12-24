@@ -111,10 +111,12 @@ Hammasi `/api/v1` ostida, javob odatdagi `{ statusCode, message, data }`.
 
 Yangi lid BE-34 yo‘li bilan ochiladi, uning qoidalari o‘zgarmagan:
 
-- Bitta tovar, ochiq arizasi yoki buyurtmasi bor — yangi lid yo‘q, `merged: true` (9-qoida). «Aloqa bo‘lmadi» arizasi qayta ochilib,
+- Bitta tovar, saytdan ochiq arizasi yoki buyurtmasi bor — yangi lid yo‘q, `merged: true` (9-qoida). Ochiq lid sotuvchi
+  sahifasidan bo‘lsa — bog‘langan yangi sayt lidi, operator so‘raydi (BE-141). «Aloqa bo‘lmadi» arizasi qayta ochilib,
   operator navbatiga qaytadi.
-- Bitta tovar, 3 kun ichida rad etilgan — uni faqat admin qayta ochadi (10-qoida), hech kim qo‘ng‘iroq qilmaydi. Shuning uchun
-  javob 201 emas, 409 `ORDER_RECENTLY_REJECTED` [taklif]; mijoz yana so‘ragani ariza tarixida qoladi va admin ko‘radi.
+- Bitta tovar, rad etilgan — darhol yangi lid (10-qoida, BE-141). Shu tovarga 24 soatda 3 marta rad etilgan bo‘lsa hech kim
+  qo‘ng‘iroq qilmaydi, shuning uchun javob 201 emas, 409 `ORDER_RECENTLY_REJECTED` [taklif]; mijoz yana so‘ragani ariza
+  tarixida qoladi va admin ko‘radi.
 - Ko‘p tovarli savatni BE-34 birlashtirmaydi. Saytda takrorni savat bo‘shatilgani to‘xtatadi, bu yerda savat yo‘q — shuning uchun
   tovarlari va soni aynan bir xil faol sayt lidi bo‘lsa o‘sha qaytadi (`merged: true`): ikki marta bosish yoki javobsiz qolgan so‘rov
   ikkinchi lid ochmaydi. `SiteOrderService.create` ga shu uchun `reuseActive` qo‘shildi; sayt buyurtmasi uni ishlatmaydi.

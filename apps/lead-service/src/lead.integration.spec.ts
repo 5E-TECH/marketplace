@@ -79,7 +79,9 @@ import { StreamService } from './stream.service';
 import { CreateOfferContent1794873600000 } from './migrations/1794873600000-create-offer-content';
 import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-review';
 import { CreateLeadTables1794787200000 } from './migrations/1794787200000-create-lead-tables';
+import { Be141LeadLinks1800000141000 } from './migrations/1800000141000-be141-lead-links';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
+import { Be81BonusEmployment1800000140081 } from './migrations/1800000140081-be81-bonus-employment';
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
 import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
@@ -156,6 +158,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         OfferScriptRu1800000010090, // BE-90: offer_content.call_script_ru
         PostbackTestDetail1800000010310, // BE-25 / FE-28
         OperatorSaleBonus1800000010651, // BE-51: operator statistikasi sotuv bonusini o‘qiydi
+        Be81BonusEmployment1800000140081, // BE-81: bonus hisobidagi `employment_checked`
         LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
         DeliveryTest1800000010760, // BE-102: Lead entity’dagi sinov va `platform_income` ustunlari
         Be108MarketingConsent1800000010808, // BE-108: TRUNCATE LEAD_ENTITIES va lid qabulidagi rozilik jadvali
@@ -164,6 +167,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         StreamDistribution1800000010915, // BE-82: stream.distribution_mode, stream_operator, seller_operator
         Be111TiktokEvents1800000011100, // BE-111: stream va click ustunlari, tiktok_delivery
         Be109RepeatCampaign1800000109000, // BE-109: TRUNCATE LEAD_ENTITIES
+        Be141LeadLinks1800000141000, // BE-141: Lead entity’dagi guruh va «Takror» ustunlari
       ],
       synchronize: false,
       logging: false,
@@ -1082,7 +1086,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('TC2: shu raqam va mahsulot 10 kundan keyin → avvalgi lidga, birinchi sotuvchi va variant', async () => {
+    it('TC2 (BE-141): shu sotuvchidan 10 kundan keyin yana ariza → avvalgi lidga, birinchi variant; boshqa sotuvchidan — o‘z lidi', async () => {
       await streamFor('77', 'aaaaaa');
       await streamFor('78', 'bbbbbb');
       const first = await submit('aaaaaa', { variant: LeadVariant.S1 });
@@ -1090,28 +1094,41 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
         `UPDATE lead.lead SET created_at = now() - interval '10 days' WHERE id = $1`,
         [first.leadId],
       );
-      const second = await submit(
-        'bbbbbb',
+      const again = await submit(
+        'aaaaaa',
         { variant: LeadVariant.S3 },
         '198.51.100.9',
       );
-      expect(second.duplicate).toBe(true);
-      const merged = await lead(second.leadId);
-      expect(merged).toMatchObject({
+      expect(again.duplicate).toBe(true);
+      expect(await lead(again.leadId)).toMatchObject({
         status: LeadStatus.MERGED,
         mergedIntoId: first.leadId,
-        affiliateId: '78',
+        closedAsRepeat: false,
+        affiliateId: '77',
       });
       expect(await lead(first.leadId)).toMatchObject({
         status: LeadStatus.NEW,
         affiliateId: '77',
         variant: 's1',
       });
+      const other = await submit(
+        'bbbbbb',
+        { variant: LeadVariant.S3 },
+        '198.51.100.10',
+      );
+      expect(other.duplicate).toBe(false);
+      expect(await lead(other.leadId)).toMatchObject({
+        status: LeadStatus.NEW,
+        mergedIntoId: null,
+        affiliateId: '78',
+        variant: 's3',
+        linkGroupId: first.leadId,
+      });
       expect(
         await db
           .getRepository(Lead)
           .count({ where: { status: LeadStatus.NEW } }),
-      ).toBe(1);
+      ).toBe(2);
     });
 
     it('30 kundan keyin xuddi shu raqam (avvalgisi yopilgan) — yangi lid', async () => {
@@ -1141,34 +1158,28 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
       });
     });
 
-    it('9/10-qoidalar: «Rad etildi» 3 kun ichida qo‘shiladi, keyin yangi lid yangi sotuvchiga', async () => {
+    it('10-qoida (BE-141): «Rad etildi» dan keyin darhol yangi lid — shu sotuvchidan ham, boshqasidan ham', async () => {
       await streamFor('77', 'aaaaaa');
       await streamFor('78', 'bbbbbb');
+      const reject = (id: string) =>
+        db.query(
+          `UPDATE lead.lead SET status = 'REJECTED', reject_reason = 'TOO_EXPENSIVE' WHERE id = $1`,
+          [id],
+        );
       const first = await submit('aaaaaa');
-      await db.query(
-        `UPDATE lead.lead SET status = 'REJECTED', reject_reason = 'TOO_EXPENSIVE' WHERE id = $1`,
-        [first.leadId],
-      );
-      await db.getRepository(LeadHistory).save({
-        leadId: first.leadId,
-        fromStatus: LeadStatus.BOOKED,
-        toStatus: LeadStatus.REJECTED,
+      await reject(first.leadId);
+      const again = await submit('aaaaaa');
+      expect(again.duplicate).toBe(false);
+      expect((await lead(again.leadId)).affiliateId).toBe('77');
+      await reject(again.leadId);
+      const other = await submit('bbbbbb');
+      expect(other.duplicate).toBe(false);
+      // rad etilgan lid bilan bog‘lanmaydi
+      expect(await lead(other.leadId)).toMatchObject({
+        status: LeadStatus.NEW,
+        affiliateId: '78',
+        linkGroupId: null,
       });
-      await db.query(
-        `UPDATE lead.lead_history SET created_at = now() - interval '2 days' WHERE lead_id = $1 AND to_status = 'REJECTED'`,
-        [first.leadId],
-      );
-      // 2-kuni yana ariza: qo‘shiladi, 3 kunlik oyna esa siljimasligi kerak
-      await expect(submit('bbbbbb')).resolves.toMatchObject({
-        duplicate: true,
-      });
-      await db.query(
-        `UPDATE lead.lead_history SET created_at = created_at - interval '2 days' WHERE lead_id = $1 AND to_status = 'REJECTED' AND from_status <> 'REJECTED' AND field IS NULL`,
-        [first.leadId],
-      );
-      const fresh = await submit('bbbbbb');
-      expect(fresh.duplicate).toBe(false);
-      expect((await lead(fresh.leadId)).affiliateId).toBe('78');
     });
 
     it('TC3: bir IP dan 10 daqiqada 6-ariza → tekshiruvga', async () => {
@@ -1923,6 +1934,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
           maxBookings: 5,
           since: null,
           callEnabled: false, // BE-15: telefoniya ulanmagan
+          phoneReveal: false, // BE-139: vaqtincha rejim yoqilmagan
         });
         const first = await queue().setState('61', OperatorWorkState.ONLINE);
         expect(first.since).not.toBeNull();

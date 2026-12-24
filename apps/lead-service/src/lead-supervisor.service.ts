@@ -19,6 +19,10 @@ import {
   TransferLeadDto,
 } from '@app/common';
 import { CatalogOfferClient } from './catalog-offer.client';
+import {
+  DistributionIdentityClient,
+  transferRefusal,
+} from './distribution-identity.client';
 import { Lead, LeadHistory, OperatorState } from './entities';
 import {
   bookingUntil,
@@ -32,6 +36,9 @@ import {
   leadRuleTimeline,
   LeadRuleSettingsService,
 } from './lead-rule-settings.service';
+// BE-141: bog‘langan lidlar birga o‘tkaziladi
+import { activeBookings, lockLead } from './lead-links';
+import { visibleTo } from './lead-distribution';
 
 /** TZ 9-bo‘lim «Real vaqt»: 10 daqiqadan ortiq kutgan yangi lidlar qizil ro‘yxatga tushadi. */
 export const RED_LIST_NEW_WAIT_MINUTES = 10;
@@ -84,6 +91,8 @@ export class LeadSupervisorService {
     private readonly catalog: CatalogOfferClient,
     // BE-48: 4, 5, 6-qoidalar raqamlari superadmin sozlamasidan (ulanmagan bo‘lsa — kod sukuti)
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-80: lid faqat faol va lid bilan ishlaydigan roldagi (`LEAD_WORK_ROLES`) hisobga o‘tkaziladi
+    @Optional() private readonly identity?: DistributionIdentityClient,
   ) {}
 
   /**
@@ -170,15 +179,16 @@ export class LeadSupervisorService {
 
   /**
    * Lidni boshqa operatorga o‘tkazish (TZ 3: nazoratchi va admin; dizayn E-Nazoratchi-Qizil):
-   * - faqat «Ishda» holatidagi operatorga (tanaffus va oflayn — 409);
+   * - faqat «Ishda» holatidagi operatorga (tanaffus va oflayn — 409); hisobi faol, roli `LEAD_WORK_ROLES` dan;
    * - lid uning bronlariga tushadi: bron muddati (sukut 10 daqiqa) ichida natija kiritilmasa navbatga qaytadi (5-qoida);
    *   bron 5 ta chegaraga kiradi [taklif, dizayn «1/5 → 2/5»], chegara to‘lgan bo‘lsa — 409 (6-qoida);
    * - navbatdagi, qayta qo‘ng‘iroqdagi va boshqa operator bron qilgan lid o‘tkaziladi; yopilgan, tekshiruvdagi
    *   va dublikat lid — 409;
    * - mijoz aytgan vaqti hali kelmagan qo‘ng‘iroq (4, 8-qoidalar) ham o‘tkaziladi: holati va vaqti saqlanadi, egasi va
    *   eslatmasi yangi operatorda, bron chegarasiga kirmaydi (dizayn admin-lidlar «O‘tkazish — 2 ta lid»; FE-26);
-   * - lid tarixiga kim, qachon, kimdan kimga va sabab yoziladi.
-   * Qulf tartibi `takeNext` bilan bir xil: operator qulfi → lid qatori.
+   * - lid tarixiga kim, qachon, kimdan kimga va sabab yoziladi;
+   * - BE-141: bog‘langan ochiq lidlar (bitta mijoz) birga o‘tkaziladi, bitta bron sanaladi [taklif].
+   * Qulf tartibi `takeNext` bilan bir xil: operator qulfi → «raqam + mahsulot» → lid qatorlari.
    */
   async transfer(
     actorId: string,
@@ -192,6 +202,22 @@ export class LeadSupervisorService {
       throw new BadRequestException({ message: ['operatorId noto‘g‘ri'] });
     const target = dto.operatorId;
     const reason = dto.reason?.trim() || null;
+    // BE-80: tasdig‘i qaytarilgan (yoki bloklangan) operatorning «Ishda» holati yopilmay qolgan bo‘lishi mumkin
+    if (this.identity) {
+      const refusal = transferRefusal(await this.identity.user(target));
+      if (refusal === 'INACTIVE')
+        throw new ConflictException({
+          message: 'Operator hisobi faol emas — boshqasini tanlang',
+          errorCode: LeadErrorCode.OPERATOR_OFFLINE,
+        });
+      // roli almashgan operator ham «Ishda» bo‘lib qolishi mumkin — u lidni ocholmaydi
+      if (refusal === 'ROLE')
+        throw new ConflictException({
+          message:
+            'Bu xodim endi lid bilan ishlamaydi (roli operator emas) — boshqasini tanlang',
+          errorCode: LeadErrorCode.OPERATOR_OFFLINE,
+        });
+    }
     const rules = (await leadRuleTimeline(this.rules)).at(now);
     return this.db.transaction(async (m) => {
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
@@ -211,11 +237,14 @@ export class LeadSupervisorService {
           errorCode: LeadErrorCode.OPERATOR_OFFLINE,
         });
       const leads = m.getRepository(Lead);
-      const lead = await leads.findOne({
-        where: { id: leadId, isDeleted: false },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!lead) throw new NotFoundException('Lid topilmadi');
+      const locked = await lockLead(m, leadId);
+      if (!locked) throw new NotFoundException('Lid topilmadi');
+      const { lead } = locked;
+      const linked = await visibleTo(
+        m,
+        target,
+        locked.linked.filter((row) => row.reviewReason === null),
+      );
       if (
         !TRANSFERABLE.includes(lead.status) ||
         lead.reviewReason !== null ||
@@ -229,7 +258,6 @@ export class LeadSupervisorService {
               : 'Bu lidni o‘tkazib bo‘lmaydi: navbatda yoki operatorda emas',
           errorCode: LeadErrorCode.LEAD_NOT_TRANSFERABLE,
         });
-      const from = lead.status;
       const fromOperator = lead.operatorId;
       const scheduled =
         lead.status === LeadStatus.CALLBACK &&
@@ -242,40 +270,44 @@ export class LeadSupervisorService {
             message: 'Lid allaqachon shu operatorda',
             errorCode: LeadErrorCode.LEAD_NOT_TRANSFERABLE,
           });
-        lead.operatorId = target;
-        lead.callbackRemindedAt = null; // 8-qoida eslatmasi yangi operatorga ham boradi
-      } else {
-        const active = await leads.count({
-          where: {
-            operatorId: target,
-            status: LeadStatus.BOOKED,
-            bookedFromCallback: false,
-            isDeleted: false,
-          },
+      } else if ((await activeBookings(m, target)) >= rules.maxNewBookings)
+        throw new ConflictException({
+          message: `Operatorda ${rules.maxNewBookings} ta bron bor — boshqasini tanlang`,
+          errorCode: LeadErrorCode.BOOKING_LIMIT_REACHED,
         });
-        if (active >= rules.maxNewBookings)
-          throw new ConflictException({
-            message: `Operatorda ${rules.maxNewBookings} ta bron bor — boshqasini tanlang`,
-            errorCode: LeadErrorCode.BOOKING_LIMIT_REACHED,
-          });
-        lead.status = LeadStatus.BOOKED;
-        lead.operatorId = target;
-        lead.bookedUntil = bookingUntil(now, rules);
-        lead.bookedFromCallback = false;
+      const moved = [lead, ...linked].map((row) => ({
+        row,
+        from: row.status,
+        operatorId: row.operatorId,
+      }));
+      for (const { row } of moved) {
+        row.operatorId = target;
+        if (scheduled) {
+          row.status = LeadStatus.CALLBACK;
+          row.nextAttemptAt = lead.nextAttemptAt;
+          row.callbackRemindedAt = null; // 8-qoida eslatmasi yangi operatorga ham boradi
+          row.bookedUntil = null;
+        } else {
+          row.status = LeadStatus.BOOKED;
+          row.bookedUntil = bookingUntil(now, rules);
+        }
+        row.bookedFromCallback = false;
+        await leads.save(row);
       }
-      await leads.save(lead);
       const history = m.getRepository(LeadHistory);
-      const row = await history.save(
-        history.create({
-          leadId: lead.id,
-          fromStatus: from,
-          toStatus: lead.status,
-          actorId,
-          field: 'transfer',
-          oldValue: { operatorId: fromOperator },
-          newValue: { operatorId: target, reason },
-          note: `Boshqa operatorga o‘tkazildi: ${fromOperator ? `#${fromOperator}` : 'navbat'} → #${target}${reason ? ` (${reason})` : ''}`,
-        }),
+      const [row] = await history.save(
+        moved.map((move) =>
+          history.create({
+            leadId: move.row.id,
+            fromStatus: move.from,
+            toStatus: move.row.status,
+            actorId,
+            field: 'transfer',
+            oldValue: { operatorId: move.operatorId },
+            newValue: { operatorId: target, reason },
+            note: `Boshqa operatorga o‘tkazildi${move.row === lead ? '' : ` (bog‘langan lid #${lead.id} bilan birga)`}: ${move.operatorId ? `#${move.operatorId}` : 'navbat'} → #${target}${reason ? ` (${reason})` : ''}`,
+          }),
+        ),
       );
       return {
         leadId: lead.id,

@@ -27,12 +27,17 @@ import {
   CreateAdminTeamMemberResultDto,
   CurrentUser,
   JwtUser,
+  OperatorReleaseReason,
   Role,
   Roles,
   RmqClient,
   sendRpc,
   UpdateAdminTeamRoleDto,
 } from '@app/common';
+import {
+  releaseClosedAccount,
+  releaseRoleChanged,
+} from './release-role-changed';
 
 @ApiTags('admin-team')
 @ApiBearerAuth()
@@ -40,6 +45,7 @@ import {
 export class AdminTeamController {
   constructor(
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
+    @Inject(RmqClient.LEAD) private readonly lead: ClientProxy,
   ) {}
 
   @Get()
@@ -75,39 +81,64 @@ export class AdminTeamController {
 
   @Patch(':id/role')
   @Roles(Role.SUPERADMIN)
-  @ApiOperation({ summary: 'Jamoa a’zosi rolini o‘zgartirish' })
+  @ApiOperation({
+    summary: 'Jamoa a’zosi rolini o‘zgartirish',
+    description:
+      'Yangi rol lid bilan ishlamasa (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN dan boshqa) bronlari navbatga qaytadi, holati «chiqdi».',
+  })
   @ApiOkResponse({ type: AdminTeamMemberDto })
   @ApiConflictResponse({ description: 'Oxirgi SUPERADMIN himoyalangan' })
-  updateRole(
+  async updateRole(
     @CurrentUser() actor: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateAdminTeamRoleDto,
     @Ip() ip: string,
   ) {
-    return sendRpc(
+    const member = await sendRpc(
       this.identity,
       { cmd: 'identity.admin-team.role.update' },
       { actorId: actor.sub, memberId: id, dto, ip },
     );
+    await releaseRoleChanged(this.lead, {
+      userId: id,
+      role: dto.role,
+      actorId: actor.sub,
+    });
+    return member;
   }
 
   @Delete(':id')
   @Roles(Role.SUPERADMIN)
-  @ApiOperation({ summary: 'Jamoa a’zosini o‘chirish' })
+  @ApiOperation({
+    summary: 'Jamoa a’zosini o‘chirish',
+    description:
+      'Lid bilan ishlaydigan xodimning (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN) bronlari navbatga qaytadi, holati «chiqdi».',
+  })
   @ApiOkResponse({
     description: 'A’zo o‘chirildi (sessiyalari bekor)',
     schema: { example: { id: '17', removed: true } },
   })
   @ApiConflictResponse({ description: 'Oxirgi SUPERADMIN himoyalangan' })
-  remove(
+  async remove(
     @CurrentUser() actor: JwtUser,
     @Param('id') id: string,
     @Ip() ip: string,
   ) {
-    return sendRpc(
+    // rol — faqat ichki javobda (bronlarni qaytarish uchun), API javobida yo‘q
+    const { role, ...removed } = await sendRpc<{
+      id: string;
+      removed: boolean;
+      role?: Role;
+    }>(
       this.identity,
       { cmd: 'identity.admin-team.delete' },
       { actorId: actor.sub, memberId: id, ip },
     );
+    await releaseClosedAccount(
+      this.lead,
+      { userId: id, role, actorId: actor.sub },
+      OperatorReleaseReason.ACCOUNT_DELETED,
+    );
+    return removed;
   }
 }

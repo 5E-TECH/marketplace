@@ -9,6 +9,7 @@ import { AdminStreamService } from './admin-stream.service';
 import { CaptchaGateService } from './captcha/captcha-gate.service';
 import { captchaVerifierProvider } from './captcha/captcha.provider';
 import { LeadModule } from './lead.module';
+import { LeadQueueService } from './lead-queue.service';
 import { CallReportService } from './telephony/call-report.service';
 import { CallService } from './telephony/call.service';
 import { PhoneNumberCheckService } from './telephony/phone-number-check.service';
@@ -19,6 +20,7 @@ import {
 import { PhoneNumberController } from './telephony/phone-number.controller';
 import { PhoneNumberScheduler } from './telephony/phone-number.scheduler';
 import { PhoneNumberService } from './telephony/phone-number.service';
+import { PhoneRevealService } from './telephony/phone-reveal.service';
 
 describe('BE-55 LeadModule ro‘yxati', () => {
   it('admin sahifalar va sotuvchilar RPC controllerlari va servislari ulangan', () => {
@@ -89,5 +91,17 @@ describe('BE-86 LeadModule ro‘yxati', () => {
     expect(Reflect.getMetadata('providers', LeadModule)).toEqual(
       expect.arrayContaining([CaptchaGateService, captchaVerifierProvider]),
     );
+  });
+});
+
+describe('BE-139 LeadModule ro‘yxati', () => {
+  // navbat servisida `@Optional()`: konstruktordan tushib qolsa holatdagi `phoneReveal` jim `false` bo‘lib qolardi
+  it('to‘liq raqam rejimi operator holatiga ulangan', () => {
+    expect(Reflect.getMetadata('providers', LeadModule)).toContain(
+      PhoneRevealService,
+    );
+    expect(
+      Reflect.getMetadata('design:paramtypes', LeadQueueService),
+    ).toContain(PhoneRevealService);
   });
 });

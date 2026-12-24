@@ -88,6 +88,8 @@ bo‘yicha **bo‘sh = bo‘linmaydi** (BE-95 gacha bo‘lgan xatti-harakat o‘
   holatini ko‘rsatish; qaytarish (BE-44) — posilka bo‘yicha.
 - Agar EQ-28 boshqa bo‘lish usulini tanlasa (masalan, qatorni bo‘lmaslik yoki 2 dan ortiq posilka) —
   `planParcelSplit` (`apps/checkout-service/src/parcel-split.ts`) o‘zgaradi, qolgan oqim o‘sha.
+- **Qaytganlarni qabul akti** (BE-25 FE-18): qabul buyurtma bo‘yicha — ikkinchi posilka skani `DUPLICATE`, kuryer ro‘yxatidagi
+  son posilka bo‘yicha bo‘lsa akt `SHORT`; posilka bo‘yicha qabul (`return_receipt_line`) kerak bo‘ladi.
 - **Oraliq holat**: 1-posilka topshirilgan, 2-si omborda — hozir bekor qilish taqiqlangan [taklif]. Mijoz voz
   kechsa qanday yo‘l (2-posilkani alohida bekor qilish) — ega qarori.
 - Qadoqlashda qayta bo‘lish (haqiqiy tortilgan og‘irlik bo‘yicha) — hozir yo‘q.

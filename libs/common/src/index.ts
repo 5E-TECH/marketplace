@@ -174,6 +174,9 @@ export * from './dto/wholesaler-change-request.dto';
 export * from './dto/wholesaler.dto';
 export * from './dto/wholesaler-cabinet.dto';
 export * from './dto/warehouse-inbound.dto';
+// BE-25 (FE-18 §3–§4): Elchi’dan qabul akti, saralanganlar, brak aktlari va rasmlari
+export * from './dto/warehouse-return-receipt.dto';
+export * from './dto/warehouse-graded-returns.dto';
 // BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz (admin DTO lari — postavka holati bilan, alohida faylda)
 export * from './dto/inbound-dispute.dto';
 export * from './dto/admin-inbound-dispute.dto';
@@ -196,6 +199,7 @@ export * from './dto/wholesaler-analytics.dto';
 export * from './dto/report-export.dto';
 // BE-25 (FE-23 §7): optovik mahsulot kartasi — qaytganlar
 export * from './dto/wholesaler-product-returns.dto';
+export * from './dto/wholesaler-money.dto'; // BE-133
 export * from './dto/wholesaler-orders.dto';
 // BE-09: narx kalkulyatori (sof hisob)
 export * from './pricing';
@@ -215,6 +219,8 @@ export * from './pdf/pdf-fonts';
 export * from './rate-limit';
 // BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati (catalog) va qora ro‘yxatni boshqarish (lead)
 export * from './dto/moderation-rules.dto';
+// BE-25 (FE-45 §1–§2): taqiqlangan tovarlar va reklama qoidalari — frontend shakli
+export * from './dto/moderation-lists.dto';
 export * from './dto/lead-blacklist.dto';
 export * from './dto/marketing-consent-fields'; // BE-108
 export * from './dto/marketing-consent.dto'; // BE-108
@@ -259,3 +265,7 @@ export * from './dto/repeat-campaign.dto';
 export * from './dto/customer-marketing.dto';
 // BE-140: SMS o‘chiq rejim — hisobni superadmin ochadi, parol bilan kirish
 export * from './dto/user-account.dto';
+// BE-80: YaTT operator — o‘zi ro‘yxatdan o‘tadi, admin tasdiqlaydi
+export * from './dto/operator-application.dto';
+// BE-81: YaTT operator haqi — hisob va pul yechish
+export * from './dto/operator-fee.dto';

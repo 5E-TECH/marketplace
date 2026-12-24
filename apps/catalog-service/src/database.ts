@@ -12,6 +12,7 @@ import { WholesalerProfileFields1800000000100 } from './migrations/1800000000100
 import { ProductStatusHistory1800000000200 } from './migrations/1800000000200-product-status-history';
 import { WholesalerChangeRequest1800000000900 } from './migrations/1800000000900-wholesaler-change-request';
 import { ModerationRules1800000006400 } from './migrations/1800000006400-moderation-rules';
+import { ModerationListFields1800000010720 } from './migrations/1800000010720-moderation-list-fields';
 import { CatalogOutbox1800000006800 } from './migrations/1800000006800-catalog-outbox';
 import { BasePriceRequest1800000010000 } from './migrations/1800000010000-base-price-request';
 import { PricePolicySchedule1800000010350 } from './migrations/1800000010350-price-policy-schedule';
@@ -110,6 +111,7 @@ export const CATALOG_DB: DatabaseDefinition = {
     CatalogOutbox1800000006800,
     BasePriceRequest1800000010000,
     PricePolicySchedule1800000010350,
+    ModerationListFields1800000010720, // BE-25 (FE-45)
     // BE-70
     DropLegacyFavoriteReview1800000011702,
     Be136Collections1800000136000, // BE-136

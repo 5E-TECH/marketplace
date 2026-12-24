@@ -16,6 +16,7 @@ import { DataSource, Repository } from 'typeorm';
 import {
   AcceptAgreementDto,
   AffiliateProfileDto,
+  type AuthClientInfo,
   BusinessException,
   EnsureWholesalerUserInput,
   ErrorCode,
@@ -25,9 +26,11 @@ import {
   LoginOutcome,
   OTP_TTL_SECONDS,
   OtpPurpose,
+  OperatorEmployment,
   OtpSendResultDto,
   PublishLegalDocumentDto,
   RegisterAffiliateDto,
+  RegisterOperatorDto,
   RegisterWholesalerUserInput,
   RmqClient,
   Role,
@@ -53,8 +56,9 @@ import {
 } from './phone-operator';
 import {
   assertSmsLoginEnabled,
-  SMS_LOGIN_ROLES,
+  signsInBySms,
 } from '../password-login/sms-login';
+import { maySignIn } from '../operator-application/freelance-operator'; // BE-80
 
 /** Ro‘yxat tokeni: kod tasdiqlangandan oferta qadamigacha [taklif, BE-06 savol 3]. */
 const REGISTRATION_TOKEN_TTL = '30m';
@@ -111,13 +115,10 @@ export class AffiliateAuthService {
       );
     if (
       purpose === OtpPurpose.LOGIN &&
-      (!user ||
-        !SMS_LOGIN_ROLES.has(user.role) ||
-        user.isBlocked ||
-        !user.isActive)
+      (!user || !signsInBySms(user) || user.isBlocked || !maySignIn(user))
     )
       throw new BusinessException(
-        'Bu raqam bilan sotuvchi hisobi topilmadi',
+        'Bu raqam bilan SMS kod orqali kiradigan hisob topilmadi',
         ErrorCode.ACCOUNT_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
@@ -183,13 +184,8 @@ export class AffiliateAuthService {
     const user = await this.users.findOne({
       where: { phone, isDeleted: false },
     });
-    if (
-      !user ||
-      !SMS_LOGIN_ROLES.has(user.role) ||
-      user.isBlocked ||
-      !user.isActive
-    ) {
-      if (user && SMS_LOGIN_ROLES.has(user.role) && user.isBlocked)
+    if (!user || !signsInBySms(user) || user.isBlocked || !maySignIn(user)) {
+      if (user && signsInBySms(user) && user.isBlocked)
         await recordLoginAttempt(this.dataSource, {
           userId: user.id,
           outcome: LoginOutcome.BLOCKED,
@@ -244,9 +240,9 @@ export class AffiliateAuthService {
   ): Promise<void> {
     const user = await this.users.findOne({
       where: { phone, isDeleted: false },
-      select: { id: true, role: true },
+      select: { id: true, role: true, employment: true },
     });
-    if (user && SMS_LOGIN_ROLES.has(user.role))
+    if (user && signsInBySms(user))
       await recordLoginAttempt(this.dataSource, {
         userId: user.id,
         outcome,
@@ -304,6 +300,34 @@ export class AffiliateAuthService {
         wrongVersion:
           'Komissiya shartnomasi va rozilikning joriy versiyasini qabul qiling',
       },
+    );
+  }
+
+  /**
+   * BE-80: shtatdan tashqari (YaTT) operator — SMS tasdiqlangan raqam, operator ofertasi va rozilik. Hisob tasdiqlanmagan
+   * holda ochiladi (`is_active = false`): sessiya faqat ariza sahifasiga yetadi.
+   */
+  async registerOperator(
+    dto: RegisterOperatorDto,
+    ip: string | null,
+    client?: AuthClientInfo,
+  ): Promise<Awaited<ReturnType<AuthService['buildAuthResult']>>> {
+    return this.registerWithDocuments(
+      dto?.registrationToken,
+      Role.OPERATOR_LEAD,
+      '',
+      ip,
+      {
+        documents: [
+          [LegalDocumentType.OPERATOR_OFFER, dto?.offerVersion],
+          [LegalDocumentType.PERSONAL_DATA_CONSENT, dto?.consentVersion],
+        ],
+        notPublished:
+          'Operator ofertasi yoki rozilik matni hali e’lon qilinmagan — ro‘yxat ochilmagan',
+        wrongVersion:
+          'Operator ofertasi va rozilikning joriy versiyasini qabul qiling',
+      },
+      client,
     );
   }
 
@@ -454,7 +478,7 @@ export class AffiliateAuthService {
 
   private async registerWithDocuments(
     registrationToken: unknown,
-    role: Role.AFFILIATE | Role.WHOLESALER,
+    role: Role.AFFILIATE | Role.WHOLESALER | Role.OPERATOR_LEAD,
     name: string,
     ip: string | null,
     rules: {
@@ -462,6 +486,7 @@ export class AffiliateAuthService {
       notPublished: string;
       wrongVersion: string;
     },
+    client?: AuthClientInfo,
   ): Promise<Awaited<ReturnType<AuthService['buildAuthResult']>>> {
     assertSmsLoginEnabled(this.config); // BE-140
     let phone: string;
@@ -522,7 +547,12 @@ export class AffiliateAuthService {
             BCRYPT_ROUNDS,
           ),
           role,
-          isActive: true,
+          // BE-80: o‘zi ro‘yxatdan o‘tgan operator — YaTT, admin tasdig‘igacha faol emas
+          isActive: role !== Role.OPERATOR_LEAD,
+          employment:
+            role === Role.OPERATOR_LEAD
+              ? OperatorEmployment.FREELANCE
+              : OperatorEmployment.STAFF,
         }),
       );
       await m.query(
@@ -536,7 +566,7 @@ export class AffiliateAuthService {
         );
       return created;
     });
-    return this.auth.buildAuthResult(user);
+    return this.auth.buildAuthResult(user, { client });
   }
 
   // ------------------------------------------------------------------ hujjatlar
@@ -704,7 +734,8 @@ export class AffiliateAuthService {
     if (
       value === LegalDocumentType.AFFILIATE_OFFER ||
       value === LegalDocumentType.PERSONAL_DATA_CONSENT ||
-      value === LegalDocumentType.WHOLESALER_CONTRACT
+      value === LegalDocumentType.WHOLESALER_CONTRACT ||
+      value === LegalDocumentType.OPERATOR_OFFER
     )
       return value;
     throw new NotFoundException('Hujjat topilmadi');

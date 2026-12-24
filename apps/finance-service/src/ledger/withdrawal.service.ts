@@ -17,6 +17,7 @@ import {
   recordOutboxEvent,
   WithdrawalBlockReason,
   WithdrawalDto,
+  WithdrawalOwnerType,
   WithdrawalPageDto,
   WITHDRAWAL_PAID_EVENT,
   WithdrawalPaidEvent,
@@ -27,8 +28,10 @@ import {
 } from '@app/common';
 import { Line, LedgerService } from './ledger.service';
 import {
-  affiliatePayoutLock,
+  affiliateOwner,
   assertPayable,
+  payoutLock,
+  PayoutOwner,
   selfEmployedGate,
   validId,
 } from './payout-gate';
@@ -54,9 +57,12 @@ const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const TODAY = `(now() AT TIME ZONE 'Asia/Tashkent')::date`;
 
-/** 1% soliq, butun so‘m, yuqoriga yaxlitlab — soliq kam ushlanmasin [taklif; EQ-10 buxgalter]. */
-export function withdrawalTax(amount: number): number {
-  return Math.ceil((amount * WITHDRAWAL_TAX_PERCENT) / 100);
+/** Soliq (sotuvchida 1%), butun so‘m, yuqoriga yaxlitlab — soliq kam ushlanmasin [taklif; EQ-10 buxgalter]. */
+export function withdrawalTax(
+  amount: number,
+  percent = WITHDRAWAL_TAX_PERCENT,
+): number {
+  return Math.ceil((amount * percent) / 100);
 }
 
 const rule = (
@@ -70,8 +76,11 @@ const state = (message: string) =>
 
 export interface RequestRow {
   id: string;
+  /** BE-81: `OPERATOR` — YaTT operator; `affiliateId` — egasining ID si. */
+  ownerType: WithdrawalOwnerType;
   affiliateId: string;
   amount: string;
+  taxPercent: number;
   taxAmount: string;
   netAmount: string;
   status: WithdrawalStatus;
@@ -88,22 +97,50 @@ export interface RequestRow {
   failReason: string | null;
   failedAt: Date | null;
   payoutConflict: string | null;
+  payeeName: string | null;
+  payeeTin: string | null;
+  requestedBy: string | null;
+  comment: string | null;
 }
 
-const SELECT = `SELECT r.id::text, r.affiliate_id AS "affiliateId", r.amount::text, r.tax_amount::text AS "taxAmount",
+/** So‘rov egasi (qulf va hisob uchun). */
+export const ownerOf = (
+  row: Pick<RequestRow, 'ownerType' | 'affiliateId'>,
+): PayoutOwner => ({ type: row.ownerType, id: row.affiliateId });
+
+const isOperator = (row: Pick<RequestRow, 'ownerType'>): boolean =>
+  row.ownerType === WithdrawalOwnerType.OPERATOR;
+
+/** Yangi so‘rov shartlari: sotuvchida — maqom, 1%; operatorda (BE-81) — sozlamadagi stavka va to‘lov ma’lumoti. */
+export interface NewWithdrawal {
+  owner: PayoutOwner;
+  amount: number;
+  /** Egasi qulfi ostida o‘qiladi: eng kam summa (0 — cheklovsiz) va ushlanadigan soliq, %. */
+  terms: (m: EntityManager) => Promise<{ min: number; taxPercent: number }>;
+  /** Egasiga xos shart — kunlik cheklov va balansdan oldin; buzilsa xato tashlaydi. */
+  gate?: (m: EntityManager) => Promise<void>;
+  payee?: { name: string; tin: string };
+  requestedBy?: string | null;
+  comment?: string | null;
+}
+
+const SELECT = `SELECT r.id::text, r.owner_type AS "ownerType", r.affiliate_id AS "affiliateId", r.amount::text,
+       r.tax_percent AS "taxPercent", r.tax_amount::text AS "taxAmount",
        r.net_amount::text AS "netAmount", r.status, r.required_approvals AS "requiredApprovals",
        r.reject_reason AS "rejectReason", r.rejected_at AS "rejectedAt", r.rejected_by AS "rejectedBy",
        r.created_at AS "createdAt", r.paid_at AS "paidAt", r.paid_by AS "paidBy",
        r.payout_mode AS "payoutMode", r.card_mask AS "cardMask", r.payout_sent_at AS "payoutSentAt",
-       r.fail_reason AS "failReason", r.failed_at AS "failedAt", r.payout_conflict AS "payoutConflict"
+       r.fail_reason AS "failReason", r.failed_at AS "failedAt", r.payout_conflict AS "payoutConflict",
+       r.payee_name AS "payeeName", r.payee_tin AS "payeeTin", r.requested_by AS "requestedBy", r.comment
   FROM finance.withdrawal_request r`;
 
 /**
  * BE-23: sotuvchining pul yechish so‘rovlari (MOL-5, SOT-7). To‘lov qo‘lda: moliya kartaga o‘tkazib «To‘landi»
- * belgilaydi (avtomatik — BE-32).
+ * belgilaydi (avtomatik — BE-32). BE-81: YaTT operator ham shu oqimda (`owner_type`), faqat o‘zini o‘zi band qilganlik
+ * tekshiruvi va kartaga avtomatik to‘lovsiz; kabineti — `OperatorAccountService`.
  * - So‘rovda ledgerga yozilmaydi: ochiq so‘rovlar (So‘raldi, Tasdiqlandi) summasi «band», yechish mumkin =
  *   mavjud − band (dizayn: summa «To‘landi» gacha «Mavjud» da turadi, DZ-07).
- * - «To‘landi» da bitta jurnal: AFFILIATE −summa, TAX +1% soliq (alohida qator — qabul mezoni),
+ * - «To‘landi» da bitta jurnal: AFFILIATE (OPERATOR) −summa, TAX +1% soliq (alohida qator — qabul mezoni),
  *   COD_CLEARING +kartaga o‘tgan pul (platformadagi naqd kamayadi) [taklif hisob].
  * - Kuniga 1 so‘rov (Toshkent kuni, rad etilgani hisobga olinmaydi), kamida `withdrawal_min` (50 000),
  *   5 mln dan katta — ikki xil xodim tasdig‘i, o‘zini o‘zi band qilganlik belgisi bo‘lmasa — rad (T01:471).
@@ -118,26 +155,26 @@ export class WithdrawalService {
   ) {}
 
   /**
-   * BE-32: sotuvchi hisobidan hali yechilmagan, lekin kartaga yuborilgan (`PAYING`) pulni ayirgan mavjud summa. Sotuvchi
-   * hisobi qulflanadi — bir vaqtda ikki to‘lov bir summani ikki marta hisoblamaydi. Chaqiruvchi sotuvchi qulfini olgan.
+   * BE-32: hisobdan hali yechilmagan, lekin kartaga yuborilgan (`PAYING`) pulni ayirgan mavjud summa. Egasining
+   * hisobi qulflanadi — bir vaqtda ikki to‘lov bir summani ikki marta hisoblamaydi. Chaqiruvchi egasi qulfini olgan.
    */
   async spendable(
     m: EntityManager,
-    affiliateId: string,
+    owner: PayoutOwner,
     excludeId: string,
   ): Promise<number> {
-    const aff = await this.ledger.accountId(m, 'AFFILIATE', affiliateId);
+    const account = await this.ledger.accountId(m, owner.type, owner.id);
     // «To‘landi» jurnali qulflaydigan hisoblarning hammasi birdan (tartiblangan) — qulf tartibi buzilmasin
     await this.ledger.lockAccounts(m, [
-      aff,
+      account,
       await this.ledger.accountId(m, 'TAX', ''),
       await this.ledger.accountId(m, 'COD_CLEARING', ''),
     ]);
     const [{ available, paying }] = (await m.query(
       `SELECT (SELECT available_balance FROM finance.account WHERE id = $1)::text AS available,
               (SELECT COALESCE(SUM(amount), 0) FROM finance.withdrawal_request
-                WHERE affiliate_id = $2 AND status = 'PAYING' AND id <> $3)::text AS paying`,
-      [aff, affiliateId, excludeId],
+                WHERE owner_type = $4 AND affiliate_id = $2 AND status = 'PAYING' AND id <> $3)::text AS paying`,
+      [account, owner.id, excludeId, owner.type],
     )) as Array<{ available: string; paying: string }>;
     return moneyFromDb(available) - moneyFromDb(paying);
   }
@@ -157,7 +194,7 @@ export class WithdrawalService {
     return new Set(rows.map((r) => r.affiliateId));
   }
 
-  private async minAmount(m: EntityManager): Promise<number> {
+  async minAmount(m: EntityManager): Promise<number> {
     const [row] = (await m.query(
       `SELECT value FROM finance.setting
         WHERE key = 'withdrawal_min' AND effective_from <= now()
@@ -167,19 +204,20 @@ export class WithdrawalService {
     return moneyFromDb(row.value);
   }
 
-  private async snapshot(m: EntityManager, affiliateId: string) {
+  /** Hisob holati: balans, ochiq so‘rovlar (band) va bugungi so‘rov. */
+  async snapshot(m: EntityManager, owner: PayoutOwner) {
     const [acc] = (await m.query(
       `SELECT hold_balance::text AS hold, available_balance::text AS available
-         FROM finance.account WHERE type = 'AFFILIATE' AND owner_id = $1`,
-      [affiliateId],
+         FROM finance.account WHERE type = $2 AND owner_id = $1`,
+      [owner.id, owner.type],
     )) as Array<{ hold: string; available: string }>;
     // Band — faqat ochiq so‘rovlar; bugungi kun — rad etilmagan har qanday so‘rov (to‘langani ham kunni band qiladi)
     const [res] = (await m.query(
       `SELECT COALESCE(SUM(amount) FILTER (WHERE status = ANY($2::text[])), 0)::text AS reserved,
               COALESCE(bool_or(request_day = ${TODAY}), false) AS today
          FROM finance.withdrawal_request
-        WHERE affiliate_id = $1 AND status NOT IN ${NOT_COUNTED}`,
-      [affiliateId, OPEN],
+        WHERE owner_type = $3 AND affiliate_id = $1 AND status NOT IN ${NOT_COUNTED}`,
+      [owner.id, OPEN, owner.type],
     )) as Array<{ reserved: string; today: boolean }>;
     const available = moneyFromDb(acc?.available);
     const reserved = moneyFromDb(res.reserved);
@@ -188,7 +226,6 @@ export class WithdrawalService {
       available,
       reserved,
       withdrawable: Math.max(0, available - reserved),
-      selfEmployed: await selfEmployedGate(m, affiliateId),
       todayRequested: res.today === true,
     };
   }
@@ -197,8 +234,9 @@ export class WithdrawalService {
   async balance(input: { affiliateId: string }): Promise<AffiliateBalanceDto> {
     const affiliateId = validId(input?.affiliateId, 'affiliateId');
     const m = this.db.manager;
-    const [s, minAmount, extra] = await Promise.all([
-      this.snapshot(m, affiliateId),
+    const [s, selfEmployed, minAmount, extra] = await Promise.all([
+      this.snapshot(m, affiliateOwner(affiliateId)),
+      selfEmployedGate(m, affiliateId),
       this.minAmount(m),
       this.reviewAndReturns(m, affiliateId),
     ]);
@@ -210,8 +248,8 @@ export class WithdrawalService {
       minAmount,
       taxPercent: WITHDRAWAL_TAX_PERCENT,
       twoApprovalAbove: TWO_APPROVALS_ABOVE,
-      selfEmployed: s.selfEmployed,
-      blockReason: !s.selfEmployed
+      selfEmployed,
+      blockReason: !selfEmployed
         ? WithdrawalBlockReason.NOT_SELF_EMPLOYED
         : s.todayRequested
           ? WithdrawalBlockReason.DAILY_LIMIT
@@ -264,8 +302,27 @@ export class WithdrawalService {
     affiliateId: string;
     amount: number;
   }): Promise<WithdrawalDto> {
-    const affiliateId = validId(input?.affiliateId, 'affiliateId');
-    const amount = input?.amount;
+    const owner = affiliateOwner(validId(input?.affiliateId, 'affiliateId'));
+    return this.request({
+      owner,
+      amount: input?.amount,
+      terms: async (m) => ({
+        min: await this.minAmount(m),
+        taxPercent: WITHDRAWAL_TAX_PERCENT,
+      }),
+      gate: async (m) => {
+        if (!(await selfEmployedGate(m, owner.id)))
+          throw rule(
+            'O‘zini o‘zi band qilganlik maqomi tasdiqlanmagan — to‘lov qilinmaydi (T01:471)',
+            WithdrawalRuleCode.NOT_SELF_EMPLOYED,
+          );
+      },
+    });
+  }
+
+  /** Yangi so‘rov: egasi qulfi ostida — eng kam summa, egasiga xos shart, kuniga bitta, yechish mumkin bo‘lgan summa. */
+  async request(input: NewWithdrawal): Promise<WithdrawalDto> {
+    const { owner, amount } = input;
     if (
       typeof amount !== 'number' ||
       !Number.isSafeInteger(amount) ||
@@ -274,19 +331,15 @@ export class WithdrawalService {
     )
       throw new BadRequestException('amount: butun so‘m bo‘lishi kerak');
     const id = await this.db.transaction(async (m) => {
-      await affiliatePayoutLock(m, affiliateId);
-      const min = await this.minAmount(m);
+      await payoutLock(m, owner);
+      const { min, taxPercent } = await input.terms(m);
       if (amount < min)
         throw rule(
           `Eng kam so‘rov — ${min} so‘m (so‘ralgani ${amount})`,
           WithdrawalRuleCode.BELOW_MIN,
         );
-      const s = await this.snapshot(m, affiliateId);
-      if (!s.selfEmployed)
-        throw rule(
-          'O‘zini o‘zi band qilganlik maqomi tasdiqlanmagan — to‘lov qilinmaydi (T01:471)',
-          WithdrawalRuleCode.NOT_SELF_EMPLOYED,
-        );
+      await input.gate?.(m);
+      const s = await this.snapshot(m, owner);
       if (s.todayRequested)
         throw rule(DAILY_LIMIT_MESSAGE, WithdrawalRuleCode.DAILY_LIMIT);
       if (amount > s.withdrawable)
@@ -294,19 +347,26 @@ export class WithdrawalService {
           `Yechish mumkin bo‘lgan summa ${s.withdrawable} so‘m — so‘ralgani ${amount}`,
           WithdrawalRuleCode.OVER_AVAILABLE,
         );
-      const tax = withdrawalTax(amount);
+      const tax = withdrawalTax(amount, taxPercent);
       try {
         const [row] = (await m.query(
           `INSERT INTO finance.withdrawal_request
-             (affiliate_id, amount, tax_amount, net_amount, required_approvals, request_day)
-           VALUES ($1, $2, $3, $4, $5, ${TODAY})
+             (affiliate_id, amount, tax_amount, net_amount, required_approvals, request_day,
+              owner_type, tax_percent, payee_name, payee_tin, requested_by, comment)
+           VALUES ($1, $2, $3, $4, $5, ${TODAY}, $6, $7, $8, $9, $10, $11)
            RETURNING id::text`,
           [
-            affiliateId,
+            owner.id,
             amount,
             tax,
             amount - tax,
             amount > TWO_APPROVALS_ABOVE ? 2 : 1,
+            owner.type,
+            taxPercent,
+            input.payee?.name ?? null,
+            input.payee?.tin ?? null,
+            input.requestedBy ?? null,
+            input.comment ?? null,
           ],
         )) as Array<{ id: string }>;
         return row.id;
@@ -323,8 +383,18 @@ export class WithdrawalService {
     affiliateId: string;
     query: WithdrawalQueryDto;
   }): Promise<WithdrawalPageDto> {
-    const affiliateId = validId(input?.affiliateId, 'affiliateId');
-    const page = await this.page(input?.query ?? {}, affiliateId);
+    return this.listFor(
+      affiliateOwner(validId(input?.affiliateId, 'affiliateId')),
+      input?.query,
+    );
+  }
+
+  /** Egasining o‘z so‘rovlari (sotuvchi yoki operator kabineti). */
+  async listFor(
+    owner: PayoutOwner,
+    query?: WithdrawalQueryDto,
+  ): Promise<WithdrawalPageDto> {
+    const page = await this.page(query ?? {}, [owner]);
     // ziddiyat matni — moliya uchun (BE-32)
     return {
       ...page,
@@ -337,15 +407,27 @@ export class WithdrawalService {
     query: AdminWithdrawalQueryDto;
   }): Promise<WithdrawalPageDto> {
     const q = input?.query ?? {};
-    const affiliateId = q.affiliateId
-      ? validId(q.affiliateId, 'affiliateId')
-      : null;
-    return this.page(q, affiliateId);
+    if (
+      q.ownerType !== undefined &&
+      !Object.values(WithdrawalOwnerType).includes(q.ownerType)
+    )
+      throw new BadRequestException('ownerType noto‘g‘ri');
+    const owners: Array<PayoutOwner | { type: WithdrawalOwnerType }> = [];
+    if (q.ownerType) owners.push({ type: q.ownerType });
+    if (q.affiliateId)
+      owners.push(affiliateOwner(validId(q.affiliateId, 'affiliateId')));
+    if (q.operatorId)
+      owners.push({
+        type: WithdrawalOwnerType.OPERATOR,
+        id: validId(q.operatorId, 'operatorId'),
+      });
+    return this.page(q, owners);
   }
 
+  /** `owners` — hammasi birga bajarilishi kerak bo‘lgan egasi filtrlari. */
   private async page(
     q: WithdrawalQueryDto,
-    affiliateId: string | null,
+    owners: Array<{ type: WithdrawalOwnerType; id?: string }>,
   ): Promise<WithdrawalPageDto> {
     if (
       q.status !== undefined &&
@@ -360,15 +442,22 @@ export class WithdrawalService {
     const offset = (page - 1) * limit;
     if (!Number.isSafeInteger(offset))
       throw new BadRequestException('page juda katta');
-    const where = `($1::text IS NULL OR r.affiliate_id = $1) AND ($2::text IS NULL OR r.status = $2)`;
-    const params = [affiliateId, q.status ?? null];
+    const params: unknown[] = [];
+    const eq = (column: string, value: unknown) =>
+      `${column} = $${params.push(value)}`;
+    const conditions = owners.flatMap((o) => [
+      eq('r.owner_type', o.type),
+      ...(o.id ? [eq('r.affiliate_id', o.id)] : []),
+    ]);
+    if (q.status) conditions.push(eq('r.status', q.status));
+    const where = conditions.join(' AND ') || 'true';
     const [{ total }] = (await this.db.query(
       `SELECT count(*)::int AS total FROM finance.withdrawal_request r WHERE ${where}`,
       params,
     )) as Array<{ total: number }>;
     const rows = (await this.db.query(
-      `${SELECT} WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT $3 OFFSET $4`,
-      [...params, limit, offset],
+      `${SELECT} WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ${limit} OFFSET ${offset}`,
+      params,
     )) as RequestRow[];
     return {
       items: await this.toDtos(this.db.manager, rows),
@@ -382,23 +471,38 @@ export class WithdrawalService {
   /**
    * Tasdiq (MOL-5). 5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi;
    * bir xodim ikkinchi marta tasdiqlay olmaydi (TC4). Pul shundan keyin o‘tkaziladi — maqom va ism shu yerda
-   * tekshiriladi (BE-25 5-tur).
+   * tekshiriladi (BE-25 5-tur). BE-81: pul egasining o‘zi tasdiqlamaydi (roli moliyaga almashgan bo‘lishi mumkin).
+   * Operator so‘rovida maqom yo‘q, to‘lov ma’lumoti so‘rovga muhrlangan; o‘zi yuborgan so‘rov faqat hozir ishlayotgan
+   * operatorga tasdiqlanadi, operator o‘rniga ochilganini esa ochgan xodimdan boshqasi tasdiqlaydi.
    */
   async approve(input: {
     id: string;
     approverId: string;
     /** Sotuvchining hozirgi ism-familiyasi (identity). */
-    currentFullName: string;
+    currentFullName?: string;
+    /** YaTT operator hozir ishlaydimi (identity). */
+    payeeActive?: boolean;
   }): Promise<WithdrawalDto> {
     const id = validId(input?.id, 'id');
     const approverId = validId(input?.approverId, 'approverId');
     await this.db.transaction(async (m) => {
       const head = await this.head(m, id);
-      await affiliatePayoutLock(m, head.affiliateId);
+      await payoutLock(m, ownerOf(head));
       const row = await this.lockRow(m, id);
       if (row.status !== WithdrawalStatus.REQUESTED)
         throw state(`So‘rov ${row.status} holatida — tasdiqlab bo‘lmaydi`);
-      await assertPayable(m, row.affiliateId, input.currentFullName);
+      if (row.affiliateId === approverId)
+        throw state('Bu — o‘z pulingiz: so‘rovni boshqa xodim tasdiqlaydi');
+      if (!isOperator(row))
+        await assertPayable(m, row.affiliateId, input.currentFullName);
+      else if (row.requestedBy === approverId)
+        throw state(
+          'Bu so‘rovni operator o‘rniga siz ochgansiz — boshqa xodim tasdiqlaydi',
+        );
+      else if (!row.requestedBy && !input.payeeActive)
+        throw state(
+          'Operatorning ish joyi yopilgan (tasdig‘i qaytarilgan yoki bloklangan) — so‘rovni rad eting; qoldiqni operator o‘rniga izoh bilan oching',
+        );
       const inserted = (await m.query(
         `INSERT INTO finance.withdrawal_approval (request_id, approver_id) VALUES ($1, $2)
          ON CONFLICT DO NOTHING RETURNING request_id`,
@@ -463,7 +567,7 @@ export class WithdrawalService {
     const paidBy = validId(input?.paidBy, 'paidBy');
     await this.db.transaction(async (m) => {
       const head = await this.head(m, id);
-      await affiliatePayoutLock(m, head.affiliateId);
+      await payoutLock(m, ownerOf(head));
       const row = await this.lockRow(m, id);
       if (row.status === WithdrawalStatus.PAID) {
         // kartaga avtomatik to‘langanini qo‘lda ham o‘tkazib qo‘ymasin: jim 200 emas, aniq javob
@@ -485,11 +589,12 @@ export class WithdrawalService {
       )) as Array<{ n: number }>;
       if (n < row.requiredApprovals)
         throw state(`Tasdiqlar yetmaydi: ${n}/${row.requiredApprovals}`);
-      if (!(await selfEmployedGate(m, row.affiliateId)))
+      if (!isOperator(row) && !(await selfEmployedGate(m, row.affiliateId)))
         throw rule(
           'O‘zini o‘zi band qilganlik maqomi tasdiqlanmagan — to‘lov qilinmaydi (T01:471)',
         );
       if (
+        !isOperator(row) &&
         (await this.autoPayoutAffiliates(m, [row.affiliateId])).has(
           row.affiliateId,
         )
@@ -498,7 +603,7 @@ export class WithdrawalService {
           'So‘rov kartaga avtomatik yuboriladi — qo‘lda «To‘landi» yo‘q (sotuvchi kartani o‘chirsa — qo‘lda)',
         );
       const amount = moneyFromDb(row.amount);
-      const spendable = await this.spendable(m, row.affiliateId, id);
+      const spendable = await this.spendable(m, ownerOf(row), id);
       if (spendable < amount)
         throw state(
           `Mavjud balans yetmaydi: ${spendable} so‘m (kartaga yuborilayotganlardan keyin), so‘rov ${amount} — rad eting yoki kuting`,
@@ -520,7 +625,7 @@ export class WithdrawalService {
     m: EntityManager,
     row: Pick<
       RequestRow,
-      'id' | 'affiliateId' | 'amount' | 'taxAmount' | 'netAmount'
+      'id' | 'ownerType' | 'affiliateId' | 'amount' | 'taxAmount' | 'netAmount'
     >,
     paidBy: string,
     mode: WithdrawalPayoutMode,
@@ -532,14 +637,14 @@ export class WithdrawalService {
     const net = moneyFromDb(row.netAmount);
     if (!accountsLocked)
       await this.ledger.lockAccounts(m, [
-        await this.ledger.accountId(m, 'AFFILIATE', row.affiliateId),
+        await this.ledger.accountId(m, row.ownerType, row.affiliateId),
         await this.ledger.accountId(m, 'TAX', ''),
         await this.ledger.accountId(m, 'COD_CLEARING', ''),
       ]);
     const reference = `withdrawal:${id}`;
     const lines: Line[] = [
       {
-        account: 'AFFILIATE',
+        account: row.ownerType,
         ownerId: row.affiliateId,
         lineKind: 'WITHDRAWAL',
         itemSeq: 0,
@@ -569,7 +674,7 @@ export class WithdrawalService {
         kind: 'WITHDRAWAL_PAID',
         referenceId: reference,
         orderId: null,
-        affiliateId: row.affiliateId,
+        affiliateId: isOperator(row) ? null : row.affiliateId,
         eventId: reference,
         occurredAt: new Date().toISOString(),
         gross: amount,
@@ -589,6 +694,7 @@ export class WithdrawalService {
     );
     const event: WithdrawalPaidEvent = {
       withdrawalId: id,
+      ownerType: row.ownerType,
       affiliateId: row.affiliateId,
       amount,
       tax,
@@ -607,11 +713,14 @@ export class WithdrawalService {
     return this.get(this.db.manager, validId(input?.id, 'id'));
   }
 
-  async head(m: EntityManager, id: string): Promise<{ affiliateId: string }> {
+  async head(
+    m: EntityManager,
+    id: string,
+  ): Promise<Pick<RequestRow, 'ownerType' | 'affiliateId'>> {
     const [head] = (await m.query(
-      `SELECT affiliate_id AS "affiliateId" FROM finance.withdrawal_request WHERE id = $1`,
+      `SELECT owner_type AS "ownerType", affiliate_id AS "affiliateId" FROM finance.withdrawal_request WHERE id = $1`,
       [id],
-    )) as Array<{ affiliateId: string }>;
+    )) as Array<Pick<RequestRow, 'ownerType' | 'affiliateId'>>;
     if (!head) throw new NotFoundException('So‘rov topilmadi');
     return head;
   }
@@ -646,14 +755,18 @@ export class WithdrawalService {
     const auto = await this.autoPayoutAffiliates(m, [
       ...new Set(
         rows
-          .filter((r) => r.status === WithdrawalStatus.APPROVED)
+          .filter(
+            (r) => r.status === WithdrawalStatus.APPROVED && !isOperator(r),
+          )
           .map((r) => r.affiliateId),
       ),
     ]);
     return rows.map((r) => ({
       id: r.id,
+      ownerType: r.ownerType,
       affiliateId: r.affiliateId,
       amount: moneyFromDb(r.amount),
+      taxPercent: r.taxPercent,
       taxAmount: moneyFromDb(r.taxAmount),
       netAmount: moneyFromDb(r.netAmount),
       status: r.status,
@@ -673,8 +786,14 @@ export class WithdrawalService {
       failReason: r.failReason ?? null,
       failedAt: r.failedAt ?? null,
       autoPayout:
-        r.status === WithdrawalStatus.APPROVED && auto.has(r.affiliateId),
+        r.status === WithdrawalStatus.APPROVED &&
+        !isOperator(r) &&
+        auto.has(r.affiliateId),
       payoutConflict: r.payoutConflict ?? null,
+      payeeName: r.payeeName ?? null,
+      payeeTin: r.payeeTin ?? null,
+      requestedBy: r.requestedBy ?? null,
+      comment: r.comment ?? null,
     }));
   }
 }

@@ -36,6 +36,8 @@ export enum AccountGate {
   PASSWORD_CHANGE_REQUIRED = 'PASSWORD_CHANGE_REQUIRED',
   /** Oferta va rozilikni qabul qilish (`POST /affiliate/agreements`). */
   OFFER_NOT_ACCEPTED = 'OFFER_NOT_ACCEPTED',
+  /** BE-80: YaTT operator arizasi tasdiqlanmagan (`GET /operator/application`). */
+  OPERATOR_NOT_APPROVED = 'OPERATOR_NOT_APPROVED',
 }
 
 export class LoginMethodsDto {
@@ -164,5 +166,7 @@ export type OpenAccountResult = Omit<OpenUserAccountResultDto, 'wholesaler'>;
 /** Ichki: `auth.password.change`. */
 export interface ChangePasswordInput extends ChangePasswordDto {
   userId: string;
+  /** Hozirgi sessiya 2FA dan o‘tgan (tokendagi belgi, BE-26) — yangi sessiya ham shunday bo‘ladi. */
+  mfa?: boolean;
   client?: AuthClientInfo;
 }

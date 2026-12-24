@@ -29,6 +29,9 @@ import { AdminUsersController } from './admin/admin-users.controller';
 // BE-25 (FE-15 §6, §7): xodim sessiyalari, kirishlar tarixi, admin parolni tiklaydi
 import { AdminUserSecurityController } from './admin/admin-user-security.controller';
 import { AdminUserAccountsController } from './admin/admin-user-accounts.controller'; // BE-140
+// BE-80: YaTT operator arizasi va admin tasdig‘i
+import { OperatorApplicationController } from './operator-application/operator-application.controller';
+import { AdminOperatorApplicationsController } from './operator-application/admin-operator-applications.controller';
 import { AdminSellersController } from './admin/admin-sellers.controller';
 import { AdminStreamsController } from './leads/admin-streams.controller';
 import { AdminOperatorTeamsController } from './admin/admin-operator-teams.controller';
@@ -88,6 +91,7 @@ import { AdminSettlementsController } from './withdrawals/admin-settlements.cont
 import { AdminReconciliationController } from './withdrawals/admin-reconciliation.controller';
 import { AdminActResponsesController } from './withdrawals/admin-act-responses.controller';
 import { WholesalerSettlementsController } from './withdrawals/wholesaler-settlements.controller';
+import { WholesalerMoneyController } from './wholesaler-cabinet/wholesaler-money.controller'; // BE-133
 import { AdminWholesalerCabinetController } from './wholesaler-cabinet/admin-wholesaler-cabinet.controller';
 import { SignedFilesController } from './wholesaler-cabinet/signed-files.controller';
 import { SignedLinkService } from './wholesaler-cabinet/signed-link';
@@ -137,11 +141,17 @@ import { WarehouseController } from './warehouse/warehouse.controller';
 import { WarehouseReturnsController } from './warehouse/warehouse-returns.controller';
 import { WarehouseWholesalerReturnsController } from './warehouse/warehouse-wholesaler-returns.controller';
 import { WarehouseSkuController } from './warehouse/warehouse-sku.controller';
+// BE-25 (FE-18 §3–§4): saralanganlar, brak aktlari va rasmlari, Elchi’dan qabul akti
+import { WarehouseReturnReviewController } from './warehouse/warehouse-return-review.controller';
+import { WarehouseReturnReceiptsController } from './warehouse/warehouse-return-receipts.controller';
+import { WarehouseDefectActsController } from './warehouse/warehouse-defect-acts.controller';
 import { AdminLotReturnRequestsController } from './admin/admin-lot-return-requests.controller';
 import { AdminLeadsController } from './leads/admin-leads.controller';
 import { AdminFraudController } from './leads/admin-fraud.controller';
 // BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati, sotuvchi reklama qoidalari, qora ro‘yxat
 import { AdminModerationRulesController } from './admin/admin-moderation-rules.controller';
+// BE-25 (FE-45 §1–§2): taqiqlangan tovarlar va reklama qoidalari — frontend nomlari bilan
+import { AdminModerationListsController } from './admin/admin-moderation-lists.controller';
 import { AffiliateAdRulesController } from './affiliate-account/affiliate-ad-rules.controller';
 import { AdminBlacklistController } from './leads/admin-blacklist.controller';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari
@@ -155,6 +165,8 @@ import { WholesalerAnalyticsController } from './wholesaler-cabinet/wholesaler-a
 import { WholesalerPriceChangeController } from './wholesaler-cabinet/wholesaler-price-change.controller';
 // BE-118: pullik saqlash — optovik kabinetidagi xizmatlar ro‘yxati
 import { WholesalerServicesController } from './wholesaler-cabinet/wholesaler-services.controller';
+// BE-81: YaTT operator hisobi va pul yechish
+import { OperatorFinanceController } from './withdrawals/operator-finance.controller';
 // BE-120: optovikka erta to‘lov
 import { WholesalerEarlyPaymentsController } from './wholesaler-cabinet/wholesaler-early-payments.controller';
 import { AdminEarlyPaymentsController } from './withdrawals/admin-early-payments.controller';
@@ -283,6 +295,8 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminUsersController,
     AdminUserSecurityController, // BE-25 (FE-15 §6, §7)
     AdminUserAccountsController, // BE-140
+    OperatorApplicationController, // BE-80
+    AdminOperatorApplicationsController, // BE-80
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
     AdminSellersController,
     AdminStreamsController,
@@ -318,6 +332,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     // BE-23: pul yechish
     AffiliateWithdrawalsController,
     AdminWithdrawalsController,
+    OperatorFinanceController, // BE-81
     AffiliatePayoutCardController,
     AffiliateBalanceController, // BE-25 / FE-07
     AffiliateRepeatShareController, // BE-110
@@ -354,6 +369,8 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     WholesalerOrdersController,
     // BE-25 13-tur (FE-23 §10): profildan rekvizit va bank hisobi so‘rovi
     WholesalerProfileChangesController,
+    // BE-133 (FE-24): «Pul harakatlari»
+    WholesalerMoneyController,
     AdminWholesalerCabinetController,
     SignedFilesController,
     AdminMetricsController,
@@ -383,6 +400,9 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     WarehouseWholesalerReturnsController,
     // BE-59 (OMB-2): SKU va yacheyka skani, ko‘chirish, SKU yorlig‘i
     WarehouseSkuController,
+    WarehouseReturnReviewController,
+    WarehouseReturnReceiptsController,
+    WarehouseDefectActsController,
     AdminLotReturnRequestsController,
     AdminLeadsController,
     AdminOfferContentController,
@@ -392,6 +412,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminFraudController,
     // BE-64
     AdminModerationRulesController,
+    AdminModerationListsController,
     AffiliateAdRulesController,
     AdminBlacklistController,
     // BE-48

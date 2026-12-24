@@ -28,6 +28,8 @@ import { FinanceSettingsController } from './ledger/finance-settings.controller'
 import { FinanceSettingsService } from './ledger/finance-settings.service';
 import { SettlementService } from './ledger/settlement.service';
 import { WholesalerBalanceService } from './ledger/wholesaler-balance.service';
+import { WholesalerMoneyController } from './ledger/wholesaler-money.controller'; // BE-133
+import { WholesalerMoneyService } from './ledger/wholesaler-money.service'; // BE-133
 import { WholesalerSalesExportController } from './ledger/wholesaler-sales-export.controller';
 import { WholesalerSalesExportService } from './ledger/wholesaler-sales-export.service';
 // BE-125: Elchi oylik akt-sverkasi, komissioner hisoboti, ESF ma’lumoti
@@ -73,6 +75,10 @@ import { StorageFeeService } from './ledger/storage-fee.service';
 // BE-120: optovikka erta to‘lov
 import { EarlyPaymentController } from './ledger/early-payment.controller';
 import { EarlyPaymentService } from './ledger/early-payment.service';
+// BE-81: YaTT operator haqi va hisobi
+import { OperatorAccountController } from './ledger/operator-account.controller';
+import { OperatorAccountService } from './ledger/operator-account.service';
+import { OperatorFeeService } from './ledger/operator-fee.service';
 // BE-110: takroriy xarid ulushi statistikasi
 import { RepeatShareController } from './ledger/repeat-share.controller';
 import { RepeatShareService } from './ledger/repeat-share.service';
@@ -152,12 +158,14 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     PayoutController,
     FinanceAccountsController, // BE-62
     BalanceMovementsController, // BE-25 / FE-07
+    WholesalerMoneyController, // BE-133
     TaxWithholdingController, // BE-63
     FinanceDocumentsController, // BE-124
     RepeatShareController, // BE-110
     TurnoverTaxController, // BE-104
     StorageFeeController, // BE-118
     EarlyPaymentController, // BE-120
+    OperatorAccountController, // BE-81
   ],
   providers: [
     RepeatShareService, // BE-110
@@ -189,11 +197,15 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     // BE-25 / FE-07
     BalanceMovementsService,
     WithdrawalReceiptService,
+    // BE-133
+    WholesalerMoneyService,
     TaxWithholdingService, // BE-63
     LegalDocumentsService, // BE-125
     TurnoverTaxService, // BE-104
     StorageFeeService, // BE-118
     EarlyPaymentService, // BE-120
+    OperatorFeeService, // BE-81
+    OperatorAccountService, // BE-81
   ],
 })
 export class FinanceModule {}

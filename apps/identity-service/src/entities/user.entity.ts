@@ -1,5 +1,10 @@
 import { Column, Entity } from 'typeorm';
-import { BaseEntity, Role, UserLanguage } from '@app/common';
+import {
+  BaseEntity,
+  OperatorEmployment,
+  Role,
+  UserLanguage,
+} from '@app/common';
 
 /**
  * Platforma foydalanuvchisi: sotuvchi, optovik yoki xodim (BE-05, TZ 3-bo‘lim). Mijoz foydalanuvchi emas.
@@ -76,4 +81,22 @@ export class User extends BaseEntity {
   /** BE-140: hisobni superadmin ochgan vaqt (kim — auditda `user.account.open`); o‘zi ro‘yxatdan o‘tgan — NULL. */
   @Column({ name: 'account_opened_at', type: 'timestamptz', nullable: true })
   accountOpenedAt: Date | null;
+
+  /**
+   * BE-80: operator ish turi. FREELANCE (YaTT) — faqat OPERATOR_LEAD da; `isActive = false` bo‘lsa arizasi
+   * tasdiqlanmagan. Boshqa rollarda ma’nosi yo‘q (STAFF).
+   */
+  @Column({
+    type: 'varchar',
+    length: 10,
+    default: OperatorEmployment.STAFF,
+  })
+  employment: OperatorEmployment;
+
+  /**
+   * BE-80: FREELANCE dan STAFF ga o‘tgan payt (superadmin rolni almashtirgan); qaytish yo‘q. BE-81 buyurtma tasdiqlangan
+   * paytdagi ish turini shundan biladi (docs/BE-80-YATT-OPERATOR.md).
+   */
+  @Column({ name: 'freelance_ended_at', type: 'timestamptz', nullable: true })
+  freelanceEndedAt: Date | null;
 }

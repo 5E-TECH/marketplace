@@ -50,8 +50,10 @@ Qo‘ng‘iroq oynasi (3-qoida): boshi oxiridan oldin — o‘zgarish vaqtidan *
 ham tekshiriladi (bekor qilishda ham). 10:00–20:00 ga o‘tish — ikkita `PUT` (`call_window_start` 600,
 `call_window_end` 1200), tartib muhim emas.
 
-Qo‘shilmagan: 9, 10-qoidalar raqamlari (`duplicate_window_days`, `rejected_reopen_days`) va 13–16-qoidalar — EQ-04
-javobini kutadi (9-qoidadan faqat BE-50 ning «buyurtmasi yakunlangan» tarmog‘i kaliti bor — `docs/BE-50-YANGI-LID.md`);
+Qo‘shilmagan: 9 va 10-qoidalar — ega qarori 2026-12-23 bilan qayta yozildi (`docs/BE-141-BOGLANGAN-LIDLAR.md`), sozlanadigan
+raqami yo‘q: `rejected_reopen_days` kerak emas (rad etilgandan keyin darhol yangi lid). 9-qoidadan faqat BE-50 ning
+«buyurtmasi yakunlangan» tarmog‘i kaliti bor (`docs/BE-50-YANGI-LID.md`) — BE-141 dan keyin u faqat shu sotuvchining takror
+arizasiga ta’sir qiladi, boshqa sotuvchining arizasi doim o‘z lidi. 14–16-qoidalar — alohida kartalarda;
 12-qoida (qo‘shimcha taklif oynasi) — EQ-14 bo‘yicha qo‘llanmaydi. IP chegarasi (BE-12) va qora ro‘yxat (2 rad) — 5-bo‘lim
 raqamlari emas, kodda.
 
@@ -79,6 +81,6 @@ raqamlari emas, kodda.
 
 ## Ochiq savollar
 
-1. EQ-04: 9, 10, 13–16-qoidalar raqamlari — javobdan keyin shu ro‘yxatga qo‘shiladi.
+1. EQ-04: 9, 10-qoidalar — hal qilindi (BE-141, 2026-12-23).
 2. Bron chegarasi: kartada 1–60, FE-14 hujjatida 1–120 — backend 1–60 ni qo‘llaydi; FE shu chegarani `GET` dan oladi.
 3. 1-qoida zinapoyasi (15 daq ≤ 1 soat ≤ 3 soat) o‘sib borishi majburiymi — hozir tekshirilmaydi.

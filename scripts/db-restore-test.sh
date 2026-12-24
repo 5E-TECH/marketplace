@@ -37,7 +37,9 @@ test -f "$backup.sha256"
 
 docker run -d --name "$container" -e POSTGRES_PASSWORD=restore_test -e POSTGRES_DB=restore_test postgres:16-alpine >/dev/null
 attempt=0
-until docker exec "$container" pg_isready -U postgres -d restore_test >/dev/null 2>&1; do
+# TCP orqali: image birinchi ishga tushishda bazani vaqtinchalik serverda (faqat soket) yaratib, uni qayta ishga tushiradi —
+# soket bo'yicha «tayyor» o'sha paytda ham chiqadi va pg_restore yiqiladi (kunlik ishda shunday bo'lgan)
+until docker exec "$container" pg_isready -h 127.0.0.1 -U postgres -d restore_test >/dev/null 2>&1; do
   attempt=$((attempt + 1))
   if [ "$attempt" -ge "$ready_attempts" ]; then
     printf 'Restore PostgreSQL tayyor bo‘lmadi\n' >&2
@@ -62,7 +64,16 @@ case "$backup" in
     ;;
   *) docker cp "$backup" "$container:/tmp/backup.dump" ;;
 esac
-docker exec "$container" pg_restore --exit-on-error -U postgres -d restore_test --no-owner --no-acl /tmp/backup.dump
+# pg_restore xatosida baza qatori (telefon, ism) bo'lishi mumkin, CI logi esa ochiq — matni faqat serverda, nusxa yonida;
+# muddati nusxa bilan birga tugaydi (db-backup.sh)
+errors="$backup.restore-error.log"
+(umask 077 && : > "$errors")
+docker exec "$container" pg_restore --exit-on-error -U postgres -d restore_test --no-owner --no-acl /tmp/backup.dump 2> "$errors" || {
+  code=$?
+  printf 'pg_restore yiqildi, sababi serverda: %s\n' "$errors" >&2
+  exit "$code"
+}
+rm -f "$errors"
 # A blank database already has the public schema; count(*) on schemas is not proof.
 # BE-13 TC9: lid-sotuv jadvallari ham — lidlar (BE-10), posilka (BE-19), yangi moliya hisoblari (BE-22, BE-23, BE-33, BE-35).
 # BE-75: jadval hozirgi sxemada bo'lishi shart (backup.test.mjs migratsiyalar bilan solishtiradi) — BE-70 finance.payout ni o'chirgan.

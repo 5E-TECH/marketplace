@@ -205,7 +205,7 @@ describe('FinanceAccountsService.overview', () => {
     return { result, statements: rec.statements };
   };
 
-  it('tekshiruv yo‘q — check null, hamma nightlyDiff null; 7 tur enum tartibida, jami 0', async () => {
+  it('tekshiruv yo‘q — check null, hamma nightlyDiff null; 8 tur enum tartibida, jami 0', async () => {
     const { result } = await run({ type: 'AFFILIATE' });
     expect(result.types.map((t) => t.type)).toEqual(
       Object.values(FinanceAccountType),
@@ -260,6 +260,7 @@ describe('FinanceAccountsService.overview', () => {
       CALL_CENTER: 5,
       WHOLESALER: 0,
       AFFILIATE: 7,
+      OPERATOR: 0,
       ELCHI: 0,
       TAX: 0,
       COD_CLEARING: 0,
