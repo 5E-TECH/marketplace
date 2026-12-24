@@ -345,6 +345,64 @@
         ]
       }
     },
+    "/api/v1/auth/register/operator": {
+      "post": {
+        "description": "Sessiya darhol ochiladi, lekin faqat ariza uchun: YaTT ma’lumoti `POST /operator/application` bilan yuboriladi, admin tasdiqlamaguncha boshqa yo‘llar 403 `OPERATOR_NOT_APPROVED`. Keyingi kirish — SMS kod bilan (`LOGIN`).",
+        "operationId": "AuthController_registerOperator",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterOperatorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "accessToken": null
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "OFFER_NOT_ACCEPTED — oferta yoki rozilikning joriy versiyasi qabul qilinmagan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PHONE_ALREADY_REGISTERED; OFFER_NOT_ACCEPTED — operator ofertasi hali e’lon qilinmagan; SMS_LOGIN_DISABLED — SMS kod vaqtincha o‘chiq (BE-140)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "REGISTRATION_EXPIRED — telefonni qayta tasdiqlang"
+          }
+        },
+        "summary": "YaTT operator ro‘yxati: SMS tasdig‘idan keyin operator ofertasi va rozilik versiyasi bilan",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "description": "Xodimlar — doim. Sotuvchi va optovik — faqat SMS kod o‘chiq rejimda (`GET /auth/login-methods` → `smsLogin: false`, BE-140); javobda `mustChangePassword: true` bo‘lsa — avval `POST /auth/password/change`.",
@@ -463,7 +521,7 @@
             "bearer": []
           }
         ],
-        "summary": "Parolni almashtirish (sotuvchi, optovik; SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma yangi token oladi",
+        "summary": "Parolni almashtirish (sotuvchi, optovik, YaTT operator; SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma yangi token oladi",
         "tags": [
           "auth"
         ]
@@ -3095,6 +3153,577 @@
         "summary": "Parolni tiklash — vaqtinchalik parol; eski parol darhol ishlamaydi, hamma sessiya tugaydi (authVersion+1)",
         "tags": [
           "admin-users"
+        ]
+      }
+    },
+    "/api/v1/operator/application": {
+      "get": {
+        "operationId": "OperatorApplicationController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOperatorApplicationDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O‘zi ro‘yxatdan o‘tgan (YaTT) operator emas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Arizam holati: yuborilmagan, tekshiruvda, tasdiqlangan yoki rad",
+        "tags": [
+          "operator-application"
+        ]
+      },
+      "post": {
+        "description": "multipart/form-data: `firstName`, `lastName`, `tin` va `file` (guvohnoma: PDF, JPG, PNG, 10 MB gacha). Birinchi arizada fayl majburiy; keyingisida berilmasa — oldingi fayl qoladi. Tekshiruvdagi ariza yangisi bilan almashadi. Holat — `PENDING` («Tekshiruvda»).",
+        "operationId": "OperatorApplicationController_submit",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "firstName",
+                  "lastName",
+                  "tin"
+                ],
+                "properties": {
+                  "firstName": {
+                    "type": "string",
+                    "example": "Jasur",
+                    "maxLength": 100
+                  },
+                  "lastName": {
+                    "type": "string",
+                    "example": "Tursunov",
+                    "maxLength": 100
+                  },
+                  "tin": {
+                    "type": "string",
+                    "example": "305123456",
+                    "description": "YaTT STIR i, 9 raqam"
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOperatorApplicationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Maydon noto‘g‘ri; FILE_REQUIRED — guvohnoma yo‘q; FILE_TYPE_INVALID, FILE_TOO_LARGE — `details[file]`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O‘zi ro‘yxatdan o‘tgan (YaTT) operator emas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_VERIFIED — ariza tasdiqlangan; OFFER_NOT_ACCEPTED — ofertaning yangi versiyasi qabul qilinmagan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED — 24 soatda 10 tadan ko‘p ariza"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "YaTT ma’lumotini tekshiruvga yuborish (yoki qayta yuborish)",
+        "tags": [
+          "operator-application"
+        ]
+      }
+    },
+    "/api/v1/operator/application/agreements": {
+      "post": {
+        "operationId": "OperatorApplicationController_acceptAgreement",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptOperatorAgreementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOperatorApplicationDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "OFFER_NOT_ACCEPTED — versiya joriy emas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O‘zi ro‘yxatdan o‘tgan (YaTT) operator emas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operator ofertasi yoki rozilikning yangi versiyasini qabul qilish",
+        "tags": [
+          "operator-application"
+        ]
+      }
+    },
+    "/api/v1/operator/application/document/link": {
+      "post": {
+        "operationId": "OperatorApplicationController_documentLink",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedLinkDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "O‘zi ro‘yxatdan o‘tgan (YaTT) operator emas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Hujjat yuklanmagan"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "O‘z guvohnomamga 10 daqiqalik imzolangan havola",
+        "tags": [
+          "operator-application"
+        ]
+      }
+    },
+    "/api/v1/admin/operator-applications": {
+      "get": {
+        "operationId": "AdminOperatorApplicationsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Berilmasa — hammasi (tekshiriladiganlari tepada)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "REVOKED"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Ism, telefon yoki STIR (qismi)",
+            "schema": {
+              "maxLength": 100,
+              "example": "305123456",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "example": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApplicationPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "YaTT operator arizalari: har operatorning oxirgisi, tekshiriladiganlari eskisi tepada; holatlar soni bilan",
+        "tags": [
+          "admin-operator-applications"
+        ]
+      }
+    },
+    "/api/v1/admin/operator-applications/{id}": {
+      "get": {
+        "operationId": "AdminOperatorApplicationsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApplicationDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ariza topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ariza: YaTT ma’lumoti, shu STIR bilan boshqalar va oldingi arizalar",
+        "tags": [
+          "admin-operator-applications"
+        ]
+      }
+    },
+    "/api/v1/admin/operator-applications/{id}/document/link": {
+      "post": {
+        "description": "Havola aynan shu arizaning fayliga: operator keyin boshqa fayl yuborsa ham o‘zgarmaydi. Imzosiz, buzilgan yoki muddati o‘tgan havola — 403.",
+        "operationId": "AdminOperatorApplicationsController_documentLink",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedLinkDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ariza topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Guvohnomaga 10 daqiqalik imzolangan havola — auditga yoziladi",
+        "tags": [
+          "admin-operator-applications"
+        ]
+      }
+    },
+    "/api/v1/admin/operator-applications/{id}/approve": {
+      "post": {
+        "operationId": "AdminOperatorApplicationsController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApplicationDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ariza topilmadi"
+          },
+          "409": {
+            "description": "APPLICATION_CLOSED — ariza allaqachon ko‘rib chiqilgan yoki operator qayta yuborgan (yangisini oching); TIN_TAKEN — shu STIR bilan boshqa operator tasdiqlangan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tasdiqlash — operatorga ish joyi va navbat ochiladi",
+        "tags": [
+          "admin-operator-applications"
+        ]
+      }
+    },
+    "/api/v1/admin/operator-applications/{id}/reject": {
+      "post": {
+        "operationId": "AdminOperatorApplicationsController_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorApplicationReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorApplicationDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sabab yo‘q yoki juda qisqa",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ariza topilmadi"
+          },
+          "409": {
+            "description": "APPLICATION_CLOSED — ariza allaqachon ko‘rib chiqilgan yoki operator qayta yuborgan (yangisini oching)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rad etish — sabab majburiy, operatorga ko‘rinadi; u tuzatib qayta yuboradi",
+        "tags": [
+          "admin-operator-applications"
+        ]
+      }
+    },
+    "/api/v1/admin/operator-applications/{id}/revoke": {
+      "post": {
+        "description": "Operatorning keyingi so‘rovi 403 `OPERATOR_NOT_APPROVED`, bronlari navbatga qaytadi, holati «chiqdi» (suhbat ketayotgan lid qo‘ng‘iroqdan keyin qaytadi). Sessiyasi yopilmaydi: sababni ko‘radi va qayta ariza yuboradi. Takror so‘rov xavfsiz — bron qaytarishni qayta urinadi.",
+        "operationId": "AdminOperatorApplicationsController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorApplicationReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeOperatorResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sabab yo‘q yoki juda qisqa",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ariza topilmadi"
+          },
+          "409": {
+            "description": "APPLICATION_CLOSED — ariza tasdiqlangan emas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tasdiqni qaytarib olish — ish joyi darhol yopiladi",
+        "tags": [
+          "admin-operator-applications"
         ]
       }
     },
@@ -14906,7 +15535,8 @@
               "enum": [
                 "affiliate-offer",
                 "personal-data-consent",
-                "wholesaler-contract"
+                "wholesaler-contract",
+                "operator-offer"
               ],
               "type": "string"
             }
@@ -14952,7 +15582,8 @@
               "enum": [
                 "affiliate-offer",
                 "personal-data-consent",
-                "wholesaler-contract"
+                "wholesaler-contract",
+                "operator-offer"
               ],
               "type": "string"
             }
@@ -14988,7 +15619,8 @@
               "enum": [
                 "affiliate-offer",
                 "personal-data-consent",
-                "wholesaler-contract"
+                "wholesaler-contract",
+                "operator-offer"
               ],
               "type": "string"
             }
@@ -34003,6 +34635,30 @@
           "consentVersion"
         ]
       },
+      "RegisterOperatorDto": {
+        "type": "object",
+        "properties": {
+          "registrationToken": {
+            "type": "string",
+            "description": "OTP tasdig‘idan keyingi bir martalik token"
+          },
+          "consentVersion": {
+            "type": "string",
+            "example": "1.0",
+            "description": "Shaxsiy ma’lumotlarga rozilik versiyasi"
+          },
+          "offerVersion": {
+            "type": "string",
+            "example": "1.0",
+            "description": "Qabul qilingan operator ofertasi versiyasi (`GET /legal/documents/operator-offer`)"
+          }
+        },
+        "required": [
+          "registrationToken",
+          "consentVersion",
+          "offerVersion"
+        ]
+      },
       "LoginDto": {
         "type": "object",
         "properties": {
@@ -34286,6 +34942,16 @@
             "type": "boolean",
             "example": false,
             "description": "BE-140: sotuvchi yoki optovik vaqtinchalik parolni hali almashtirmagan — `POST /auth/password/change` gacha boshqa yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false"
+          },
+          "employment": {
+            "type": "string",
+            "enum": [
+              "STAFF",
+              "FREELANCE"
+            ],
+            "example": null,
+            "nullable": true,
+            "description": "BE-80: faqat OPERATOR_LEAD da (boshqa rolda null). `FREELANCE` — YaTT operator; `isActive: false` bo‘lsa arizasi tasdiqlanmagan — `/operator/application` dan boshqa yo‘llar 403 `OPERATOR_NOT_APPROVED`"
           }
         },
         "required": [
@@ -34305,7 +34971,8 @@
           "isBlocked",
           "authVersion",
           "totpEnabledAt",
-          "mustChangePassword"
+          "mustChangePassword",
+          "employment"
         ]
       },
       "UpdateProfileDto": {
@@ -35548,6 +36215,16 @@
             "example": false,
             "description": "BE-140: sotuvchi yoki optovik vaqtinchalik parolni hali almashtirmagan — `POST /auth/password/change` gacha boshqa yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false"
           },
+          "employment": {
+            "type": "string",
+            "enum": [
+              "STAFF",
+              "FREELANCE"
+            ],
+            "example": null,
+            "nullable": true,
+            "description": "BE-80: faqat OPERATOR_LEAD da (boshqa rolda null). `FREELANCE` — YaTT operator; `isActive: false` bo‘lsa arizasi tasdiqlanmagan — `/operator/application` dan boshqa yo‘llar 403 `OPERATOR_NOT_APPROVED`"
+          },
           "team": {
             "nullable": true,
             "description": "BE-55: faqat OPERATOR_LEAD da — operatorlar jamoasi va nazoratchisi; null — jamoasiz",
@@ -35586,7 +36263,8 @@
           "isBlocked",
           "authVersion",
           "totpEnabledAt",
-          "mustChangePassword"
+          "mustChangePassword",
+          "employment"
         ]
       },
       "UpdateUserRoleDto": {
@@ -35931,6 +36609,624 @@
           "temporaryPassword",
           "mustChangePassword",
           "wholesaler"
+        ]
+      },
+      "OperatorPendingAgreementDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "operator-offer",
+              "personal-data-consent"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "example": "1.1"
+          }
+        },
+        "required": [
+          "type",
+          "version"
+        ]
+      },
+      "MyOperatorApplicationDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_SUBMITTED",
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED"
+            ],
+            "example": "PENDING",
+            "description": "`NOT_SUBMITTED` — YaTT ma’lumoti hali yuborilmagan; `PENDING` — «Tekshiruvda»; `APPROVED` — ish joyi ochiq; `REJECTED`, `REVOKED` — `reason` da sabab, qayta yuborish mumkin"
+          },
+          "id": {
+            "type": "string",
+            "example": "12",
+            "nullable": true,
+            "description": "Oxirgi ariza; yuborilmagan — null (quyidagilar ham)"
+          },
+          "firstName": {
+            "type": "string",
+            "example": "Jasur",
+            "nullable": true
+          },
+          "lastName": {
+            "type": "string",
+            "example": "Tursunov",
+            "nullable": true
+          },
+          "tin": {
+            "type": "string",
+            "example": "305123456",
+            "nullable": true
+          },
+          "documentName": {
+            "type": "string",
+            "example": "guvohnoma.pdf",
+            "nullable": true
+          },
+          "offerVersion": {
+            "type": "string",
+            "example": "1.0",
+            "nullable": true,
+            "description": "Ariza yuborilganda qabul qilingan operator ofertasi"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Oxirgi qaror (tasdiq, rad, qaytarib olish) vaqti"
+          },
+          "reason": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "Rad etish yoki tasdiqni qaytarib olish sababi"
+          },
+          "pendingAgreements": {
+            "description": "E’lon qilingan, hali qabul qilinmagan yangi versiyalar (`POST /operator/application/agreements`). Ariza yuborishdan oldin bo‘sh bo‘lishi shart; tasdiqlangan operatorni to‘xtatmaydi",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorPendingAgreementDto"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "id",
+          "firstName",
+          "lastName",
+          "tin",
+          "documentName",
+          "offerVersion",
+          "submittedAt",
+          "decidedAt",
+          "reason",
+          "pendingAgreements"
+        ]
+      },
+      "AcceptOperatorAgreementDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "1.1"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "operator-offer",
+              "personal-data-consent"
+            ],
+            "example": "operator-offer"
+          }
+        },
+        "required": [
+          "version",
+          "type"
+        ]
+      },
+      "SignedLinkDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "/api/v1/signed-files/eyJ….c2ln"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ]
+      },
+      "OperatorApplicationActorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7"
+          },
+          "name": {
+            "type": "string",
+            "example": "Nodira Admin",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "OperatorApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "41",
+            "description": "Operator (foydalanuvchi) ID si"
+          },
+          "firstName": {
+            "type": "string",
+            "example": "Jasur"
+          },
+          "lastName": {
+            "type": "string",
+            "example": "Tursunov"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901112233"
+          },
+          "tin": {
+            "type": "string",
+            "example": "305123456"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED",
+              "SUPERSEDED",
+              "CLOSED"
+            ]
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Oxirgi qaror vaqti; tekshiruvda — null"
+          },
+          "decidedBy": {
+            "nullable": true,
+            "description": "Oxirgi qarorni kim qabul qilgan",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorApplicationActorDto"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "firstName",
+          "lastName",
+          "phone",
+          "tin",
+          "status",
+          "submittedAt",
+          "decidedAt",
+          "decidedBy",
+          "reason"
+        ]
+      },
+      "OperatorApplicationPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorApplicationDto"
+            }
+          },
+          "counts": {
+            "type": "object",
+            "example": {
+              "PENDING": 3,
+              "APPROVED": 12,
+              "REJECTED": 1,
+              "REVOKED": 0
+            },
+            "description": "Holatlar soni (filtr va qidiruvdan qat’i nazar)"
+          },
+          "total": {
+            "type": "number",
+            "example": 3
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 20
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "items",
+          "counts",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "OperatorSameTinDto": {
+        "type": "object",
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "57"
+          },
+          "name": {
+            "type": "string",
+            "example": "Jasur Tursunov"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED",
+              "SUPERSEDED",
+              "CLOSED"
+            ]
+          }
+        },
+        "required": [
+          "applicationId",
+          "operatorId",
+          "name",
+          "status"
+        ]
+      },
+      "OperatorApplicationDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "41",
+            "description": "Operator (foydalanuvchi) ID si"
+          },
+          "firstName": {
+            "type": "string",
+            "example": "Jasur"
+          },
+          "lastName": {
+            "type": "string",
+            "example": "Tursunov"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901112233"
+          },
+          "tin": {
+            "type": "string",
+            "example": "305123456"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED",
+              "SUPERSEDED",
+              "CLOSED"
+            ]
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Oxirgi qaror vaqti; tekshiruvda — null"
+          },
+          "decidedBy": {
+            "nullable": true,
+            "description": "Oxirgi qarorni kim qabul qilgan",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorApplicationActorDto"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "offerVersion": {
+            "type": "string",
+            "example": "1.0"
+          },
+          "documentName": {
+            "type": "string",
+            "example": "guvohnoma.pdf"
+          },
+          "documentType": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/jpeg",
+              "image/png"
+            ]
+          },
+          "documentSize": {
+            "type": "number",
+            "example": 524288
+          },
+          "approvedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Tasdiqlangan vaqt (qaytarib olingandan keyin ham qoladi)"
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Yopilgan vaqt: rad, qaytarib olish, almashtirish"
+          },
+          "isBlocked": {
+            "type": "boolean",
+            "example": false,
+            "description": "Hisob bloklangan — tasdiqlansa ham kira olmaydi"
+          },
+          "sameTin": {
+            "description": "Shu STIR bilan boshqa operatorlar (tekshiruvda yoki tasdiqlangan) — ogohlantirish; tasdiqlangani bor bo‘lsa tasdiq 409 `TIN_TAKEN`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorSameTinDto"
+            }
+          },
+          "history": {
+            "description": "Shu operatorning oldingi arizalari, yangisi tepada",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorApplicationDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "firstName",
+          "lastName",
+          "phone",
+          "tin",
+          "status",
+          "submittedAt",
+          "decidedAt",
+          "decidedBy",
+          "reason",
+          "offerVersion",
+          "documentName",
+          "documentType",
+          "documentSize",
+          "approvedAt",
+          "closedAt",
+          "isBlocked",
+          "sameTin",
+          "history"
+        ]
+      },
+      "OperatorApplicationReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Guvohnoma o‘qilmaydi — qayta yuklang",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "RevokeOperatorResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "operatorId": {
+            "type": "string",
+            "example": "41",
+            "description": "Operator (foydalanuvchi) ID si"
+          },
+          "firstName": {
+            "type": "string",
+            "example": "Jasur"
+          },
+          "lastName": {
+            "type": "string",
+            "example": "Tursunov"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901112233"
+          },
+          "tin": {
+            "type": "string",
+            "example": "305123456"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "REVOKED",
+              "SUPERSEDED",
+              "CLOSED"
+            ]
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Oxirgi qaror vaqti; tekshiruvda — null"
+          },
+          "decidedBy": {
+            "nullable": true,
+            "description": "Oxirgi qarorni kim qabul qilgan",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorApplicationActorDto"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "offerVersion": {
+            "type": "string",
+            "example": "1.0"
+          },
+          "documentName": {
+            "type": "string",
+            "example": "guvohnoma.pdf"
+          },
+          "documentType": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/jpeg",
+              "image/png"
+            ]
+          },
+          "documentSize": {
+            "type": "number",
+            "example": 524288
+          },
+          "approvedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Tasdiqlangan vaqt (qaytarib olingandan keyin ham qoladi)"
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Yopilgan vaqt: rad, qaytarib olish, almashtirish"
+          },
+          "isBlocked": {
+            "type": "boolean",
+            "example": false,
+            "description": "Hisob bloklangan — tasdiqlansa ham kira olmaydi"
+          },
+          "sameTin": {
+            "description": "Shu STIR bilan boshqa operatorlar (tekshiruvda yoki tasdiqlangan) — ogohlantirish; tasdiqlangani bor bo‘lsa tasdiq 409 `TIN_TAKEN`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorSameTinDto"
+            }
+          },
+          "history": {
+            "description": "Shu operatorning oldingi arizalari, yangisi tepada",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorApplicationDto"
+            }
+          },
+          "releasedBookings": {
+            "type": "number",
+            "example": 2,
+            "nullable": true,
+            "description": "Navbatga qaytgan bronlar soni. null — lid xizmati javob bermadi: bronlar muddati (10 daqiqa) bilan qaytadi yoki so‘rovni takrorlang"
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "firstName",
+          "lastName",
+          "phone",
+          "tin",
+          "status",
+          "submittedAt",
+          "decidedAt",
+          "decidedBy",
+          "reason",
+          "offerVersion",
+          "documentName",
+          "documentType",
+          "documentSize",
+          "approvedAt",
+          "closedAt",
+          "isBlocked",
+          "sameTin",
+          "history",
+          "releasedBookings"
         ]
       },
       "AdminSellerSanctionDto": {
@@ -41913,6 +43209,16 @@
             "type": "boolean",
             "example": true
           },
+          "employment": {
+            "type": "string",
+            "enum": [
+              "STAFF",
+              "FREELANCE"
+            ],
+            "example": "STAFF",
+            "nullable": true,
+            "description": "BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator (tasdiqlanmaganlari bu ro‘yxatda yo‘q — `GET /admin/operator-applications`)"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -41928,6 +43234,7 @@
           "phone",
           "role",
           "isActive",
+          "employment",
           "createdAt",
           "updatedAt"
         ]
@@ -42002,6 +43309,16 @@
             "type": "boolean",
             "example": true
           },
+          "employment": {
+            "type": "string",
+            "enum": [
+              "STAFF",
+              "FREELANCE"
+            ],
+            "example": "STAFF",
+            "nullable": true,
+            "description": "BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator (tasdiqlanmaganlari bu ro‘yxatda yo‘q — `GET /admin/operator-applications`)"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -42021,6 +43338,7 @@
           "phone",
           "role",
           "isActive",
+          "employment",
           "createdAt",
           "updatedAt"
         ]
@@ -43834,22 +45152,6 @@
           "total",
           "page",
           "limit"
-        ]
-      },
-      "SignedLinkDto": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string",
-            "example": "/api/v1/signed-files/eyJ….c2ln"
-          },
-          "expiresAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "expiresAt"
         ]
       },
       "AdminStockItemDto": {
@@ -48188,7 +49490,8 @@
             "enum": [
               "affiliate-offer",
               "personal-data-consent",
-              "wholesaler-contract"
+              "wholesaler-contract",
+              "operator-offer"
             ]
           },
           "version": {
@@ -48310,7 +49613,8 @@
             "enum": [
               "affiliate-offer",
               "personal-data-consent",
-              "wholesaler-contract"
+              "wholesaler-contract",
+              "operator-offer"
             ]
           },
           "version": {
@@ -48752,7 +50056,8 @@
             "enum": [
               "affiliate-offer",
               "personal-data-consent",
-              "wholesaler-contract"
+              "wholesaler-contract",
+              "operator-offer"
             ],
             "example": "affiliate-offer"
           },

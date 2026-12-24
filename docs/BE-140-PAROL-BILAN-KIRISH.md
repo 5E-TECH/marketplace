@@ -37,7 +37,7 @@ Xato: `{statusCode, message, errorCode, details?}`.
 | `POST /admin/users` | SUPERADMIN | `{role: "AFFILIATE" \| "WHOLESALER", phone, name, wholesalerId?}` → 201 `{id, role, name, phone, createdAt, temporaryPassword, mustChangePassword: true, wholesaler: {id, name, status} \| null}`. `wholesalerId` — WHOLESALER da majburiy, AFFILIATE da yuborilmaydi (400) |
 | `POST /admin/users/{id}/password/reset` | ADMIN, SUPERADMIN | `{delivery}` → `{temporaryPassword, smsSent: false}` — avvalgi yo‘l, endi sotuvchi va optovikka ham. Hali ochilmagan hisobga (pastda) birinchi parol — faqat SUPERADMIN (403) |
 | `POST /auth/login` | ochiq | `{phone, password}` → `{accessToken?, mustChangePassword?: true}` (`mustChangePassword` faqat true bo‘lsa keladi) |
-| `POST /auth/password/change` | AFFILIATE, WHOLESALER | `{currentPassword, newPassword}` (8–72 belgi) → 200 `{accessToken?}` va yangi cookie. Boshqa qurilmalar chiqadi, shu qurilma ishlayveradi — qayta kirish shart emas |
+| `POST /auth/password/change` | AFFILIATE, WHOLESALER, YaTT operator ([BE-80](BE-80-YATT-OPERATOR.md)) | `{currentPassword, newPassword}` (8–72 belgi) → 200 `{accessToken?}` va yangi cookie. Boshqa qurilmalar chiqadi, shu qurilma ishlayveradi — qayta kirish shart emas |
 | `GET /auth/me`, admin foydalanuvchi kartasi va ro‘yxati | — | yangi maydon `mustChangePassword` |
 | `GET /affiliate/profile`, `POST /affiliate/agreements` | AFFILIATE | avvalgi yo‘llar: `pendingAgreements` dagi har hujjat `{type, version}` bilan qabul qilinadi |
 
@@ -55,7 +55,7 @@ Xato: `{statusCode, message, errorCode, details?}`.
 
 | Status, `errorCode` | Qachon |
 |---|---|
-| 409 `SMS_LOGIN_DISABLED` | SMS o‘chiq: `auth/otp/send`, `auth/otp/verify`, `auth/register/affiliate`, `auth/register/wholesaler`, `auth/forgot-password`, `auth/reset-password`, `wholesaler/profile/phone-change`, `wholesaler/profile/bank-change` |
+| 409 `SMS_LOGIN_DISABLED` | SMS o‘chiq: `auth/otp/send`, `auth/otp/verify`, `auth/register/affiliate`, `auth/register/wholesaler`, `auth/register/operator` (BE-80), `auth/forgot-password`, `auth/reset-password`, `wholesaler/profile/phone-change`, `wholesaler/profile/bank-change` |
 | 409 `SMS_LOGIN_ENABLED` | SMS yoqiq: `POST /admin/users`, `POST /auth/password/change` |
 | 409 `PHONE_ALREADY_REGISTERED` | Raqam band (o‘chirilgan foydalanuvchiniki ham) yoki shu raqamga hisob allaqachon ochilgan |
 | 409 `OFFER_NOT_ACCEPTED` | `POST /admin/users`: oferta yoki rozilik matni e’lon qilinmagan |
