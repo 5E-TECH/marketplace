@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   LeadStatus,
+  OperatorReleaseReason,
   OperatorReleaseResult,
   OperatorWorkState,
 } from '@app/common';
@@ -16,8 +17,19 @@ import { logOperatorState } from './operator-state-log'; // BE-88
  * egasida CALLBACK (4-qoida, 15 daqiqadan keyin boshqalarga ham), qolgani — egasiz NEW/CALLBACK. Holati «chiqdi».
  *
  * Suhbat ketayotgan lid tegilmaydi [taklif, BE-15 bilan bir xil]: qo‘ng‘iroq tugagach bron muddati bilan qaytadi.
- * Takror chaqiruv xavfsiz (bron qolmagan bo‘lsa 0).
+ * Takror chaqiruv xavfsiz (bron qolmagan bo‘lsa 0). BE-80: YaTT operator tasdig‘i qaytarib olinganda ham shu o‘tish.
  */
+const RELEASE_TEXT: Record<OperatorReleaseReason, [string, string]> = {
+  [OperatorReleaseReason.REMOTE_REVOKED]: [
+    'Masofadan ishlash ruxsati olindi — bron navbatga qaytdi',
+    'masofaviy ruxsat olindi',
+  ],
+  [OperatorReleaseReason.APPROVAL_REVOKED]: [
+    'Operator tasdig‘i qaytarib olindi — bron navbatga qaytdi',
+    'operator tasdig‘i qaytarib olindi',
+  ],
+};
+
 @Injectable()
 export class OperatorReleaseService {
   constructor(private readonly db: DataSource) {}
@@ -25,7 +37,9 @@ export class OperatorReleaseService {
   async release(
     operatorId: string,
     actorId: string | null,
+    reason = OperatorReleaseReason.REMOTE_REVOKED,
   ): Promise<OperatorReleaseResult> {
+    const [note, upsellNote] = RELEASE_TEXT[reason];
     return this.db.transaction(async (manager) => {
       // «Keyingi lid» bilan bir qulf (lead-queue.service takeNext) — bir vaqtda yangi bron ochilmaydi
       await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
@@ -65,11 +79,11 @@ export class OperatorReleaseService {
             actorId,
             field: 'release',
             oldValue: { operatorId },
-            newValue: { operatorId: lead.operatorId, reason: 'REMOTE_REVOKED' },
-            note: 'Masofadan ishlash ruxsati olindi — bron navbatga qaytdi',
+            newValue: { operatorId: lead.operatorId, reason },
+            note,
           }),
         );
-        await dropUpsellLines(manager, lead, 'masofaviy ruxsat olindi'); // BE-45
+        await dropUpsellLines(manager, lead, upsellNote); // BE-45
       }
       const states = manager.getRepository(OperatorState);
       const state = await states.findOne({ where: { operatorId } });
