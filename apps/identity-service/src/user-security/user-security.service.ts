@@ -3,9 +3,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import * as bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
+import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
 import {
   ActivityLog,
@@ -18,10 +18,16 @@ import {
 } from '@app/common';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
+import { clearPasswordAttempts } from '../password-login/password-attempts';
+import { replacePassword } from '../password-login/replace-password';
+import { SMS_LOGIN_ROLES, smsLoginEnabled } from '../password-login/sms-login';
+import {
+  hashPassword,
+  temporaryPassword,
+} from '../password-login/temporary-password';
 import { describeAgent } from './client-info';
 import { recentLoginAttempts } from './login-attempts';
 
-const BCRYPT_ROUNDS = 10;
 const USER_ID = /^[1-9]\d{0,18}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Kartadagi «Faol sessiyalar» ro‘yxatining yuqori chegarasi (yangisi tepada). */
@@ -30,11 +36,6 @@ const SESSIONS_MAX = 50;
 const PROTECTED_ROLES: ReadonlySet<Role> = new Set([
   Role.ADMIN,
   Role.SUPERADMIN,
-]);
-/** Parol bilan kirmaydigan rollar (SMS kod, BE-06/BE-30) — vaqtinchalik parol ularga kirish yo‘lini ochib qo‘yardi. */
-const SMS_LOGIN_ROLES: ReadonlySet<Role> = new Set([
-  Role.AFFILIATE,
-  Role.WHOLESALER,
 ]);
 
 export interface SessionViewer {
@@ -66,7 +67,11 @@ type Actor = Pick<User, 'id' | 'role'>;
  */
 @Injectable()
 export class UserSecurityService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    // BE-140: `SMS_LOGIN`; berilmasa — yoqiq
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   /** Faol sessiyalar: har qurilma (refresh oilasi) bitta qator, oxirgi faolligi bo‘yicha yangisi tepada. */
   async sessions(
@@ -191,6 +196,9 @@ export class UserSecurityService {
    * ishlamaydi, `authVersion`+1 va hamma sessiya bekor. SMS kanali parol uchun yo‘q (identity → notification faqat
    * 6 xonali kod hodisasi; provayder EQ-03): `SMS` so‘ralsa ham parol javobda qaytadi va `smsSent: false` — frontend
    * uni adminga bir marta ko‘rsatadi [taklif]. Parol auditga yozilmaydi.
+   *
+   * BE-140: sotuvchi va optovik — faqat `SMS_LOGIN=off` da, birinchi kirishda parolni almashtirishi shart; SMS yoqiq
+   * bo‘lsa 409 (vaqtinchalik parol ularga ikkinchi kirish yo‘lini ochib qo‘yardi).
    */
   async resetPassword(
     actorId: string,
@@ -205,16 +213,20 @@ export class UserSecurityService {
       const actor = await this.assertManager(m, actorId);
       const user = await this.target(m, userId, true);
       this.assertCanManage(actor, user, 'password');
-      if (SMS_LOGIN_ROLES.has(user.role))
+      const smsRole = SMS_LOGIN_ROLES.has(user.role);
+      if (smsRole && smsLoginEnabled(this.config))
         throw new ConflictException(
           'Sotuvchi va optovik SMS kod bilan kiradi — parol tiklanmaydi',
         );
-      const temporaryPassword = randomBytes(12).toString('base64url');
-      await m.query(
-        `UPDATE identity.users SET password_hash = $2, updated_at = now() WHERE id = $1`,
-        [user.id, await bcrypt.hash(temporaryPassword, BCRYPT_ROUNDS)],
-      );
-      const count = await this.revokeAll(m, user);
+      const password = temporaryPassword();
+      const count = await replacePassword(m, user.id, {
+        passwordHash: await hashPassword(password),
+        ...(smsRole
+          ? { mustChangePassword: true, smsOffPasswordAt: new Date() }
+          : {}),
+      });
+      // noto‘g‘ri parollar bloki ham olinadi — yangi parol bilan darhol kirsin
+      await clearPasswordAttempts(m, user.phone);
       const smsSent = false;
       await this.audit(m, actorId, 'user.password.reset', user.id, {
         delivery: requested,
@@ -222,7 +234,7 @@ export class UserSecurityService {
         sessionsRevoked: count,
         ip: ip ?? null,
       });
-      return { temporaryPassword, smsSent };
+      return { temporaryPassword: password, smsSent };
     });
   }
 

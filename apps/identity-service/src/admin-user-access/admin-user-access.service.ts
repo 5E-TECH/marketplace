@@ -4,9 +4,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
+  AccountGate,
   ActivityLog,
   Role,
   UpdateUserRoleDto,
@@ -18,6 +21,8 @@ import { User } from '../entities/user.entity';
 import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
 import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
+import { pendingAccountGate } from '../password-login/account-gate';
+import { smsLoginEnabled } from '../password-login/sms-login';
 
 /** Tokendagi `sid` — auth_session UUID (boshqa qiymat bazaga yuborilmaydi). */
 const SESSION_ID =
@@ -26,7 +31,11 @@ const SESSION_ID =
 const MANAGEABLE_ROLES: readonly Role[] = Object.values(Role);
 @Injectable()
 export class AdminUserAccessService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    // BE-140: `SMS_LOGIN`; berilmasa — yoqiq
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   async updateRole(
     actorId: string,
@@ -139,6 +148,8 @@ export class AdminUserAccessService {
    * tugatilgan oilalar qisman indeksidan o‘qiydi (`idx_identity_auth_session_family_ended`); `sid` siz eski tokenlar —
    * avvalgidek (faqat `authVersion`).
    * BE-78 (DZ-11): `remote` — so‘rov telefon yoki planshetdan; ruxsatsiz operatorga 403 `REMOTE_ACCESS_DENIED`.
+   * BE-140: `gate` — token yaroqli, lekin hisobda qadam qolgan (vaqtinchalik parol, oferta): gateway shu qadam
+   * yo‘llaridan boshqasini 403 qiladi.
    */
   async authorizeToken(
     userId: string,
@@ -146,7 +157,7 @@ export class AdminUserAccessService {
     tokenAuthVersion?: number,
     sid?: string,
     remote?: boolean,
-  ): Promise<{ authorized: true }> {
+  ): Promise<{ authorized: true; gate?: AccountGate }> {
     const user = await this.dataSource.getRepository(User).findOne({
       where: { id: String(userId), isDeleted: false },
     });
@@ -163,7 +174,12 @@ export class AdminUserAccessService {
     }
     // BE-78 (DZ-11): ruxsatsiz operatorning telefon yoki planshetdan so‘rovi — 403 (token yaroqli bo‘lsa ham)
     assertRemoteAllowed(user, remote);
-    return { authorized: true };
+    const gate = await pendingAccountGate(
+      this.dataSource,
+      user,
+      smsLoginEnabled(this.config),
+    );
+    return { authorized: true, ...(gate ? { gate } : {}) };
   }
 
   private async sessionEnded(sid?: string): Promise<boolean> {

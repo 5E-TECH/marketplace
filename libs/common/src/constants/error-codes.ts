@@ -62,6 +62,13 @@ export enum ErrorCode {
   REPEAT_CAMPAIGN_SENDING_DISABLED = 'REPEAT_CAMPAIGN_SENDING_DISABLED',
   REPEAT_CAMPAIGN_INVALID_STATUS = 'REPEAT_CAMPAIGN_INVALID_STATUS',
   REPEAT_OFFER_EXPIRED = 'REPEAT_OFFER_EXPIRED',
+  /**
+   * BE-140: SMS kod vaqtincha o‘chiq — SMS bilan kirish, ro‘yxat va tiklash yopiq (409); SMS yoqiq — parol bilan hisob
+   * ochilmaydi (409); vaqtinchalik parol hali almashtirilmagan — boshqa yo‘llar yopiq (403).
+   */
+  SMS_LOGIN_DISABLED = 'SMS_LOGIN_DISABLED',
+  SMS_LOGIN_ENABLED = 'SMS_LOGIN_ENABLED',
+  PASSWORD_CHANGE_REQUIRED = 'PASSWORD_CHANGE_REQUIRED',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 

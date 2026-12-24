@@ -47,8 +47,27 @@ import { normalizeClient } from '../user-security/client-info';
 import { recordLoginAttempt } from '../user-security/login-attempts';
 import { withBlockInfo } from '../user-security/user-block-info';
 import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
+// BE-140: SMS o‘chiq rejim (`SMS_LOGIN=off`) — sotuvchi va optovik parol bilan kiradi
+import {
+  clearPasswordAttempts,
+  PASSWORD_ATTEMPT,
+  passwordAttemptsBlocked,
+  reservePasswordAttempt,
+} from '../password-login/password-attempts';
+import {
+  assertSmsLoginEnabled,
+  passwordChangeRequired,
+  passwordClosed,
+  SMS_LOGIN_ROLES,
+  smsLoginEnabled,
+} from '../password-login/sms-login';
+import { passwordMatches } from '../password-login/temporary-password';
 
 const BCRYPT_ROUNDS = 10;
+const SMS_RESET_DISABLED_MESSAGE =
+  'SMS kod vaqtincha o‘chiq — parolni administrator tiklaydi';
+const PASSWORD_VIA_CHANGE_MESSAGE =
+  'Parol hozirgi parol bilan almashtiriladi: POST /auth/password/change';
 
 /** Sessiya natijasi (`buildAuthResult`). */
 export type AuthResult = Awaited<ReturnType<AuthService['buildAuthResult']>>;
@@ -121,11 +140,31 @@ export class AuthService {
   /**
    * BE-25 (FE-15 §7): `client` — gateway uzatgan qurilma (IP, User-Agent): sessiyaga va kirishlar jurnaliga yoziladi.
    * Jurnalga faqat mavjud foydalanuvchi urinishi tushadi; 2FA bosqichi (challenge) — yozilmaydi, natija 2FA kodida.
+   *
+   * BE-140, `SMS_LOGIN=off`: sotuvchi va optovik ham shu yerdan kiradi, raqam bo‘yicha ketma-ket 10 xatodan keyin 15
+   * daqiqa blok (429) — ro‘yxatda yo‘q raqamga ham bir xil. Xodimni begona odam uning raqami bilan bloklab qo‘ymasin:
+   * u blokda ham to‘g‘ri parol bilan kiradi (noto‘g‘risiga javob — hammaniki kabi 429).
    */
   async login(dto: LoginDto & { client?: unknown }) {
+    const smsLogin = smsLoginEnabled(this.config);
+    const wait = smsLogin
+      ? 0
+      : await reservePasswordAttempt(
+          this.dataSource,
+          dto.phone,
+          PASSWORD_ATTEMPT.LOGIN,
+        );
     const user = await this.users.findOne({
       where: { phone: dto.phone, isDeleted: false },
     });
+    const matches =
+      (await passwordMatches(dto.password, user?.passwordHash)) &&
+      !!user &&
+      !passwordClosed(user, smsLogin);
+    // urinishlar jadvali yo‘q raqamlar bilan cheksiz o‘smasin (1 kundan eski, bloksiz qatorlar)
+    if (!smsLogin && !matches) await this.otp.cleanup(this.dataSource);
+    if (wait && !(matches && !SMS_LOGIN_ROLES.has(user.role)))
+      throw passwordAttemptsBlocked(wait);
     // Bir xil xabar — foydalanuvchi mavjudligini oshkor qilmaslik uchun
     if (!user) throw new UnauthorizedException('Telefon yoki parol xato');
     const attempt = (outcome: LoginOutcome) =>
@@ -135,15 +174,22 @@ export class AuthService {
         method: LoginMethod.PASSWORD,
         client: dto.client,
       });
-    if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
+    if (!matches) {
       await attempt(LoginOutcome.WRONG_PASSWORD);
       throw new UnauthorizedException('Telefon yoki parol xato');
     }
+    if (!smsLogin)
+      await clearPasswordAttempts(this.dataSource, dto.phone, [
+        PASSWORD_ATTEMPT.LOGIN,
+      ]);
     // C1.29 — bloklangan foydalanuvchi tizimga kira olmaydi.
     if (user.isBlocked) {
       await attempt(LoginOutcome.BLOCKED);
       throw new UnauthorizedException('Hisobingiz bloklangan');
     }
+    // BE-140: SMS kirishidagi qoida (`verifyOtp`) — faol bo‘lmagan sotuvchi yoki optovik kirmaydi
+    if (!smsLogin && SMS_LOGIN_ROLES.has(user.role) && !user.isActive)
+      throw new UnauthorizedException('Hisob faol emas');
     // BE-26: admin va moliya — sessiya o‘rniga 2FA bosqichi (bayroq yoqilganda)
     if (this.twoFactor.required(user)) return this.twoFactor.challenge(user);
     const result = await this.buildAuthResult(user, { client: dto.client });
@@ -295,8 +341,17 @@ export class AuthService {
     }
 
     if (dto.password) {
+      // BE-140: SMS o‘chiq rejimda parol — sotuvchi va optovikning yagona kaliti: hozirgisini tekshirmasdan
+      // almashtirilsa, ochiq qolgan sessiya hisobni egallab olishga yetardi
+      if (!smsLoginEnabled(this.config) && SMS_LOGIN_ROLES.has(user.role))
+        throw new BadRequestException({
+          message: PASSWORD_VIA_CHANGE_MESSAGE,
+          details: [{ field: 'password', error: PASSWORD_VIA_CHANGE_MESSAGE }],
+        });
       user.passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
       user.authVersion = (user.authVersion ?? 1) + 1;
+      user.mustChangePassword = false;
+      user.smsOffPasswordAt = null;
     }
     const saved = await this.users.save(user);
 
@@ -434,6 +489,9 @@ export class AuthService {
     dto: ForgotPasswordDto,
     purpose = 'PASSWORD_RESET',
   ) {
+    // BE-140: SMS o‘chiq — kelmaydigan kod kutilmasin; javob hamma raqamga bir xil (hisob borligi bilinmaydi)
+    if (purpose === 'PASSWORD_RESET')
+      assertSmsLoginEnabled(this.config, SMS_RESET_DISABLED_MESSAGE);
     const user = await this.users.findOne({
       where: { phone: dto.phone, isDeleted: false },
     });
@@ -500,6 +558,7 @@ export class AuthService {
   }
 
   async resetPassword(dto: ResetPasswordDto) {
+    assertSmsLoginEnabled(this.config, SMS_RESET_DISABLED_MESSAGE); // BE-140
     await this.consumeCode(dto.phone, dto.code, 'PASSWORD_RESET');
     const user = await this.users.findOne({
       where: { phone: dto.phone, isDeleted: false },
@@ -510,6 +569,8 @@ export class AuthService {
       );
     user.passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
     user.authVersion = (user.authVersion ?? 1) + 1;
+    user.mustChangePassword = false; // BE-140: egasi o‘zi tanladi
+    user.smsOffPasswordAt = null;
     await this.users.save(user);
     await this.logout(user.id);
     return { reset: true };
@@ -678,7 +739,14 @@ export class AuthService {
   }
 
   private sanitize(user: User) {
-    const { passwordHash, ...rest } = user;
-    return rest;
+    const { passwordHash, smsOffPasswordAt, accountOpenedAt, ...rest } = user;
+    return {
+      ...rest,
+      // BE-140: faqat hozirgi rejimda haqiqatan talab qilinsa (SMS yoqiq — doim false)
+      mustChangePassword: passwordChangeRequired(
+        user,
+        smsLoginEnabled(this.config),
+      ),
+    };
   }
 }
