@@ -27,13 +27,17 @@ import {
   CreateAdminTeamMemberResultDto,
   CurrentUser,
   JwtUser,
+  OperatorReleaseReason,
   Role,
   Roles,
   RmqClient,
   sendRpc,
   UpdateAdminTeamRoleDto,
 } from '@app/common';
-import { releaseRoleChanged } from './release-role-changed';
+import {
+  releaseClosedAccount,
+  releaseRoleChanged,
+} from './release-role-changed';
 
 @ApiTags('admin-team')
 @ApiBearerAuth()
@@ -105,21 +109,36 @@ export class AdminTeamController {
 
   @Delete(':id')
   @Roles(Role.SUPERADMIN)
-  @ApiOperation({ summary: 'Jamoa a’zosini o‘chirish' })
+  @ApiOperation({
+    summary: 'Jamoa a’zosini o‘chirish',
+    description:
+      'Lid bilan ishlaydigan xodimning (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN) bronlari navbatga qaytadi, holati «chiqdi».',
+  })
   @ApiOkResponse({
     description: 'A’zo o‘chirildi (sessiyalari bekor)',
     schema: { example: { id: '17', removed: true } },
   })
   @ApiConflictResponse({ description: 'Oxirgi SUPERADMIN himoyalangan' })
-  remove(
+  async remove(
     @CurrentUser() actor: JwtUser,
     @Param('id') id: string,
     @Ip() ip: string,
   ) {
-    return sendRpc(
+    // rol — faqat ichki javobda (bronlarni qaytarish uchun), API javobida yo‘q
+    const { role, ...removed } = await sendRpc<{
+      id: string;
+      removed: boolean;
+      role?: Role;
+    }>(
       this.identity,
       { cmd: 'identity.admin-team.delete' },
       { actorId: actor.sub, memberId: id, ip },
     );
+    await releaseClosedAccount(
+      this.lead,
+      { userId: id, role, actorId: actor.sub },
+      OperatorReleaseReason.ACCOUNT_DELETED,
+    );
+    return removed;
   }
 }

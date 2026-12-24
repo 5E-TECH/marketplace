@@ -22,6 +22,8 @@ karta (BE-139 to‘liq raqami ham), statistika, qo‘ng‘iroq, holat. Yangi qo�
 hammasini tekshiradi. «Faol operator» so‘raydigan joylar (sotuvchi tanlaydigan ro‘yxat, xabarlar) uni ko‘rmaydi; nazoratchi
 unga lid o‘tkaza olmaydi: o‘tkazishda hisob faolligi va roli ham tekshiriladi (bloklangan yoki roli lid bilan ishlamaydigan rolga
 almashgan operatorga ham 409 `OPERATOR_OFFLINE`). Lid bilan ishlaydigan rollar — `LEAD_WORK_ROLES`, «Keyingi lid» yo‘li bilan bir xil.
+Tanlash ro‘yxati (`GET /operator/queue-summary` → `operators`) ham shu qoidadan: sobiq operator chiqmaydi, tanaffusdagi va oflayn chiqadi.
+Identity javob bermasa ro‘yxat to‘liq, ismsiz (`#ID`) qaytadi [taklif] — o‘tkazishda qoida baribir tekshiriladi.
 
 | Holat | Ma’nosi | Keyin |
 |---|---|---|
@@ -38,7 +40,10 @@ bittasi o‘tadi. Ochiq ariza operatorda bitta, bitta STIR bilan bitta tasdiqlan
 **Rad etilgan yoki tasdig‘i qaytarilgan operator.** Sessiyasi yopilmaydi: sababni ko‘radi va qayta yuboradi, qolgan yo‘llar keyingi
 so‘rovdayoq 403. Tasdiq qaytarilganda bronlari navbatga qaytadi, holati «chiqdi» (BE-78 dagi `lead.queue.release-operator`, lid
 tarixida `APPROVAL_REVOKED`). Suhbat ketayotgan lid tegilmaydi — bron muddati bilan qaytadi. Mijoz aytgan qayta qo‘ng‘iroq egasida
-qoladi va vaqtidan 15 daqiqa keyin boshqalarga beriladi (4-qoida). Hisobni butunlay yopish — admin bloki (hamma token 401).
+qoladi va vaqtidan 15 daqiqa keyin boshqalarga beriladi (4-qoida). Hisobni butunlay yopish — admin bloki (hamma token 401) yoki
+jamoadan o‘chirish: bronlari shu o‘tish bilan darhol navbatga qaytadi, lid tarixida `ACCOUNT_BLOCKED` yoki `ACCOUNT_DELETED` (shtatdagi
+operator va nazoratchida ham). Lead-service javob bermasa hisob baribir yopiladi; blokni takrorlash bronlarni qaytaradi, o‘chirilganda
+bron muddati bilan qaytadi.
 Lead-service javob bermasa ham tasdiq qaytariladi (`releasedBookings: null`): bron 10 daqiqada o‘zi qaytadi yoki admin so‘rovni
 takrorlaydi. Operator yangi ariza bilan tasdiqlangandan keyin eski arizani takror qaytarib olish — 409, hozirgi bronlariga tegilmaydi.
 

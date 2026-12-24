@@ -166,7 +166,8 @@ export class AdminTeamService {
         ip: ip ?? null,
         reason: 'delete',
       });
-      return { id: member.id, removed: true };
+      // rol — gateway uchun (lid bilan ishlagan bo‘lsa bronlari navbatga), API javobiga chiqmaydi
+      return { id: member.id, removed: true, role: member.role };
     });
   }
 

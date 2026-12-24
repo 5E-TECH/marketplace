@@ -753,7 +753,12 @@ export class OperatorQueueSummaryDto {
   @ApiProperty({ example: 37 }) newLeads: number;
   @ApiProperty({ example: 5 }) dueCallbacks: number;
   @ApiProperty({ example: 8 }) booked: number;
-  @ApiProperty({ type: [OperatorQueueOperatorDto] })
+  @ApiProperty({
+    type: [OperatorQueueOperatorDto],
+    description:
+      'Lid o‘tkazsa bo‘ladigan xodimlar: roli lid bilan ishlaydi (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN), hisobi faol. ' +
+      'Tanaffusdagi va oflayn ham kiradi; sobiq operatorlar — yo‘q (identity javob bermasa — hamma, ismi `#ID`)',
+  })
   operators: OperatorQueueOperatorDto[];
 }
 

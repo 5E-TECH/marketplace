@@ -32,6 +32,7 @@ import {
   OrderCreateFailedReason,
   OutboxEvent,
   SubmitLeadResultDto,
+  UserNameRow,
 } from '@app/common';
 import {
   Lead,
@@ -45,6 +46,7 @@ import { LeadOutboxRelayService } from './lead-outbox-relay.service';
 import { PostbackService } from './postback.service';
 import { ACTIVE_CALL, CallService } from './telephony/call.service';
 import { UserNamesClient } from './user-names.client';
+import { transferRefusal } from './distribution-identity.client';
 import { contactDeadline } from './lead-rules';
 import {
   bookingUntil,
@@ -415,7 +417,12 @@ export class LeadQueueService {
     return result.accepted;
   }
 
-  /** Nazoratchi: navbat hajmi va operatorlar holati (BE-13). Ism — identity bilan (BE-05 dan keyin). */
+  /**
+   * Nazoratchi: navbat hajmi va operatorlar holati (BE-13). Operatorlar — faqat lid o‘tkazsa bo‘ladiganlar: rol va hisob
+   * holati `transfer()` bilan bitta qoidadan (`transferRefusal`), tanaffusdagi va oflayn ham ko‘rinadi. Ism, rol va
+   * holat — identity ga bitta so‘rov; u javob bermasa ro‘yxat yiqilmaydi, hammasi `#ID` bilan ko‘rinadi [taklif]:
+   * o‘tkazishda qoida baribir tekshiriladi. Sonlar umumiy, ro‘yxatga bog‘liq emas.
+   */
   async summary(
     options: { operatorView?: boolean } = {},
   ): Promise<OperatorQueueSummaryDto> {
@@ -444,19 +451,21 @@ export class LeadQueueService {
             .getRepository(OperatorState)
             .find({ order: { operatorId: 'ASC' } }),
     ]);
-    const nameOf =
-      this.userNames && states.length
-        ? await this.userNames.resolve(states.map((s) => s.operatorId))
-        : (id: string) => `#${id}`;
-    const ids = states.map((s) => s.operatorId);
+    const people =
+      (await this.userNames?.lookup(states.map((s) => s.operatorId))) ??
+      new Map<string, UserNameRow>();
+    const shown = people.size
+      ? states.filter((s) => !transferRefusal(people.get(s.operatorId) ?? null))
+      : states;
+    const ids = shown.map((s) => s.operatorId);
     const [scheduled, activity] = await Promise.all([
       this.scheduledCalls(ids),
       ids.length ? this.calls?.activity(ids) : undefined,
     ]);
     const operators = await Promise.all(
-      states.map(async (s) => ({
+      shown.map(async (s) => ({
         operatorId: s.operatorId,
-        name: nameOf(s.operatorId),
+        name: people.get(s.operatorId)?.name || `#${s.operatorId}`,
         state: s.state,
         activeBookings: await this.activeNewBookings(
           this.db.manager,
