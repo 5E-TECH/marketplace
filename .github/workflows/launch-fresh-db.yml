@@ -1,0 +1,96 @@
+name: Yangi bo'sh bazaga o'tish (BE-40)
+
+# Faqat qo'lda. `apply` belgilanmasa — hisobot, hech narsa o'zgarmaydi. docs/BE-40-ISHGA-TUSHIRISH.md, 8-bo'lim.
+# Repo ochiq, logni hamma o'qiydi: skript faqat nom, son va holat chiqaradi, SSH xatosi matni (server manzili) ko'rsatilmaydi.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Bajarish: prod yangi bo'sh bazaga o'tadi. Belgilanmasa — faqat hisobot"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Guruhda bitta ish navbatda turadi: biz navbatga tursak, kutayotgan deploy bekor bo'lardi. Shuning uchun avval qaraymiz
+  deploy-tugagan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: main da deploy yurmayotganini tekshirish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          busy=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=20" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | length') || {
+            echo "::warning::Deploy holati o'qilmadi — davom etamiz, bir vaqtda yurishni concurrency to'sadi"
+            busy=0
+          }
+          if [ "$busy" != 0 ]; then
+            echo "::error::main da CI yoki deploy yuryapti — tugagach qayta ishga tushiring"
+            exit 1
+          fi
+
+  otish:
+    needs: deploy-tugagan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # ci.yml dagi `main` guruhi: deploy bilan bir vaqtda yurmaydi, boshlangan o'tish bekor bo'lmaydi
+    concurrency:
+      group: CI-refs/heads/main
+      cancel-in-progress: false
+    environment: production
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SSH konfiguratsiyasini tayyorlash
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s' "$DEPLOY_SSH_KEY" | base64 --decode > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      # Skriptlar shu checkout'dan vaqtinchalik papkaga boradi — serverga deploy kutilmaydi. stdin'da faqat arxiv: skript
+      # fayldan yuradi, `docker compose exec` uning qolganini yutib yubora olmaydi. Oxirgi qator — OTISH_TUGADI.
+      - name: Skriptni serverda yurgizish
+        env:
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -o pipefail
+          flag=''
+          if [ "$APPLY" = true ]; then flag=--apply; fi
+          code=0
+          tar -cz --exclude=scripts/tests scripts |
+            ssh -i ~/.ssh/deploy_key \
+              -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
+              "$DEPLOY_USER@$DEPLOY_HOST" \
+              "set -eu; cd /srv/marketplace; dir=\$(mktemp -d); trap 'rm -rf \"\$dir\"' EXIT; tar -xz -C \"\$dir\"; sh \"\$dir/scripts/switch-fresh-db.sh\" elchi_marketplace_v2 $flag" \
+              2> "$RUNNER_TEMP/ssh.err" | tee "$RUNNER_TEMP/otish.log" || code=$?
+          if [ "$code" != 0 ] || ! grep -qx OTISH_TUGADI "$RUNNER_TEMP/otish.log"; then
+            echo "::error::O'tish skripti xato bilan yoki yarmida tugadi (kod $code; 255 — SSH uzildi: skript serverda davom etayotgan bo'lishi mumkin, avval hisobotni yurgizing)"
+            exit 1
+          fi
+
+      # SSH uzilsa yoki ish bekor qilinsa skript serverda oxirigacha boradi. U tugamaguncha guruhni ushlab turamiz — navbatdagi
+      # deploy ustiga tushmasin
+      - name: Serverdagi skript tugashini kutish
+        if: failure() || cancelled()
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            'cd /srv/marketplace; [ ! -e .env.production.lock ] || flock -w 1800 .env.production.lock true' \
+            < /dev/null > /dev/null 2>&1 && echo "Serverda o'tish skripti yurmayapti" ||
+            echo "::warning::Skript tugagani tekshirilmadi — deploydan oldin hisobotni yurgizing"
