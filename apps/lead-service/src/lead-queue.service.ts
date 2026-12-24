@@ -45,6 +45,7 @@ import { LeadAddressService } from './lead-address.service';
 import { LeadOutboxRelayService } from './lead-outbox-relay.service';
 import { PostbackService } from './postback.service';
 import { BOOKING_RENEWED, CallService } from './telephony/call.service';
+import { PhoneRevealService } from './telephony/phone-reveal.service'; // BE-139
 import { UserNamesClient } from './user-names.client';
 import { transferRefusal } from './distribution-identity.client';
 import { contactDeadline } from './lead-rules';
@@ -118,6 +119,8 @@ export class LeadQueueService {
     @Optional() private readonly upsell?: LeadUpsellService,
     // BE-48: qoidalar raqamlari superadmin sozlamasidan (ulanmagan bo‘lsa — kod sukuti)
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-139: telefoniyasiz vaqtincha rejim belgisi (`phoneReveal`); raqamning o‘zi bu servisdan o‘tmaydi
+    @Optional() private readonly phones?: PhoneRevealService,
   ) {}
 
   /**
@@ -179,6 +182,7 @@ export class LeadQueueService {
       maxBookings: rules.maxNewBookings,
       since: row.stateSince?.toISOString() ?? null,
       callEnabled: (await this.calls?.enabledFor(row.operatorId)) ?? false,
+      phoneReveal: this.phones?.enabled() ?? false,
     };
   }
 

@@ -1934,6 +1934,7 @@ describeWithPostgres('lead-service sxemasi PostgreSQL (BE-10)', () => {
           maxBookings: 5,
           since: null,
           callEnabled: false, // BE-15: telefoniya ulanmagan
+          phoneReveal: false, // BE-139: vaqtincha rejim yoqilmagan
         });
         const first = await queue().setState('61', OperatorWorkState.ONLINE);
         expect(first.since).not.toBeNull();

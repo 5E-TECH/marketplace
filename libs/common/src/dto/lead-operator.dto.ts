@@ -753,6 +753,14 @@ export class OperatorStateDto {
       'BE-15: «Qo‘ng‘iroq» tugmasi ishlaydi — telefoniya ulangan va operatorga telefon biriktirilgan. false — natija qo‘lda',
   })
   callEnabled: boolean;
+
+  @ApiProperty({
+    example: false,
+    description:
+      'BE-139: telefoniyasiz vaqtincha rejim yoqilgan (`OPERATOR_PHONE_REVEAL`, telefoniya ulanmagan) — operator mijozga o‘z ' +
+      'telefonidan qo‘ng‘iroq qiladi. Faqat rejim belgisi, operatorga bog‘liq emas: raqam lid kartasida (`phone`), o‘z shartlari bilan',
+  })
+  phoneReveal: boolean;
 }
 
 /** Operator hozir nima qilmoqda (BE-25, FE-26 o‘tkazish oynasi): telefoniya holatidan. */
