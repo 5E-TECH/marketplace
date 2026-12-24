@@ -151,6 +151,7 @@ export class AdminUsersController {
       },
     },
   })
+  @ApiConflictResponse({ description: 'Oxirgi SUPERADMIN himoyalangan' })
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
   async updateRole(
     @CurrentUser() admin: JwtUser,
@@ -227,7 +228,8 @@ export class AdminUsersController {
       'Bloklangan foydalanuvchi; sotuvchi bo‘lsa sahifalari to‘xtaydi',
   })
   @ApiConflictResponse({
-    description: 'O‘zini bloklash yoki foydalanuvchi topilmadi',
+    description:
+      'O‘zini bloklash, foydalanuvchi topilmadi yoki oxirgi SUPERADMIN himoyalangan',
   })
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
   async block(

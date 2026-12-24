@@ -52,22 +52,12 @@ describe('AdminTeamService (C6.1)', () => {
         }
         return found;
       }),
-      find: jest.fn(async () =>
+      find: jest.fn(async ({ where }) =>
         usersStore.filter(
           (user) =>
-            !user.isDeleted &&
+            matches(user, where) &&
             [Role.ADMIN, Role.SUPERADMIN].includes(user.role),
         ),
-      ),
-      count: jest.fn(
-        async () =>
-          usersStore.filter(
-            (user) =>
-              user.role === Role.SUPERADMIN &&
-              user.isActive &&
-              !user.isBlocked &&
-              !user.isDeleted,
-          ).length,
       ),
       create: jest.fn((value) => ({
         id: String(nextId++),

@@ -24,6 +24,7 @@ import {
   closeOpenApplication,
   leaveFreelance,
 } from '../operator-application/leave-freelance';
+import { assertSuperadminRemains } from './last-superadmin';
 
 const BCRYPT_ROUNDS = 10;
 /** BE-05: jamoa — platforma xodimlari (TZ 3-bo‘lim): operator, nazoratchi, omborchi, moliya, admin, superadmin. */
@@ -108,7 +109,7 @@ export class AdminTeamService {
       const member = await this.member(users, memberId);
       if (member.role === dto.role) return this.view(member);
       if (member.role === Role.SUPERADMIN && dto.role !== Role.SUPERADMIN) {
-        await this.assertNotLastSuperadmin(users);
+        await assertSuperadminRemains(manager, member.id, actorId);
       }
 
       const before = this.view(member);
@@ -142,7 +143,7 @@ export class AdminTeamService {
       await this.assertSuperadmin(users, actorId);
       const member = await this.member(users, memberId);
       if (member.role === Role.SUPERADMIN) {
-        await this.assertNotLastSuperadmin(users);
+        await assertSuperadminRemains(manager, member.id, actorId);
       }
 
       const before = this.view(member);
@@ -191,22 +192,6 @@ export class AdminTeamService {
       },
     });
     if (!actor) throw new ForbiddenException('Faqat SUPERADMIN uchun');
-  }
-
-  private async assertNotLastSuperadmin(users: Repository<User>) {
-    const count = await users.count({
-      where: {
-        role: Role.SUPERADMIN,
-        isActive: true,
-        isBlocked: false,
-        isDeleted: false,
-      },
-    });
-    if (count <= 1) {
-      throw new ConflictException(
-        'Oxirgi SUPERADMINni o‘chirib yoki pasaytirib bo‘lmaydi',
-      );
-    }
   }
 
   private assertTeamRole(role: Role) {

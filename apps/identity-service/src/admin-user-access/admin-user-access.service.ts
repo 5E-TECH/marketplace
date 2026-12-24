@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -23,6 +22,7 @@ import { clearTeamLinks } from '../operator-team/operator-team-links';
 import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
 import { pendingAccountGate } from '../password-login/account-gate';
 import { leaveFreelance } from '../operator-application/leave-freelance'; // BE-80
+import { assertSuperadminRemains } from '../team/last-superadmin';
 import {
   smsLoginEnabled,
   temporarySessionClosed,
@@ -75,19 +75,7 @@ export class AdminUserAccessService {
       }
 
       if (user.role === Role.SUPERADMIN && dto.role !== Role.SUPERADMIN) {
-        const count = await users.count({
-          where: {
-            role: Role.SUPERADMIN,
-            isActive: true,
-            isBlocked: false,
-            isDeleted: false,
-          },
-        });
-        if (count <= 1) {
-          throw new ConflictException(
-            'Oxirgi SUPERADMINni pasaytirib bo‘lmaydi',
-          );
-        }
+        await assertSuperadminRemains(manager, user.id, actorId);
       }
 
       const before = this.view(user);
