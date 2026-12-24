@@ -13,9 +13,11 @@ import {
  * Har yozuv (optovik hisobining `WHOLESALER_BASE` qatori — asl sotuv yoki uning teskari ko‘zgusi) holati bilan.
  * `src` — asl sotuv qatori (ko‘zguda — u qaytargan qator): Elchi puli (`available_at`) va akt shu qatordan.
  * - asl sotuv o‘z holatida qoladi (qaytarilgan bo‘lsa ham — «qaytarishgacha»), teskari ko‘zgu — alohida `REVERSED`;
- * - `PAID` — akt «To‘landi» yoki qarz bilan to‘liq yopilgan (NETTED) [taklif]; `PAYABLE` — Elchi puli kelgan;
- *   `HELD` — kelmagan. Panel puli (`dashboard.money`) bilan bir hisob: hamma qatorlar yig‘indisi = hisob qoldig‘i +
- *   to‘langan.
+ * - `PAID` — akt «To‘landi» yoki o‘tkazmasiz yopilgan (NETTED: hammasi oldingi qarz, saqlash haqi — BE-118 — yoki erta
+ *   to‘lovga — BE-120 — ketgan) [taklif]; `PAYABLE` — Elchi puli kelgan; `HELD` — kelmagan.
+ * - bu yerda faqat tovar puli: saqlash haqi va erta to‘lov tovarga bog‘lanmagan, ular o‘z ro‘yxatida
+ *   (`/wholesaler/services`, `/wholesaler/early-payments`). Panel puli (`dashboard.money`) bilan bir hisob: hamma
+ *   qatorlar yig‘indisi = `held` + `payable` + `paid` + `storageFees` + `earlyPayments`.
  * - kun — Toshkent: sotuv yetkazilgan kuni, ko‘zgu qaytarilgan kuni;
  * - sverka — buyurtmaning oxirgi Elchi o‘tkazma qatori: mos yoki farqi izoh bilan yopilgan — MATCHED, ochiq farq
  *   (MISMATCH, PARTIAL) — MISMATCH, hali yo‘q yoki kutilmoqda — null.

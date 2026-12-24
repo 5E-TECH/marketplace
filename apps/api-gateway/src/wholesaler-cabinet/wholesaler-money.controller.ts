@@ -44,9 +44,11 @@ export class WholesalerMoneyController {
     summary: 'Pul harakatlari: sotuv, qaytarish, akt bo‘yicha to‘lov (OPT-3)',
     description:
       'Kun × mahsulot × holat bo‘yicha jamlangan qatorlar, yangisi tepada; har qator buyurtmalarga bog‘langan (yozuv = bitta buyurtma). ' +
-      'Holat: `HELD` — Elchi puli kelmagan, `PAYABLE` — to‘lanadigan, `PAID` — akt bo‘yicha to‘langan (yoki qaytarish qarzi bilan yopilgan akt), ' +
+      'Holat: `HELD` — Elchi puli kelmagan, `PAYABLE` — to‘lanadigan, `PAID` — akt bo‘yicha to‘langan (yoki o‘tkazmasiz yopilgan akt: qarz, saqlash haqi yoki erta to‘lov hammasini yopgan), ' +
       '`REVERSED` — teskari yozuv (mijoz qaytargan; manfiy, asl sotuv o‘z holatida qoladi; `reversal.inSettlement` — asl summa aktga kirgan, keyingi aktda ushlanadi). ' +
-      'Kun — Toshkent: sotuv yetkazilgan kuni, teskari yozuv qaytarilgan kuni. `entries`, `amount` — filtrdagi hamma qatorlar bo‘yicha; `counts` — tablar soni (holatdan boshqa filtrlar bilan).',
+      'Kun — Toshkent: sotuv yetkazilgan kuni, teskari yozuv qaytarilgan kuni. `entries`, `amount` — filtrdagi hamma qatorlar bo‘yicha; `counts` — tablar soni (holatdan boshqa filtrlar bilan). ' +
+      'Faqat tovar puli: saqlash haqi — `GET /wholesaler/services`, erta to‘lov — `GET /wholesaler/early-payments`; aktda haqiqatda ' +
+      'o‘tkaziladigan summa — `GET /wholesaler/settlements` dagi `payoutAmount`.',
   })
   @ApiOkResponse({ type: WholesalerMoneyMovementPageDto })
   @ApiBadRequestResponse({

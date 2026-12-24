@@ -16,7 +16,8 @@ import { IsSalesDay, isSalesDay } from './wholesaler-sales.dto';
  * BE-133 (FE-24 «Pul harakatlari», OPT-3, MOL): optovik hisobidagi pul harakatlari jurnali —
  * `GET /wholesaler/money/movements`. Shakl — frontend taklifi (Marketplace-FrontEnd `docs/api-taklif/fe-24-optovik-tolovlar.md`
  * §1): kun × mahsulot × holat bo‘yicha jamlangan qatorlar, har qator buyurtmalarga bog‘langan. Manba — moliya hisobi
- * (optovik bazaviy qatorlari `WHOLESALER_BASE`, BE-22/BE-33), panel puli (`dashboard.money`) bilan bir hisob.
+ * (optovik bazaviy qatorlari `WHOLESALER_BASE`, BE-22/BE-33), panel puli (`dashboard.money`) bilan bir hisob. Saqlash
+ * haqi (BE-118) va erta to‘lov (BE-120) kirmaydi — `/wholesaler/services` va `/wholesaler/early-payments`.
  */
 export const WHOLESALER_MONEY_RPC = {
   /** finance: optovik hisobi harakatlari (sahifa, jami va tablar soni). */
@@ -27,7 +28,8 @@ export const WHOLESALER_MONEY_RPC = {
  * Harakat holati:
  * - `HELD` — ushlab turilgan: Elchi puli hali kelmagan sotuv;
  * - `PAYABLE` — to‘lanadigan: Elchi puli kelgan, akt bo‘yicha hali to‘lanmagan (bank fayliga kirgan bo‘lsa ham);
- * - `PAID` — akt bo‘yicha to‘langan («To‘landi») yoki qaytarish qarzi bilan to‘liq yopilgan akt (NETTED) [taklif];
+ * - `PAID` — akt bo‘yicha to‘langan («To‘landi») yoki o‘tkazmasiz yopilgan akt (NETTED: qarz, saqlash haqi yoki erta
+ *   to‘lov hammasini yopgan) [taklif];
  * - `REVERSED` — teskari yozuv (mijoz qaytargan): manfiy summa, asl sotuv o‘z holatida qoladi.
  */
 export enum WholesalerMoneyState {

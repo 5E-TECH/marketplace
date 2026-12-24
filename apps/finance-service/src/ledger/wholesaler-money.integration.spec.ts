@@ -1,10 +1,19 @@
 import { BadRequestException } from '@nestjs/common';
 import { Client } from 'pg';
+import { of } from 'rxjs';
 import { DataSource } from 'typeorm';
-import { OrderStatusChangedEvent, WholesalerMoneyState } from '@app/common';
+import {
+  FinanceSettingKey,
+  OrderStatusChangedEvent,
+  WholesalerMoneyState,
+  WholesalerSettlementStatus,
+} from '@app/common';
 import { FINANCE_DB } from '../database';
+import { EarlyPaymentService } from './early-payment.service';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
+import { SettlementService } from './settlement.service';
+import { StorageFeeService } from './storage-fee.service';
 import { WholesalerBalanceService } from './wholesaler-balance.service';
 import { WholesalerMoneyService } from './wholesaler-money.service';
 
@@ -55,7 +64,7 @@ describePostgres('BE-133: optovik pul harakatlari (PostgreSQL)', () => {
   const deliver = async (
     at: string,
     items: Item[] = [item()],
-    wholesalerId = W,
+    wholesalerId = items[0].wholesalerId ?? W,
   ) => {
     const orderId = String(1000 + ++seq);
     await ledger.onOrderStatusChanged({
@@ -147,6 +156,7 @@ describePostgres('BE-133: optovik pul harakatlari (PostgreSQL)', () => {
       type: 'postgres',
       url,
       schema: 'finance',
+      entities: FINANCE_DB.entities as never,
       migrations: FINANCE_DB.migrations,
       migrationsRun: true,
       synchronize: false,
@@ -368,5 +378,133 @@ describePostgres('BE-133: optovik pul harakatlari (PostgreSQL)', () => {
       await expect(money.movements(bad)).rejects.toBeInstanceOf(
         BadRequestException,
       );
+  });
+
+  // oxirgi test: haftalik aktlar hamma optovikka tuziladi, yuqoridagi testlar holatini o‘zgartiradi
+  it('saqlash haqi (BE-118) va erta to‘lov (BE-120): ro‘yxatda faqat tovar puli, yig‘indi panel bilan mos; o‘tkazmasiz akt — PAID', async () => {
+    const X = '17';
+    const nowMs = jest
+      .spyOn(SettlementService.prototype as never, 'nowMs' as never)
+      .mockReturnValue(Date.parse('2027-04-01T00:00:00Z') as never);
+    const catalog = {
+      send: (_: unknown, { ids }: { ids: string[] }) =>
+        of(
+          ids.map((id) => ({
+            id,
+            name: `Optovik ${id}`,
+            tin: '301234567',
+            bankName: 'Ipoteka bank',
+            bankAccount: '20208000900123456789',
+            bankMfo: '00450',
+            contractNumber: 'K-12',
+            contractDate: '2026-12-01',
+          })),
+        ),
+    };
+    const acts = new SettlementService(ds, ledger, catalog as never);
+    const early = new EarlyPaymentService(ds, ledger, acts);
+    const act = async (periodEnd: string) =>
+      (await acts.list({ query: { periodEnd, wholesalerId: X } })).items[0];
+    try {
+      await acts.updateSettings({
+        dto: {
+          payerName: 'Elchi Marketplace MChJ',
+          payerTin: '305000000',
+          payerAccount: '20208000900100000001',
+          payerMfo: '01158',
+          payerBankName: 'Kapitalbank',
+          paymentPurposeCode: '00668',
+        },
+        changedBy: '1',
+      });
+      for (const [key, value] of [
+        ['return_window_days', 10],
+        [FinanceSettingKey.STORAGE_FEE_PER_UNIT_DAY, 1_000],
+        [FinanceSettingKey.EARLY_PAYMENT_FEE_PERCENT, 2],
+        [FinanceSettingKey.EARLY_PAYMENT_LIMIT, 10_000_000],
+      ])
+        await ds.query(
+          `INSERT INTO finance.setting (key, value, effective_from, changed_by)
+           VALUES ($1, $2, '2026-12-01T00:00:00+05:00', 'test')
+           ON CONFLICT (key, effective_from) DO UPDATE SET value = EXCLUDED.value`,
+          [key, value],
+        );
+
+      // 1-hafta: 140 000 tovar, 200 000 saqlash haqi — akt o‘tkazmasiz yopiladi (NETTED), 60 000 qarz qoladi
+      const small = await deliver('2027-01-12T05:00:00.000Z', [
+        item({ wholesalerId: X }),
+      ]);
+      await remit(small);
+      await new StorageFeeService(ds, ledger).onDaily({
+        eventId: `storage:${X}:2027-01-20`,
+        wholesalerId: X,
+        day: '2027-01-20',
+        staleDays: 90,
+        lots: [
+          {
+            lotId: '348',
+            lotNumber: 'PS-000120',
+            productId: EAR,
+            productName: 'Simsiz quloqchin',
+            sku: 'EAR-01',
+            quantity: 200,
+          },
+        ],
+      });
+      await acts.run({ asOf: '2027-01-25T04:00:00.000Z' });
+      await acts.bankFile({ periodEnd: '2027-01-24' });
+      const netted = await act('2027-01-24');
+      expect(netted).toMatchObject({
+        status: WholesalerSettlementStatus.NETTED,
+        payoutAmount: 0,
+        carriedDebt: 60_000,
+      });
+
+      // 2-hafta: 1 400 000 tovar; 500 000 erta to‘langan, qarz 60 000 — aktda 840 000 o‘tkaziladi
+      const big = await deliver('2027-01-20T05:00:00.000Z', [
+        item({ wholesalerId: X, quantity: 10 }),
+      ]);
+      await remit(big, 10);
+      const { id } = await early.create({
+        wholesalerId: X,
+        userId: '900',
+        amount: 500_000,
+      });
+      await early.approve({ id, approverId: '7' });
+      await early.bankFile({ id, exportedBy: '8' });
+      await early.markPaid({ id, paidBy: '7' });
+      await acts.run({ asOf: '2027-02-01T04:00:00.000Z' });
+      await acts.bankFile({ periodEnd: '2027-01-31' });
+      const paid = await act('2027-01-31');
+      await acts.markPaid({ id: paid.id, paidBy: '7' });
+      // hali Elchi puli kelmagan sotuv
+      await deliver('2027-02-05T05:00:00.000Z', [item({ wholesalerId: X })]);
+
+      const page = await money.movements({ wholesalerId: X });
+      expect(
+        page.items.map((r) => [r.day, r.state, r.amount, r.settlementNumber]),
+      ).toEqual([
+        ['2027-02-05', HELD, 140_000, null],
+        ['2027-01-20', PAID, 1_400_000, paid.number],
+        ['2027-01-12', PAID, 140_000, netted.number],
+      ]);
+      const panel = await balances.balance({ wholesalerId: X });
+      expect(panel).toEqual({
+        held: 140_000,
+        payable: 0,
+        paid: 840_000,
+        storageFees: 200_000,
+        earlyPayments: 500_000,
+      });
+      expect(page.amount).toBe(
+        panel.held +
+          panel.payable +
+          panel.paid +
+          panel.storageFees +
+          panel.earlyPayments,
+      );
+    } finally {
+      nowMs.mockRestore();
+    }
   });
 });
