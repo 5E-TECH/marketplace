@@ -21,6 +21,7 @@ import {
   splitDelivered,
 } from './split';
 import { recordRepeatShare } from './repeat-share';
+import { recordOperatorFee } from './operator-fee';
 
 /** Hisob qulfi kalit sinfi [taklif]: 2101/2102 (lead), 2201 (cron), 6303 (payment) band. */
 const ACCOUNT_LOCK_CLASS = 2301;
@@ -41,7 +42,8 @@ export type JournalKind =
   | 'WITHDRAWAL_PAID'
   | 'WHOLESALER_PAID'
   | 'STORAGE_FEE'
-  | 'EARLY_PAYMENT';
+  | 'EARLY_PAYMENT'
+  | 'OPERATOR_FEE';
 
 export interface Line {
   account: AccountType;
@@ -80,6 +82,8 @@ export type RemittanceMatch = 'PENDING' | 'MATCHED' | 'PARTIAL' | 'MISMATCH';
  * - `order.returned` → asl yozuvlar REVERSED + teskari (ko'zgu) yozuvlar
  *   (2.5-4, MOL-4); mavjud balans manfiy bo'lishi mumkin va keyingi daromaddan
  *   qoplanadi.
+ * - BE-81: YaTT operator haqi alohida jurnalda (OPERATOR_FEE, `OperatorFeeService`)
+ *   — buyurtma jurnali bilan birga AVAILABLE va REVERSED bo'ladi.
  *
  * Takror: hodisa `processOnce` bilan (eventId), biznes fakti jurnal
  * (kind, reference_id) unikalligi bilan — Elchi bir holatni yangi eventId
@@ -168,11 +172,7 @@ export class LedgerService {
           WHERE lead_id = ANY($1::text[]) AND kind = 'ORDER_DELIVERED' ORDER BY order_id`,
           [leadIds],
         )) as Array<{ orderId: string }>;
-        for (const o of orders)
-          await manager.query(
-            'SELECT pg_advisory_xact_lock($1, hashtext($2))',
-            [ORDER_LOCK_CLASS, `finance-order:${String(o.orderId)}`],
-          );
+        for (const o of orders) await this.lockOrder(manager, o.orderId);
         for (const leadId of leadIds) {
           const changed = returningRows<{ leadId: string }>(
             await manager.query(
@@ -222,7 +222,7 @@ export class LedgerService {
           AND EXISTS (SELECT 1 FROM finance.ledger_entry x WHERE x.journal_id = j.id AND x.state = 'AVAILABLE')`,
       [leadId],
     )) as Array<{ id: string }>;
-    for (const j of journals) await this.makeAvailable(manager, j.id);
+    for (const j of journals) await this.makeAvailable(manager, [j.id]);
   }
 
   async onOrderReturned(event: OrderReturnedEvent): Promise<void> {
@@ -253,12 +253,7 @@ export class LedgerService {
         async (manager) => {
           // Bir buyurtma hodisalari (yetkazildi, o'tkazma, qaytarish) ketma-ket:
           // ikki ulanishda bir vaqtda kelsa bir-birini o'tkazib yubormaydi.
-          if (event.orderId) {
-            await manager.query(
-              'SELECT pg_advisory_xact_lock($1, hashtext($2))',
-              [ORDER_LOCK_CLASS, `finance-order:${String(event.orderId)}`],
-            );
-          }
+          if (event.orderId) await this.lockOrder(manager, event.orderId);
           await handle(manager);
         },
       );
@@ -321,6 +316,8 @@ export class LedgerService {
     if (!journalId) return; // takroriy fakt (TC5)
     // BE-110 (SAYT-5): takroriy xarid ulushi — statistika belgisi (pul yozuvi yuqorida, AFFILIATE HOLD)
     await recordRepeatShare(manager, event, journalId, lines);
+    // BE-81: YaTT operator haqi — summa hozir muhrlanadi, ish turi keyin (identity) aniqlanadi
+    await recordOperatorFee(manager, event);
     // Elchi o'tkazmasi «yetkazildi» dan oldin kelgan bo'lishi mumkin.
     await this.applyRemittance(manager, String(event.orderId));
   }
@@ -522,7 +519,7 @@ export class LedgerService {
     if (!items.length) return null;
     const journals = (await manager.query(
       `SELECT id::text, kind, gross_amount AS "gross" FROM finance.journal
-        WHERE order_id = $1 AND kind IN ('ORDER_DELIVERED','ORDER_REFUSED','ELCHI_SETTLEMENT')`,
+        WHERE order_id = $1 AND kind IN ('ORDER_DELIVERED','ORDER_REFUSED','ELCHI_SETTLEMENT','OPERATOR_FEE')`,
       [orderId],
     )) as Array<{ id: string; kind: JournalKind; gross: string }>;
     const delivered = journals.find((j) => j.kind === 'ORDER_DELIVERED');
@@ -688,7 +685,11 @@ export class LedgerService {
       return match;
     }
     const sourceJournal = (delivered ?? refused)!;
-    await this.makeAvailable(manager, sourceJournal.id);
+    const operatorFee = journals.find((j) => j.kind === 'OPERATOR_FEE');
+    await this.makeAvailable(manager, [
+      sourceJournal.id,
+      ...(operatorFee ? [operatorFee.id] : []),
+    ]);
     if (settle.length) {
       await this.writeJournal(
         manager,
@@ -723,15 +724,16 @@ export class LedgerService {
     return moneyFromDb(row.total);
   }
 
-  /** Jurnalning HOLD yozuvlari → AVAILABLE; balans keshi qulf ostida. */
+  /** Jurnallarning HOLD yozuvlari → AVAILABLE; balans keshi qulf ostida (hamma hisob birdan — deadlock yo‘q). */
   private async makeAvailable(
     manager: EntityManager,
-    journalId: string,
+    journalIds: string[],
   ): Promise<void> {
     const entries = (await manager.query(
       `SELECT e.id::text, e.account_id::text AS "accountId", e.amount
-         FROM finance.ledger_entry e WHERE e.journal_id = $1 AND e.state = 'HOLD' AND NOT ${FEE_HELD}`,
-      [journalId],
+         FROM finance.ledger_entry e
+        WHERE e.journal_id = ANY($1::bigint[]) AND e.state = 'HOLD' AND NOT ${FEE_HELD}`,
+      [journalIds],
     )) as Array<{ id: string; accountId: string; amount: string }>;
     if (!entries.length) return;
     await this.lockAccounts(
@@ -742,9 +744,9 @@ export class LedgerService {
     const moved = returningRows<{ accountId: string; amount: string }>(
       await manager.query(
         `UPDATE finance.ledger_entry e SET state = 'AVAILABLE', available_at = now()
-        WHERE e.journal_id = $1 AND e.state = 'HOLD' AND NOT ${FEE_HELD}
+        WHERE e.journal_id = ANY($1::bigint[]) AND e.state = 'HOLD' AND NOT ${FEE_HELD}
         RETURNING e.account_id::text AS "accountId", e.amount`,
-        [journalId],
+        [journalIds],
       ),
     );
     for (const [accountId, delta] of this.byAccount(moved)) {
@@ -764,7 +766,8 @@ export class LedgerService {
    * REVERSED bo'ladi va ORDER_REVERSAL jurnalida ko'zgu (−summa) yozuv paydo
    * bo'ladi (dizayn: «5 asl + 5 teskari»). Mavjud balans manfiy bo'lishi
    * mumkin — keyingi daromad uni qoplaydi (MOL-4). Qisman qaytarish hozircha
-   * yozilmaydi — event_failure (egaga savol) [taklif].
+   * yozilmaydi — event_failure (egaga savol) [taklif]. BE-81: operator haqi jurnali ham shu
+   * teskari jurnalda qaytadi; haq hali aniqlanmagan bo'lsa — keyin ham yozilmaydi.
    */
   private async recordReturn(
     manager: EntityManager,
@@ -840,10 +843,15 @@ export class LedgerService {
       ],
     )) as Array<{ id: string }>;
     if (!journal) return;
+    const [fee] = (await manager.query(
+      `SELECT id::text FROM finance.journal WHERE kind = 'OPERATOR_FEE' AND reference_id = $1`,
+      [String(event.orderId)],
+    )) as Array<{ id: string }>;
+    const journalIds = [delivered.id, ...(fee ? [fee.id] : [])];
     const entries = (await manager.query(
       `SELECT id::text, account_id::text AS "accountId" FROM finance.ledger_entry
-        WHERE journal_id = $1 AND state IN ('HOLD','AVAILABLE')`,
-      [delivered.id],
+        WHERE journal_id = ANY($1::bigint[]) AND state IN ('HOLD','AVAILABLE')`,
+      [journalIds],
     )) as Array<{ id: string; accountId: string }>;
     await this.lockAccounts(
       manager,
@@ -861,12 +869,12 @@ export class LedgerService {
       await manager.query(
         `UPDATE finance.ledger_entry e SET state = 'REVERSED', reversed_at = now()
          FROM (SELECT id, state AS old_state FROM finance.ledger_entry
-                WHERE journal_id = $1 AND state IN ('HOLD','AVAILABLE') FOR UPDATE) o
+                WHERE journal_id = ANY($1::bigint[]) AND state IN ('HOLD','AVAILABLE') FOR UPDATE) o
         WHERE e.id = o.id
         RETURNING e.id::text, e.account_id::text AS "accountId", e.amount,
                   e.line_kind AS "lineKind", e.item_seq AS "itemSeq",
                   e.product_id AS "productId", o.old_state AS "oldState"`,
-        [delivered.id],
+        [journalIds],
       ),
     );
     for (const e of flipped) {
@@ -989,6 +997,14 @@ export class LedgerService {
       [type, ownerId],
     )) as Array<{ id: string }>;
     return row.id;
+  }
+
+  /** Buyurtma qulfi: bir buyurtma hodisalari (va BE-81 haq qarori) ketma-ket. */
+  async lockOrder(manager: EntityManager, orderId: string): Promise<void> {
+    await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
+      ORDER_LOCK_CLASS,
+      `finance-order:${String(orderId)}`,
+    ]);
   }
 
   /** Hisob qulflari ID bo'yicha o'sish tartibida — o'zaro kutish (deadlock) yo'q. */

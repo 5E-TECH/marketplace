@@ -7,10 +7,10 @@ import {
   moneyFromDb,
   PDF_FONT,
   registerPdfFonts,
+  WithdrawalOwnerType,
   WithdrawalPayoutMode,
 } from '@app/common';
-import { validId } from './payout-gate';
-import { WITHDRAWAL_TAX_PERCENT } from './withdrawal.service';
+import { affiliateOwner, PayoutOwner, validId } from './payout-gate';
 
 const NOT_FOUND = 'Kvitansiya topilmadi';
 const TASHKENT_OFFSET_MS = 5 * 3_600_000;
@@ -19,8 +19,10 @@ const reference = (id: string) => `withdrawal:${id}`;
 
 export interface ReceiptData {
   id: string;
+  ownerType: WithdrawalOwnerType;
   affiliateId: string;
   amount: number;
+  taxPercent: number;
   taxAmount: number;
   netAmount: number;
   createdAt: Date;
@@ -29,8 +31,11 @@ export interface ReceiptData {
   cardMask: string | null;
   payoutRef: string | null;
   journalId: string | null;
+  /** Qabul qiluvchi: sotuvchi arizasidagi yoki (BE-81) operator so‘roviga muhrlangan ism. */
   sellerName: string | null;
   pinflLast4: string | null;
+  /** BE-81: YaTT operator STIR i. */
+  tin: string | null;
   payerName: string | null;
   payerTin: string | null;
 }
@@ -70,7 +75,8 @@ function line(text: string | null | undefined, max = 120): string {
  * Kvitansiya PDF (A5) — dizayn `sotuvchi-yechish-tarixi` «Kvitansiya (PDF)», tarkib [taklif]: to‘lovchi (platforma
  * rekvizitlari to‘lov sanasidagi sozlamadan, EQ-05), qabul qiluvchi (sotuvchi: o‘zini o‘zi band qilganlik arizasidagi
  * ism, JShShIR oxirgi 4 raqami), so‘rov va to‘lov vaqti, summa, 1% soliq, kartaga o‘tgani, usul (karta niqobi yoki
- * moliya qo‘lda). To‘liq karta raqami va JShShIR hech qachon yozilmaydi.
+ * moliya qo‘lda). To‘liq karta raqami va JShShIR hech qachon yozilmaydi. BE-81: YaTT operatorda — STIR va so‘rovdagi
+ * soliq stavkasi (0 — ushlanmagan).
  */
 export async function receiptPdf(r: ReceiptData): Promise<Buffer> {
   const doc = registerPdfFonts(
@@ -107,9 +113,12 @@ export async function receiptPdf(r: ReceiptData): Promise<Buffer> {
     'To‘lovchi',
     `${line(r.payerName)}${r.payerTin ? `, STIR ${line(r.payerTin, 20)}` : ''}`,
   );
+  const operator = r.ownerType === WithdrawalOwnerType.OPERATOR;
   row(
     'Qabul qiluvchi',
-    `${line(r.sellerName)} (sotuvchi ID ${r.affiliateId})${r.pinflLast4 ? `, JShShIR ****${line(r.pinflLast4, 4)}` : ''}`,
+    operator
+      ? `YaTT ${line(r.sellerName)} (operator ID ${r.affiliateId}), STIR ${line(r.tin, 20)}`
+      : `${line(r.sellerName)} (sotuvchi ID ${r.affiliateId})${r.pinflLast4 ? `, JShShIR ****${line(r.pinflLast4, 4)}` : ''}`,
   );
   row('So‘rov yuborilgan', tashkentTime(r.createdAt));
   row('To‘langan', tashkentTime(r.paidAt));
@@ -122,16 +131,21 @@ export async function receiptPdf(r: ReceiptData): Promise<Buffer> {
   if (r.payoutRef) row('To‘lov raqami', line(r.payoutRef, 40));
   doc.moveDown(0.6);
   row('So‘ralgan summa', som(r.amount));
-  row(`Soliq (${WITHDRAWAL_TAX_PERCENT}%)`, `−${som(r.taxAmount)}`);
+  if (r.taxPercent) row(`Soliq (${r.taxPercent}%)`, `−${som(r.taxAmount)}`);
   doc.fontSize(11);
-  row('Kartaga o‘tkazildi', som(r.netAmount));
+  row(operator ? 'O‘tkazildi' : 'Kartaga o‘tkazildi', som(r.netAmount));
   doc
     .moveDown()
     .font(PDF_FONT.regular)
     .fontSize(8)
     .fillColor('#555555')
     .text(
-      `Soliq o‘zini o‘zi band qilgan shaxs daromadidan ushlangan. Elektron kvitansiya — imzo va muhr talab qilinmaydi.` +
+      (operator
+        ? r.taxPercent
+          ? 'Soliq to‘lov paytida ushlangan. '
+          : 'Soliq ushlanmagan — uni YaTT o‘zi to‘laydi. '
+        : 'Soliq o‘zini o‘zi band qilgan shaxs daromadidan ushlangan. ') +
+        'Elektron kvitansiya — imzo va muhr talab qilinmaydi.' +
         (r.journalId ? ` Hisob yozuvi № ${r.journalId}.` : ''),
     );
   doc.end();
@@ -149,6 +163,7 @@ type ReceiptRow = Omit<ReceiptData, 'amount' | 'taxAmount' | 'netAmount'> & {
  * yoki hali to‘lanmagan (REQUESTED, APPROVED, PAYING, REJECTED, FAILED) — bir xil 404 (so‘rov borligi oshkor
  * bo‘lmaydi). Fayl saqlanmaydi — har safar ledger va so‘rovdan qayta yasaladi (summa o‘zgarmas).
  * BE-124: moliya uchun `adminReceipt` — xuddi shu PDF, sotuvchi filtrisiz (gateway’da faqat FINANCE va SUPERADMIN).
+ * BE-81: YaTT operator o‘z so‘rovini xuddi shunday oladi (`receiptFor`).
  */
 @Injectable()
 export class WithdrawalReceiptService {
@@ -158,11 +173,14 @@ export class WithdrawalReceiptService {
     affiliateId: string;
     id: string;
   }): Promise<BalanceFile> {
-    const affiliateId = validId(input?.affiliateId, 'affiliateId');
-    const { fileName, contentType, base64 } = await this.build(
+    return this.receiptFor(
+      affiliateOwner(validId(input?.affiliateId, 'affiliateId')),
       input?.id,
-      affiliateId,
     );
+  }
+
+  async receiptFor(owner: PayoutOwner, id: string): Promise<BalanceFile> {
+    const { fileName, contentType, base64 } = await this.build(id, owner);
     return { fileName, contentType, base64 };
   }
 
@@ -171,19 +189,20 @@ export class WithdrawalReceiptService {
     return this.build(input?.id, null);
   }
 
-  /** `affiliateId` null — sotuvchi filtri yo‘q (faqat moliya yo‘li). */
+  /** `owner` null — egasi filtri yo‘q (faqat moliya yo‘li). */
   private async build(
     rawId: unknown,
-    affiliateId: string | null,
+    owner: PayoutOwner | null,
   ): Promise<AdminWithdrawalReceiptFile> {
     const id = String(rawId ?? '');
     if (!/^[1-9]\d{0,18}$/.test(id)) throw new NotFoundException(NOT_FOUND);
     const [row] = (await this.db.query(
-      `SELECT r.id::text, r.affiliate_id AS "affiliateId", r.amount::text, r.tax_amount::text AS "taxAmount",
+      `SELECT r.id::text, r.owner_type AS "ownerType", r.affiliate_id AS "affiliateId", r.amount::text,
+              r.tax_percent AS "taxPercent", r.payee_tin AS tin, r.tax_amount::text AS "taxAmount",
               r.net_amount::text AS "netAmount", r.created_at AS "createdAt", r.paid_at AS "paidAt",
               r.payout_mode AS "payoutMode", r.card_mask AS "cardMask", r.payout_ref AS "payoutRef",
               j.id::text AS "journalId",
-              s.full_name AS "sellerName", s.pinfl_last4 AS "pinflLast4",
+              COALESCE(r.payee_name, s.full_name) AS "sellerName", s.pinfl_last4 AS "pinflLast4",
               (SELECT value FROM finance.text_setting WHERE key = 'payer_name'
                 ORDER BY (effective_from <= r.paid_at) DESC, effective_from DESC LIMIT 1) AS "payerName",
               (SELECT value FROM finance.text_setting WHERE key = 'payer_tin'
@@ -192,11 +211,11 @@ export class WithdrawalReceiptService {
          LEFT JOIN finance.journal j ON j.kind = 'WITHDRAWAL_PAID' AND j.reference_id = $3
          LEFT JOIN LATERAL (
            SELECT a.full_name, a.pinfl_last4 FROM finance.self_employed_application a
-            WHERE a.affiliate_id = r.affiliate_id AND a.verified_at IS NOT NULL
+            WHERE r.owner_type = 'AFFILIATE' AND a.affiliate_id = r.affiliate_id AND a.verified_at IS NOT NULL
             ORDER BY (a.verified_at <= r.paid_at) DESC, a.verified_at DESC, a.id DESC LIMIT 1
          ) s ON true
-        WHERE r.id = $1 AND ($2::text IS NULL OR r.affiliate_id = $2) AND r.status = 'PAID'`,
-      [id, affiliateId, reference(id)],
+        WHERE r.id = $1 AND ($2::text IS NULL OR (r.affiliate_id = $2 AND r.owner_type = $4)) AND r.status = 'PAID'`,
+      [id, owner?.id ?? null, reference(id), owner?.type ?? null],
     )) as ReceiptRow[];
     if (!row) throw new NotFoundException(NOT_FOUND);
     const data: ReceiptData = {
@@ -212,6 +231,7 @@ export class WithdrawalReceiptService {
       contentType: 'application/pdf',
       base64: pdf.toString('base64'),
       withdrawalId: row.id,
+      ownerType: row.ownerType,
       affiliateId: row.affiliateId,
       amount: data.amount,
       taxAmount: data.taxAmount,

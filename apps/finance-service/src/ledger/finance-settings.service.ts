@@ -1,9 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { ClientProxy } from '@nestjs/microservices';
 import { DataSource } from 'typeorm';
 import {
   EARLY_PAYMENT_FEE_MAX_PERCENT,
@@ -16,6 +20,9 @@ import {
   FinanceSettingValueDto,
   MAX_MONEY,
   moneyFromDb,
+  OPERATOR_WITHDRAWAL_TAX_MAX_PERCENT,
+  RmqClient,
+  sendRpc,
   STORAGE_FEE_MAX,
 } from '@app/common';
 
@@ -37,7 +44,13 @@ interface Row {
  */
 @Injectable()
 export class FinanceSettingsService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    // BE-81: operator haqi chegarasi — narx sozlamasidagi «Qo‘ng‘iroq markazi» qatori
+    @Optional()
+    @Inject(RmqClient.CATALOG)
+    private readonly catalog?: ClientProxy,
+  ) {}
 
   async list(): Promise<FinanceSettingStateDto[]> {
     const rows = (await this.dataSource.query(
@@ -104,6 +117,16 @@ export class FinanceSettingsService {
       throw new BadRequestException(
         `Erta to‘lov foizi ${EARLY_PAYMENT_FEE_MAX_PERCENT} dan oshmaydi`,
       );
+    // BE-81: soliq reestri va hisobotlar bitta stavka (1%) bilan — ushlanadi yoki yo‘q
+    if (
+      key === FinanceSettingKey.OPERATOR_WITHDRAWAL_TAX_PERCENT &&
+      value > OPERATOR_WITHDRAWAL_TAX_MAX_PERCENT
+    )
+      throw new BadRequestException(
+        'Operatordan ushlanadigan soliq: 0 (ushlanmaydi) yoki 1 foiz',
+      );
+    if (key === FinanceSettingKey.OPERATOR_ORDER_FEE && value > 0)
+      await this.assertWithinCallCenterFee(value);
     const requested = effectiveTime(input?.effectiveFrom);
     if (requested.getTime() < Date.now() - PAST_TOLERANCE_MS)
       throw new BadRequestException(
@@ -160,6 +183,30 @@ export class FinanceSettingsService {
         laterScheduled: later.map((r) => view({ ...r, key })),
       };
     });
+  }
+
+  /**
+   * BE-81: operator haqi narxdagi «Qo‘ng‘iroq markazi» qatoridan to‘lanadi — hozirgi umumiy qiymatdan katta bo‘lsa 400.
+   * Mahsulot yoki kategoriyada qator kichikroq (yoki keyin kamaytirilgan) bo‘lsa, haq o‘sha buyurtma qatori bilan
+   * cheklanadi (`operatorFeeAmount`). Katalog javob bermasa — 503: tekshirilmagan summa saqlanmaydi.
+   */
+  private async assertWithinCallCenterFee(value: number): Promise<void> {
+    const policy = this.catalog
+      ? await sendRpc<{ callCenterFee?: number | null }>(
+          this.catalog,
+          { cmd: 'catalog.pricing.policy-get' },
+          { scope: 'GLOBAL', scopeId: null },
+        ).catch(() => null)
+      : null;
+    const limit = policy?.callCenterFee;
+    if (typeof limit !== 'number')
+      throw new ServiceUnavailableException(
+        'Narx sozlamasidagi «Qo‘ng‘iroq markazi» summasi olinmadi — birozdan so‘ng qayta urinib ko‘ring',
+      );
+    if (value > limit)
+      throw new BadRequestException(
+        `Operator haqi narxdagi «Qo‘ng‘iroq markazi» summasidan (${limit} so‘m) oshmaydi`,
+      );
   }
 
   /**

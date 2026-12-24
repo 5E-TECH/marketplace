@@ -73,6 +73,10 @@ import { StorageFeeService } from './ledger/storage-fee.service';
 // BE-120: optovikka erta to‘lov
 import { EarlyPaymentController } from './ledger/early-payment.controller';
 import { EarlyPaymentService } from './ledger/early-payment.service';
+// BE-81: YaTT operator haqi va hisobi
+import { OperatorAccountController } from './ledger/operator-account.controller';
+import { OperatorAccountService } from './ledger/operator-account.service';
+import { OperatorFeeService } from './ledger/operator-fee.service';
 // BE-110: takroriy xarid ulushi statistikasi
 import { RepeatShareController } from './ledger/repeat-share.controller';
 import { RepeatShareService } from './ledger/repeat-share.service';
@@ -158,6 +162,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     TurnoverTaxController, // BE-104
     StorageFeeController, // BE-118
     EarlyPaymentController, // BE-120
+    OperatorAccountController, // BE-81
   ],
   providers: [
     RepeatShareService, // BE-110
@@ -194,6 +199,8 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     TurnoverTaxService, // BE-104
     StorageFeeService, // BE-118
     EarlyPaymentService, // BE-120
+    OperatorFeeService, // BE-81
+    OperatorAccountService, // BE-81
   ],
 })
 export class FinanceModule {}
