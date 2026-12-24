@@ -216,6 +216,8 @@ export * from './pdf/pdf-fonts';
 export * from './rate-limit';
 // BE-64: taqiqlangan tovarlar, tekshiruv ro‘yxati (catalog) va qora ro‘yxatni boshqarish (lead)
 export * from './dto/moderation-rules.dto';
+// BE-25 (FE-45 §1–§2): taqiqlangan tovarlar va reklama qoidalari — frontend shakli
+export * from './dto/moderation-lists.dto';
 export * from './dto/lead-blacklist.dto';
 export * from './dto/marketing-consent-fields'; // BE-108
 export * from './dto/marketing-consent.dto'; // BE-108
