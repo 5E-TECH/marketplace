@@ -14,6 +14,7 @@ import { Role } from '../enums';
 import { SupervisorTeamRefDto } from './operator-team.dto';
 import { AdminUserBlockInfoDto } from './admin-user-security.dto';
 import { UserLanguage } from './user-names.dto';
+import { OperatorEmployment } from './operator-application.dto';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const PHONE_MSG = { message: "phone +998XXXXXXXXX formatida bo'lishi kerak" };
@@ -211,6 +212,15 @@ export class AdminUserDto extends AuthUserDto {
       'yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false',
   })
   mustChangePassword: boolean;
+  @ApiProperty({
+    enum: OperatorEmployment,
+    example: null,
+    nullable: true,
+    description:
+      'BE-80: faqat OPERATOR_LEAD da (boshqa rolda null). `FREELANCE` — YaTT operator; `isActive: false` bo‘lsa arizasi ' +
+      'tasdiqlanmagan — `/operator/application` dan boshqa yo‘llar 403 `OPERATOR_NOT_APPROVED`',
+  })
+  employment: OperatorEmployment | null;
   @ApiPropertyOptional({
     type: () => SupervisorTeamRefDto,
     nullable: true,

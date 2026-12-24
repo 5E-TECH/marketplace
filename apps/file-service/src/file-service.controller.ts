@@ -6,6 +6,7 @@ import {
   CREATIVE_RPC,
   CreativeType,
   INBOUND_DISPUTE_RPC,
+  OPERATOR_APPLICATION_RPC,
   RETURN_PHOTO_RPC,
   RpcHttpExceptionFilter,
   UploadFileCommand,
@@ -171,6 +172,25 @@ export class FileServiceController {
   @MessagePattern({ cmd: WHOLESALER_RETURN_RPC.REMOVE_FILE })
   removeWholesalerReturnActFile(@Payload() data: { objectKey: string }) {
     return this.privateFiles.removeWholesalerReturnActFile(data);
+  }
+
+  /** BE-80: YaTT operator guvohnomasi (yopiq). */
+  @MessagePattern({ cmd: OPERATOR_APPLICATION_RPC.STORE_FILE })
+  storeOperatorDocument(
+    @Payload()
+    data: {
+      operatorId: string;
+      fileName: string;
+      base64: string;
+      deadline: number;
+    },
+  ) {
+    return this.privateFiles.storeOperatorDocument(data);
+  }
+
+  @MessagePattern({ cmd: OPERATOR_APPLICATION_RPC.REMOVE_FILE })
+  removeOperatorDocument(@Payload() data: { objectKey: string }) {
+    return this.privateFiles.removeOperatorDocument(data);
   }
 
   @MessagePattern({ cmd: AFFILIATE_DOCUMENT_RPC.REMOVE })

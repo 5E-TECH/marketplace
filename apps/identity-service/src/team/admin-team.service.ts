@@ -19,6 +19,11 @@ import { User } from '../entities/user.entity';
 import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
 import { temporaryPassword } from '../password-login/temporary-password';
+import { awaitingApproval } from '../operator-application/freelance-operator'; // BE-80
+import {
+  closeOpenApplication,
+  leaveFreelance,
+} from '../operator-application/leave-freelance';
 
 const BCRYPT_ROUNDS = 10;
 /** BE-05: jamoa — platforma xodimlari (TZ 3-bo‘lim): operator, nazoratchi, omborchi, moliya, admin, superadmin. */
@@ -35,7 +40,11 @@ export class AdminTeamService {
       where: { role: In(TEAM_ROLES), isDeleted: false },
       order: { createdAt: 'ASC', id: 'ASC' },
     });
-    return rows.map((user) => this.view(user));
+    // BE-80: o‘zi ro‘yxatdan o‘tgan, tasdiqlanmagan operator hali jamoa a’zosi emas — u `GET /admin/users` da, yuborgan
+    // arizasi `GET /admin/operator-applications` da
+    return rows
+      .filter((user) => !awaitingApproval(user))
+      .map((user) => this.view(user));
   }
 
   async create(actorId: string, dto: CreateAdminTeamMemberDto, ip?: string) {
@@ -103,6 +112,7 @@ export class AdminTeamService {
       }
 
       const before = this.view(member);
+      await leaveFreelance(manager, member, actorId); // BE-80
       member.role = dto.role;
       member.authVersion = (member.authVersion ?? 1) + 1;
       const saved = await users.save(member);
@@ -136,6 +146,7 @@ export class AdminTeamService {
       }
 
       const before = this.view(member);
+      await closeOpenApplication(manager, member, actorId, 'Hisob o‘chirildi'); // BE-80
       member.isDeleted = true;
       member.isActive = false;
       member.isBlocked = true;
@@ -243,6 +254,7 @@ export class AdminTeamService {
       phone: user.phone,
       role: user.role,
       isActive: user.isActive,
+      employment: user.role === Role.OPERATOR_LEAD ? user.employment : null, // BE-80
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };

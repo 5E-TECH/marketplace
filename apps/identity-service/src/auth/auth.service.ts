@@ -58,11 +58,15 @@ import {
   assertSmsLoginEnabled,
   passwordChangeRequired,
   passwordClosed,
-  SMS_LOGIN_ROLES,
+  signsInBySms,
   smsLoginEnabled,
   temporarySessionClosed,
 } from '../password-login/sms-login';
 import { passwordMatches } from '../password-login/temporary-password';
+import {
+  isFreelanceOperator,
+  maySignIn,
+} from '../operator-application/freelance-operator'; // BE-80
 
 const BCRYPT_ROUNDS = 10;
 const SMS_RESET_DISABLED_MESSAGE =
@@ -164,7 +168,7 @@ export class AuthService {
       !passwordClosed(user, smsLogin);
     // urinishlar jadvali yo‘q raqamlar bilan cheksiz o‘smasin (1 kundan eski, bloksiz qatorlar)
     if (!smsLogin && !matches) await this.otp.cleanup(this.dataSource);
-    if (wait && !(matches && !SMS_LOGIN_ROLES.has(user.role)))
+    if (wait && !(matches && !signsInBySms(user)))
       throw passwordAttemptsBlocked(wait);
     // Bir xil xabar — foydalanuvchi mavjudligini oshkor qilmaslik uchun
     if (!user) throw new UnauthorizedException('Telefon yoki parol xato');
@@ -189,7 +193,7 @@ export class AuthService {
       throw new UnauthorizedException('Hisobingiz bloklangan');
     }
     // BE-140: SMS kirishidagi qoida (`verifyOtp`) — faol bo‘lmagan sotuvchi yoki optovik kirmaydi
-    if (!smsLogin && SMS_LOGIN_ROLES.has(user.role) && !user.isActive)
+    if (!smsLogin && signsInBySms(user) && !maySignIn(user))
       throw new UnauthorizedException('Hisob faol emas');
     // BE-26: admin va moliya — sessiya o‘rniga 2FA bosqichi (bayroq yoqilganda)
     if (this.twoFactor.required(user)) return this.twoFactor.challenge(user);
@@ -207,6 +211,11 @@ export class AuthService {
   /** Foydalanuvchini faollashtiradi/o'chiradi (admin approve/reject). */
   async setActive(userId: string, isActive: boolean) {
     const saved = await this.changeLocked({ id: userId }, (user) => {
+      // BE-80: YaTT operatorni faqat ariza qarori yoqadi va o‘chiradi (`OperatorReviewService`)
+      if (isFreelanceOperator(user))
+        throw BusinessException.invalidState(
+          'YaTT operator ariza orqali tasdiqlanadi',
+        );
       user.isActive = isActive;
     });
     if (!saved) throw BusinessException.conflict('Foydalanuvchi topilmadi');
@@ -357,7 +366,7 @@ export class AuthService {
     if (passwordHash) {
       // BE-140: SMS o‘chiq rejimda parol — sotuvchi va optovikning yagona kaliti: hozirgisini tekshirmasdan
       // almashtirilsa, ochiq qolgan sessiya hisobni egallab olishga yetardi
-      if (!smsLoginEnabled(this.config) && SMS_LOGIN_ROLES.has(user.role))
+      if (!smsLoginEnabled(this.config) && signsInBySms(user))
         throw new BadRequestException({
           message: PASSWORD_VIA_CHANGE_MESSAGE,
           details: [{ field: 'password', error: PASSWORD_VIA_CHANGE_MESSAGE }],
@@ -494,7 +503,7 @@ export class AuthService {
     const user = await this.users.findOne({
       where: { id: payload.sub, isDeleted: false },
     });
-    if (!user || !user.isActive || user.isBlocked)
+    if (!user || !maySignIn(user) || user.isBlocked)
       throw new UnauthorizedException('Hisob faol emas');
     // BE-05 (QA 2026-12-16): blok, rol, parol, telefon yoki 2FA almashgach (`authVersion` +1) eski refresh token
     // yangi sessiya ochmaydi — sessiyasi biror sababdan yopilmay qolgan bo‘lsa ham (access token bilan bir qoida)
@@ -777,7 +786,13 @@ export class AuthService {
   }
 
   private sanitize(user: User) {
-    const { passwordHash, smsOffPasswordAt, accountOpenedAt, ...rest } = user;
+    const {
+      passwordHash,
+      smsOffPasswordAt,
+      accountOpenedAt,
+      freelanceEndedAt, // BE-80
+      ...rest
+    } = user;
     return {
       ...rest,
       // BE-140: faqat hozirgi rejimda haqiqatan talab qilinsa (SMS yoqiq — doim false)
@@ -785,6 +800,7 @@ export class AuthService {
         user,
         smsLoginEnabled(this.config),
       ),
+      employment: user.role === Role.OPERATOR_LEAD ? user.employment : null, // BE-80
     };
   }
 }

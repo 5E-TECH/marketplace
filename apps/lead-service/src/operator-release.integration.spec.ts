@@ -6,6 +6,7 @@ import {
   CheckoutDeliveryDestination,
   LeadSource,
   LeadStatus,
+  OperatorReleaseReason,
   OperatorWorkState,
 } from '@app/common';
 import {
@@ -21,6 +22,7 @@ import {
   OperatorState,
   Stream,
 } from './entities';
+import { OperatorReleaseController } from './operator-release.controller';
 import { OperatorReleaseService } from './operator-release.service';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -149,6 +151,25 @@ describeWithPostgres(
       expect(await new OperatorReleaseService(db).release('41', '3')).toEqual({
         released: 0,
       });
+    });
+
+    it('BE-80: tasdig‘i qaytarilgan operator — tarixda sababi APPROVAL_REVOKED; noma’lum sabab — sukut', async () => {
+      const rpc = new OperatorReleaseController(new OperatorReleaseService(db));
+      const reasonOf = async (reason?: string) => {
+        const lead = await seed();
+        await rpc.release({
+          operatorId: '41',
+          actorId: '3',
+          reason: reason as OperatorReleaseReason,
+        });
+        const { newValue } = await db
+          .getRepository(LeadHistory)
+          .findOneByOrFail({ leadId: lead.id, field: 'release' });
+        return (newValue as { reason: string }).reason;
+      };
+      expect(await reasonOf('APPROVAL_REVOKED')).toBe('APPROVAL_REVOKED');
+      expect(await reasonOf('boshqa')).toBe('REMOTE_REVOKED');
+      expect(await reasonOf()).toBe('REMOTE_REVOKED');
     });
 
     it('suhbat ketayotgan lid tegilmaydi; qo‘shimcha tovar qatorlari olib tashlanadi (BE-45)', async () => {
