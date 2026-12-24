@@ -2519,6 +2519,7 @@
     },
     "/api/v1/admin/users/{id}/role": {
       "patch": {
+        "description": "Yangi rol lid bilan ishlamasa (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN dan boshqa) bronlari navbatga qaytadi, holati «chiqdi».",
         "operationId": "AdminUsersController_updateRole",
         "parameters": [
           {
@@ -9346,6 +9347,7 @@
     },
     "/api/v1/admin/team/{id}/role": {
       "patch": {
+        "description": "Yangi rol lid bilan ishlamasa (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN dan boshqa) bronlari navbatga qaytadi, holati «chiqdi».",
         "operationId": "AdminTeamController_updateRole",
         "parameters": [
           {
@@ -28014,7 +28016,7 @@
             "description": "Lid topilmadi"
           },
           "409": {
-            "description": "OPERATOR_ON_BREAK, OPERATOR_OFFLINE, BOOKING_LIMIT_REACHED, LEAD_NOT_TRANSFERABLE"
+            "description": "OPERATOR_ON_BREAK; OPERATOR_OFFLINE — «Ishda» emas, hisobi faol emas yoki roli endi lid bilan ishlamaydi; BOOKING_LIMIT_REACHED; LEAD_NOT_TRANSFERABLE"
           }
         },
         "security": [

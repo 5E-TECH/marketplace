@@ -1564,6 +1564,94 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       ]);
     });
 
+    it.each([
+      ['YaTT', '/admin/users', 'WAREHOUSE'],
+      ['shtatdagi', '/admin/team', 'FINANCE'],
+    ])(
+      '%s operator rolini %s orqali %s ga almashtirsa — bronlari navbatga, holati «chiqdi»; nazoratchi unga lid o‘tkaza olmaydi',
+      async (kind, path, role) => {
+        const operator =
+          kind === 'YaTT'
+            ? await approved()
+            : await addStaff(Role.OPERATOR_LEAD);
+        const supervisor = await addStaff(Role.SUPERVISOR);
+        const setRole = (to: string) =>
+          call('PATCH', `${path}/${operator.id}/role`, {
+            token: superadmin,
+            body: { role: to },
+          });
+        const stateOf = async () =>
+          (
+            await leadDb
+              .getRepository(OperatorState)
+              .findOneByOrFail({ operatorId: operator.id })
+          ).state;
+        await online(operator.token);
+        const lead = await addLead();
+        expect((await takeNext(operator.token)).body.data.id).toBe(lead.id);
+
+        // lead-service javob bermadi: rol baribir almashadi, holat «Ishda» bo‘lib qoladi
+        leadDown = true;
+        const changed = await setRole(role);
+        leadDown = false;
+        expect([changed.status, changed.body.data.role]).toEqual([200, role]);
+        expect(await stateOf()).toBe(OperatorWorkState.ONLINE);
+        const waiting = await addLead();
+        const refused = await call(
+          'POST',
+          `/supervisor/leads/${waiting.id}/transfer`,
+          { token: supervisor.token, body: { operatorId: operator.id } },
+        );
+        expect(code(refused)).toEqual([409, 'OPERATOR_OFFLINE']);
+        expect(refused.raw).toContain('lid bilan ishlamaydi');
+        expect(
+          await leadDb.getRepository(Lead).findOneByOrFail({ id: waiting.id }),
+        ).toMatchObject({ status: LeadStatus.NEW, operatorId: null });
+
+        // takror so‘rov bronni qaytaradi va holatni yopadi
+        expect((await setRole(role)).status).toBe(200);
+        expect(
+          await leadDb.getRepository(Lead).findOneByOrFail({ id: lead.id }),
+        ).toMatchObject({
+          status: LeadStatus.NEW,
+          operatorId: null,
+          bookedUntil: null,
+        });
+        expect(
+          await leadDb
+            .getRepository(LeadHistory)
+            .findOneByOrFail({ leadId: lead.id, field: 'release' }),
+        ).toMatchObject({
+          newValue: { operatorId: null, reason: 'ROLE_CHANGED' },
+          note: expect.stringContaining('roli almashdi'),
+        });
+        expect(await stateOf()).toBe(OperatorWorkState.OFFLINE);
+      },
+    );
+
+    it('operator nazoratchi bo‘lsa — lid bilan ishlay oladi: bron va holat o‘z joyida', async () => {
+      const operator = await approved();
+      await online(operator.token);
+      const lead = await addLead();
+      await takeNext(operator.token);
+      expect(
+        (
+          await call('PATCH', `/admin/users/${operator.id}/role`, {
+            token: superadmin,
+            body: { role: 'SUPERVISOR' },
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        await leadDb.getRepository(Lead).findOneByOrFail({ id: lead.id }),
+      ).toMatchObject({ status: LeadStatus.BOOKED, operatorId: operator.id });
+      expect(
+        await leadDb
+          .getRepository(OperatorState)
+          .findOneByOrFail({ operatorId: operator.id }),
+      ).toMatchObject({ state: OperatorWorkState.ONLINE });
+    });
+
     it('jamoadan o‘chirilsa tasdiq davri tugaydi, STIR bo‘shaydi', async () => {
       const operator = await approved();
       expect(

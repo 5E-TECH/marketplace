@@ -33,6 +33,7 @@ import {
   sendRpc,
   UpdateAdminTeamRoleDto,
 } from '@app/common';
+import { releaseRoleChanged } from './release-role-changed';
 
 @ApiTags('admin-team')
 @ApiBearerAuth()
@@ -40,6 +41,7 @@ import {
 export class AdminTeamController {
   constructor(
     @Inject(RmqClient.IDENTITY) private readonly identity: ClientProxy,
+    @Inject(RmqClient.LEAD) private readonly lead: ClientProxy,
   ) {}
 
   @Get()
@@ -75,20 +77,30 @@ export class AdminTeamController {
 
   @Patch(':id/role')
   @Roles(Role.SUPERADMIN)
-  @ApiOperation({ summary: 'Jamoa a’zosi rolini o‘zgartirish' })
+  @ApiOperation({
+    summary: 'Jamoa a’zosi rolini o‘zgartirish',
+    description:
+      'Yangi rol lid bilan ishlamasa (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN dan boshqa) bronlari navbatga qaytadi, holati «chiqdi».',
+  })
   @ApiOkResponse({ type: AdminTeamMemberDto })
   @ApiConflictResponse({ description: 'Oxirgi SUPERADMIN himoyalangan' })
-  updateRole(
+  async updateRole(
     @CurrentUser() actor: JwtUser,
     @Param('id') id: string,
     @Body() dto: UpdateAdminTeamRoleDto,
     @Ip() ip: string,
   ) {
-    return sendRpc(
+    const member = await sendRpc(
       this.identity,
       { cmd: 'identity.admin-team.role.update' },
       { actorId: actor.sub, memberId: id, dto, ip },
     );
+    await releaseRoleChanged(this.lead, {
+      userId: id,
+      role: dto.role,
+      actorId: actor.sub,
+    });
+    return member;
   }
 
   @Delete(':id')
