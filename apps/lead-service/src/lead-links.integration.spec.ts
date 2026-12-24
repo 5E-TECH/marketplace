@@ -854,12 +854,16 @@ describeWithPostgres(
         const phones = ['+998903330001', '+998903330002', '+998903330003'];
         const operators = ['41', '42', '43'];
         await online(...operators);
-        // sodda, takrorlanadigan psevdo-tasodif
-        let random = 7;
-        const pick = <T>(list: T[]): T => {
-          random = (random * 1103515245 + 12345) % 2147483648;
-          return list[random % list.length];
+        // sodda, takrorlanadigan psevdo-tasodif (mulberry32)
+        let seed = 141;
+        const random = () => {
+          seed = (seed + 0x6d2b79f5) | 0;
+          let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
         };
+        const pick = <T>(list: T[]): T =>
+          list[Math.floor(random() * list.length)];
         const booked = () =>
           db.getRepository(Lead).find({ where: { status: LeadStatus.BOOKED } });
         const actions: Array<() => Promise<unknown>> = [
@@ -867,7 +871,7 @@ describeWithPostgres(
           () => submit(pick([a, b, c]), { phone: pick(phones) }),
           () => queue().takeNext(pick(operators)),
           () => queue().takeNext(pick(operators)),
-          async () => {
+          ...Array.from({ length: 4 }, () => async () => {
             const lead = pick(await booked());
             return result(
               lead.operatorId!,
@@ -882,7 +886,7 @@ describeWithPostgres(
                 },
               ]),
             );
-          },
+          }),
           async () =>
             supervisor().transfer('1', pick(await booked()).id, {
               operatorId: pick(operators),
@@ -935,12 +939,31 @@ describeWithPostgres(
           [LEAD_EVENTS.CONFIRMED],
         );
         expect(bad).toBe(0);
-        const [mix] = await db.query(
-          `SELECT count(*) FILTER (WHERE status = 'CONFIRMED')::int AS confirmed,
+        // hech bir lid yo‘qolmagan yoki osilib qolmagan: hammasini bo‘shatib, bitta operator navbatni oxirigacha oladi
+        for (const op of operators)
+          await new OperatorReleaseService(db).release(op, '1');
+        await db.query(
+          `UPDATE lead.lead SET next_attempt_at = now(), operator_id = NULL WHERE status = 'CALLBACK'`,
+        );
+        await online('41');
+        for (;;) {
+          const id = await queue()
+            .takeNext('41')
+            .catch((e: NotFoundException) => {
+              expect(e).toBeInstanceOf(NotFoundException);
+              return null;
+            });
+          if (!id) break;
+          await result('41', id, { outcome: LeadOutcome.CONFIRMED });
+        }
+        const [left] = await db.query(
+          `SELECT count(*) FILTER (WHERE status IN ('NEW','BOOKED','CALLBACK'))::int AS open,
+                  count(*) FILTER (WHERE status = 'CONFIRMED')::int AS confirmed,
                   count(*) FILTER (WHERE closed_as_repeat)::int AS repeats FROM lead.lead`,
         );
-        expect(mix.confirmed).toBeGreaterThan(0);
-        expect(mix.repeats).toBeGreaterThan(0);
+        expect(left.open).toBe(0);
+        expect(left.confirmed).toBeGreaterThan(0);
+        expect(left.repeats).toBeGreaterThan(0);
       }, 60_000);
     });
 
