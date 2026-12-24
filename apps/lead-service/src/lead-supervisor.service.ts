@@ -9,7 +9,6 @@ import { DataSource, EntityManager } from 'typeorm';
 import {
   CatalogOfferSnapshot,
   isLeadBigintId,
-  LEAD_WORK_ROLES,
   LeadErrorCode,
   LeadStatus,
   LeadTransferDto,
@@ -17,11 +16,13 @@ import {
   RedListDto,
   RedListItemDto,
   RedListReason,
-  Role,
   TransferLeadDto,
 } from '@app/common';
 import { CatalogOfferClient } from './catalog-offer.client';
-import { DistributionIdentityClient } from './distribution-identity.client';
+import {
+  DistributionIdentityClient,
+  transferRefusal,
+} from './distribution-identity.client';
 import { Lead, LeadHistory, OperatorState } from './entities';
 import {
   bookingUntil,
@@ -199,14 +200,14 @@ export class LeadSupervisorService {
     const reason = dto.reason?.trim() || null;
     // BE-80: tasdig‘i qaytarilgan (yoki bloklangan) operatorning «Ishda» holati yopilmay qolgan bo‘lishi mumkin
     if (this.identity) {
-      const user = await this.identity.user(target);
-      if (!user || user.isActive === false || user.isBlocked || user.isDeleted)
+      const refusal = transferRefusal(await this.identity.user(target));
+      if (refusal === 'INACTIVE')
         throw new ConflictException({
           message: 'Operator hisobi faol emas — boshqasini tanlang',
           errorCode: LeadErrorCode.OPERATOR_OFFLINE,
         });
       // roli almashgan operator ham «Ishda» bo‘lib qolishi mumkin — u lidni ocholmaydi
-      if (!LEAD_WORK_ROLES.includes(user.role as Role))
+      if (refusal === 'ROLE')
         throw new ConflictException({
           message:
             'Bu xodim endi lid bilan ishlamaydi (roli operator emas) — boshqasini tanlang',

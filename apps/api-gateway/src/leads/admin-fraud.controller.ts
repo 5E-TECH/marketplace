@@ -28,11 +28,13 @@ import {
   FraudIncidentDetailDto,
   FraudIncidentPageDto,
   FraudIncidentQueryDto,
+  OperatorReleaseReason,
   RmqClient,
   Role,
   Roles,
   sendRpc,
 } from '@app/common';
+import { releaseClosedAccount } from '../admin/release-role-changed';
 import { ParseLeadIdPipe } from './lead-id.pipe';
 
 /**
@@ -118,10 +120,16 @@ export class AdminFraudController {
       result.affiliateId
     )
       try {
-        await sendRpc(
+        const user = await sendRpc<{ role?: Role }>(
           this.identity,
           { cmd: 'identity.user.set-blocked' },
           { actorId, userId: result.affiliateId, blocked: true },
+        );
+        // sahifalari bor eski sotuvchi endi lid bilan ishlaydigan xodim bo‘lishi mumkin
+        await releaseClosedAccount(
+          this.lead,
+          { userId: result.affiliateId, role: user.role, actorId },
+          OperatorReleaseReason.ACCOUNT_BLOCKED,
         );
       } catch {
         throw new BadGatewayException(

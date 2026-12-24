@@ -8,7 +8,7 @@ import {
 } from '@app/common';
 import { OperatorReleaseService } from './operator-release.service';
 
-/** BE-78 (DZ-11): masofaviy ruxsati (BE-80: tasdig‘i) olingan yoki roli almashgan operatorning bronlari navbatga (gateway admin yo‘lidan). */
+/** BE-78 (DZ-11): masofaviy ruxsati (BE-80: tasdig‘i) olingan, roli almashgan yoki hisobi yopilgan operatorning bronlari navbatga (gateway admin yo‘lidan). */
 @Controller()
 @UseFilters(RpcHttpExceptionFilter)
 export class OperatorReleaseController {

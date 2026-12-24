@@ -18,7 +18,7 @@ import { logOperatorState } from './operator-state-log'; // BE-88
  *
  * Suhbat ketayotgan lid tegilmaydi [taklif, BE-15 bilan bir xil]: qo‘ng‘iroq tugagach bron muddati bilan qaytadi.
  * Takror chaqiruv xavfsiz (bron qolmagan bo‘lsa 0). BE-80: YaTT operator tasdig‘i qaytarib olinganda ham, operator roli
- * lid bilan ishlamaydigan rolga almashganda ham shu o‘tish.
+ * lid bilan ishlamaydigan rolga almashganda, hisobi bloklanganda yoki jamoadan o‘chirilganda ham shu o‘tish.
  */
 const RELEASE_TEXT: Record<OperatorReleaseReason, [string, string]> = {
   [OperatorReleaseReason.REMOTE_REVOKED]: [
@@ -32,6 +32,14 @@ const RELEASE_TEXT: Record<OperatorReleaseReason, [string, string]> = {
   [OperatorReleaseReason.ROLE_CHANGED]: [
     'Operator roli almashdi — bron navbatga qaytdi',
     'operator roli almashdi',
+  ],
+  [OperatorReleaseReason.ACCOUNT_BLOCKED]: [
+    'Operator hisobi bloklandi — bron navbatga qaytdi',
+    'operator hisobi bloklandi',
+  ],
+  [OperatorReleaseReason.ACCOUNT_DELETED]: [
+    'Operator jamoadan o‘chirildi — bron navbatga qaytdi',
+    'operator jamoadan o‘chirildi',
   ],
 };
 

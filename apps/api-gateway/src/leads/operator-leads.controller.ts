@@ -403,7 +403,8 @@ export class OperatorLeadsController {
   @ApiOperation({
     summary: 'Navbat xulosasi',
     description:
-      'Navbat hajmi va operatorlar holati (BE-13). Operator ish joyi (BE-25, FE-08) — faqat navbat hajmi, `operators` bo‘sh.',
+      'Navbat hajmi va operatorlar holati (BE-13). `operators` — faqat lid o‘tkazsa bo‘ladigan xodimlar (o‘tkazish qoidasi bilan ' +
+      'bir xil: rol va hisob holati), tanaffusdagi va oflayn ham. Operator ish joyi (BE-25, FE-08) — faqat navbat hajmi, `operators` bo‘sh.',
   })
   @ApiOkResponse({ type: OperatorQueueSummaryDto })
   async queueSummary(
