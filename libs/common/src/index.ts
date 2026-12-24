@@ -205,6 +205,7 @@ export * from './dto/base-price-change.dto';
 // BE-98: 90 kun sotilmagan tovar — optovikka haftalik ro‘yxat (OMB-8)
 export * from './dto/stale-lots.dto';
 export * from './dto/storage-fee.dto'; // BE-118
+export * from './dto/early-payment.dto'; // BE-120
 export * from './dto/order-sms.dto';
 export * from './dto/sms-delivery.dto'; // BE-71
 export * from './dto/return-photo.dto';

@@ -90,6 +90,7 @@ const REPORT = {
       items: 2,
       totalAmount: 280000,
       storageAmount: 0,
+      earlyPaymentAmount: 0,
       debtDeducted: 0,
       payable: 280000,
       paidOn: '2027-01-12',
@@ -103,6 +104,7 @@ const REPORT = {
       items: 1,
       totalAmount: 140000,
       storageAmount: 0,
+      earlyPaymentAmount: 0,
       debtDeducted: null,
       payable: null,
       paidOn: null,
@@ -143,6 +145,7 @@ const REPORT = {
     netBase: 280000,
     netSale: 502000,
     storageAmount: 0,
+    earlyPaymentAmount: 0,
     debtDeducted: 0,
     paid: 280000,
     awaitingPayment: 0,
@@ -150,6 +153,8 @@ const REPORT = {
   },
   outstandingDebt: 140000,
   debtIncludesStorage: false,
+  debtIncludesEarlyPayment: false,
+  earlyPaymentsOpen: 0,
   notInAct: {
     holdItems: 1,
     holdAmount: 140000,
@@ -496,6 +501,53 @@ describe('BE-125 AdminLegalDocumentsController', () => {
         'Komitentning ushlanmagan qarzi — qaytarish va saqlash (hozir)',
       ])
         expect(text).toContain(part);
+      expect(text).not.toContain('Erta');
+    });
+
+    it('BE-120: erta to‘lov — aktlar jadvalida ustun, yakunda qator; saqlash bilan birga ham sig‘adi', async () => {
+      const act = {
+        ...REPORT.acts[0],
+        storageAmount: 35000,
+        earlyPaymentAmount: 200000,
+        debtDeducted: 5000,
+        payable: 40000,
+      };
+      for (const storageAmount of [35000, 0]) {
+        answers[LEGAL_DOCUMENTS_RPC.COMMISSION_REPORT] = {
+          ...REPORT,
+          acts: [{ ...act, storageAmount }],
+          totals: {
+            ...REPORT.totals,
+            storageAmount,
+            earlyPaymentAmount: 200000,
+            debtDeducted: 5000,
+            paid: 40000,
+          },
+          debtIncludesStorage: storageAmount > 0,
+          debtIncludesEarlyPayment: true,
+          earlyPaymentsOpen: 70000,
+        };
+        const file = await controller.commissionReportPdf(
+          { ...period, wholesalerId: '501' },
+          user,
+          '',
+          req(),
+          res(),
+        );
+        const { text } = inspectPdf(await read(file));
+        for (const part of [
+          'Erta to‘lov',
+          'Aktlardan ayirilgan erta to‘lovlar',
+          '200 000 so‘m',
+          'Erta to‘langan, aktda hali ayirilmagan (hozir)',
+          '70 000 so‘m',
+          'Oldingi aktlardan qolgan qarz ushlandi',
+          storageAmount
+            ? 'qaytarish, saqlash va erta to‘lov (hozir)'
+            : 'qaytarish va erta to‘lov (hozir)',
+        ])
+          expect(text).toContain(part);
+      }
     });
 
     it('PDF imzolanadi: katalog jim bo‘lsa komitentsiz chiqmaydi — 503, audit yo‘q', async () => {

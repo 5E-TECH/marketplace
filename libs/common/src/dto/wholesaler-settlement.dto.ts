@@ -11,6 +11,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { SettlementEarlyPaymentLineDto } from './early-payment.dto';
 import { SettlementStorageLineDto } from './storage-fee.dto';
 
 /**
@@ -24,7 +25,7 @@ export enum WholesalerSettlementStatus {
   /** Bank faylida — summa muzlatilgan (exportedTotal), «To‘landi» kutilmoqda. */
   EXPORTED = 'EXPORTED',
   PAID = 'PAID',
-  /** Hammasi oldingi qarzga yoki saqlash xizmatiga (BE-118) ushlandi — o‘tkazma yo‘q. */
+  /** Hammasi oldingi qarz, saqlash xizmati (BE-118) yoki erta to‘lovga (BE-120) ushlandi — o‘tkazma yo‘q. */
   NETTED = 'NETTED',
   /** Fayl olinguncha hamma tovar qaytdi — o‘tkazma yo‘q. */
   VOID = 'VOID',
@@ -238,9 +239,22 @@ export class WholesalerSettlementDto {
   storage: SettlementStorageLineDto[];
 
   @ApiProperty({
+    example: 0,
+    description:
+      'BE-120: shu aktdan ayriladigan erta to‘lovlar jami, so‘m (`earlyPayments` yig‘indisi); yo‘q — 0',
+  })
+  earlyPaymentAmount: number;
+
+  @ApiProperty({
+    type: [SettlementEarlyPaymentLineDto],
+    description: 'BE-120: erta to‘lov qatorlari; yo‘q — bo‘sh',
+  })
+  earlyPayments: SettlementEarlyPaymentLineDto[];
+
+  @ApiProperty({
     example: 245000,
     description:
-      'O‘tkaziladigan summa: `exportedTotal`, u bo‘lmasa `totalAmount` − `storageAmount` − `debtDeducted` (0 dan kam emas)',
+      'O‘tkaziladigan summa: `exportedTotal`, u bo‘lmasa `totalAmount` − `debtDeducted` − `storageAmount` − `earlyPaymentAmount` (0 dan kam emas)',
   })
   payoutAmount: number;
 
@@ -256,7 +270,7 @@ export class WholesalerSettlementDto {
   @ApiProperty({
     example: 0,
     description:
-      'Oldingi qarzga ushlangan summa: aktdan keyin qaytgan tovar va oldingi aktlarda yopilmagan saqlash haqi (BE-118)',
+      'Oldingi qarzga ushlangan summa: aktdan keyin qaytgan tovar va oldingi aktlarda yopilmagan saqlash haqi (BE-118) yoki erta to‘lov (BE-120)',
   })
   debtDeducted: number;
 

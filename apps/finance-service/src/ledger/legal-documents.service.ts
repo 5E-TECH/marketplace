@@ -208,6 +208,7 @@ export class LegalDocumentsService {
           total: string;
           debt: string;
           storage: string;
+          early: string;
           exported: string | null;
           paidOn: string | null;
           items: number;
@@ -238,7 +239,12 @@ export class LegalDocumentsService {
         toRow(r, EsfRowKind.RETURN),
       );
       const [debt] = await q<
-        Array<{ amount: string; includesStorage: boolean }>
+        Array<{
+          amount: string;
+          includesStorage: boolean;
+          includesEarly: boolean;
+          earlyOpen: string;
+        }>
       >(OUTSTANDING_DEBT, [wholesalerId]);
       const [open] = await q<
         Array<{
@@ -260,6 +266,7 @@ export class LegalDocumentsService {
           items: a.items,
           totalAmount: moneyFromDb(a.total),
           storageAmount: moneyFromDb(a.storage),
+          earlyPaymentAmount: moneyFromDb(a.early),
           // READY: qarz bank faylida hisoblanadi — bungacha «0» deb ko‘rsatish noto‘g‘ri bo‘lardi
           debtDeducted: ready ? null : moneyFromDb(a.debt),
           payable: ready ? null : moneyFromDb(a.exported),
@@ -343,6 +350,7 @@ export class LegalDocumentsService {
           netBase: base - returnedBase - readyReturnedBase,
           netSale: sale - returnedSale - readyReturnedSale,
           storageAmount: sum(acts, (a) => a.storageAmount),
+          earlyPaymentAmount: sum(acts, (a) => a.earlyPaymentAmount),
           debtDeducted: sum(acts, (a) => a.debtDeducted ?? 0),
           paid: payableOf(WholesalerSettlementStatus.PAID),
           awaitingPayment: payableOf(WholesalerSettlementStatus.EXPORTED),
@@ -353,6 +361,8 @@ export class LegalDocumentsService {
         },
         outstandingDebt: Math.max(0, moneyFromDb(debt.amount)),
         debtIncludesStorage: debt.includesStorage,
+        debtIncludesEarlyPayment: debt.includesEarly,
+        earlyPaymentsOpen: moneyFromDb(debt.earlyOpen),
         notInAct: {
           holdItems: open.holdItems,
           holdAmount: moneyFromDb(open.holdAmount),

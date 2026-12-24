@@ -22,6 +22,7 @@ import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create
 import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
 import { FinanceOutbox1800000006800 } from '../migrations/1800000006800-finance-outbox';
 import { Be118StorageFee1800000118000 } from '../migrations/1800000118000-be118-storage-fee';
+import { Be120EarlyPayment1800000120000 } from '../migrations/1800000120000-be120-early-payment';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
@@ -176,6 +177,8 @@ describePostgres('BE-33 optovik hisob-kitobi (PostgreSQL)', () => {
         FinanceOutbox1800000006800,
         // BE-118: aktdagi saqlash xizmati
         Be118StorageFee1800000118000,
+        // BE-120: aktdagi erta to‘lov
+        Be120EarlyPayment1800000120000,
       ],
       migrationsRun: true,
       synchronize: false,
@@ -203,7 +206,7 @@ describePostgres('BE-33 optovik hisob-kitobi (PostgreSQL)', () => {
   }, 300_000);
 
   beforeEach(async () => {
-    await ds.query(`TRUNCATE finance.storage_charge, finance.return_pending, finance.settlement_dispute, finance.wholesaler_settlement_item, finance.wholesaler_settlement,
+    await ds.query(`TRUNCATE finance.early_payment_approval, finance.early_payment, finance.storage_charge, finance.return_pending, finance.settlement_dispute, finance.wholesaler_settlement_item, finance.wholesaler_settlement,
       finance.withdrawal_approval, finance.withdrawal_request, finance.affiliate_payout_profile,
       finance.ledger_entry, finance.journal, finance.remittance_item, finance.elchi_remittance,
       finance.balance_check, finance.processed_event, finance.event_failure, finance.fee_hold`);
@@ -457,10 +460,22 @@ describePostgres('BE-33 optovik hisob-kitobi (PostgreSQL)', () => {
     // BE-30 (OPT-3): optovik paneli — to‘langan 140 000, to‘lanadigan 0, ushlab turilgan yo‘q; boshqa optovik — 0
     await expect(
       new WholesalerBalanceService(ds).balance({ wholesalerId: '501' }),
-    ).resolves.toEqual({ held: 0, payable: 0, paid: 140000, storageFees: 0 });
+    ).resolves.toEqual({
+      held: 0,
+      payable: 0,
+      paid: 140000,
+      storageFees: 0,
+      earlyPayments: 0,
+    });
     await expect(
       new WholesalerBalanceService(ds).balance({ wholesalerId: '999' }),
-    ).resolves.toEqual({ held: 0, payable: 0, paid: 0, storageFees: 0 });
+    ).resolves.toEqual({
+      held: 0,
+      payable: 0,
+      paid: 0,
+      storageFees: 0,
+      earlyPayments: 0,
+    });
     expect(
       await ds.query(
         `SELECT e.line_kind AS "lineKind", a.type, e.amount::int AS amount, j.order_id AS "orderId"

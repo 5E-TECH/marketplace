@@ -62,9 +62,11 @@ export enum LedgerJournalKind {
   WHOLESALER_PAID = 'WHOLESALER_PAID',
   /** BE-118: pullik saqlash — optovik va kun bo‘yicha bitta jurnal, buyurtmasiz. */
   STORAGE_FEE = 'STORAGE_FEE',
+  /** BE-120: optovikka erta to‘lov — so‘rov bo‘yicha bitta jurnal, buyurtmasiz. */
+  EARLY_PAYMENT = 'EARLY_PAYMENT',
 }
 
-/** Yozuv qatori turi (`chk_finance_entry_line_kind`, 16 ta). */
+/** Yozuv qatori turi (`chk_finance_entry_line_kind`, 18 ta). */
 export enum LedgerLineKind {
   WHOLESALER_BASE = 'WHOLESALER_BASE',
   AFFILIATE_FEE = 'AFFILIATE_FEE',
@@ -84,6 +86,10 @@ export enum LedgerLineKind {
   WHOLESALER_PAYOUT = 'WHOLESALER_PAYOUT',
   /** BE-118 (OMB-9): saqlash xizmati — WHOLESALER −, PLATFORM_SERVICE + */
   STORAGE_FEE = 'STORAGE_FEE',
+  /** BE-120 (MOL-10): erta to‘lov — WHOLESALER −so‘ralgan summa, COD_CLEARING +o‘tkazilgani */
+  EARLY_PAYMENT = 'EARLY_PAYMENT',
+  /** BE-120: erta to‘lov foizi — PLATFORM_SERVICE + */
+  EARLY_PAYMENT_FEE = 'EARLY_PAYMENT_FEE',
 }
 
 /**
@@ -275,7 +281,7 @@ export class FinanceAccountEntriesQueryDto extends FinanceAccountsPagingQueryDto
   @ApiPropertyOptional({
     example: 'L-1183',
     description:
-      'Aniq qidiruv: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID manbasi (`withdrawal:15`, `settlement:7`)',
+      'Aniq qidiruv: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID / STORAGE_FEE / EARLY_PAYMENT manbasi (`withdrawal:15`, `settlement:7`, `early-payment:12`)',
   })
   @IsOptional()
   @IsString()

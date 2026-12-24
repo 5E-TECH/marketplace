@@ -40,7 +40,8 @@ export type JournalKind =
   | 'ELCHI_SETTLEMENT'
   | 'WITHDRAWAL_PAID'
   | 'WHOLESALER_PAID'
-  | 'STORAGE_FEE';
+  | 'STORAGE_FEE'
+  | 'EARLY_PAYMENT';
 
 export interface Line {
   account: AccountType;
@@ -55,7 +56,7 @@ export interface Line {
 export interface JournalHead {
   kind: JournalKind;
   referenceId: string;
-  /** Pul yechish, optovik to‘lovi va saqlash haqi jurnalida buyurtma yo‘q — null. */
+  /** Pul yechish, optovik to‘lovi, saqlash haqi va erta to‘lov jurnalida buyurtma yo‘q — null. */
   orderId: string | null;
   /** Hodisasiz jurnal (pul yechish) uchun sotuvchi — journal.affiliate_id (soliq hisoboti, T01:471). */
   affiliateId?: string | null;

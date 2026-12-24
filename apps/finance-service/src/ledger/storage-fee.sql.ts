@@ -19,13 +19,13 @@ export const STORAGE_DUE = `
 
 /**
  * Ledgerda yechilgan, lekin hisobi shu akt navbatida bo‘lmagan haq: hali aktsiz yoki boshqa muzlatilmagan (READY)
- * aktda — o‘sha aktning o‘zida ushlanadi. `act`, `wholesaler` — so‘rov parametrlari (`$n`).
+ * aktda — o‘sha aktning o‘zida ushlanadi. `act` (NULL — hech qaysi akt), `wholesaler` — so‘rov parametrlari (`$n`).
  */
 export const storageDeferred = (act: string, wholesaler: string) => `
   SELECT COALESCE(SUM(c.amount), 0) FROM finance.storage_charge c
     LEFT JOIN finance.wholesaler_settlement x ON x.id = c.settlement_id
    WHERE c.wholesaler_id = ${wholesaler}
-     AND (c.settlement_id IS NULL OR (x.status = 'READY' AND x.id <> ${act}))`;
+     AND (c.settlement_id IS NULL OR (x.status = 'READY' AND x.id IS DISTINCT FROM ${act}))`;
 
 /** Aktsiz kunlarni (davr oxirigacha, kech kelganlari ham) yangi aktga biriktiradi va `storage_amount` ni yozadi. */
 export async function attachStorage(

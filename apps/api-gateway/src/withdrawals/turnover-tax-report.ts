@@ -41,6 +41,7 @@ const LINE_LABEL: Partial<Record<LedgerLineKind, string>> = {
     'Asosiy sayt sotuvi: platformada qolgan ustama',
   [LedgerLineKind.DELIVERY_ROUNDING]: 'Yetkazish yaxlitlash qoldig‘i',
   [LedgerLineKind.STORAGE_FEE]: 'Saqlash xizmati (optoviklardan)',
+  [LedgerLineKind.EARLY_PAYMENT_FEE]: 'Erta to‘lov foizi (optoviklardan)',
 };
 
 const STATUS_LABEL: Record<TurnoverYearStatus, string> = {
@@ -68,7 +69,7 @@ function turnoverRows(r: TurnoverTaxReportDto): TurnoverRow[] {
       accrued: r.lines.reduce((s, l) => s + l.accrued, 0),
       reversed: r.lines.reduce((s, l) => s + l.reversed, 0),
       amount: r.base,
-      note: '«Yetkazildi» holati yozilgan oyda tan olinadi; qaytarish — qaytarilgan oyda ayiriladi; saqlash xizmati — saqlangan kuni bo‘yicha',
+      note: '«Yetkazildi» holati yozilgan oyda tan olinadi; qaytarish — qaytarilgan oyda ayiriladi; saqlash xizmati — saqlangan kuni, erta to‘lov foizi — pul o‘tkazilgan kuni bo‘yicha',
       bold: true,
     },
     {
