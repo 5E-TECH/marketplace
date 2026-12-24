@@ -121,8 +121,9 @@ Migratsiyaning `down` i ham shu sababdan YaTT operator bor bazada to‘xtaydi (o
 7. YaTT operator — SMS bilan kiradigan foydalanuvchi: admin unga parol bermaydi. `SMS_LOGIN=off` da ilgari ro‘yxatdan o‘tgani uchun parol
    tiklanadi va birinchi kirishda almashtiriladi (BE-140).
 8. Superadmin rolini almashtirsa ariza yopiladi, hisob STAFF bo‘lib faollashadi. Yangi rol lid bilan ishlamasa (shtatdagi operatorda ham)
-   bronlari navbatga qaytadi, holati «chiqdi» — tasdiq qaytarilgandagi o‘tish, lid tarixida `ROLE_CHANGED`. Tasdiqlanmaganlar
-   `GET /admin/team` da ko‘rinmaydi; ro‘yxatdan o‘tib ariza yubormagani faqat `GET /admin/users` da (`isActive: false`).
+   bronlari navbatga qaytadi, holati «chiqdi» — tasdiq qaytarilgandagi o‘tish, lid tarixida `ROLE_CHANGED`: mijoz aytgan qayta
+   qo‘ng‘iroq egasida qoladi va vaqtidan 15 daqiqa keyin boshqalarga beriladi. Lead-service javob bermasa rol baribir almashadi —
+   shu rol bilan takror so‘rov bronlarni qaytaradi. Tasdiqlanmaganlar `GET /admin/team` da ko‘rinmaydi; ro‘yxatdan o‘tib ariza yubormagani faqat `GET /admin/users` da (`isActive: false`).
 9. 24 soatda 10 ta ariza; almashtirilgan guvohnomalar tarix uchun saqlanadi.
 
 ## Ega uchun savollar
