@@ -1328,6 +1328,29 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       ]);
     });
 
+    it('kirish raqami: YaTT operator PATCH /auth/profile bilan almashtira olmaydi (403, SMS o‘chiq — 409); o‘sha raqam va shtatdagi operator — avvalgidek', async () => {
+      const { token, phone } = await approved();
+      const patch = (bearer: string, body: object) =>
+        call('PATCH', '/auth/profile', { token: bearer, body });
+      const foreign = freshPhone();
+      expect((await patch(token, { phone: foreign })).status).toBe(403);
+      settings.SMS_LOGIN = 'off';
+      expect(code(await patch(token, { phone: foreign }))).toEqual([
+        409,
+        'SMS_LOGIN_DISABLED',
+      ]);
+      delete settings.SMS_LOGIN;
+      expect(await patch(token, { phone, name: 'Jasur T.' })).toMatchObject({
+        status: 200,
+        body: { data: { phone, name: 'Jasur T.' } },
+      });
+      const staff = await addStaff(Role.OPERATOR_LEAD);
+      expect(await patch(staff.token, { phone: foreign })).toMatchObject({
+        status: 200,
+        body: { data: { phone: foreign } },
+      });
+    });
+
     it('SMS_LOGIN=off: ro‘yxat yopiq (409), superadmin qo‘shgan shtatdagi operator parol bilan kirib lid oladi', async () => {
       const phone = freshPhone();
       settings.SMS_LOGIN = 'off';
