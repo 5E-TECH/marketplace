@@ -23042,7 +23042,7 @@
     },
     "/api/v1/operator/leads/{id}/result": {
       "post": {
-        "description": "CONFIRMED faqat manzil tasdiqlangan lidga, aks holda 400 va lead.confirmed ketmaydi. REJECTED da sabab majburiy (OPR-3, BE-13).",
+        "description": "CONFIRMED faqat manzil tasdiqlangan lidga, aks holda 400 va lead.confirmed ketmaydi. REJECTED da sabab majburiy (OPR-3, BE-13). BE-141: CONFIRMED da boshqa sotuvchilarning bog‘langan ochiq lidlari «Takror» bilan yopiladi (`closedAsDuplicate`), haq va postback faqat tasdiqlanganiga; DUPLICATE — «Takror»: `duplicateOfLeadId` boshqa sotuvchining lidi ham, u shu operatorda bo‘lsa bron yangilanadi; «javob bermadi», «keyinroq» kabi natijada bog‘langan lidlar shu vaqtga birga rejalanadi.",
         "operationId": "OperatorLeadsController_submitResult",
         "parameters": [
           {
@@ -23080,6 +23080,9 @@
           },
           "404": {
             "description": "Lid topilmadi, bu operatorda emas yoki bron muddati tugagan"
+          },
+          "409": {
+            "description": "errorCode LINKED_LEAD_CONFIRMED — mijoz bog‘langan boshqa arizasini tasdiqlagan, bu lid «Takror» bilan yopilgan; `confirmedLeadId` — tasdiqlangan lid (BE-141). Telefoniya va qoldiq xatolari ham 409"
           }
         },
         "security": [
@@ -28384,7 +28387,7 @@
             "description": "Lid topilmadi"
           },
           "409": {
-            "description": "LEAD_NOT_REJECTED; ACTIVE_LEAD_EXISTS — shu raqam va mahsulotda faol lid bor"
+            "description": "LEAD_NOT_REJECTED; ACTIVE_LEAD_EXISTS — shu raqam, mahsulot va sotuvchida faol lid bor (boshqa sotuvchiniki bilan bog‘lanadi — BE-141)"
           }
         },
         "security": [
@@ -34491,7 +34494,7 @@
             "description": "Buyurtma yo‘q yoki boshqa telefonniki"
           },
           "409": {
-            "description": "Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE) yoki shu tovar bo‘yicha ariza 3 kun ichida rad etilgan (ORDER_RECENTLY_REJECTED)"
+            "description": "Tovar saytda sotuvda emas (SITE_PRODUCT_UNAVAILABLE) yoki shu tovar bo‘yicha arizalar 24 soatda 3 marta rad etilgan (ORDER_RECENTLY_REJECTED; BE-141)"
           }
         },
         "security": [
@@ -38897,7 +38900,7 @@
           "duplicates": {
             "type": "number",
             "nullable": true,
-            "description": "Dublikat (birlashtirilgan)"
+            "description": "Dublikat (birlashtirilgan); «Takror» — mijoz boshqa sotuvchini tanlagan lid ham (BE-141)"
           },
           "validLeads": {
             "type": "number",
@@ -40400,7 +40403,7 @@
           "duplicates": {
             "type": "number",
             "nullable": true,
-            "description": "Dublikat (birlashtirilgan)"
+            "description": "Dublikat (birlashtirilgan); «Takror» — mijoz boshqa sotuvchini tanlagan lid ham (BE-141)"
           },
           "validLeads": {
             "type": "number",
@@ -48604,7 +48607,7 @@
           "duplicate": {
             "type": "boolean",
             "example": false,
-            "description": "Shu raqam va mahsulotga avval ariza bo‘lgan: lid birinchi arizaga bog‘landi (9-qoida)"
+            "description": "Shu raqam va mahsulotga shu sotuvchidan avval ariza bo‘lgan: ariza avvalgi lidga qo‘shildi (9-qoida). Boshqa sotuvchidan bo‘lsa — yangi lid, false (BE-141)"
           }
         },
         "required": [
@@ -49289,6 +49292,11 @@
             "type": "number",
             "example": 12
           },
+          "repeatLeads": {
+            "type": "number",
+            "example": 1,
+            "description": "BE-141 «Takror»: mijoz shu tovarni boshqa sotuvchi sahifasidan tanlagan lidlar — `leads` ichida, `validLeads` da yo‘q"
+          },
           "confirmed": {
             "type": "number",
             "example": 6
@@ -49317,6 +49325,7 @@
           "clicks",
           "leads",
           "validLeads",
+          "repeatLeads",
           "confirmed",
           "delivered",
           "refused",
@@ -49403,6 +49412,11 @@
             ],
             "example": "CONFIRMED"
           },
+          "repeat": {
+            "type": "boolean",
+            "example": false,
+            "description": "BE-141 «Takror»: mijoz boshqa sahifadagi arizasini tanlagan, lid `MERGED` — haq yozilmaydi"
+          },
           "orderStatus": {
             "type": "string",
             "example": null,
@@ -49440,6 +49454,7 @@
           "sub5",
           "phoneLast4",
           "status",
+          "repeat",
           "orderStatus",
           "commission",
           "commissionState"
@@ -59959,6 +59974,64 @@
           "rejectReason"
         ]
       },
+      "LeadLinkedDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7001"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-24T09:20:00.000Z",
+            "description": "Ariza vaqti"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NEW",
+              "BOOKED",
+              "CALLBACK",
+              "CONFIRMED",
+              "REJECTED",
+              "INVALID",
+              "MERGED",
+              "NO_CONTACT"
+            ],
+            "example": "BOOKED",
+            "description": "Hozirgi holati; MERGED — «Takror» bilan yopilgan"
+          },
+          "streamCode": {
+            "type": "string",
+            "example": "mn2TGd",
+            "nullable": true,
+            "description": "Sotuvchi sahifasi kodi; sayt va sahifasiz lidda — null"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Simsiz quloqchin"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 1
+          },
+          "salePrice": {
+            "type": "number",
+            "example": 262000,
+            "description": "Shu sahifadagi narx (dona), so‘m"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "status",
+          "streamCode",
+          "productName",
+          "quantity",
+          "salePrice"
+        ]
+      },
       "LeadCardDto": {
         "type": "object",
         "properties": {
@@ -60133,6 +60206,19 @@
               "$ref": "#/components/schemas/LeadPreviousDto"
             }
           },
+          "streamCode": {
+            "type": "string",
+            "example": "rtBcsZ",
+            "nullable": true,
+            "description": "BE-141: lid kelgan sotuvchi sahifasi kodi; sayt savati va sahifasiz lidda — null"
+          },
+          "linkedLeads": {
+            "description": "BE-141 (9-qoida): shu mijozning shu tovarga boshqa sahifalardan bog‘langan arizalari, vaqt bo‘yicha (shu lidsiz); yopilganlari ham. Rad etilgani `previousLeads` da (sababi bilan), tekshiruvdagisi chiqmaydi. Bog‘lanmagan — []",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeadLinkedDto"
+            }
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string",
@@ -60165,6 +60251,8 @@
           "attempts",
           "history",
           "previousLeads",
+          "streamCode",
+          "linkedLeads",
           "createdAt"
         ]
       },
@@ -60501,7 +60589,7 @@
           "duplicateOfLeadId": {
             "type": "string",
             "example": "6550",
-            "description": "DUPLICATE: avvalgi lid ID si"
+            "description": "DUPLICATE («Takror»): asosiy lid ID si — shu raqam va mahsulotdagi boshqa lid, boshqa sotuvchining bog‘langan lidi ham (BE-141)"
           },
           "quantity": {
             "type": "number",
@@ -60539,12 +60627,23 @@
             "type": "string",
             "example": null,
             "nullable": true
+          },
+          "closedAsDuplicate": {
+            "example": [
+              "7002"
+            ],
+            "description": "BE-141: tasdiqda server «Takror» bilan yopgan bog‘langan lidlar (haq yozilmaydi); yo‘q bo‘lsa — []",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
           "leadId",
           "status",
-          "nextAttemptAt"
+          "nextAttemptAt",
+          "closedAsDuplicate"
         ]
       },
       "UpdateLeadAddressDto": {
@@ -64876,6 +64975,19 @@
               "$ref": "#/components/schemas/LeadPreviousDto"
             }
           },
+          "streamCode": {
+            "type": "string",
+            "example": "rtBcsZ",
+            "nullable": true,
+            "description": "BE-141: lid kelgan sotuvchi sahifasi kodi; sayt savati va sahifasiz lidda — null"
+          },
+          "linkedLeads": {
+            "description": "BE-141 (9-qoida): shu mijozning shu tovarga boshqa sahifalardan bog‘langan arizalari, vaqt bo‘yicha (shu lidsiz); yopilganlari ham. Rad etilgani `previousLeads` da (sababi bilan), tekshiruvdagisi chiqmaydi. Bog‘lanmagan — []",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeadLinkedDto"
+            }
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string",
@@ -65020,6 +65132,8 @@
           "attempts",
           "history",
           "previousLeads",
+          "streamCode",
+          "linkedLeads",
           "createdAt",
           "operator",
           "bookedAt",

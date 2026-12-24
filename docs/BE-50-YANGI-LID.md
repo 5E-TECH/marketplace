@@ -1,5 +1,9 @@
 # 9-qoida: buyurtmasi yakunlangan liddan keyingi ariza yangi lid ochadi (BE-50; TZ 5-bo‘lim 9-qoida, EQ-04)
 
+> **BE-141 (ega qarori 2026-12-23) dan keyin:** bu hujjatdagi «avvalgi lidga qo‘shiladi» qatorlari faqat **shu sotuvchining**
+> takror arizasiga tegishli. Boshqa sotuvchining arizasi doim o‘z lidi; «Rad etildi» dan keyingi ariza darhol yangi lid.
+> Joriy qoida — `docs/BE-141-BOGLANGAN-LIDLAR.md`.
+
 ## Muammo
 
 9-qoida (BE-12): bir raqam va bir mahsulotdan 30 kun ichida kelgan ariza yangi lid ochmaydi — avvalgi lidga qo‘shiladi
