@@ -64,8 +64,8 @@ Xato: `{statusCode, message, errorCode, details?}`.
 | 400 `PHONE_OPERATOR_INVALID` | Raqam O‘zbekiston mobil operatoriniki emas (keyin SMS shu raqamga boradi) |
 | 400 `details[currentPassword]`, `details[newPassword]` | Hozirgi parol noto‘g‘ri; yangisi qisqa, uzun yoki hozirgisi bilan bir xil |
 | 400 `details[password]` | `PATCH /auth/profile` da `password` — hamma rol, ikkala rejim; so‘rovdagi boshqa maydonlar ham saqlanmaydi. Bo‘sh qiymat e’tiborsiz |
-| 401 | Raqam yoki parol noto‘g‘ri — raqam ro‘yxatda bo‘lmasa ham bir xil matn |
-| 429 `RATE_LIMITED` | IP dan daqiqada 5 urinish (avvalgidek); 10 xato → 15 daqiqa (`retryAfterSeconds`, `Retry-After`): kirishda raqam bo‘yicha, faqat SMS o‘chiq rejimda; `POST /auth/password/change` da — ikkala rejimda |
+| 401 | Raqam yoki parol noto‘g‘ri — raqam ro‘yxatda bo‘lmasa ham bir xil matn; `POST /auth/password/change` — 2FA yoqiq (`ADMIN_2FA=on`), sessiya esa 2FA siz ochilgan («2FA kerak — qayta kiring») |
+| 429 `RATE_LIMITED` | IP dan daqiqada 5 urinish (avvalgidek); 10 xato → 15 daqiqa (`retryAfterSeconds`, `Retry-After`): kirishda raqam bo‘yicha, faqat SMS o‘chiq rejimda; `POST /auth/password/change` da foydalanuvchi bo‘yicha, ikkala rejimda |
 
 ## Qanday ishlaydi
 
@@ -97,13 +97,21 @@ yo‘llar:
 | `POST /auth/reset-password` (faqat rejim `on`) | hisob raqamiga kelgan SMS kod |
 | `POST /admin/users/{id}/password/reset` | ADMIN yoki SUPERADMIN, boshqa odamga; o‘ziga 403 |
 | `POST /admin/team`, `POST /admin/users` | SUPERADMIN, faqat yangi (hali ochilmagan) hisob |
-| SMS kod bilan ro‘yxat va birinchi kirish | parol tasodifiyga almashadi, uni hech kim bilmaydi |
+| SMS kod bilan ro‘yxat va birinchi kirish, `POST /admin/wholesalers/{id}/owner` | parol tasodifiy, uni hech kim bilmaydi |
+| `SEED_ADMIN_*` (identity ishga tushganda) | faqat yangi superadmin; bor foydalanuvchi paroliga tegmaydi |
+
+**Frontend (majburiy):** «Mening profilim» parolni `PATCH /auth/profile` bilan yuborsa, endi 400 oladi. O‘tish kerak:
+`POST /auth/password/change` `{currentPassword, newPassword}` — «hozirgi parol» maydoni qo‘shiladi, yangi parol kamida 8 belgi.
+Javobda yangi `accessToken` (va cookie): eski token darhol 401, qayta kirish shart emas.
 
 - **Paroli yo‘q foydalanuvchi** (faqat SMS bilan ro‘yxatdan o‘tgan): sessiyaning o‘zi bilan parol qo‘ya olmaydi. Rejim `off` da
   parolni admin tiklaydi, `on` da kerak emas (xohlasa — `forgot-password`, SMS kod bilan).
 - **Xodim hozirgi parolini unutgan**, lekin sessiyasi ochiq: endi o‘zi almashtira olmaydi — admin yoki superadmin tiklaydi
   (rejim `on` da SMS kod ham bor). Yagona superadmin rejim `off` da unutsa, ilova ichida yo‘l yo‘q — ikkinchi superadmin bo‘lsin.
-- **2FA:** 2FA dan o‘tgan sessiya parol almashgach ham shunday qoladi, 2FA siz sessiya bu belgini olmaydi.
+- **2FA:** 2FA dan o‘tgan sessiya parol almashgach ham shunday qoladi. 2FA siz ochilgan (bayroqdan oldingi) admin, superadmin
+  va moliya sessiyasi parol almashtira olmaydi — `refresh` dagi kabi 401, qayta kiradi.
+- **Urinishlar** foydalanuvchi bo‘yicha sanaladi: raqamni almashtirish blokni ochmaydi, admin parolni tiklasa — ochiladi.
+  O‘g‘irlangan sessiya 10 xato bilan egasini ham 15 daqiqa to‘sa oladi — bunda parolni admin tiklaydi (sessiyalar ham yopiladi).
 - **Ochiq xavf (tuzatilmagan, ega savoli 5):** xodim kirish raqamini `PATCH /auth/profile {phone}` bilan parolsiz almashtiradi.
   Rejim `on` da o‘g‘irlangan sessiya raqamni o‘ziniki qilib, `forgot-password` kodi bilan yangi parol ham qo‘yadi; rejim
   `off` da egasi eski raqami bilan kira olmay qoladi. Optovikda ham (`on`) kod faqat yangi raqamga boradi

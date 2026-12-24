@@ -185,9 +185,11 @@ export class AuthService {
       throw new UnauthorizedException('Telefon yoki parol xato');
     }
     if (!smsLogin)
-      await clearPasswordAttempts(this.dataSource, dto.phone, [
-        PASSWORD_ATTEMPT.LOGIN,
-      ]);
+      await clearPasswordAttempts(
+        this.dataSource,
+        [dto.phone],
+        [PASSWORD_ATTEMPT.LOGIN],
+      );
     // C1.29 — bloklangan foydalanuvchi tizimga kira olmaydi.
     if (user.isBlocked) {
       await attempt(LoginOutcome.BLOCKED);
@@ -504,9 +506,7 @@ export class AuthService {
     // BE-140: SMS yoqiq — almashtirilmagan vaqtinchalik parol bilan ochilgan sessiya davom etmaydi
     if (temporarySessionClosed(user, smsLoginEnabled(this.config)))
       throw new UnauthorizedException('Sessiya bekor qilingan');
-    // BE-26: 2FA yoqilgan bo‘lsa — 2FA siz ochilgan (eski yoki bayroqdan oldingi) xodim sessiyasi yangilanmaydi
-    if (this.twoFactor.required(user) && payload.mfa !== true)
-      throw new UnauthorizedException('2FA kerak — qayta kiring');
+    this.assertTwoFactorPassed(user, payload.mfa);
     const now = normalizeClient(client);
     return this.buildAuthResult(user, {
       mfa: payload.mfa === true,
@@ -520,6 +520,15 @@ export class AuthService {
         startedAt: session.startedAt ?? session.createdAt,
       },
     });
+  }
+
+  /**
+   * BE-26: 2FA yoqilgan bo‘lsa — 2FA siz ochilgan (eski yoki bayroqdan oldingi) xodim sessiyasi o‘rniga yangisi
+   * berilmaydi: refresh da ham, parolni almashtirishda ham (`AccountService.changePassword`).
+   */
+  assertTwoFactorPassed(user: User, mfa: unknown): void {
+    if (this.twoFactor.required(user) && mfa !== true)
+      throw new UnauthorizedException('2FA kerak — qayta kiring');
   }
 
   async createVerificationCode(

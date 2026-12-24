@@ -1355,7 +1355,7 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       });
     });
 
-    it('parol: YaTT operator sessiyasining o‘zi bilan qo‘yib bo‘lmaydi — PATCH /auth/profile 400, POST /auth/password/change 409 (SMS yoqiq)', async () => {
+    it('parol: YaTT operator sessiyasining o‘zi bilan qo‘yib bo‘lmaydi — PATCH /auth/profile 400, POST /auth/password/change 409 (SMS yoqiq) yoki 400 (SMS o‘chiq)', async () => {
       const { token, phone } = await approved();
       const password = 'Begona-Parol-2026';
       for (const mode of ['on', 'off']) {
@@ -1368,13 +1368,15 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
         });
         const answer = await call('POST', '/auth/password/change', {
           token,
-          body: { currentPassword: password, newPassword: password },
+          body: { currentPassword: 'Taxmin-Parol-1', newPassword: password },
         });
-        expect(code(answer)).toEqual(
-          mode === 'on'
-            ? [409, 'SMS_LOGIN_ENABLED']
-            : [400, 'VALIDATION_ERROR'],
-        );
+        if (mode === 'on')
+          expect(code(answer)).toEqual([409, 'SMS_LOGIN_ENABLED']);
+        else
+          expect(answer).toMatchObject({
+            status: 400,
+            body: { details: [{ field: 'currentPassword' }] },
+          });
         expect(
           (await call('POST', '/auth/login', { body: { phone, password } }))
             .status,

@@ -20,10 +20,13 @@ type Queryable = Pick<DataSource, 'query'>;
  * ketmaydi. Hisob raqam bo‘yicha: ro‘yxatda yo‘q raqam ham xuddi shunday bloklanadi (javobdan hisob borligi
  * bilinmaydi). Oxirgi urinishdan 15 daqiqa o‘tsa hisob boshidan. Qaytaradi: 0 — tekshirish mumkin, aks holda blok
  * tugashigacha qolgan soniya.
+ *
+ * `key` (`otp_state.phone` ustuni): LOGIN — telefon raqami, CHANGE — foydalanuvchi ID si: xodim raqamini o‘zi
+ * almashtira oladi, raqam bo‘yicha hisob har almashtirishda boshidan ketardi.
  */
 export async function reservePasswordAttempt(
   db: Queryable,
-  phone: string,
+  key: string,
   purpose: AttemptPurpose,
 ): Promise<number> {
   const count = `CASE WHEN s.blocked_until IS NOT NULL OR s.updated_at < now() - make_interval(secs => $4)
@@ -36,13 +39,13 @@ export async function reservePasswordAttempt(
             updated_at = now()
       WHERE s.blocked_until IS NULL OR s.blocked_until <= now()
      RETURNING failed_count`,
-    [phone, purpose, PASSWORD_MAX_FAILED, PASSWORD_BLOCK_SECONDS],
+    [key, purpose, PASSWORD_MAX_FAILED, PASSWORD_BLOCK_SECONDS],
   )) as unknown[];
   if (reserved.length) return 0;
   const [state] = (await db.query(
     `SELECT EXTRACT(EPOCH FROM blocked_until - now())::float8 AS wait
        FROM identity.otp_state WHERE phone = $1 AND purpose = $2`,
-    [phone, purpose],
+    [key, purpose],
   )) as Array<{ wait: number | null }>;
   return Math.max(1, Math.ceil(Number(state?.wait ?? 1)));
 }
@@ -50,12 +53,12 @@ export async function reservePasswordAttempt(
 /** Parol to‘g‘ri yoki admin parolni tikladi — hisob va blok nolga. */
 export async function clearPasswordAttempts(
   db: Queryable,
-  phone: string,
+  keys: readonly string[],
   purposes: readonly AttemptPurpose[] = Object.values(PASSWORD_ATTEMPT),
 ): Promise<void> {
   await db.query(
-    `DELETE FROM identity.otp_state WHERE phone = $1 AND purpose = ANY($2)`,
-    [phone, purposes],
+    `DELETE FROM identity.otp_state WHERE phone = ANY($1) AND purpose = ANY($2)`,
+    [keys, purposes],
   );
 }
 

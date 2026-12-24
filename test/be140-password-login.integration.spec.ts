@@ -1610,27 +1610,84 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
       },
     );
 
-    it('2FA yoqiq: 2FA bilan ochilgan sessiya parol almashgach ham 2FA li qoladi (refresh 200); 2FA siz sessiya belgi olmaydi (refresh 401)', async () => {
-      for (const [mfa, expected] of [
-        [true, 200],
-        [false, 401],
-      ] as const) {
+    it('urinishlar hisobi foydalanuvchiga bog‘langan: xodim raqamini almashtirsa ham blok qoladi; admin parolni tiklasa — ochiladi', async () => {
+      const staff = await addStaff(Role.WAREHOUSE);
+      const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+      for (let i = 0; i < 10; i++)
+        expect((await change(token, `Taxmin-${i}`, FOREIGN)).status).toBe(400);
+      const phone = freshPhone();
+      expect(
+        (await call('PATCH', '/auth/profile', { token, body: { phone } }))
+          .status,
+      ).toBe(200);
+      expect(code(await change(token, STAFF_PASSWORD, FOREIGN))).toEqual([
+        429,
+        'RATE_LIMITED',
+      ]);
+      const renewed = (await reset(staff.id)).body.data.temporaryPassword;
+      expect(
+        (await change(await tokenOf(phone, renewed), renewed, NEW_PASSWORD))
+          .status,
+      ).toBe(200);
+    });
+
+    it('poyga: parol almashishi bilan admin tiklashi ustma-ust tushsa, almashtirgan qurilma tiklashdan omon qolmaydi', async () => {
+      const staff = await addStaff(Role.WAREHOUSE);
+      const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+      const ds = sources.identity;
+      const transaction = ds.transaction.bind(ds) as (
+        run: unknown,
+      ) => Promise<unknown>;
+      // admin tiklashi — aynan yangi parol yozilgach, yangi sessiya ochilishidan oldin
+      const spy = jest.spyOn(ds, 'transaction').mockImplementationOnce((async (
+        run: unknown,
+      ) => {
+        const result = await transaction(run);
+        expect((await reset(staff.id)).status).toBe(200);
+        return result;
+      }) as never);
+      const changed = await change(token, STAFF_PASSWORD, NEW_PASSWORD);
+      spy.mockRestore();
+      expect(
+        (await call('GET', '/auth/me', { token: changed.body.accessToken }))
+          .status,
+      ).toBe(401);
+      expect((await refresh(refreshOf(changed))).status).toBe(401);
+    });
+
+    it('2FA yoqiq: 2FA bilan ochilgan sessiya parol almashgach ham 2FA li qoladi; 2FA siz sessiya parol almashtirib uzaytirilmaydi — 401', async () => {
+      const sessionOf = async (mfa: boolean) => {
         const staff = await addStaff(Role.ADMIN);
-        settings.ADMIN_2FA = 'on';
-        const token = jwt.sign({
-          sub: staff.id,
-          role: Role.ADMIN,
-          authVersion: 1,
-          ...(mfa ? { mfa } : {}),
-        });
-        const changed = await change(token, STAFF_PASSWORD, NEW_PASSWORD);
-        expect(changed.status).toBe(200);
-        expect((await refresh(refreshOf(changed))).status).toBe(expected);
-        // yangi parol 2FA ni chetlab o‘tmaydi: kirishda sessiya emas, 2FA bosqichi
-        expect((await login(staff.phone, NEW_PASSWORD)).body).toMatchObject({
-          challengeToken: expect.any(String),
-        });
-      }
+        return {
+          ...staff,
+          token: jwt.sign({
+            sub: staff.id,
+            role: Role.ADMIN,
+            authVersion: 1,
+            ...(mfa ? { mfa } : {}),
+          }),
+        };
+      };
+      settings.ADMIN_2FA = 'on';
+      const passed = await sessionOf(true);
+      const changed = await change(passed.token, STAFF_PASSWORD, NEW_PASSWORD);
+      expect(changed.status).toBe(200);
+      expect((await refresh(refreshOf(changed))).status).toBe(200);
+      // yangi parol 2FA ni chetlab o‘tmaydi: kirishda sessiya emas, 2FA bosqichi
+      expect((await login(passed.phone, NEW_PASSWORD)).body).toMatchObject({
+        challengeToken: expect.any(String),
+      });
+
+      // bayroqdan oldin ochilgan sessiya: refresh kabi 401, parol joyida
+      const old = await sessionOf(false);
+      const refused = await change(old.token, STAFF_PASSWORD, NEW_PASSWORD);
+      expect(refused).toMatchObject({
+        status: 401,
+        body: { message: '2FA kerak — qayta kiring' },
+      });
+      expect(refused.headers.getSetCookie()).toEqual([]);
+      delete settings.ADMIN_2FA;
+      expect((await login(old.phone, STAFF_PASSWORD)).status).toBe(201);
     });
   });
 
