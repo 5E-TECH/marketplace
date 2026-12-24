@@ -451,6 +451,12 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       } as never,
       { send: () => of([]) } as never,
     );
+    const phones = new PhoneRevealService(
+      leadDb.getRepository(Lead),
+      config,
+      new TelephonyProvider(config),
+      identity as never,
+    );
     const queue = new LeadQueueController(
       new LeadQueueService(
         leadDb,
@@ -458,16 +464,15 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
         undefined,
         undefined,
         new UserNamesClient(identity as never),
+        undefined,
+        undefined,
+        undefined,
+        phones,
       ),
       cards,
       {} as never,
       {} as never,
-      new PhoneRevealService(
-        leadDb.getRepository(Lead),
-        config,
-        new TelephonyProvider(config),
-        identity as never,
-      ),
+      phones,
     );
     const leadRouter = new RpcRouter()
       .add(
@@ -873,7 +878,15 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
         },
       });
       expect((await mine(operator.token)).body.data.status).toBe('APPROVED');
-      expect((await online(operator.token)).status).toBe(200);
+      // BE-139 (FE-106): rejim belgisi HTTP javobida — holatni o‘zgartirishda ham, o‘qishda ham
+      const mode = {
+        status: 200,
+        body: { data: { callEnabled: false, phoneReveal: true } },
+      };
+      expect(await online(operator.token)).toMatchObject(mode);
+      expect(
+        await call('GET', '/operator/state', { token: operator.token }),
+      ).toMatchObject(mode);
       const taken = await takeNext(operator.token);
       expect(taken).toMatchObject({
         status: 200,

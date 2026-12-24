@@ -95,7 +95,7 @@ describe('BE-86 LeadModule ro‘yxati', () => {
 });
 
 describe('BE-139 LeadModule ro‘yxati', () => {
-  // navbat servisida `@Optional()`: ulanmay qolsa holatdagi `phoneReveal` jim `false` bo‘lib qolardi
+  // navbat servisida `@Optional()`: konstruktordan tushib qolsa holatdagi `phoneReveal` jim `false` bo‘lib qolardi
   it('to‘liq raqam rejimi operator holatiga ulangan', () => {
     expect(Reflect.getMetadata('providers', LeadModule)).toContain(
       PhoneRevealService,
