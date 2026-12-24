@@ -29,6 +29,7 @@ import {
   Role,
   RolesGuard,
   TransformInterceptor,
+  UserNamesClient,
 } from '@app/common';
 import { AdminTeamController as GatewayTeamController } from '../apps/api-gateway/src/admin/admin-team.controller';
 import { AdminUserSecurityController } from '../apps/api-gateway/src/admin/admin-user-security.controller';
@@ -320,6 +321,17 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       token: login.body.accessToken as string,
     };
   };
+  /** Hisobni yopish: `POST` — blok, `DELETE` — jamoadan o‘chirish. */
+  const close = (id: string, method: string) =>
+    method === 'DELETE'
+      ? call('DELETE', `/admin/team/${id}`, { token: superadmin })
+      : call('POST', `/admin/users/${id}/block`, { token: admin });
+  const workState = async (operatorId: string) =>
+    (
+      await leadDb
+        .getRepository(OperatorState)
+        .findOneByOrFail({ operatorId: String(operatorId) })
+    ).state;
   const audits = (action: string, userId: string) =>
     identityDb.query(
       `SELECT actor_id::text AS "actorId", meta FROM identity.activity_log
@@ -440,7 +452,13 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       { send: () => of([]) } as never,
     );
     const queue = new LeadQueueController(
-      new LeadQueueService(leadDb, {} as never),
+      new LeadQueueService(
+        leadDb,
+        {} as never,
+        undefined,
+        undefined,
+        new UserNamesClient(identity as never),
+      ),
       cards,
       {} as never,
       {} as never,
@@ -1656,6 +1674,164 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
           .getRepository(OperatorState)
           .findOneByOrFail({ operatorId: operator.id }),
       ).toMatchObject({ state: OperatorWorkState.ONLINE });
+    });
+
+    it.each([
+      ['YaTT', 'POST', 'blok', 'ACCOUNT_BLOCKED', 'bloklandi'],
+      ['shtatdagi', 'POST', 'blok', 'ACCOUNT_BLOCKED', 'bloklandi'],
+      ['shtatdagi', 'DELETE', 'o‘chirish', 'ACCOUNT_DELETED', 'o‘chirildi'],
+    ])(
+      '%s operator hisobi yopilsa (%s: %s) — bronlari darhol navbatga, holati «chiqdi», lid tarixida sababi',
+      async (kind, method, _action, reason, note) => {
+        const operator =
+          kind === 'YaTT'
+            ? await approved()
+            : await addStaff(Role.OPERATOR_LEAD);
+        await online(operator.token);
+        const lead = await addLead();
+        expect((await takeNext(operator.token)).body.data.id).toBe(lead.id);
+
+        const closed = await close(operator.id, method);
+        if (method === 'DELETE') {
+          expect(closed.status).toBe(200);
+          expect(closed.body.data).toEqual({ id: operator.id, removed: true });
+        } else {
+          expect(closed.status).toBe(201);
+          expect(closed.body.data).toMatchObject({ isBlocked: true });
+        }
+        expect(
+          await leadDb.getRepository(Lead).findOneByOrFail({ id: lead.id }),
+        ).toMatchObject({
+          status: LeadStatus.NEW,
+          operatorId: null,
+          bookedUntil: null,
+        });
+        expect(
+          await leadDb
+            .getRepository(LeadHistory)
+            .findOneByOrFail({ leadId: lead.id, field: 'release' }),
+        ).toMatchObject({
+          oldValue: { operatorId: operator.id },
+          newValue: { operatorId: null, reason },
+          note: expect.stringContaining(note),
+        });
+        expect(await workState(operator.id)).toBe(OperatorWorkState.OFFLINE);
+      },
+    );
+
+    it('lead-service javob bermasa ham hisob yopiladi; blokni takrorlash bronni qaytaradi', async () => {
+      const blocked = await approved();
+      const removed = await addStaff(Role.OPERATOR_LEAD);
+      const leads: string[] = [];
+      for (const operator of [blocked, removed]) {
+        await online(operator.token);
+        leads.push((await addLead()).id);
+        await takeNext(operator.token);
+      }
+      leadDown = true;
+      expect((await close(blocked.id, 'POST')).status).toBe(201);
+      expect((await close(removed.id, 'DELETE')).status).toBe(200);
+      leadDown = false;
+      for (const operator of [blocked, removed]) {
+        expect(await workState(operator.id)).toBe(OperatorWorkState.ONLINE);
+        expect((await call('GET', '/auth/me', operator)).status).toBe(401);
+      }
+      expect((await close(blocked.id, 'POST')).status).toBe(201);
+      expect(await workState(blocked.id)).toBe(OperatorWorkState.OFFLINE);
+      const [first, second] = await Promise.all(
+        leads.map((id) =>
+          leadDb.getRepository(Lead).findOneByOrFail({ id: String(id) }),
+        ),
+      );
+      expect(first).toMatchObject({ status: LeadStatus.NEW, operatorId: null });
+      // o‘chirilgani — bron muddati (10 daqiqa) bilan
+      expect(second).toMatchObject({
+        status: LeadStatus.BOOKED,
+        operatorId: removed.id,
+      });
+    });
+
+    it('navbat xulosasi: operatorlar ro‘yxatida faqat lid o‘tkazsa bo‘ladiganlar — o‘tkazish qoidasi bilan bir xil; sonlar o‘zgarmaydi', async () => {
+      await leadDb.query('TRUNCATE lead.operator_state');
+      const supervisor = await addStaff(Role.SUPERVISOR);
+      const staff = async (role = Role.OPERATOR_LEAD) => {
+        const operator = await addStaff(role);
+        expect((await online(operator.token)).status).toBe(200);
+        return operator.id;
+      };
+      const ishda = await staff();
+      const nazoratchi = await staff(Role.SUPERVISOR);
+      const tasdiqlangan = await approved();
+      await online(tasdiqlangan.token);
+      const tanaffus = await addStaff(Role.OPERATOR_LEAD);
+      const oflayn = await addStaff(Role.OPERATOR_LEAD);
+      for (const [operator, state] of [
+        [tanaffus, 'BREAK'],
+        [oflayn, 'OFFLINE'],
+      ] as const)
+        await call('PUT', '/operator/state', {
+          token: operator.token,
+          body: { state },
+        });
+
+      // hisob yopilganda lead-service javob bermagan: holatlari «Ishda» bo‘lib qolgan
+      const [almashgan, bloklangan, ochirilgan] = [
+        await staff(),
+        await staff(),
+        await staff(),
+      ];
+      const qaytarilgan = await approved();
+      await online(qaytarilgan.token);
+      await addLead();
+      await takeNext(qaytarilgan.token);
+      leadDown = true;
+      await call('PATCH', `/admin/team/${almashgan}/role`, {
+        token: superadmin,
+        body: { role: 'WAREHOUSE' },
+      });
+      await close(bloklangan, 'POST');
+      await close(ochirilgan, 'DELETE');
+      await decide(qaytarilgan.applicationId, 'revoke', {
+        reason: 'Hujjat eskirgan',
+      });
+      leadDown = false;
+      const former = [almashgan, bloklangan, ochirilgan, qaytarilgan.id];
+      for (const id of former)
+        expect(await workState(id)).toBe(OperatorWorkState.ONLINE);
+
+      const summary = await call('GET', '/operator/queue-summary', {
+        token: supervisor.token,
+      });
+      expect(summary.status).toBe(200);
+      const { operators, ...counts } = summary.body.data as {
+        operators: Array<{ operatorId: string; name: string; state: string }>;
+      };
+      // sobiq operatorning yopilmagan broni jami sonda qoladi
+      expect(counts).toEqual({ newLeads: 0, dueCallbacks: 0, booked: 1 });
+      const byId = (a: string, b: string) => Number(a) - Number(b);
+      expect(operators.map((o) => o.operatorId)).toEqual(
+        [ishda, nazoratchi, tasdiqlangan.id, tanaffus.id, oflayn.id].sort(byId),
+      );
+      expect(
+        operators
+          .filter((o) => [tanaffus.id, oflayn.id].includes(o.operatorId))
+          .map((o) => [o.operatorId, o.state, o.name]),
+      ).toEqual([
+        [tanaffus.id, 'BREAK', Role.OPERATOR_LEAD],
+        [oflayn.id, 'OFFLINE', Role.OPERATOR_LEAD],
+      ]);
+
+      // ro‘yxat va o‘tkazish bir qoidadan: «Ishda» gilardan ro‘yxatdagisiga — 201, qolganiga — 409
+      const listed = new Set(operators.map((o) => o.operatorId));
+      for (const id of [ishda, nazoratchi, tasdiqlangan.id, ...former]) {
+        const lead = await addLead();
+        const answer = await call(
+          'POST',
+          `/supervisor/leads/${lead.id}/transfer`,
+          { token: supervisor.token, body: { operatorId: id } },
+        );
+        expect([id, answer.status]).toEqual([id, listed.has(id) ? 201 : 409]);
+      }
     });
 
     it('jamoadan o‘chirilsa tasdiq davri tugaydi, STIR bo‘shaydi', async () => {

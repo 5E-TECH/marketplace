@@ -114,17 +114,19 @@ describe('AuthService (C0.4)', () => {
   });
 
   it('BE-25: ismlar ID bo‘yicha — takroriy va noto‘g‘ri ID tashlanadi, telefon chiqmaydi', async () => {
+    const on = { isActive: true, isBlocked: false, isDeleted: false };
+    const off = { isActive: false, isBlocked: true, isDeleted: true };
     const find = jest.fn(async () => [
-      { id: '3', name: ' Nodira K. ', role: Role.ADMIN, language: 'uz' },
-      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru' },
+      { id: '3', name: ' Nodira K. ', role: Role.ADMIN, language: 'uz', ...on },
+      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru', ...off },
     ]);
     (service as any).users.find = find;
-    // BE-90: profil tili ham (lid kartasidagi skript tili)
+    // BE-90: profil tili ham (lid kartasidagi skript tili); hisob holati — o‘tkazish ro‘yxati uchun
     await expect(
       service.userNames(['3', '3', '5', 'x', '0', '99999999999999999999']),
     ).resolves.toEqual([
-      { id: '3', name: 'Nodira K.', role: Role.ADMIN, language: 'uz' },
-      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru' },
+      { id: '3', name: 'Nodira K.', role: Role.ADMIN, language: 'uz', ...on },
+      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru', ...off },
     ]);
     const [options] = find.mock.calls[0] as unknown as [
       { where: { id: { value: string[] } }; select: Record<string, boolean> },
@@ -135,6 +137,9 @@ describe('AuthService (C0.4)', () => {
       name: true,
       role: true,
       language: true,
+      isActive: true,
+      isBlocked: true,
+      isDeleted: true,
     });
     await expect(service.userNames([])).resolves.toEqual([]);
     expect(find).toHaveBeenCalledTimes(1);

@@ -2666,6 +2666,7 @@
     },
     "/api/v1/admin/users/{id}/block": {
       "post": {
+        "description": "Lid bilan ishlaydigan xodimning (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN) bronlari navbatga qaytadi, holati «chiqdi».",
         "operationId": "AdminUsersController_block",
         "parameters": [
           {
@@ -9410,6 +9411,7 @@
     },
     "/api/v1/admin/team/{id}": {
       "delete": {
+        "description": "Lid bilan ishlaydigan xodimning (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN) bronlari navbatga qaytadi, holati «chiqdi».",
         "operationId": "AdminTeamController_remove",
         "parameters": [
           {
@@ -23446,7 +23448,7 @@
     },
     "/api/v1/operator/queue-summary": {
       "get": {
-        "description": "Navbat hajmi va operatorlar holati (BE-13). Operator ish joyi (BE-25, FE-08) — faqat navbat hajmi, `operators` bo‘sh.",
+        "description": "Navbat hajmi va operatorlar holati (BE-13). `operators` — faqat lid o‘tkazsa bo‘ladigan xodimlar (o‘tkazish qoidasi bilan bir xil: rol va hisob holati), tanaffusdagi va oflayn ham. Operator ish joyi (BE-25, FE-08) — faqat navbat hajmi, `operators` bo‘sh.",
         "operationId": "OperatorLeadsController_queueSummary",
         "parameters": [],
         "responses": {
@@ -60940,6 +60942,7 @@
             "example": 8
           },
           "operators": {
+            "description": "Lid o‘tkazsa bo‘ladigan xodimlar: roli lid bilan ishlaydi (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN), hisobi faol. Tanaffusdagi va oflayn ham kiradi; sobiq operatorlar — yo‘q (identity javob bermasa — hamma, ismi `#ID`)",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorQueueOperatorDto"

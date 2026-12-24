@@ -14,6 +14,7 @@ import {
   CREATIVE_RPC,
   FraudActionType,
   LEAD_COMPLAINT_RPC,
+  REMOTE_ACCESS_RPC,
   RmqClient,
   Role,
   RolesGuard,
@@ -64,6 +65,7 @@ describe('BE-67: mijoz shikoyatlari — HTTP (rollar, izoh majburiy, kreativni o
   let audit: AuditRow[];
   let blocked: string[];
   let identityDown: boolean;
+  let blockedRole: Role;
   let catalogDown: boolean;
   const calls: string[] = [];
 
@@ -152,6 +154,8 @@ describe('BE-67: mijoz shikoyatlari — HTTP (rollar, izoh majburiy, kreativni o
             });
           return of({ ...row });
         }
+        case REMOTE_ACCESS_RPC.RELEASE_OPERATOR:
+          return of({ released: 1 });
       }
       return throwError(() => new Error(`kutilmagan lead: ${cmd}`));
     },
@@ -199,7 +203,7 @@ describe('BE-67: mijoz shikoyatlari — HTTP (rollar, izoh majburiy, kreativni o
         if (identityDown)
           return throwError(() => new Error('identity ishlamayapti'));
         blocked.push(data.userId);
-        return of({ id: data.userId, role: Role.AFFILIATE, isBlocked: true });
+        return of({ id: data.userId, role: blockedRole, isBlocked: true });
       }
       return throwError(() => new Error(`kutilmagan identity: ${cmd}`));
     },
@@ -261,6 +265,7 @@ describe('BE-67: mijoz shikoyatlari — HTTP (rollar, izoh majburiy, kreativni o
     audit = [];
     blocked = [];
     identityDown = false;
+    blockedRole = Role.AFFILIATE;
     catalogDown = false;
     calls.length = 0;
     for (const send of [leadSend, catalogSend, fileSend, identitySend])
@@ -611,6 +616,23 @@ describe('BE-67: mijoz shikoyatlari — HTTP (rollar, izoh majburiy, kreativni o
     expect(fraudHistory.map((h) => h.action)).toEqual([
       FraudActionType.BLOCK_AFFILIATE,
     ]);
+
+    // sahifalari bor eski sotuvchi endi operator bo‘lsa — bronlari ham navbatga
+    expect(calls).not.toContain(REMOTE_ACCESS_RPC.RELEASE_OPERATOR);
+    blockedRole = Role.OPERATOR_LEAD;
+    const { body: staff } = await write({ creativeId: undefined });
+    expect(
+      (
+        await call('POST', `admin/complaints/${staff.id}/close`, {
+          comment: 'Bloklash',
+          measures: [ComplaintMeasure.BLOCK_AFFILIATE],
+        })
+      ).status,
+    ).toBe(200);
+    expect(leadSend).toHaveBeenLastCalledWith(
+      { cmd: REMOTE_ACCESS_RPC.RELEASE_OPERATOR },
+      { operatorId: '42', actorId: '7', reason: 'ACCOUNT_BLOCKED' },
+    );
 
     const { body: next } = await write({ creativeId: undefined });
     identityDown = true;

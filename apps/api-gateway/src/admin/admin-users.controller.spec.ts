@@ -210,7 +210,7 @@ describe('AdminUsersController (C1.29)', () => {
     );
   });
 
-  it('BE-27 (BE-11 TC11): sotuvchi bloklansa sahifalari STOPPED, blokdan chiqsa ACTIVE; boshqa rolda lead ga murojaat yo‘q', async () => {
+  it('BE-27 (BE-11 TC11): sotuvchi bloklansa sahifalari STOPPED, blokdan chiqsa ACTIVE; lid bilan ishlamaydigan boshqa rolda lead ga murojaat yo‘q', async () => {
     const leadSend = jest.fn(() => of({ updated: 3 }));
     const send = jest.fn(() => of({ id: '9', role: Role.AFFILIATE }));
     const ctrl = makeController(send, leadSend);
@@ -228,13 +228,63 @@ describe('AdminUsersController (C1.29)', () => {
     );
 
     leadSend.mockClear();
-    const operator = makeController(
-      jest.fn(() => of({ id: '10', role: Role.OPERATOR_LEAD })),
-      leadSend,
-    );
-    await operator.block(admin, '10', '');
+    for (const role of [
+      Role.ADMIN,
+      Role.WHOLESALER,
+      Role.WAREHOUSE,
+      Role.FINANCE,
+    ])
+      await makeController(
+        jest.fn(() => of({ id: '10', role })),
+        leadSend,
+      ).block(admin, '10', '');
     expect(leadSend).not.toHaveBeenCalled();
   });
+
+  it('bloklangan xodim lid bilan ishlasa bronlari navbatga (lead xatosi blokni yiqitmaydi); blokdan chiqarish va rad etilgan blok — tegilmaydi', async () => {
+    const leadSend = jest.fn((): Observable<unknown> => of({ released: 2 }));
+    const admin = { sub: '1', role: Role.ADMIN } as never;
+    for (const role of [Role.OPERATOR_LEAD, Role.SUPERVISOR, Role.SUPERADMIN]) {
+      const user = { id: '9', role };
+      const ctrl = makeController(
+        jest.fn(() => of(user)),
+        leadSend as never,
+      );
+      await expect(ctrl.block(admin, '9', '')).resolves.toEqual(user);
+      expect(leadSend.mock.calls).toEqual([
+        [
+          { cmd: REMOTE_ACCESS_RPC.RELEASE_OPERATOR },
+          {
+            operatorId: '9',
+            actorId: '1',
+            reason: OperatorReleaseReason.ACCOUNT_BLOCKED,
+          },
+        ],
+      ]);
+      leadSend.mockClear();
+      await ctrl.unblock(admin, '9', '');
+      expect(leadSend).not.toHaveBeenCalled();
+    }
+
+    const operator = { id: '9', role: Role.OPERATOR_LEAD };
+    leadSend.mockReturnValueOnce(throwError(() => new Error('lead yo‘q')));
+    await expect(
+      makeController(
+        jest.fn(() => of(operator)),
+        leadSend as never,
+      ).block(admin, '9', ''),
+    ).resolves.toEqual(operator);
+
+    leadSend.mockClear();
+    await expect(
+      makeController(
+        jest.fn(() => throwError(() => ({ statusCode: 409, message: 'x' }))),
+        leadSend as never,
+      ).block(admin, '1', ''),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(leadSend).not.toHaveBeenCalled();
+  });
+
   it('BE-25 (FE-15 §5): blok sababi audit `meta.reason` ga; audit javobdan oldin yoziladi (karta uni ko‘rsin), xatosi yutiladi', async () => {
     let audited = false;
     const send = jest.fn((pattern: { cmd: string }) => {
