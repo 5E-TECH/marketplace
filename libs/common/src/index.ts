@@ -259,3 +259,5 @@ export * from './dto/repeat-campaign.dto';
 export * from './dto/customer-marketing.dto';
 // BE-140: SMS o‘chiq rejim — hisobni superadmin ochadi, parol bilan kirish
 export * from './dto/user-account.dto';
+// BE-80: YaTT operator — o‘zi ro‘yxatdan o‘tadi, admin tasdiqlaydi
+export * from './dto/operator-application.dto';
