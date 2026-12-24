@@ -141,6 +141,21 @@ test('BE-136: «Qaytganda xabar bering» SMS siz yoqilmaydi, qiymati on yoki off
   }
 });
 
+test('BE-140: SMS_LOGIN — on yoki off; SMS provayderisiz yoqiq bo‘lsa ogohlantiriladi', (t) => {
+  for (const [values, status, message] of [
+    [{}, 0, /SMS_LOGIN esa yoqiq/],
+    [{ SMS_LOGIN: 'on', SMS_PROVIDER: 'stub' }, 0, /SMS_LOGIN esa yoqiq/],
+    [{ SMS_LOGIN: 'on', ...eskiz }, 0, null],
+    [{ SMS_LOGIN: 'off' }, 0, null],
+    [{ SMS_LOGIN: 'yes', ...eskiz }, 1, /SMS_LOGIN — on yoki off/],
+  ]) {
+    const result = audit(t, values);
+    assert.equal(result.status, status, result.stderr);
+    if (message) assert.match(result.stderr, message);
+    else assert.doesNotMatch(result.stderr, /SMS_LOGIN/);
+  }
+});
+
 test('BE-109: reklama SMS i SMS va havolalarsiz yoqilmaydi, qiymati on yoki off', (t) => {
   const links = {
     REPEAT_OFFER_URL: 'https://elchimarket.uz/taklif',

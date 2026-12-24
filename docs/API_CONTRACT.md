@@ -206,6 +206,8 @@ bitta IP'si bo'lib ko'rinadi: login limiti hammaga birdan ishlaydi. Batafsil:
 { "user": { "id":"1024","name":"...","role":"SELLER","shopId":"55" }, "accessToken":"...", "refreshToken":"..." }
 ```
 - Xato: `401 UNAUTHENTICATED` (phone/parol noto'g'ri — **bir xil xabar**, foydalanuvchi mavjudligini oshkor qilmaslik uchun).
+- Sotuvchi va optovik SMS kod bilan kiradi (BE-06, BE-30); `SMS_LOGIN=off` rejimda (MVP) — shu yo'l bilan, hisobni superadmin
+  `POST /admin/users` ochadi: [`BE-140-PAROL-BILAN-KIRISH.md`](./BE-140-PAROL-BILAN-KIRISH.md).
 
 **`POST /auth/refresh` · public** — `{refreshToken}` → `{accessToken, refreshToken}`. Yaroqsiz → `401`.
 **`POST /auth/logout` · auth** — `{refreshToken}` → `204`-ma'noli (`data:null`).

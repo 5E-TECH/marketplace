@@ -107,6 +107,12 @@ export const envValidationSchema = Joi.object({
     then: Joi.required(),
     otherwise: Joi.optional(),
   }),
+  // BE-140 (ega qarori 2026-12-23): sotuvchi va optovik SMS kod bilan kiradi va ro‘yxatdan o‘tadi (identity-service).
+  // Sukut yoqiq; off (MVP) — parol bilan, hisobni superadmin ochadi (docs/BE-140-PAROL-BILAN-KIRISH.md).
+  SMS_LOGIN: Joi.string()
+    .valid('on', 'off', 'true', 'false')
+    .allow('')
+    .optional(),
   // BE-25 5-tur: sotuvchi JShShIR ini shifrlash kaliti (gateway va finance-service). Berilmasa ariza qabul qilinmaydi (503).
   // Bir marta qo‘yiladi: almashtirilsa eski JShShIR lar ochilmaydi.
   SELF_EMPLOYED_SECRET_KEY: Joi.string().min(32).allow('').optional(),

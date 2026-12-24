@@ -89,6 +89,28 @@
         ]
       }
     },
+    "/api/v1/auth/login-methods": {
+      "get": {
+        "operationId": "AuthController_loginMethods",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginMethodsDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Kirish rejimi: sotuvchi va optovik SMS kod bilanmi yoki parol bilan (kirish sahifasi uchun)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/otp/send": {
       "post": {
         "operationId": "AuthController_sendOtp",
@@ -128,7 +150,7 @@
             "description": "ACCOUNT_NOT_FOUND (LOGIN)"
           },
           "409": {
-            "description": "PHONE_ALREADY_REGISTERED (REGISTER)",
+            "description": "PHONE_ALREADY_REGISTERED (REGISTER); SMS_LOGIN_DISABLED — SMS kod vaqtincha o‘chiq (BE-140)",
             "content": {
               "application/json": {
                 "schema": {
@@ -176,6 +198,16 @@
           },
           "400": {
             "description": "OTP_INVALID — kod noto‘g‘ri; `attemptsLeft`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SMS_LOGIN_DISABLED — SMS kod vaqtincha o‘chiq (BE-140), kirish `POST /auth/login`",
             "content": {
               "application/json": {
                 "schema": {
@@ -237,7 +269,7 @@
             }
           },
           "409": {
-            "description": "PHONE_ALREADY_REGISTERED; shartnoma matni hali e’lon qilinmagan",
+            "description": "PHONE_ALREADY_REGISTERED; shartnoma matni hali e’lon qilinmagan; SMS_LOGIN_DISABLED (BE-140)",
             "content": {
               "application/json": {
                 "schema": {
@@ -294,7 +326,7 @@
             }
           },
           "409": {
-            "description": "PHONE_ALREADY_REGISTERED",
+            "description": "PHONE_ALREADY_REGISTERED; SMS_LOGIN_DISABLED — ro‘yxat yopiq, hisobni administrator ochadi (BE-140)",
             "content": {
               "application/json": {
                 "schema": {
@@ -315,6 +347,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
+        "description": "Xodimlar — doim. Sotuvchi va optovik — faqat SMS kod o‘chiq rejimda (`GET /auth/login-methods` → `smsLogin: false`, BE-140); javobda `mustChangePassword: true` bo‘lsa — avval `POST /auth/password/change`.",
         "operationId": "AuthController_login",
         "parameters": [],
         "requestBody": {
@@ -357,7 +390,7 @@
             }
           },
           "401": {
-            "description": "Telefon yoki parol xato",
+            "description": "Telefon yoki parol xato (raqam ro‘yxatda bo‘lmasa ham shu javob)",
             "content": {
               "application/json": {
                 "schema": {
@@ -365,9 +398,72 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "RATE_LIMITED — IP dan daqiqada 5 tadan ortiq urinish; SMS o‘chiq rejimda raqam bo‘yicha ketma-ket 10 xato → 15 daqiqa (`retryAfterSeconds`, `Retry-After`)"
           }
         },
         "summary": "Telefon va parol orqali tizimga kirish",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/password/change": {
+      "post": {
+        "operationId": "AuthController_changePassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Yangi tokenlar `POST /auth/login` dagi kabi (HttpOnly cookie; `accessToken` body’da — sozlamaga qarab)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginSuccessResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Hozirgi parol noto‘g‘ri — `details[currentPassword]`; yangi parol qisqa, uzun yoki hozirgisi bilan bir xil — `details[newPassword]`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SMS_LOGIN_ENABLED — SMS kod yoqiq, parol ishlatilmaydi; CONFLICT — parol shu orada o‘zgargan (qayta kiring)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED — ketma-ket 10 noto‘g‘ri hozirgi parol → 15 daqiqa (`retryAfterSeconds`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Parolni almashtirish (sotuvchi, optovik; SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma yangi token oladi",
         "tags": [
           "auth"
         ]
@@ -593,6 +689,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "SMS_LOGIN_DISABLED — SMS kod vaqtincha o‘chiq, parolni administrator tiklaydi (BE-140; hamma raqamga bir xil)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
           }
         },
         "summary": "Parolni tiklash kodi (SMS)",
@@ -624,6 +730,16 @@
                   "example": {
                     "reset": true
                   }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SMS_LOGIN_DISABLED — SMS kod vaqtincha o‘chiq (BE-140)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
                 }
               }
             }
@@ -830,6 +946,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Maydon noto‘g‘ri; SMS kod o‘chiq rejimda sotuvchi yoki optovik `password` yuborsa — `details[password]`, parol `POST /auth/password/change` bilan (BE-140)"
           },
           "403": {
             "description": "Optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat `POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi"
@@ -2193,6 +2312,92 @@
         "tags": [
           "admin-users"
         ]
+      },
+      "post": {
+        "description": "Optovik (`WHOLESALER`) katalogdagi egasi yo‘q optovikka bog‘lanadi (`wholesalerId` majburiy). Birinchi kirishda parolni almashtirish shart, sotuvchi yana oferta va rozilikni qabul qiladi. Javob yetib kelmasa takror so‘rov 409 beradi — parolni `POST /admin/users/{id}/password/reset` bilan tiklang. Xodim — `POST /admin/team`. Audit: `user.account.open`, optovikda yana `wholesaler.owner.link`.",
+        "operationId": "AdminUserAccountsController_open",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenUserAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenUserAccountResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR; PHONE_OPERATOR_INVALID — raqam O‘zbekiston mobil operatoriniki emas (`details[phone]`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Optovik topilmadi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PHONE_ALREADY_REGISTERED — raqam band; SMS_LOGIN_ENABLED — SMS kod yoqiq, hisob ochilmaydi; OFFER_NOT_ACCEPTED — sotuvchi ofertasi yoki rozilik matni e’lon qilinmagan; CONFLICT — optovikning egasi bor yoki bu foydalanuvchi boshqa optovikka bog‘langan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvchi yoki optovik hisobini ochish (SMS kod o‘chiq rejimda) — vaqtinchalik parol faqat shu javobda",
+        "tags": [
+          "admin-users"
+        ]
       }
     },
     "/api/v1/admin/users/{id}": {
@@ -2852,7 +3057,7 @@
             }
           },
           "403": {
-            "description": "O‘z paroli («Mening profilim»da) yoki admin/superadmin paroli (faqat superadmin)",
+            "description": "O‘z paroli («Mening profilim»da) yoki admin/superadmin paroli (faqat superadmin); hali ochilmagan sotuvchi yoki optovik hisobiga birinchi parol — faqat superadmin (BE-140)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2872,7 +3077,7 @@
             }
           },
           "409": {
-            "description": "Sotuvchi yoki optovik — SMS kod bilan kiradi, parol tiklanmaydi",
+            "description": "Sotuvchi yoki optovik SMS kod yoqiq rejimda — SMS bilan kiradi, parol tiklanmaydi. SMS o‘chiq rejimda (BE-140) tiklanadi, birinchi kirishda parolni almashtirishi shart",
             "content": {
               "application/json": {
                 "schema": {
@@ -20889,6 +21094,7 @@
     },
     "/api/v1/admin/wholesalers/{id}/owner": {
       "post": {
+        "description": "Foydalanuvchi parolsiz yaratiladi. SMS kod o‘chiq rejimda (BE-140) hisobni superadmin `POST /admin/users` bilan ochadi — parol o‘sha javobda; shu yo‘l bilan bog‘langan bo‘lsa, parol `POST /admin/users/{id}/password/reset` bilan.",
         "operationId": "AdminWholesalerCabinetController_linkOwner",
         "parameters": [
           {
@@ -33615,6 +33821,19 @@
           "errorCode"
         ]
       },
+      "LoginMethodsDto": {
+        "type": "object",
+        "properties": {
+          "smsLogin": {
+            "type": "boolean",
+            "example": false,
+            "description": "true — sotuvchi va optovik SMS kod bilan kiradi va o‘zi ro‘yxatdan o‘tadi; false — faqat telefon va parol (`POST /auth/login`), hisobni administrator ochadi. Xodimlar doim parol bilan"
+          }
+        },
+        "required": [
+          "smsLogin"
+        ]
+      },
       "SendOtpDto": {
         "type": "object",
         "properties": {
@@ -33806,12 +34025,38 @@
       "LoginSuccessResponseDto": {
         "type": "object",
         "properties": {
+          "mustChangePassword": {
+            "type": "boolean",
+            "example": true,
+            "description": "BE-140: faqat `POST /auth/login` da va faqat true — vaqtinchalik parol, avval `POST /auth/password/change`"
+          },
           "accessToken": {
             "type": "string",
             "description": "Himoyalangan endpointlar uchun Bearer access token. `AUTH_TOKENS_IN_BODY=false` bo‘lsa qaytmaydi — faqat HttpOnly cookie’da",
             "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
           }
         }
+      },
+      "ChangePasswordDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "example": "q3Vd7mPz1Xk9aB2c",
+            "description": "Hozirgi (birinchi kirishda — vaqtinchalik) parol"
+          },
+          "newPassword": {
+            "type": "string",
+            "example": "YangiParol2026",
+            "minLength": 8,
+            "maxLength": 72,
+            "description": "Hozirgisidan boshqa; UTF-8 da 72 baytgacha"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ]
       },
       "TwoFactorChallengeDto": {
         "type": "object",
@@ -34036,6 +34281,11 @@
             "nullable": true,
             "format": "date-time",
             "description": "2FA ulangan vaqt (BE-26); ulanmagan — null"
+          },
+          "mustChangePassword": {
+            "type": "boolean",
+            "example": false,
+            "description": "BE-140: sotuvchi yoki optovik vaqtinchalik parolni hali almashtirmagan — `POST /auth/password/change` gacha boshqa yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false"
           }
         },
         "required": [
@@ -34054,7 +34304,8 @@
           "lastName",
           "isBlocked",
           "authVersion",
-          "totpEnabledAt"
+          "totpEnabledAt",
+          "mustChangePassword"
         ]
       },
       "UpdateProfileDto": {
@@ -35292,6 +35543,11 @@
             "format": "date-time",
             "description": "2FA ulangan vaqt (BE-26); ulanmagan — null"
           },
+          "mustChangePassword": {
+            "type": "boolean",
+            "example": false,
+            "description": "BE-140: sotuvchi yoki optovik vaqtinchalik parolni hali almashtirmagan — `POST /auth/password/change` gacha boshqa yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false"
+          },
           "team": {
             "nullable": true,
             "description": "BE-55: faqat OPERATOR_LEAD da — operatorlar jamoasi va nazoratchisi; null — jamoasiz",
@@ -35329,7 +35585,8 @@
           "lastName",
           "isBlocked",
           "authVersion",
-          "totpEnabledAt"
+          "totpEnabledAt",
+          "mustChangePassword"
         ]
       },
       "UpdateUserRoleDto": {
@@ -35559,6 +35816,121 @@
         "required": [
           "temporaryPassword",
           "smsSent"
+        ]
+      },
+      "OpenUserAccountDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "AFFILIATE",
+              "WHOLESALER"
+            ],
+            "example": "AFFILIATE"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901112233",
+            "description": "Kirish raqami. Keyin SMS kod yoqilganda ham shu raqam bilan kiriladi — O‘zbekiston mobil raqami"
+          },
+          "name": {
+            "type": "string",
+            "example": "Akmal Karimov",
+            "maxLength": 100
+          },
+          "wholesalerId": {
+            "type": "string",
+            "example": "15",
+            "description": "Katalogdagi optovik ID si — WHOLESALER uchun majburiy (kabinet egasi yo‘q bo‘lsin); AFFILIATE da yuborilmaydi"
+          }
+        },
+        "required": [
+          "role",
+          "phone",
+          "name"
+        ]
+      },
+      "OpenedWholesalerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "15"
+          },
+          "name": {
+            "type": "string",
+            "example": "Gadget Savdo MChJ"
+          },
+          "status": {
+            "type": "string",
+            "example": "ACTIVE"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status"
+        ]
+      },
+      "OpenUserAccountResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "42"
+          },
+          "name": {
+            "type": "string",
+            "example": "Akmal"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+998901112233"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-07-25T10:00:00.000Z"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "AFFILIATE",
+              "WHOLESALER"
+            ],
+            "example": "AFFILIATE"
+          },
+          "temporaryPassword": {
+            "type": "string",
+            "example": "q3Vd7mPz1Xk9aB2c",
+            "description": "Vaqtinchalik parol — faqat shu javobda, bir marta (bazada xeshi). Yo‘qolsa — `POST /admin/users/{id}/password/reset`"
+          },
+          "mustChangePassword": {
+            "type": "boolean",
+            "example": true,
+            "description": "Birinchi kirishda parolni almashtirish shart"
+          },
+          "wholesaler": {
+            "nullable": true,
+            "description": "Bog‘langan optovik; AFFILIATE — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpenedWholesalerDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "phone",
+          "createdAt",
+          "role",
+          "temporaryPassword",
+          "mustChangePassword",
+          "wholesaler"
         ]
       },
       "AdminSellerSanctionDto": {

@@ -257,3 +257,5 @@ export * from './config/env-flag';
 export * from './config/customer-marketing';
 export * from './dto/repeat-campaign.dto';
 export * from './dto/customer-marketing.dto';
+// BE-140: SMS o‘chiq rejim — hisobni superadmin ochadi, parol bilan kirish
+export * from './dto/user-account.dto';
