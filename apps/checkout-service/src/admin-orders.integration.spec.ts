@@ -13,7 +13,7 @@ import {
   UserNamesClient,
 } from '@app/common';
 import { AdminOrdersRpcController } from './admin-orders.controller';
-import { AdminOrdersService, waveText } from './admin-orders.service';
+import { AdminOrdersService, pickDayText } from './admin-orders.service';
 import { CHECKOUT_DB } from './database';
 import { ElchiLeadWebhookService } from './elchi-lead-webhook.service';
 import { LeadOrderStatusService } from './lead-order-status.service';
@@ -29,16 +29,15 @@ const SUPERVISOR: OrderViewer = { kind: 'SUPERVISOR', userId: '9' };
 const OPERATOR: OrderViewer = { kind: 'OPERATOR', userId: '41' };
 const NOW = new Date('2027-01-14T09:38:00.000Z'); // 14:38 Toshkent
 
-describe('to‘lqin matni', () => {
-  it('bugungi, ertangi, boshqa kun; kun — Toshkent bo‘yicha', () => {
-    expect(waveText('2027-01-14', NOW)).toBe('bugungi to‘lqin');
-    expect(waveText('2027-01-15', NOW)).toBe('ertangi to‘lqin');
-    expect(waveText('2027-01-18', NOW)).toBe('18.01 to‘lqini');
+describe('yig‘ish kuni matni (BE-60: to‘lqinlar yo‘q)', () => {
+  it('bugungi va boshqa kun; kun — Toshkent bo‘yicha', () => {
+    expect(pickDayText('2027-01-14', NOW)).toBe('bugungi yig‘ish');
+    expect(pickDayText('2027-01-13', NOW)).toBe('13.01 yig‘ishi');
     // UTC da hali 13-yanvar, Toshkentda 14-yanvar
-    expect(waveText('2027-01-14', new Date('2027-01-13T20:00:00Z'))).toBe(
-      'bugungi to‘lqin',
+    expect(pickDayText('2027-01-14', new Date('2027-01-13T20:00:00Z'))).toBe(
+      'bugungi yig‘ish',
     );
-    expect(waveText(null, NOW)).toBeNull();
+    expect(pickDayText(null, NOW)).toBeNull();
   });
 });
 
@@ -118,6 +117,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
       integration as never,
       lead as never,
       names,
+      new OutboxService(db.getRepository(OutboxEvent)),
     );
 
   interface OrderOver {
@@ -199,7 +199,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
       if (over.pickDate !== null)
         await db.query(
           `INSERT INTO checkout.fulfillment_task (order_id, parcel_id, pick_date, required_qty) VALUES ($1,$2,$3,1)`,
-          [order.id, parcel.id, over.pickDate ?? '2027-01-15'],
+          [order.id, parcel.id, over.pickDate ?? '2027-01-14'],
         );
     }
     return order.id;
@@ -303,6 +303,21 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
   });
 
   it('migratsiyalar qaytariladi va qayta o‘tadi', async () => {
+    await db.undoLastMigration(); // BE-127
+    await db.undoLastMigration(); // ikki posilka (BE-95)
+    expect(
+      await db.query(
+        `SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'checkout' AND table_name = 'parcel' AND column_name = 'parcel_seq'`,
+      ),
+    ).toEqual([]);
+    await db.undoLastMigration(); // yig‘ish sanasi (BE-60; faqat ma’lumot)
+    await db.undoLastMigration(); // takroriy xarid belgisi (BE-110)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.order_repeat_purchase') AS t`,
+      ),
+    ).toEqual([{ t: null }]);
     await db.undoLastMigration(); // eski do‘kon nomlari (BE-70)
     expect(
       await db.query(
@@ -312,6 +327,12 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
                            AND column_name = 'parcel_id') AS c`,
       ),
     ).toEqual([{ h: null, c: false }]);
+    await db.undoLastMigration(); // Elchi quvvat prognozi (BE-101)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.elchi_forecast_dispatch') AS t`,
+      ),
+    ).toEqual([{ t: null }]);
     await db.undoLastMigration(); // muammoli buyurtmalar (BE-96)
     expect(
       await db.query(
@@ -400,7 +421,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
       '41',
       'Mijoz fikridan qaytdi',
     );
-    const c = await addOrder({ status: 'PICKING', pickDate: '2027-01-14' });
+    const c = await addOrder({ status: 'PICKING' });
     await addHistory(c, 'CONFIRMED', 'PICKING', '2027-01-14T09:36:00Z', '55');
     const page = await service().list(
       { withCounts: true, sort: '-statusAt', status: undefined },
@@ -442,7 +463,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
       streamCode: 'k7m2qa',
       affiliateName: 'Jasur T.',
       statusAt: '2027-01-14T09:14:00.000Z',
-      statusDetail: 'ertangi to‘lqin',
+      statusDetail: 'bugungi yig‘ish',
       trackNumber: String(880_000 + Number(a)),
       elchiState: 'CREATED',
       phoneMasked: '****4567',
@@ -598,7 +619,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     expect(card).toMatchObject({
       statusAt: '2027-01-14T09:30:00.000Z',
       statusDetail: 'Umida S.',
-      shipDate: '2027-01-15',
+      shipDate: '2027-01-14',
       customer: {
         regionName: 'Toshkent shahri',
         districtName: 'Yunusobod tumani',
@@ -621,7 +642,7 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
         label: null,
       },
       picking: {
-        wave: '2027-01-15',
+        wave: '2027-01-14',
         scanned: 0,
         total: 1,
         barcode: 'SQ-501',
@@ -754,6 +775,33 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
     await expect(
       service().openDisputeFor(id, '7', 'qayta', NOW),
     ).resolves.toMatchObject({ reason: 'qayta' });
+    // BE-52: har ochilgan nizo — lead-service ga hodisa (rad etilgan takror — yo‘q)
+    const [{ leadId }] = (await db.query(
+      `SELECT lead_id::text AS "leadId" FROM checkout.sales_order WHERE id = $1`,
+      [id],
+    )) as Array<{ leadId: string | null }>;
+    const events = (await db.query(
+      `SELECT payload FROM checkout.outbox_event WHERE event_type = 'order.dispute.opened' AND aggregate_id = $1 ORDER BY id`,
+      [id],
+    )) as Array<{ payload: Record<string, unknown> }>;
+    expect(events.map((e) => e.payload)).toEqual([
+      {
+        eventId: expect.any(String),
+        orderId: id,
+        leadId,
+        openedAt: NOW.toISOString(),
+      },
+      {
+        eventId: expect.any(String),
+        orderId: id,
+        leadId,
+        openedAt: NOW.toISOString(),
+      },
+    ]);
+    // boshqa testlar outbox ni bo‘sh deb sanaydi
+    await db.query(
+      `DELETE FROM checkout.outbox_event WHERE event_type = 'order.dispute.opened'`,
+    );
     await expect(
       service().openDisputeFor('999999', '7', 'x', NOW),
     ).rejects.toMatchObject({ status: 404 });

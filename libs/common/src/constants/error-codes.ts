@@ -49,6 +49,33 @@ export enum ErrorCode {
   FILE_TOO_LARGE = 'FILE_TOO_LARGE',
   FILE_TYPE_INVALID = 'FILE_TYPE_INVALID',
   PAYLOAD_TOO_LARGE = 'PAYLOAD_TOO_LARGE',
+  /** BE-84: Telegram bot serverda sozlanmagan (503); Telegram javob bermadi (503). */
+  TELEGRAM_NOT_CONFIGURED = 'TELEGRAM_NOT_CONFIGURED',
+  TELEGRAM_UNAVAILABLE = 'TELEGRAM_UNAVAILABLE',
+  /** BE-136: «Qaytganda xabar bering» o‘chiq (503); mahsulot hozir omborda bor — obuna kerak emas (409). */
+  BACK_IN_STOCK_DISABLED = 'BACK_IN_STOCK_DISABLED',
+  PRODUCT_IN_STOCK = 'PRODUCT_IN_STOCK',
+  /**
+   * BE-109: reklama SMS i o‘chiq yoki havola sozlanmagan — kampaniya boshlanmaydi (409); kampaniya holati bu amalga
+   * mos emas (409); SMS dagi shaxsiy havola muddati o‘tgan (410).
+   */
+  REPEAT_CAMPAIGN_SENDING_DISABLED = 'REPEAT_CAMPAIGN_SENDING_DISABLED',
+  REPEAT_CAMPAIGN_INVALID_STATUS = 'REPEAT_CAMPAIGN_INVALID_STATUS',
+  REPEAT_OFFER_EXPIRED = 'REPEAT_OFFER_EXPIRED',
+  /**
+   * BE-140: SMS kod vaqtincha o‘chiq — SMS bilan kirish, ro‘yxat va tiklash yopiq (409); SMS yoqiq — parol bilan hisob
+   * ochilmaydi (409); vaqtinchalik parol hali almashtirilmagan — boshqa yo‘llar yopiq (403).
+   */
+  SMS_LOGIN_DISABLED = 'SMS_LOGIN_DISABLED',
+  SMS_LOGIN_ENABLED = 'SMS_LOGIN_ENABLED',
+  PASSWORD_CHANGE_REQUIRED = 'PASSWORD_CHANGE_REQUIRED',
+  /**
+   * BE-80: YaTT operator tasdiqlanmagan — ariza sahifasidan boshqa yo‘llar yopiq (403); ariza allaqachon ko‘rib
+   * chiqilgan yoki yangisi bilan almashtirilgan (409); shu STIR bilan boshqa operator tasdiqlangan (409).
+   */
+  OPERATOR_NOT_APPROVED = 'OPERATOR_NOT_APPROVED',
+  APPLICATION_CLOSED = 'APPLICATION_CLOSED',
+  TIN_TAKEN = 'TIN_TAKEN',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 

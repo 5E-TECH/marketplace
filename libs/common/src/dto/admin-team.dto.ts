@@ -9,6 +9,7 @@ import {
 } from 'class-validator';
 import { Role, STAFF_ROLES } from '../enums';
 import { IsLeadBigintId } from './lead.dto';
+import { OperatorEmployment } from './operator-application.dto';
 
 /** BE-05: jamoa — platforma xodimlari (operator, nazoratchi, omborchi, moliya, admin, superadmin). */
 const TEAM_ROLES = STAFF_ROLES;
@@ -69,6 +70,16 @@ export class AdminTeamMemberDto {
 
   @ApiProperty({ example: true })
   isActive: boolean;
+
+  @ApiProperty({
+    enum: OperatorEmployment,
+    example: OperatorEmployment.STAFF,
+    nullable: true,
+    description:
+      'BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator. Tasdiqlanmagani bu ro‘yxatda yo‘q: u ' +
+      '`GET /admin/users` da (`isActive: false`), arizasi `GET /admin/operator-applications` da',
+  })
+  employment: OperatorEmployment | null;
 
   @ApiProperty()
   createdAt: Date;

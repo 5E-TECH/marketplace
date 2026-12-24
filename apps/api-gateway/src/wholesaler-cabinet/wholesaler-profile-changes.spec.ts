@@ -25,7 +25,6 @@ import {
   BANK_ABORT_TIMEOUT_MS,
   changedRequisites,
   phoneTail,
-  PROFILE_IMPERSONATION_MESSAGE,
   REQUISITES_CHANGE_DISABLED_MESSAGE,
   requisitesChangeEnabled,
   SHOP_PHONE_SYNC_TIMEOUT_MS,
@@ -46,11 +45,6 @@ import {
  * soxta ClientProxy.
  */
 const user = { sub: '501', role: Role.WHOLESALER } as never;
-const impersonated = {
-  sub: '501',
-  role: Role.WHOLESALER,
-  impersonatedBy: '1',
-} as never;
 
 const shop = (status: ShopStatus = ShopStatus.ACTIVE) => ({
   id: '15',
@@ -212,13 +206,7 @@ describe('BE-25 13-tur (FE-23 §10): POST /wholesaler/profile/requisites-change'
     ]);
   });
 
-  it('«nomidan kirish» — 403, RPC yo‘q; faol bo‘lmagan optovik — 403, so‘rov catalogga yetmaydi', async () => {
-    const imp = make();
-    await expect(
-      imp.controller.requestRequisitesChange(dto as never, impersonated, ''),
-    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
-    expect(imp.catalog.send).not.toHaveBeenCalled();
-    expect(imp.identity.send).not.toHaveBeenCalled();
+  it('faol bo‘lmagan optovik — 403, so‘rov catalogga yetmaydi', async () => {
     for (const status of [
       ShopStatus.PENDING,
       ShopStatus.SUSPENDED,
@@ -375,18 +363,6 @@ describe('BE-25 13-tur (FE-23 §10): DELETE /wholesaler/profile/requisites-chang
     ).resolves.toMatchObject({ id: '12' });
   });
 
-  it('«nomidan kirish» — 403, RPC yo‘q (ikkala yo‘l)', async () => {
-    const { controller, catalog, identity } = make();
-    await expect(
-      controller.cancelRequisitesChange('12', impersonated, ''),
-    ).rejects.toThrow(PROFILE_IMPERSONATION_MESSAGE);
-    await expect(
-      controller.cancelBankChange('13', impersonated, ''),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(catalog.send).not.toHaveBeenCalled();
-    expect(identity.send).not.toHaveBeenCalled();
-  });
-
   it('raqam emas yoki BIGINT dan katta ID — 404 «So‘rov topilmadi», catalog so‘rovi yo‘q (500 emas)', async () => {
     const { controller, catalog } = make();
     for (const id of ['9999999999999999999', 'abc', 'RQ-1', '0', '-1', ' 1'])
@@ -538,18 +514,6 @@ describe('BE-25 13-tur (FE-23 §10): kirish raqamini almashtirish — POST /whol
       none.controller.confirmPhoneChange('7', { code: '305918' }, user, ''),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(none.identity.send).not.toHaveBeenCalled();
-  });
-
-  it('«nomidan kirish» — 403, hech qanday RPC yo‘q (ikkala qadam)', async () => {
-    const { controller, catalog, identity } = makePhone();
-    await expect(
-      controller.requestPhoneChange({ phone: NEW }, impersonated),
-    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
-    await expect(
-      controller.confirmPhoneChange('7', { code: '305918' }, impersonated, ''),
-    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
-    expect(catalog.send).not.toHaveBeenCalled();
-    expect(identity.send).not.toHaveBeenCalled();
   });
 
   it('1-qadam xatolari identity dan o‘zgarmay: 400 details[phone], 409 band, 423 blok, 429', async () => {
@@ -1409,17 +1373,7 @@ describe('BE-25 13-tur (FE-23 §10): bank hisobini o‘zgartirish — POST /whol
     expect(identity.send).not.toHaveBeenCalled();
   });
 
-  it('«nomidan kirish» — 403, hech qanday RPC yo‘q; faol bo‘lmagan optovik — 403, so‘rov catalog va identity ga yetmaydi; yozuv yo‘q — 403', async () => {
-    const { controller, catalog, identity } = makeBank();
-    await expect(
-      controller.requestBankChange(dto, impersonated),
-    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
-    await expect(
-      controller.confirmBankChange('13', { code: '305918' }, impersonated, ''),
-    ).rejects.toThrow(new ForbiddenException(PROFILE_IMPERSONATION_MESSAGE));
-    expect(catalog.send).not.toHaveBeenCalled();
-    expect(identity.send).not.toHaveBeenCalled();
-
+  it('faol bo‘lmagan optovik — 403, so‘rov catalog va identity ga yetmaydi; yozuv yo‘q — 403', async () => {
     for (const status of [
       ShopStatus.PENDING,
       ShopStatus.SUSPENDED,

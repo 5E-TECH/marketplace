@@ -251,6 +251,7 @@ export const WHOLESALER_STALE_LOTS_EXAMPLE: WholesalerStaleLotsDto = {
       lastSaleAt: null,
       daysWithoutSale: 121,
       onHand: 40,
+      totalOnHand: 40,
       expiryDate: null,
       notifiedAt: new Date('2026-12-14T04:00:00.000Z'),
       returnRequest: null,
@@ -268,6 +269,7 @@ export const WHOLESALER_STALE_LOTS_EXAMPLE: WholesalerStaleLotsDto = {
       lastSaleAt: new Date('2026-09-15T11:20:00.000Z'),
       daysWithoutSale: 95,
       onHand: 12,
+      totalOnHand: 12,
       expiryDate: '2027-11-30',
       notifiedAt: new Date('2026-12-14T04:00:00.000Z'),
       returnRequest: {

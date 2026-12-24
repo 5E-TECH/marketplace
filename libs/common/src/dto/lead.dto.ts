@@ -13,8 +13,17 @@ import {
   ValidateBy,
   ValidationOptions,
 } from 'class-validator';
+import { blankAsMissing } from './blank-as-missing';
 import { CheckoutDeliveryDestination } from './cart.dto';
+import {
+  LeadCaptchaTokenField,
+  LeadCaptchaUnavailableField,
+} from './lead-captcha-fields';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
+import {
+  MarketingConsentFlagField,
+  MarketingConsentVersionField,
+} from './marketing-consent-fields';
 
 // Lid-sotuv: sotuvchi sahifasi (oqim), klik va lid qabul qilish (BE-25 shartnomasi).
 // Real kod: BE-10 (lead-service), BE-11 (sahifa va klik), BE-12 (POST /leads), BE-38 (manzil).
@@ -119,10 +128,6 @@ export const trimLeadText = ({ value }: { value: unknown }) =>
  * raqam, `-` yoki `_`. 64 — firibgarlik choralari jurnalidagi `target_id` sig‘imi.
  */
 export const LEAD_DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
-
-/** Bo‘sh yoki faqat bo‘shliqdan iborat — yuborilmagan (ixtiyoriy maydon shu sabab 400 bermaydi). */
-const blankAsMissing = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim() || undefined : value;
 
 /**
  * `deviceId` maydoni (`POST /leads`, `POST /storefront/orders`): ixtiyoriy; bo‘sh — yuborilmagan; noto‘g‘ri format —
@@ -380,6 +385,21 @@ export class CreateLandingClickDto extends LeadTrackingDto {
   @IsString()
   @MaxLength(255)
   fbc?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'TikTok klik ID si: sahifa havolasidagi `ttclid` parametri (BE-111)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  ttclid?: string;
+
+  @ApiPropertyOptional({ description: 'TikTok `_ttp` cookie (BE-111)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  ttp?: string;
 }
 
 export class LandingClickCreatedDto {
@@ -458,6 +478,12 @@ export class CreateLeadDto extends LeadTrackingDto {
   @MaxLength(32)
   consentVersion: string;
 
+  @MarketingConsentFlagField()
+  marketingConsent?: boolean;
+
+  @MarketingConsentVersionField()
+  marketingConsentVersion?: string;
+
   @ApiPropertyOptional({
     enum: ['CALL', 'SMS'],
     description:
@@ -475,6 +501,12 @@ export class CreateLeadDto extends LeadTrackingDto {
 
   @LeadDeviceIdField()
   deviceId?: string;
+
+  @LeadCaptchaTokenField()
+  captchaToken?: string;
+
+  @LeadCaptchaUnavailableField()
+  captchaUnavailable?: boolean;
 
   @ApiPropertyOptional({
     type: String,

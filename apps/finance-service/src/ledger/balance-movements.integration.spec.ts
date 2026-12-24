@@ -28,6 +28,7 @@ import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create
 import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
 import { FinanceOutbox1800000006800 } from '../migrations/1800000006800-finance-outbox';
 import { BalanceMovements1800000010407 } from '../migrations/1800000010407-balance-movements';
+import { Be81OperatorFee1800000140081 } from '../migrations/1800000140081-be81-operator-fee';
 import { BalanceCheckService } from './balance-check.service';
 import { BalanceMovementsService } from './balance-movements.service';
 import { LedgerService } from './ledger.service';
@@ -228,6 +229,7 @@ describePostgres('BE-25 / FE-07 balans harakatlari (PostgreSQL)', () => {
         AddDeliveryRoundingLineKind1799452800000,
         FinanceOutbox1800000006800,
         BalanceMovements1800000010407,
+        Be81OperatorFee1800000140081,
       ],
       migrationsRun: true,
       synchronize: false,
@@ -243,7 +245,7 @@ describePostgres('BE-25 / FE-07 balans harakatlari (PostgreSQL)', () => {
   beforeEach(async () => {
     await ds.query(`TRUNCATE finance.settlement_dispute, finance.wholesaler_settlement_item, finance.wholesaler_settlement,
       finance.withdrawal_approval, finance.withdrawal_request, finance.affiliate_payout_profile,
-      finance.self_employed_application, finance.ledger_entry, finance.journal, finance.remittance_item,
+      finance.self_employed_application, finance.ledger_entry, finance.operator_fee, finance.journal, finance.remittance_item,
       finance.elchi_remittance, finance.balance_check, finance.processed_event, finance.event_failure,
       finance.fee_hold, finance.outbox_event, finance.order_fact, finance.text_setting`);
     await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);

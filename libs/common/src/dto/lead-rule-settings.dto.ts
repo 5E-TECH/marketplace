@@ -53,6 +53,11 @@ export enum LeadRuleSettingKey {
    * keyin mijozga bir martalik SMS — 1; 0 — yuborilmaydi. Kodda 0 (ega yoqmaguncha SMS ketmaydi).
    */
   NO_ANSWER_SMS = 'no_answer_sms',
+  /**
+   * BE-88 (OPR-9, ega qarori 2026-12-22 — EQ-25 kutilmaydi): smena boshidan shuncha daqiqadan ortiq kechikkan kelish
+   * kechikish hisoblanadi (kechikish = kelish − smena boshi). TZ 5-bo‘lim qoidasi emas — `rule: 0`. Kodda 10 [taklif].
+   */
+  LATE_THRESHOLD_MINUTES = 'late_threshold_minutes',
 }
 
 /**
@@ -119,7 +124,11 @@ export class LeadRuleSettingStateDto {
     example: LeadRuleSettingKey.BOOKING_MINUTES,
   })
   key: LeadRuleSettingKey;
-  @ApiProperty({ example: 5, description: 'TZ 5-bo‘lim qoidasi raqami' })
+  @ApiProperty({
+    example: 5,
+    description:
+      'TZ 5-bo‘lim qoidasi raqami; 0 — navbat qoidasi emas (BE-88 smena kechikish chegarasi)',
+  })
   rule: number;
   @ApiProperty({
     enum: LeadRuleSettingUnit,

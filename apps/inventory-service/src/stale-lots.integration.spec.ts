@@ -218,6 +218,7 @@ describeWithPostgres('BE-98 sotilmagan tovar (PostgreSQL)', () => {
         lastSaleAt: null,
         daysWithoutSale: 91,
         onHand: 40,
+        totalOnHand: 40,
         expiryDate: null,
         notifiedAt: null,
         returnRequest: null,

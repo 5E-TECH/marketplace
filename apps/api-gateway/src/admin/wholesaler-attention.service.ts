@@ -173,13 +173,11 @@ export class WholesalerAttentionService {
   }
 
   private settlementAct(s: WholesalerSettlementDto): WholesalerActItemDto {
-    const payout =
-      s.exportedTotal ?? Math.max(0, s.totalAmount - s.debtDeducted);
     return {
       id: s.number,
       kind: WholesalerActKind.SETTLEMENT,
       code: s.number,
-      title: `${dayMonth(s.periodStart)}–${dmy(s.periodEnd)} · o‘tkaziladi ${money(payout)} so‘m`,
+      title: `${dayMonth(s.periodStart)}–${dmy(s.periodEnd)} · o‘tkaziladi ${money(s.payoutAmount)} so‘m`,
       at: s.createdAt ? new Date(s.createdAt) : null,
       sentAt: null,
     };

@@ -1,9 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readdir, readFile, rm } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  readdir,
+  readFile,
+  rm,
+  utimes,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { newKey, workspace } from './backup-harness.mjs';
 
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'c46-backup-'));
@@ -48,11 +57,11 @@ test('failed dump is not published; successful backup has checksum and restores 
   assert.equal(spawnSync('sh', [restore], { env }).status, 0);
   const calls = await readFile(join(dir, 'calls'), 'utf8');
   assert.match(calls, /pg_restore --exit-on-error/);
-  assert.match(calls, /SELECT count\(\*\) FROM finance.payout/);
   // BE-13 TC9: lid-sotuv jadvallari ham tekshiriladi
   for (const table of [
     'lead.lead',
     'checkout.parcel',
+    'finance.account',
     'finance.journal',
     'finance.ledger_entry',
     'finance.withdrawal_request',
@@ -63,7 +72,8 @@ test('failed dump is not published; successful backup has checksum and restores 
       calls,
       new RegExp(`SELECT count\\(\\*\\) FROM ${table.replace('.', '\\.')};`),
     );
-  assert.match(calls, /rm -f marketplace-restore-test-/);
+  // -v: nomsiz volume (bazaning ochiq nusxasi) ham o'chadi
+  assert.match(calls, /rm -fv marketplace-restore-test-/);
   assert.notEqual(
     spawnSync('sh', [restore], { env: { ...env, SCHEMA_EXIT: '1' } }).status,
     0,
@@ -79,6 +89,37 @@ test('failed dump is not published; successful backup has checksum and restores 
   const dump = files.find((name) => name.endsWith('.dump'));
   await writeFile(join(env.BACKUP_DIR, dump), 'corrupted');
   assert.notEqual(spawnSync('sh', [restore], { env }).status, 0);
+});
+
+/** Migratsiyalarda yaratilgan (yoki shu nomga o‘zgartirilgan) va keyin `up()` da o‘chirilmagan jadvalmi (`DROP TABLE` nomi yoki nomlar ro‘yxati). */
+async function tableExists(schema, table) {
+  const dir = resolve(`apps/${schema}-service/src/migrations`);
+  const created = new RegExp(
+    `CREATE TABLE (IF NOT EXISTS )?"?${schema}"?\\."?${table}"?\\s|RENAME TO "${table}"`,
+  );
+  const dropped = new RegExp(`DROP TABLE [^;\`]*"?\\b${table}\\b|'${table}'`);
+  let exists = false;
+  for (const file of (await readdir(dir)).sort()) {
+    if (file.endsWith('.spec.ts')) continue;
+    const source = await readFile(join(dir, file), 'utf8');
+    const up = source.split(/async down\(/)[0];
+    if (created.test(up)) exists = true;
+    else if (up.includes('DROP TABLE') && dropped.test(up)) exists = false;
+  }
+  return exists;
+}
+
+test('BE-75: tiklash sinovi so‘raydigan har jadval hozirgi sxemada bor (o‘chirilgan jadval sinovni doim yiqitadi)', async () => {
+  const script = await readFile('scripts/db-restore-test.sh', 'utf8');
+  const tables = [...script.matchAll(/FROM ([a-z_]+)\.([a-z_]+);/g)];
+  assert.ok(tables.length > 10);
+  for (const [, schema, table] of tables)
+    assert.ok(
+      await tableExists(schema, table),
+      `${schema}.${table} — migratsiyalarda yo‘q yoki o‘chirilgan`,
+    );
+  // tekshiruvning o‘zi ishlayotganining isboti: BE-70 o‘chirgan jadval
+  assert.equal(await tableExists('finance', 'payout'), false);
 });
 
 test('BE-26: zaxira BACKUP_REMOTE ga .partial bilan yuboriladi, u yerda checksum mos kelgach nomlanadi; tiklash sinovi zaxira katalogida o‘tadi', async (t) => {
@@ -140,4 +181,112 @@ sh -c "$last"
   });
   assert.equal(missing.status, 3);
   assert.match(String(missing.stderr), /BACKUP_REMOTE berilmagan/);
+});
+
+test('BE-75 TC4: zaxira serveriga baza faqat shifrlangan holda ketadi; muddati o‘tgani o‘chadi, arxiv va eski shifrsiz nusxaga tegilmaydi', async (t) => {
+  const { dir, env, key, tool, remote } = await workspace(t);
+  await mkdir(remote);
+  await tool(
+    'scp',
+    `for a in "$@"; do from="$to"; to="$a"; done\ncp "$from" "\${to#*:}"\n`,
+  );
+  const fake = join(dir, 'fake.sh');
+  const inside = join(dir, 'konteynerda.dump');
+  await writeFile(
+    fake,
+    `case "$*" in
+  *pg_dump*) printf 'MIJOZ TELEFONI'; exit 0 ;;
+  *'cat > /tmp/backup.dump'*) cat > '${inside}'; exit 0 ;;
+esac
+`,
+  );
+  await writeFile(
+    join(dir, 'app.env'),
+    `DB_USERNAME=t\nDB_NAME=t\nBACKUP_REMOTE=backup@zaxira:${remote}\nBACKUP_AGE_RECIPIENT=${key.recipient}\n`,
+  );
+  const old = new Date(Date.now() - 40 * 86_400_000);
+  const kept = [
+    'elchi-marketplace-20260101T000000Z-1.dump', // BE-75 dan oldingi
+    'elchi-arxiv-20260101T000000Z-1.dump.age', // launch-fresh-db.sh (EQ-13)
+  ];
+  const expired = 'elchi-marketplace-20260101T000000Z-1.dump.age';
+  for (const name of [...kept, expired]) {
+    await writeFile(join(remote, name), 'eski');
+    await utimes(join(remote, name), old, old);
+  }
+  const all = { ...env, DOCKER_FAKE: fake, APP_ENV_FILE: join(dir, 'app.env') };
+  const backup = (extra = {}) =>
+    spawnSync('sh', ['scripts/db-backup.sh'], {
+      env: { ...all, ...extra },
+      encoding: 'utf8',
+    });
+  const ok = backup();
+  assert.equal(ok.status, 0, ok.stderr);
+  const names = await readdir(remote);
+  assert.ok(kept.every((name) => names.includes(name)));
+  assert.ok(!names.includes(expired));
+  const dump = names.find(
+    (name) => name.endsWith('.dump.age') && !kept.includes(name),
+  );
+  assert.ok(
+    !(await readFile(join(remote, dump))).includes('MIJOZ'),
+    'baza ochiq ketdi',
+  );
+  assert.ok(names.includes(`${dump}.sha256`));
+  // serverda shifrlangan nusxa qolmaydi (joy), ochig'i — deploy tiklash sinovi uchun
+  assert.deepEqual(
+    (await readdir(env.BACKUP_DIR)).filter((name) => name.includes('.age')),
+    [],
+  );
+
+  // shifrlash konteyneri logsiz; yonma-yon ketayotgan nusxaning yarim fayli tiklash sinoviga tanlanmaydi
+  assert.match(
+    await readFile(join(dir, 'calls'), 'utf8'),
+    /--log-driver none .*age\.mjs encrypt/,
+  );
+  await writeFile(
+    join(
+      env.BACKUP_DIR,
+      'elchi-marketplace-20990101T000000Z-1.dump.age.partial',
+    ),
+    'yarim',
+  );
+  const local = spawnSync('sh', ['scripts/db-restore-test.sh'], {
+    env: all,
+    encoding: 'utf8',
+  });
+  assert.equal(local.status, 0, local.stderr);
+
+  // arxiv nomi (launch-fresh-db.sh)
+  assert.equal(backup({ BACKUP_NAME: 'elchi-arxiv' }).status, 0);
+  assert.ok(
+    (await readdir(remote)).some(
+      (name) =>
+        /^elchi-arxiv-2.*Z-\d+\.dump\.age$/.test(name) && !kept.includes(name),
+    ),
+  );
+
+  // tiklash sinovi zaxira serverida: kalit bilan ochiladi, boshqa kalit yoki kalitsiz — yo'q
+  const restore = (extra) =>
+    spawnSync('sh', ['scripts/db-restore-test.sh', join(remote, dump)], {
+      env: { ...all, ...extra },
+      encoding: 'utf8',
+    });
+  const restored = restore({ BACKUP_AGE_IDENTITY_FILE: key.file });
+  assert.equal(restored.status, 0, restored.stderr);
+  assert.equal(await readFile(inside, 'utf8'), 'MIJOZ TELEFONI');
+  const other = await newKey(dir, 'other.txt');
+  assert.notEqual(restore({}).status, 0);
+  assert.notEqual(restore({ BACKUP_AGE_IDENTITY_FILE: other.file }).status, 0);
+
+  // kalit noto'g'ri — ochiq nusxaga qaytmaydi, xato
+  const before = (await readdir(remote)).length;
+  await writeFile(
+    join(dir, 'app.env'),
+    `DB_USERNAME=t\nDB_NAME=t\nBACKUP_REMOTE=backup@zaxira:${remote}\nBACKUP_AGE_RECIPIENT=${key.identity}\n`,
+  );
+  const refused = backup();
+  assert.notEqual(refused.status, 0);
+  assert.ok(!refused.stderr.includes(key.identity));
+  assert.equal((await readdir(remote)).length, before);
 });

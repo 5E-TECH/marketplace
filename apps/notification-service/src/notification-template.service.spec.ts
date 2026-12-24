@@ -46,6 +46,8 @@ describe('NotificationTemplateService (C6.8)', () => {
       'cod_reconciliation_mismatch',
       'elchi_status_conflict',
       'elchi_check_mismatch', // BE-46
+      'balance_check_mismatch', // BE-74
+      'turnover_threshold', // BE-104
       'withdrawal_payout_failed', // BE-32
       'withdrawal_payout_conflict', // BE-32
       'withdrawal_overdue', // BE-32
@@ -54,6 +56,8 @@ describe('NotificationTemplateService (C6.8)', () => {
       'lot_expiry_warning', // BE-58
       'lot_stale_weekly', // BE-98
       'problem_orders_daily', // BE-96
+      'call_review_quota_weekly', // BE-89
+      'elchi_forecast_failed', // BE-101
       'price_orange', // BE-09
     ]);
     expect(list.find((row) => row.key === 'shop_approved')).toMatchObject({

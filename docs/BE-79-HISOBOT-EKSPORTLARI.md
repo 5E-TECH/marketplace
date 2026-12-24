@@ -75,8 +75,6 @@ Har eksport audit jurnaliga yoziladi; audit yozilmasa — 503, fayl (chipta) ber
 | `audit.export` | `ActivityLog` / — | `filters`, `rows`, `ip` |
 | `wholesaler.sales.export` | `Wholesaler` / optovik ID si | `from`, `to`, `rows`, `ip` |
 
-Superadmin «nomidan kirish» rejimida `meta.impersonatedBy` ham yoziladi.
-
 ## Mijoz telefoni
 
 Panel, KPI va optovik sotuvi faylida mijoz ma’lumoti (ism, telefon) umuman yo‘q — faqat yig‘ma ko‘rsatkichlar va

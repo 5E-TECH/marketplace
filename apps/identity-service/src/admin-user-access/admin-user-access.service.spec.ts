@@ -3,7 +3,6 @@ import {
   ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import { ActivityLog, Role } from '@app/common';
 import { AuthSession } from '../entities/auth-session.entity';
 import { User } from '../entities/user.entity';
@@ -107,13 +106,11 @@ describe('AdminUserAccessService (C6.5)', () => {
       getRepository: jest.fn(() => users),
       transaction: jest.fn(async (work) => work(manager)),
     };
-    const jwt = new JwtService({ secret: 'test-access-secret' });
     return {
       usersStore,
       auditRows,
       sessionUpdate,
-      jwt,
-      service: new AdminUserAccessService(dataSource as never, jwt),
+      service: new AdminUserAccessService(dataSource as never),
     };
   }
 
@@ -149,50 +146,9 @@ describe('AdminUserAccessService (C6.5)', () => {
     });
   });
 
-  it('TC2/TC3/TC4: 15 daqiqalik impersonation token beradi va audit yozadi', async () => {
-    const { service, jwt, auditRows } = setup();
-
-    const result = await service.impersonate('1', '2', '5.6.7.8');
-    const payload = jwt.verify(result.impersonationToken) as {
-      sub: string;
-      role: Role;
-      impersonatedBy: string;
-      tokenType: string;
-      authVersion: number;
-      iat: number;
-      exp: number;
-    };
-
-    expect(payload).toMatchObject({
-      sub: '2',
-      role: Role.AFFILIATE,
-      impersonatedBy: '1',
-      tokenType: 'impersonation',
-      authVersion: 1,
-    });
-    expect(payload.exp - payload.iat).toBe(900);
-    expect(() =>
-      jwt.verify(result.impersonationToken, {
-        clockTimestamp: payload.exp + 1,
-      }),
-    ).toThrow();
-    expect(auditRows[0]).toMatchObject({
-      actorId: '1',
-      action: 'user.impersonate',
-      entityId: '2',
-      meta: expect.objectContaining({
-        durationSeconds: 900,
-        ip: '5.6.7.8',
-      }),
-    });
-  });
-
-  it('TC5: oddiy ADMIN impersonation va rol o‘zgartirishni bajara olmaydi', async () => {
+  it('TC5: oddiy ADMIN rol o‘zgartirishni bajara olmaydi', async () => {
     const { service } = setup();
 
-    await expect(service.impersonate('3', '2')).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
     await expect(
       service.updateRole('3', '2', { role: Role.OPERATOR_LEAD }),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -215,33 +171,5 @@ describe('AdminUserAccessService (C6.5)', () => {
     await expect(
       service.updateRole('1', '1', { role: Role.ADMIN }),
     ).rejects.toBeInstanceOf(ConflictException);
-  });
-
-  it.each([Role.FINANCE, Role.SUPERVISOR, Role.OPERATOR_LEAD, Role.WAREHOUSE])(
-    'BE-05: xodim (%s) nomidan kirib bo‘lmaydi — ikki tasdiq qoidasi va audit buzilmasin',
-    async (role) => {
-      const { service, usersStore, auditRows } = setup();
-      usersStore[1].role = role;
-      await expect(service.impersonate('1', '2')).rejects.toBeInstanceOf(
-        ForbiddenException,
-      );
-      expect(auditRows).toHaveLength(0);
-    },
-  );
-
-  it('BE-05: optovik nomidan kirish mumkin', async () => {
-    const { service, usersStore } = setup();
-    usersStore[1].role = Role.WHOLESALER;
-    await expect(service.impersonate('1', '2')).resolves.toMatchObject({
-      user: { id: '2', role: Role.WHOLESALER },
-    });
-  });
-
-  it('admin yoki superadmin akkauntini impersonate qilishni bloklaydi', async () => {
-    const { service } = setup();
-
-    await expect(service.impersonate('1', '3')).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
   });
 });

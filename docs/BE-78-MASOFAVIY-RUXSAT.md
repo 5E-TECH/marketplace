@@ -15,8 +15,9 @@ qo‘ng‘iroqni haqiqatda operator mobiliga ulash — EQ-02 dan keyin (pastda �
 | Ruxsatsiz telefondan so‘rov | Har yopiq yo‘lda — 403 `REMOTE_ACCESS_DENIED` (kompyuterda olingan token bilan ham) |
 | Ruxsat olinsa | `auth_version` +1, refresh sessiyalar bekor — keyingi so‘rov 401 (TC3, TC6). Bronlar navbatga, holat «chiqdi» (TC7) |
 | Mobil raqam yo‘q | Masofaviy operatorga «Keyingi lid» va «Qo‘ng‘iroq» — 409 `OPERATOR_MOBILE_MISSING` (TC4, ega-savollari 76) |
+| YaTT operator | Tasdiqlanmagani arizasini telefondan ham yuboradi; tasdiqdan keyin shu qoida ([BE-80](BE-80-YATT-OPERATOR.md)) |
 | Audit | `user.remote-access.update` (`from`, `to`, `sessionsEnded`, `ip`). Bir xil qiymat — yozuvsiz (TC2, TC8) |
-| Mijoz raqami | Operator javoblarida faqat `phoneMasked` (`****4567`) — avvaldan shunday (BE-13, BE-15). To‘liq raqam operator API sida yo‘q (DZ-11 2-qaror) |
+| Mijoz raqami | Operator javoblarida faqat `phoneMasked` (`****4567`) — avvaldan shunday (BE-13, BE-15). To‘liq raqam operator API sida yo‘q (DZ-11 2-qaror). Istisno — telefoniyasiz vaqtincha rejim (BE-139): bron davomida `phone`, masofaviy operatorga ham [taklif] ([BE-15](BE-15-TELEFONIYA.md#vaqtincha-rejim-telefoniyasiz-toliq-raqam-be-139)) |
 
 ## Qurilma turi — mijoz yuboradi [taklif, BE-94 bilan mos]
 

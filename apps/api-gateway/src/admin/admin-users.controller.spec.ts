@@ -2,9 +2,11 @@ import { BadRequestException } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { Observable, of } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import {
   AdminTwoFactorResetDto,
+  OperatorReleaseReason,
+  REMOTE_ACCESS_RPC,
   Role,
   ROLES_KEY,
   UpdateProfileDto,
@@ -40,7 +42,6 @@ describe('AdminUsersController (C1.29)', () => {
     for (const method of [
       'get',
       'updateRole',
-      'impersonate',
       'block',
       'unblock',
       'resetTwoFactor',
@@ -63,24 +64,20 @@ describe('AdminUsersController (C1.29)', () => {
     expect(new ParseLeadIdPipe().transform('42')).toBe('42');
   });
 
-  it('C6.5: role va impersonate faqat SUPERADMIN uchun', () => {
-    for (const method of ['updateRole', 'impersonate'] as const) {
-      expect(
-        Reflect.getMetadata(ROLES_KEY, AdminUsersController.prototype[method]),
-      ).toEqual([Role.SUPERADMIN]);
-    }
+  it('C6.5: rol o‘zgartirish faqat SUPERADMIN uchun', () => {
+    expect(
+      Reflect.getMetadata(ROLES_KEY, AdminUsersController.prototype.updateRole),
+    ).toEqual([Role.SUPERADMIN]);
   });
 
-  it('C6.5: role update va impersonate identity servisiga uzatiladi', async () => {
+  it('C6.5: role update identity servisiga uzatiladi', async () => {
     const send = jest.fn(() => of({ id: '9' }));
     const ctrl = makeController(send);
     const actor = { sub: '1', role: Role.SUPERADMIN } as never;
 
     await ctrl.updateRole(actor, '9', { role: Role.OPERATOR_LEAD }, '1.2.3.4');
-    await ctrl.impersonate(actor, '9', '1.2.3.4');
 
-    expect(send).toHaveBeenNthCalledWith(
-      1,
+    expect(send).toHaveBeenCalledWith(
       { cmd: 'identity.user.role.update' },
       {
         actorId: '1',
@@ -89,11 +86,42 @@ describe('AdminUsersController (C1.29)', () => {
         ip: '1.2.3.4',
       },
     );
-    expect(send).toHaveBeenNthCalledWith(
-      2,
-      { cmd: 'identity.user.impersonate' },
-      { actorId: '1', userId: '9', ip: '1.2.3.4' },
-    );
+  });
+
+  it('rol almashdi: yangi rol lid bilan ishlamasa bronlar navbatga (lead xatosi so‘rovni yiqitmaydi); identity rad etsa — tegilmaydi', async () => {
+    const release = {
+      operatorId: '9',
+      actorId: '1',
+      reason: OperatorReleaseReason.ROLE_CHANGED,
+    };
+    const leadSend = jest.fn((): Observable<unknown> => of({ released: 2 }));
+    const actor = { sub: '1', role: Role.SUPERADMIN } as never;
+    const setRole = (role: Role, send = jest.fn(() => of({ id: '9' }))) =>
+      makeController(send, leadSend as never).updateRole(
+        actor,
+        '9',
+        { role },
+        '',
+      );
+
+    await setRole(Role.SUPERVISOR);
+    expect(leadSend).not.toHaveBeenCalled();
+    await setRole(Role.WAREHOUSE);
+    expect(leadSend.mock.calls).toEqual([
+      [{ cmd: REMOTE_ACCESS_RPC.RELEASE_OPERATOR }, release],
+    ]);
+
+    leadSend.mockReturnValue(throwError(() => new Error('lead yo‘q')));
+    await expect(setRole(Role.FINANCE)).resolves.toEqual({ id: '9' });
+
+    leadSend.mockClear();
+    await expect(
+      setRole(
+        Role.WAREHOUSE,
+        jest.fn(() => throwError(() => ({ statusCode: 409, message: 'x' }))),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(leadSend).not.toHaveBeenCalled();
   });
 
   it('BE-90 (OPR-10): profil tilini admin almashtiradi — identity ga actorId, userId, til va IP', async () => {

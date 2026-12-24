@@ -29,7 +29,8 @@ sotuvchining ma’lumotnomasini olib bo‘lmaydi (TC6).
   qator). Tartib: F.I.Sh., keyin sotuvchi ID.
 - **Ustunlar** (CSV va XLSX): №, Sotuvchi ID, F.I.Sh., JShShIR, To‘lovlar soni, To‘langan summa (so‘m), Ushlangan soliq
   1% (so‘m), Kartaga o‘tkazilgan (so‘m), To‘lov sanalari (`dd.mm.yyyy`, vergul bilan); oxirida «Jami».
-  «To‘langan summa» — brutto (so‘ralgan, soliqdan oldin), kartaga o‘tgani alohida ustunda [taklif].
+  BE-81: oxirida «Kim» va «STIR (YaTT)» — soliq ushlangan YaTT operator alohida qator, JShShIR o‘rniga STIR
+  ([BE-81](BE-81-YATT-OPERATOR-HAQI.md)). «To‘langan summa» — brutto (so‘ralgan, soliqdan oldin), kartaga o‘tgani alohida ustunda [taklif].
 - **Ledger solishtiruvi** (qabul mezoni 1; TC3, TC5) — reestr bilan bitta REPEATABLE READ snapshotda:
   `taxEntriesSum` — TAX hisobidagi shu oy jurnallarining HAMMA yozuvlari (qator turi va holatidan qat’i nazar),
   `withdrawnSum` — o‘sha jurnallarda sotuvchi hisobidan yechilgan summa.
@@ -42,7 +43,7 @@ sotuvchining ma’lumotnomasini olib bo‘lmaydi (TC6).
   sotuvchida JShShIR bo‘sh — `totals.withoutPinfl` (moliya soliq hisobotida qo‘lda to‘ldiradi).
 - **Audit** (qabul mezoni 2, 3): `tax-withholding.export` — `entityType: TaxWithholding`, `entityId` = oy; meta: oy,
   format, qatorlar, sotuvchilar, to‘lovlar, brutto, soliq, `pinflRevealed` (ochilgan JShShIR soni), `pinflUnreadable`,
-  `ledgerOk`, rol, IP, impersonatsiyada `impersonatedBy`. Ochiq raqam auditga yozilmaydi. Audit fayl berilishidan
+  `ledgerOk`, rol, IP. Ochiq raqam auditga yozilmaydi. Audit fayl berilishidan
   AVVAL; yozilmasa 503 (BE-79 eksport qoidasi). JSON ko‘rish auditlanmaydi — unda to‘liq JShShIR yo‘q [taklif].
   Ma’lumotnoma: `tax-withholding.statement` (to‘liq JShShIR PDF da — sotuvchining o‘ziniki) [taklif].
 - **Fayl:** `soliq-reestri_<YYYY-MM>.csv|xlsx`, `Cache-Control: private, no-store`. CSV — UTF-8 BOM, «;», CRLF,
