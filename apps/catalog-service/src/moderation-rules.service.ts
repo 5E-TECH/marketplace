@@ -183,7 +183,15 @@ export class ModerationRulesService {
       row.description = optionalText(dto.description);
     if (dto?.sortOrder !== undefined)
       row.sortOrder = sortOrderOf(dto.sortOrder);
-    if (dto?.places !== undefined) row.places = placesOf(dto.places);
+    if (dto?.places !== undefined) {
+      const places = placesOf(dto.places);
+      // doira kabi: PRODUCT siz tizim bandi BAD tasdig‘ida majburiy bo‘lmay qolardi (`assertChecklist`)
+      if (row.code && !places.includes(ModerationRulePlace.PRODUCT))
+        throw new ConflictException(
+          'Tizim bandi mahsulot tasdig‘ida majburiy — PRODUCT ni olib tashlab bo‘lmaydi',
+        );
+      row.places = places;
+    }
     row.updatedById = actorOrNull(actorId);
     return checkView(await this.checks.save(row));
   }
