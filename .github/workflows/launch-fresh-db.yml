@@ -78,6 +78,19 @@ jobs:
               "set -eu; cd /srv/marketplace; dir=\$(mktemp -d); trap 'rm -rf \"\$dir\"' EXIT; tar -xz -C \"\$dir\"; sh \"\$dir/scripts/switch-fresh-db.sh\" elchi_marketplace_v2 $flag" \
               2> "$RUNNER_TEMP/ssh.err" | tee "$RUNNER_TEMP/otish.log" || code=$?
           if [ "$code" != 0 ] || ! grep -qx OTISH_TUGADI "$RUNNER_TEMP/otish.log"; then
-            echo "::error::O'tish skripti xato bilan yoki yarmida tugadi (kod $code; 255 — SSH ulanmadi)"
+            echo "::error::O'tish skripti xato bilan yoki yarmida tugadi (kod $code; 255 — SSH uzildi: skript serverda davom etayotgan bo'lishi mumkin, avval hisobotni yurgizing)"
             exit 1
           fi
+
+      # SSH uzilsa yoki ish bekor qilinsa skript serverda oxirigacha boradi. U tugamaguncha guruhni ushlab turamiz — navbatdagi
+      # deploy ustiga tushmasin
+      - name: Serverdagi skript tugashini kutish
+        if: failure() || cancelled()
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            'cd /srv/marketplace; [ ! -e .env.production.lock ] || flock -w 1800 .env.production.lock true' \
+            < /dev/null > /dev/null 2>&1 && echo "Serverda o'tish skripti yurmayapti" ||
+            echo "::warning::Skript tugagani tekshirilmadi — deploydan oldin hisobotni yurgizing"

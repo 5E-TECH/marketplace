@@ -147,7 +147,8 @@ Serverda qo‘lda: `cd /srv/marketplace && sh scripts/switch-fresh-db.sh elchi_m
 **`--apply` nima qiladi:** zaxira → bo‘sh baza → yangi sozlama tuziladi va tekshiriladi → servislar to‘xtaydi → navbatdagi eski
 xabarlar chetga → `.env.production` almashadi → servislar ko‘tariladi (migratsiya va superadmin o‘zi) → readiness, `login-methods` →
 `smsLogin: false`, SUPERADMIN bitta. Servislar to‘xtaganidan keyingi istalgan xatoda eski sozlama, eski baza va xabarlar
-qaytadi, chala yangi baza `<nom>_xato_<vaqt>` bo‘ladi — o‘sha nom bilan qayta urinish mumkin. SSH uzilsa ham serverda oxirigacha boradi.
+qaytadi, chala yangi baza `<nom>_xato_<vaqt>` bo‘ladi — o‘sha nom bilan qayta urinish mumkin. SSH uzilsa ham serverda oxirigacha
+boradi (kod 255) — qayta yurgizishdan oldin hisobotni ko‘ring; ikkita o‘tish bir vaqtda yurmaydi (`.env.production.lock`).
 
 | `.env.production` | Yangi qiymat |
 |---|---|
@@ -163,7 +164,8 @@ Qolgani, Elchi relayi va kalitlari ham, o‘zgarmaydi. Eski fayl — `.env.produ
 ularni yangi bazaga yozib qo‘yardi. Hech kim tinglamagan `identity_queue_v2` da javobini hech kim kutmayotgan so‘rovlar ham yig‘ilgan.
 Shuning uchun xabari bor har navbat (`.retry`, `.dlq` ham) `<navbat>.eski-<vaqt>` ga ko‘chiriladi — o‘chirilmaydi, soni logda.
 Ularni **yangi bazaga qaytarmang**. Ichida mijoz ma’lumoti bo‘lishi mumkin, muddati yo‘q: eski baza bilan birga (EQ-13) qo‘lda
-o‘chiriladi — `rabbitmqctl delete_queue <navbat>.eski-<vaqt>`.
+o‘chiriladi — `rabbitmqctl delete_queue <navbat>.eski-<vaqt>`. RabbitMQ konteyneri qayta yaratilsa (3-bo‘lim 1-qadamdagi `hostname`,
+[BE-130](BE-130-SIRLAR.md) 3.5) hamma navbat, bular ham, ko‘rinmay qoladi — kerak bo‘lsa, undan oldin ko‘rib chiqing.
 
 **O‘tgandan keyin:** superadmin raqami va paroli serverda, `.env.production` da (logda yo‘q). Kirib parolni almashtiring va ikkala qatorni
 o‘chiring (3-bo‘lim, 5-qadam). Keyin oferta matni (3-bo‘lim, 6-qadam) va 4-bo‘lim.
@@ -171,16 +173,18 @@ o‘chiring (3-bo‘lim, 5-qadam). Keyin oferta matni (3-bo‘lim, 6-qadam) va 4
 **Muvaffaqiyatli o‘tishdan keyin qo‘lda qaytish** (`compose` — [NAVBATCHI](runbooks/NAVBATCHI.md) dagi funksiya; `apps` — `.env.production` ni o‘qiydigan servislar):
 
 ```sh
-cd /srv/marketplace
+cd /srv/marketplace; vaqt=<vaqt>
 apps=$(compose config --services | grep -E '^(api-gateway|monitor|elchi-integration|[a-z-]+-service)$')
-cp -p .env.production .env.production.yangi-baza && cat .env.production.oldin-<vaqt> > .env.production
+busy() { compose exec -T rabbitmq rabbitmqctl -q list_queues name messages | awk '$2 + 0 > 0 { print $1 }'; }
+move() { [ $# -eq 0 ] || compose run --rm -T --no-deps monitor node --input-type=module - "$@" < scripts/rmq-move.mjs; }
 compose stop $apps
-compose exec -T rabbitmq rabbitmqctl -q list_queues name messages | grep eski   # har biri uchun:
-compose run --rm -T --no-deps monitor node --input-type=module - <navbat>.eski-<vaqt>=<navbat> < scripts/rmq-move.mjs
+move $(busy | grep -Ev -- '-[0-9]+$' | sed "s/.*/&=&.yangi-$vaqt/")    # yangi baza xabarlari chetga
+move $(busy | sed -n "s/^\(.*\)\.eski-$vaqt\$/&=\1/p")                # eskilari joyiga
+cp -p .env.production .env.production.yangi-baza && cat .env.production.oldin-$vaqt > .env.production
 compose up -d $apps
 ```
 
 **Qarorlar [taklif]:** skript nomi va yangi baza nomi (`elchi_marketplace_v2`); xabarlar o‘chirilmay chetga olinishi; faqat
 `.env.production` ni o‘qiydigan servislar qayta ko‘tarilishi (Caddy domeni GitHub secret’ida bo‘lishi mumkin); chala baza o‘chirilmay
-nomi o‘zgarishi; `DB_AUTO_MIGRATE=false` yoki servis DB rollari (BE-36) yoqilgan bo‘lsa to‘xtash; `main` da CI yoki deploy yurayotgan
+nomi o‘zgarishi; `SEED_ADMIN_*` dan bittasi bor bo‘lsa faqat yo‘g‘i to‘ldirilishi; superadmin kira olmasa orqaga qaytmay, logda ogohlantirish; `DB_AUTO_MIGRATE=false` yoki servis DB rollari (BE-36) yoqilgan bo‘lsa to‘xtash; `main` da CI yoki deploy yurayotgan
 bo‘lsa workflow boshlanmasligi (navbatdagi deploy bekor bo‘lmasin).

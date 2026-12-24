@@ -30,6 +30,8 @@ env_file=$(readlink -f .env.production)
 stamp=$(date -u +%Y%m%d%H%M%S)
 next="$env_file.yangi-$stamp"
 copy="$env_file.oldin-$stamp"
+restore="$env_file.qaytarish-$stamp" # huquqlari bilan nusxa: orqaga qaytish — bitta `mv`, disk to'la bo'lsa ham o'tadi
+lock="$env_file.lock"
 log=/dev/null
 switched=''
 aside_done=''
@@ -168,18 +170,23 @@ verify() {
 rollback() {
   say 'ORQAGA QAYTISH: eski sozlama va eski baza qaytarilyapti'
   undone=''
-  install_env "$copy" || undone="$undone .env.production;"
   # shellcheck disable=SC2086
-  compose stop $apps >> "$log" || undone="$undone servislarni to‘xtatish;"
-  # yangi baza bilan yozilgan xabar ham eski bazaga tushmasin (eskilari hali chetga olinmagan bo'lsa — navbatdagi hammasi eski)
-  { { [ -z "$aside_done" ] || set_aside "yangi-$stamp"; } && bring_back "eski-$stamp"; } || undone="$undone navbatdagi xabarlar (.eski-$stamp);"
-  # nom bo'shaydi — qayta urinish mumkin; baza o'chirilmaydi
-  if [ "$(new_db_state)" != 'bo‘sh' ]; then
-    if sql postgres "ALTER DATABASE \"$new_db\" RENAME TO \"${new_db}_xato_$stamp\"" >> "$log"; then
-      say "Chala yangi baza: ${new_db}_xato_$stamp"
-    else
-      undone="$undone chala yangi baza nomi;"
+  if mv "$restore" "$env_file" && compose stop $apps >> "$log"; then
+    # yangi baza bilan yozilgan xabar ham eski bazaga tushmasin (eskilari hali chetga olinmagan bo'lsa — navbatdagi hammasi eski)
+    { { [ -z "$aside_done" ] || set_aside "yangi-$stamp"; } && bring_back "eski-$stamp"; } ||
+      undone="$undone navbatdagi eski xabarlar (.eski-$stamp);"
+    # nom bo'shaydi — qayta urinish mumkin; baza o'chirilmaydi. To'xtagan servisning migratsiyasi bazada hali tugamagan bo'lishi mumkin
+    if [ "$(new_db_state)" != 'bo‘sh' ]; then
+      sql postgres "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$new_db'" >> "$log" || :
+      if sql postgres "ALTER DATABASE \"$new_db\" RENAME TO \"${new_db}_xato_$stamp\"" >> "$log"; then
+        say "Chala yangi baza: ${new_db}_xato_$stamp"
+      else
+        undone="$undone chala yangi baza nomi;"
+      fi
     fi
+  else
+    # yangi baza bilan ishlayotgan servis qolgan bo'lishi mumkin: eski xabarlar unga berilmaydi
+    undone="$undone eski sozlama yoki servislarni to‘xtatish; navbatdagi eski xabarlar (.eski-$stamp);"
   fi
   # shellcheck disable=SC2086
   compose up -d $apps >> "$log" || undone="$undone servislarni ko‘tarish;"
@@ -198,11 +205,11 @@ on_exit() {
   code=$?
   trap '' EXIT HUP INT TERM PIPE
   set +e
-  rm -f "$next" "$next.tmp" "$env_file.tmp-$stamp"
   if [ -n "$switched" ]; then
     rollback
     code=1
   fi
+  rm -f "$next" "$next.tmp" "$env_file.tmp-$stamp" "$restore"
   if [ "$code" -ne 0 ] && [ "$log" != /dev/null ]; then say "Tafsilot serverda: $log"; fi
   exit "$code"
 }
@@ -210,11 +217,21 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# SSH uzilsa skript serverda davom etadi (pastda), GitHub esa yangisini boshlay oladi: ikkinchisi birinchisining sozlamasini
+# «eski» deb saqlab qolmasin
+if [ "$mode" = --apply ]; then
+  exec 9> "$lock"
+  flock -n 9 || die 'boshqa o‘tish yuryapti — tugagach hisobotni yurgizing'
+elif [ -e "$lock" ] && ! flock -n "$lock" true; then
+  say 'DIQQAT: hozir o‘tish yuryapti — hisobot chala bo‘lishi mumkin'
+fi
+
 # ── Hisobot: faqat o'qiydi ──
 old_db=$(env_value DB_NAME)
 db_user=$(env_value DB_USERNAME)
 if [ -z "$old_db" ] || [ -z "$db_user" ]; then die 'DB_NAME yoki DB_USERNAME yo‘q'; fi
 sql "$old_db" 'SELECT 1' > /dev/null || die 'Postgres javob bermadi yoki hozirgi baza ochilmadi'
+apps=$(compose config --services | grep -E '^(api-gateway|monitor|elchi-integration|[a-z-]+-service)$') || die 'servislar ro‘yxati o‘qilmadi'
 
 say '— Servislar —'
 readiness 1 || :
@@ -254,8 +271,16 @@ done
 
 if [ "$old_db" = "$new_db" ]; then
   say '— Natija —'
-  say "Prod allaqachon $new_db bazasida — hech narsa o‘zgartirilmadi"
-  verify || die 'yangi baza tekshiruvdan o‘tmadi (docs/BE-40-ISHGA-TUSHIRISH.md, 8-bo‘lim)'
+  say "Prod allaqachon $new_db bazasida — sozlama va bazaga tegilmaydi"
+  if ! verify; then
+    [ "$mode" = --apply ] || die 'yangi baza tekshiruvdan o‘tmadi — --apply servislarni qayta ko‘taradi'
+    # o'tish o'rtasida server o'chgan: sozlama yangi, servislar to'xtagan
+    say 'Servislar qayta ko‘tarilyapti'
+    # shellcheck disable=SC2086
+    compose up -d $apps > /dev/null || die 'servislar ko‘tarilmadi'
+    readiness "${DEPLOY_READY_TIMEOUT:-300}" || die 'hamma servis tayyor bo‘lmadi'
+    verify || die 'yangi baza tekshiruvdan o‘tmadi (docs/BE-40-ISHGA-TUSHIRISH.md, 8-bo‘lim)'
+  fi
   say OTISH_TUGADI
   exit 0
 fi
@@ -268,7 +293,6 @@ if [ "$(env_value DB_HOST)" != postgres ]; then problem 'DB_HOST — compose dag
 # Bo'sh bazada jadvallarni servislarning o'zi yaratadi
 if [ "$(env_value DB_AUTO_MIGRATE)" = false ]; then problem 'DB_AUTO_MIGRATE o‘chiq — yangi bazada jadvallar yaratilmaydi'; fi
 if grep -Eq '^DB_USERNAME_[A-Z_]+=.+' "$env_file"; then problem 'servis DB rollari yoqilgan (BE-36) — yangi baza qo‘lda tayyorlanadi'; fi
-apps=$(compose config --services | grep -E '^(api-gateway|monitor|elchi-integration|[a-z-]+-service)$') || problem 'servislar ro‘yxati o‘qilmadi'
 seed_phone=$(env_value SEED_ADMIN_PHONE)
 if [ -n "$seed_phone" ]; then
   say 'Superadmin raqami: .env.production dan'
@@ -328,7 +352,7 @@ checked=$(sh "$script_dir/validate-production-env.sh" "$next" 2>&1) || {
   # xato qatorida faqat sozlama nomi bor (validate-production-env.sh)
   die "sozlama tekshiruvdan o‘tmadi — hech narsa o‘zgarmadi: $(printf '%s\n' "$checked" | tail -n 1)"
 }
-cat "$env_file" > "$copy"
+{ cat "$env_file" > "$copy" && cp -p "$env_file" "$restore"; } || die 'sozlama nusxasi olinmadi — hech narsa o‘zgarmadi'
 say "3. Yangi sozlama tekshirildi, eskisining nusxasi: .env.production.oldin-$stamp"
 
 switched=1 # shu yerdan keyin har qanday xato — orqaga
@@ -349,7 +373,12 @@ readiness "${DEPLOY_READY_TIMEOUT:-300}" || die 'hamma servis tayyor bo‘lmadi'
 verify || die 'yangi baza tekshiruvdan o‘tmadi'
 switched=''
 
-say "Superadmin bilan kirish: $(admin_login)"
+admin=$(admin_login)
+say "Superadmin bilan kirish: $admin"
+case "$admin" in
+  'HTTP 2'*) ;;
+  *) say 'DIQQAT: superadmin kira olmadi — o‘tish qaytarilmadi; raqam va parolni .env.production da tekshiring (docs/BE-40-ISHGA-TUSHIRISH.md, 7-bo‘lim)' ;;
+esac
 say "TAYYOR: prod $new_db bazasida. Eski baza o‘chirilmadi."
 say 'Superadmin raqami va paroli serverda, .env.production: SEED_ADMIN_PHONE, SEED_ADMIN_PASSWORD. Birinchi kirishdan keyin parolni almashtiring va ikkala qatorni o‘chiring'
 if [ -z "$(env_value BACKUP_REMOTE)" ]; then say 'QARZ: eski baza arxivi faqat shu serverda — tashqi server kerak (T8, TC4)'; fi

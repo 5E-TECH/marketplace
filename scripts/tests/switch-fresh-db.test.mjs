@@ -71,6 +71,7 @@ printf '%s\\n' "$*" | tr '\\n' ' ' >> "$W/calls"; echo >> "$W/calls"
 echo "maxfiy-docker-xatosi 10.20.30.40 ${PHONE}" >&2
 if [ -n "\${DEAD:-}" ]; then case "$*" in *"$DEAD"*) exit 1 ;; esac; fi
 if [ -n "\${FAIL:-}" ] && [ ! -e "$W/failed" ]; then case "$*" in *"$FAIL"*) : > "$W/failed"; exit 1 ;; esac; fi
+if [ -n "\${STUCK:-}" ] && [ -e "$W/up" ]; then case "$*" in *' stop '*) exit 1 ;; esac; fi
 env_of() { sed -n "s/^$1=//p" .env.production | tail -n 1; }
 db=''; sql=''; prev=''
 for a in "$@"; do [ "$prev" = -d ] && db=$a; prev=$a; sql=$a; done
@@ -98,14 +99,22 @@ case "$*" in
         $1 == from { n = $2; $2 = 0 } $1 == to { seen = 1; base = $2; next }
         { print } END { print to, n + base, 0 }' "$W/queues" | awk '$2 > 0 || $1 !~ /-[0-9]+$/' > "$W/queues.new"
       mv "$W/queues.new" "$W/queues"
-    done ;;
+    done
+    # .retry dagi xabar shu orada asosiy navbatga qaytdi
+    if [ -n "\${RETRY_BACK:-}" ] && [ ! -e "$W/retried" ]; then
+      : > "$W/retried"; printf 'checkout_queue_v2\\t4\\t0\\n' >> "$W/queues"
+    fi ;;
   *'config --services') cat "$W/services" ;;
   *' logs '*) echo "identity.users da eski rollar bor (BUYER: 7) maxfiy-xom-log ${PHONE}" ;;
   *' up -d '*)
     if [ -n "\${TERM_AT_UP:-}" ] && [ ! -e "$W/failed" ]; then
       : > "$W/failed"; kill -TERM "$(ps -o ppid= -p $PPID)"
     fi
-    [ "$(env_of DB_NAME)" != ${NEW_DB} ] || echo 120 > "$W/db/${NEW_DB}" ;;
+    : > "$W/up"
+    if [ "$(env_of DB_NAME)" = ${NEW_DB} ]; then
+      echo 120 > "$W/db/${NEW_DB}"
+      [ -z "\${NEW_MESSAGES:-}" ] || printf 'lead_queue_v2\\t2\\t1\\n' >> "$W/queues"
+    fi ;;
   *'exec -T api-gateway'*)
     export SEED_ADMIN_PHONE="$(env_of SEED_ADMIN_PHONE)" SEED_ADMIN_PASSWORD="$(env_of SEED_ADMIN_PASSWORD)"
     export FAKE_DB="$(env_of DB_NAME)" FAKE_JWT="$(env_of JWT_SECRET)"
@@ -119,10 +128,11 @@ globalThis.fetch = async (url, init = {}) => {
   const fresh = process.env.FAKE_DB === '${NEW_DB}';
   const reply = (status, data) => ({ status, ok: status < 300, json: async () => ({ statusCode: status, message: 'OK', data }) });
   if (url.endsWith('/health/readiness')) return reply(fresh && !process.env.NOT_READY ? 200 : 503);
-  if (url.endsWith('/auth/login-methods')) return fresh ? reply(200, { smsLogin: process.env.SMS_ON === '1' }) : reply(504);
+  const stopped = process.env.STOPPED && !fs.existsSync(process.env.FAKE_DIR + '/up');
+  if (url.endsWith('/auth/login-methods')) return fresh && !stopped ? reply(200, { smsLogin: process.env.SMS_ON === '1' }) : reply(504);
   if (url.endsWith('/auth/login')) {
     fs.writeFileSync(process.env.FAKE_DIR + '/login.json', init.body);
-    return reply(201);
+    return reply(Number(process.env.LOGIN || 201));
   }
   process.exit(9);
 };
@@ -203,7 +213,7 @@ exec sh -c "$(printf '%s' "$*" | sed 's#/srv/marketplace#${server}#g')"
       assert.ok(!log.includes(secret), `logga chiqdi: ${secret}\n${log}`);
   };
   const run = async (args = [], extra = {}) => {
-    for (const name of ['calls', 'failed', 'login.json'])
+    for (const name of ['calls', 'failed', 'login.json', 'up', 'retried'])
       rmSync(join(dir, name), { force: true });
     const script = join(process.cwd(), 'scripts/switch-fresh-db.sh');
     const result = await exec('sh', [script, ...args], options(extra));
@@ -299,6 +309,15 @@ test('--apply: zaxira → bo‘sh baza → servislar to‘xtaydi → xabarlar ch
     ),
     ['pg_dump', 'CREATE', 'stop', 'run', 'up'],
   );
+  assert.match(
+    result.calls.find((call) => call.includes('SELECT phone')),
+    /role = 'SUPERADMIN' AND is_active AND NOT is_blocked\s+AND NOT is_deleted ORDER BY created_at, id LIMIT 1/,
+  );
+  // tinglovchilar to'xtagan paytda ko'chadi: `run` ularni qayta ko'tarmasin
+  assert.match(
+    result.calls.find((call) => call.includes(' run ')),
+    / run --rm -T --no-deps monitor /,
+  );
   // faqat .env.production ni o'qiydigan servislar: Caddy domeni GitHub secret'ida bo'lishi mumkin
   const apps = services.filter(({ app }) => app).map(({ name }) => name);
   assert.equal(apps.length, 12);
@@ -319,6 +338,7 @@ test('--apply: zaxira → bo‘sh baza → servislar to‘xtaydi → xabarlar ch
   assert.equal(statSync(w.envPath).mode & 0o777, 0o640, 'huquqlar o‘zgarmaydi');
   assert.deepEqual(files(w.server), [
     '.env.production',
+    '.env.production.lock',
     old[0],
     'backups',
     'docker-compose.prod.yml',
@@ -390,7 +410,7 @@ test('takror yurgizish: prod allaqachon yangi bazada — hech narsa o‘zgarmayd
     assert.deepEqual(mutating(again.calls), []);
     assert.match(
       again.stdout,
-      /allaqachon elchi_marketplace_v2 bazasida — hech narsa o‘zgartirilmadi[^]*SUPERADMIN: 1\nOTISH_TUGADI/,
+      /allaqachon elchi_marketplace_v2 bazasida — sozlama va bazaga tegilmaydi[^]*SUPERADMIN: 1\nOTISH_TUGADI/,
     );
     assert.equal(existsSync(join(w.dir, 'login.json')), false);
   }
@@ -399,6 +419,17 @@ test('takror yurgizish: prod allaqachon yangi bazada — hech narsa o‘zgarmayd
     readFileSync(w.envPath, 'utf8'),
     w.read('queues'),
   ]);
+  // server o'tish o'rtasida o'chgan: sozlama yangi, servislar to'xtagan — hisobot aytadi, --apply ko'taradi
+  const report = await w.run([NEW_DB], { STOPPED: '1' });
+  assert.equal(report.status, 1);
+  assert.deepEqual(mutating(report.calls), []);
+  const resumed = await w.run([NEW_DB, '--apply'], { STOPPED: '1' });
+  assert.equal(resumed.status, 0, resumed.log);
+  assert.match(
+    mutating(resumed.calls).join('\n'),
+    /^[^\n]* up -d api-gateway [^\n]*$/,
+  );
+  assert.equal(readFileSync(w.envPath, 'utf8'), before[1]);
   // yangi baza bor, lekin tekshiruvdan o'tmaydi — jim «tayyor» emas
   const broken = await w.run([NEW_DB, '--apply'], { ADMINS: '0' });
   assert.equal(broken.status, 1);
@@ -486,7 +517,7 @@ test('to‘xtash: shart bajarilmasa sozlama ham, servislar ham tegilmaydi', asyn
       assert.equal(readFileSync(w.envPath, 'utf8'), env, name);
       assert.deepEqual(
         files(w.server).filter((file) => file.startsWith('.env')),
-        ['.env.production'],
+        ['.env.production', '.env.production.lock'],
         name,
       );
       assert.deepEqual(
@@ -558,6 +589,77 @@ test('orqaga: o‘tish boshlangach istalgan xatoda eski sozlama, eski baza va xa
     const retry = await w.run([NEW_DB, '--apply']);
     assert.equal(retry.status, 0, `${name}\n${retry.log}`);
   });
+});
+
+test('orqaga: yangi baza bilan yozilgan xabar eski bazaga tushmaydi — chetda, soni logda', async (t) => {
+  const w = workspace(t);
+  const result = await w.run([NEW_DB, '--apply'], {
+    NOT_READY: '1',
+    NEW_MESSAGES: '1',
+  });
+  assert.equal(result.status, 1);
+  const queues = w.read('queues');
+  assert.match(queues, /^identity_queue_v2\t11\t/m);
+  assert.match(queues, /^lead_queue_v2\t0\t/m);
+  assert.match(queues, /^lead_queue_v2\.yangi-\d+\t2\t/m);
+  assert.match(
+    result.stdout,
+    /Yangi bazadan qolgan xabarlar chetda[^\n]*\n {3}lead_queue_v2\.yangi-\d+: 2\n/,
+  );
+  // xabarlar ko'chayotganda servislar to'xtagan bo'ladi
+  assert.deepEqual(
+    mutating(result.calls)
+      .slice(-5)
+      .map((call) => / stop | up -d| run |ALTER/.exec(call)[0].trim()),
+    ['stop', 'run', 'run', 'ALTER', 'up -d'],
+  );
+});
+
+test('orqaga: servislar to‘xtamasa eski xabarlar chetda qoladi (yangi bazadagi servis olib ketmasin)', async (t) => {
+  const w = workspace(t);
+  const result = await w.run([NEW_DB, '--apply'], {
+    NOT_READY: '1',
+    STUCK: '1',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /DIQQAT, qo‘lda tuzatiladi:.*\.eski-\d+/);
+  assert.match(w.read('queues'), /^identity_queue_v2\.eski-\d+\t11\t/m);
+  assert.match(w.read('queues'), /^identity_queue_v2\t0\t/m);
+  assert.doesNotMatch(result.calls.join('\n'), /ALTER/);
+  assert.equal(readFileSync(w.envPath, 'utf8'), ENV);
+  assert.match(mutating(result.calls).at(-1), / up -d /);
+});
+
+test('--apply: shu orada `.retry` dan qaytgan xabar ham chetga olinadi; superadmin kira olmasa — ogohlantirish', async (t) => {
+  const w = workspace(t);
+  const result = await w.run([NEW_DB, '--apply'], {
+    RETRY_BACK: '1',
+    LOGIN: '401',
+  });
+  assert.equal(result.status, 0, result.log);
+  assert.match(result.stdout, /checkout_queue_v2\.eski-\d+: 4/);
+  assert.match(w.read('queues'), /^checkout_queue_v2\t0\t/m);
+  assert.match(result.stdout, /HTTP 401\nDIQQAT: superadmin kira olmadi/);
+});
+
+test('bir vaqtda ikkita o‘tish yurmaydi: ikkinchisi hech narsaga tegmaydi, hisobot buni aytadi', async (t) => {
+  const w = workspace(t);
+  const lock = `${w.envPath}.lock`;
+  const holder = spawn('flock', [lock, 'sh', '-c', 'echo; exec cat'], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  t.after(() => holder.kill());
+  await once(holder.stdout, 'data');
+  const second = await w.run([NEW_DB, '--apply']);
+  assert.equal(second.status, 1);
+  assert.match(second.stdout, /XATO: boshqa o‘tish yuryapti/);
+  assert.deepEqual(second.calls, []);
+  const report = await w.run([NEW_DB]);
+  assert.equal(report.status, 0);
+  assert.match(report.stdout, /DIQQAT: hozir o‘tish yuryapti/);
+  holder.stdin.end();
+  await once(holder, 'close');
+  assert.equal((await w.run([NEW_DB, '--apply'])).status, 0);
 });
 
 test('orqaga: qaytarishning o‘zi chala qolsa — nima qilinmagani aytiladi', async (t) => {
@@ -680,6 +782,11 @@ test('workflow: faqat qo‘lda va faqat main, sukut — hisobot, eng kam huquq, 
     .split(/^ {2}(?=[\w-]+:$)/m)
     .slice(1);
   assert.equal(jobs.length, 2);
+  // SSH uzilsa skript serverda davom etadi — ish (va guruh) u tugaguncha ochiq turadi
+  assert.match(
+    jobs[1],
+    /if: failure\(\) \|\| cancelled\(\)\n[^]*flock -w 1800 \.env\.production\.lock true/,
+  );
   for (const job of jobs) {
     assert.match(job, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
     assert.match(job, /^ {4}timeout-minutes: \d+$/m);
