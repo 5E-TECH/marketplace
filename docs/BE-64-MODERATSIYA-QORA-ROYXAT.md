@@ -14,7 +14,7 @@ qolgan bandlar (davolash va’dasi yo‘q, sharhlar ishlatilmagan va h.k.) admin
 | `DELETE /admin/moderation/banned/:id` | admin, superadmin | Yumshoq o‘chirish (tarixda qoladi) |
 | `GET /admin/moderation/checklist` | admin, superadmin | Tekshiruv bandlari (`scope`: `ALL` — har mahsulot, `BAD` — BAD mahsulot) |
 | `POST /admin/moderation/checklist` | admin, superadmin | `{title, description?, scope, sortOrder?}` |
-| `PATCH /admin/moderation/checklist/:id` | admin, superadmin | Tahrir (tizim bandining `scope` i o‘zgarmaydi) |
+| `PATCH /admin/moderation/checklist/:id` | admin, superadmin | Tahrir (tizim bandining `scope` i o‘zgarmaydi, `places` idan `PRODUCT` olinmaydi — 409) |
 | `DELETE /admin/moderation/checklist/:id` | admin, superadmin | Yumshoq o‘chirish (tizim bandi — 409) |
 | `POST /admin/products/:id/approve` | admin, superadmin | **Endi body majburiy:** `{checklist: string[]}` — belgilangan band ID lari |
 | `GET /affiliate/ad-rules` | sotuvchi | Faqat o‘qish: talablar + taqiqlangan ro‘yxat (TC3) |
@@ -28,7 +28,8 @@ Boshqa rollar (sotuvchi ham) `/admin/*` da — 403 (TC6). Har o‘zgarish `ident
 ## Mahsulot tasdig‘i (TC2)
 
 - `checklist` yuborilmasa yoki massiv bo‘lmasa — 400. Noma’lum/o‘chirilgan band — 400.
-- Majburiy: hamma faol `ALL` bandlar; BAD mahsulotda (o‘z `isBad` belgisi yoki toifadan meros) `BAD` bandlari ham.
+- Majburiy: `places` ida `PRODUCT` bor (FE-45, sukut) faol bandlardan hamma `ALL`; BAD mahsulotda (o‘z `isBad` belgisi yoki
+  toifadan meros) `BAD` bandlari ham.
   «Dori vositasi emas» belgilanmasa — 400, `details[].itemId` bilan. Mahsulotga taalluqli band bo‘lmasa — `[]`.
 - Boshqa (BE-41 fiskal kodlar, narx va h.k.) tekshiruvlar oldingidek; o‘tilgan ro‘yxat `catalog.product_moderation_check`
   da saqlanadi (dalil).
