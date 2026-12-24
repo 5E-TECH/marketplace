@@ -77,6 +77,9 @@ const SCHEMAS = [
   ['catalog', 2_304_004],
 ] as const;
 
+// har kirish va parol — bcrypt (~60 ms); yuklama ostida ko‘p urinishli testlar 5 soniyaga sig‘maydi
+jest.setTimeout(30_000);
+
 const STAFF_PASSWORD = 'Xodim-Parol-2026';
 const NEW_PASSWORD = 'Sotuvchi-Yangi-2026';
 const WRONG = { status: 401, message: 'Telefon yoki parol xato' };
@@ -840,14 +843,16 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
           [wholesalerId],
         ),
       ).toEqual([{ id: winner.id }]);
-      // yutqazgan raqam parolsiz qoladi: kira olmaydi, boshqa optovikka shu raqam bilan qayta ochiladi
+      // yutqazgan raqamda parolli hisob yo‘q (erta rad etilsa — qatorning o‘zi ham yo‘q): kira olmaydi, boshqa optovikka
+      // shu raqam bilan qayta ochiladi
       const loser = phones.find((p) => p !== winner.phone)!;
       expect(
         await row(
-          `SELECT account_opened_at, sms_off_password_at FROM identity.users WHERE phone = $1`,
+          `SELECT count(*)::int AS n FROM identity.users
+            WHERE phone = $1 AND (account_opened_at IS NOT NULL OR sms_off_password_at IS NOT NULL)`,
           [loser],
         ),
-      ).toEqual({ account_opened_at: null, sms_off_password_at: null });
+      ).toEqual({ n: 0 });
       expect(
         (
           await open({
