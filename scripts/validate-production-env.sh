@@ -339,6 +339,20 @@ case "$(env_value BACK_IN_STOCK_SMS_ENABLED)" in
     ;;
 esac
 
+# BE-140: sotuvchi va optovik qanday kiradi. SMS provayderisiz va SMS_LOGIN yoqiq bo'lsa ular umuman kira olmaydi
+case "$(env_value SMS_LOGIN)" in
+  '' | on | true)
+    if [ "$sms_provider" = stub ] || [ -z "$sms_provider$(env_value SMS_WEBHOOK_URL)" ]; then
+      printf 'OGOHLANTIRISH: SMS yo‘q, SMS_LOGIN esa yoqiq — sotuvchi va optovik kira olmaydi. MVP da SMS_LOGIN=off (docs/BE-140-PAROL-BILAN-KIRISH.md)\n' >&2
+    fi
+    ;;
+  off | false) ;;
+  *)
+    printf 'SMS_LOGIN — on yoki off, aks holda servislar ishga tushmaydi\n' >&2
+    exit 1
+    ;;
+esac
+
 # BE-137: buyurtma holati havolasi mijoz SMS ida — ikkalasi birga ishlaydi; chala bo'lsa SMS havolasiz ketaveradi
 case "$(env_value ORDER_STATUS_URL)" in
   '')
