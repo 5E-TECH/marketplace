@@ -318,6 +318,7 @@ export class FraudService {
    * - lid soni — natijasi bor lidlar (urinish bo‘lgan yoki dublikat); navbat va brondagi yangi lidlar natijadan
    *   keyin qo‘shiladi (dizayn); tekshiruvdagi lidlar kirmaydi;
    * - yaroqli = lidlar − yaroqsiz − dublikat; tasdiq = tasdiqlangan / yaroqli (BE-28 bilan bir xil ta’rif);
+   *   «Takror» (BE-141) ham dublikat, lekin dalilda soni alohida — admin sababni ko‘rib qaror qiladi [taklif];
    * - davr — 7 kun [taklif], lekin sahifaning oldingi qaroridan keyin boshlanadi: ogohlantirishdan keyin faqat
    *   yangi trafik o‘lchanadi («keyin to‘xtatish») [taklif];
    * - taklif qilinadigan chora: avval ogohlantirish, ogohlantirilgan sahifaga — to‘xtatish (TZ 7).
@@ -335,6 +336,7 @@ export class FraudService {
               count(*)::int AS leads,
               count(*) FILTER (WHERE l.status = 'INVALID')::int AS invalid,
               count(*) FILTER (WHERE l.status = 'MERGED')::int AS duplicate,
+              count(*) FILTER (WHERE l.closed_as_repeat)::int AS repeat,
               count(*) FILTER (WHERE l.status = 'CONFIRMED')::int AS confirmed,
               count(*) FILTER (WHERE l.status = 'REJECTED')::int AS rejected,
               count(*) FILTER (WHERE l.status = 'NO_CONTACT')::int AS "noContact",
@@ -358,6 +360,7 @@ export class FraudService {
       leads: number;
       invalid: number;
       duplicate: number;
+      repeat: number;
       confirmed: number;
       rejected: number;
       noContact: number;
@@ -382,7 +385,7 @@ export class FraudService {
           subjectKey: `stream:${r.streamId}`,
           affiliateId: r.affiliateId,
           streamId: r.streamId,
-          summary: `Sahifa ${r.code}: yaroqli lid ${validRate}%, tasdiq ${confirmRate}% (${r.leads} lid)`,
+          summary: `Sahifa ${r.code}: yaroqli lid ${validRate}%, tasdiq ${confirmRate}% (${r.leads} lid${r.repeat ? `, shundan ${r.repeat} ta «Takror»` : ''})`,
           evidence: {
             from: new Date(r.from).toISOString(),
             to: now.toISOString(),
@@ -390,6 +393,8 @@ export class FraudService {
             valid,
             invalid: r.invalid,
             duplicate: r.duplicate,
+            // BE-141: dublikatdan «Takror» — mijoz boshqa sotuvchining arizasini tanlagani
+            repeat: r.repeat,
             confirmed: r.confirmed,
             rejected: r.rejected,
             noContact: r.noContact,

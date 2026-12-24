@@ -14,13 +14,19 @@ export const COUNTED_REJECTION_SQL = `l.status = 'REJECTED' AND l.merged_into_id
      WHERE r.phone_e164 = l.phone_e164 AND l.id = ANY (r.lead_ids)
   )`;
 
+/**
+ * BE-141: necha marta rad etgani (`l` — `COUNTED_REJECTION_SQL` qatorlari). Bog‘langan lidlar — bitta mijozga bitta taklif:
+ * ikki sotuvchi arizasini bitta suhbatda rad etish ikki marta sanalib, raqamni qora ro‘yxatga tushirmaydi [taklif].
+ */
+export const REJECTION_COUNT_SQL = `count(DISTINCT COALESCE(l.link_group_id, l.id))::int`;
+
 /** Raqamning hisobdagi rad etishlari soni. */
 export async function countRejections(
   manager: EntityManager,
   phone: string,
 ): Promise<number> {
   const [row] = (await manager.query(
-    `SELECT count(*)::int AS n FROM lead.lead l WHERE l.phone_e164 = $1 AND ${COUNTED_REJECTION_SQL}`,
+    `SELECT ${REJECTION_COUNT_SQL} AS n FROM lead.lead l WHERE l.phone_e164 = $1 AND ${COUNTED_REJECTION_SQL}`,
     [phone],
   )) as Array<{ n: number }>;
   return Number(row?.n ?? 0);

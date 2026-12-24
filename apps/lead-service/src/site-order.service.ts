@@ -42,12 +42,18 @@ import {
   LeadIntakeService,
   LOCK_SPACE_DEVICE,
   LOCK_SPACE_IP,
-  LOCK_SPACE_LEAD,
 } from './lead-intake.service';
+// BE-141 (9-qoida): sotuvchi sahifasi lidi bilan bog‘lash va SMS tasdig‘ida «Takror»
+import {
+  closeRepeats,
+  finishedOrderOf,
+  lockLead,
+  lockLeadKey,
+  otherSellerLeads,
+} from './lead-links';
 import {
   contactDeadline,
   deviceWindowStart,
-  duplicateDecision,
   DuplicateDecision,
   FinishedOrderLink,
   ipWindowStart,
@@ -183,59 +189,65 @@ export class SiteOrderService {
       const [first] = priced;
       // Raqam + har mahsulot (sotuvchi sahifasi bilan bir xil kalit; tartiblangan — o‘zaro kutish yo‘q)
       for (const productId of priced.map((line) => line.productId).sort())
-        await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
-          LOCK_SPACE_LEAD,
-          `${dto.phone}:${productId}`,
-        ]);
+        await lockLeadKey(manager, { phoneE164: dto.phone, productId });
       // Bitta tovarda takrorni 9-qoida ushlaydi; ko‘p tovarli savat esa birlashtirilmaydi (pastda)
       if (input.reuseActive && priced.length > 1) {
         const same = await this.sameActiveLead(manager, dto.phone, priced);
         if (same) return { ...same, reused: true };
       }
-      const decisionOf = async (productId: string) => {
-        const previous = await this.intake.previousLead(
+      // BE-141: sayt — o‘zi alohida «sotuvchi»: avvalgi sayt lidi bo‘yicha qaror (9, 10-qoidalar)
+      const siteKey = (productId: string) => ({
+        phoneE164: dto.phone,
+        productId,
+        affiliateId: null,
+      });
+      const decisionOf = (productId: string) =>
+        this.intake.decide(
           manager,
-          dto.phone,
-          productId,
+          siteKey(productId),
           now,
+          rules.finishedOrderNewLead,
         );
-        return duplicateDecision(
-          previous && {
-            id: previous.id,
-            status: previous.status,
-            rejectedAt:
-              previous.status === LeadStatus.REJECTED
-                ? await this.intake.rejectedAt(manager, previous)
-                : null,
-            orderId: previous.orderId,
-            orderStatus: previous.orderStatus,
-          },
-          now,
-          { finishedOrderNewLead: rules.finishedOrderNewLead },
-        );
-      };
       // BE-50: buyurtmasi yakunlangan avvalgi lid(lar) — yangi lid tarixida havola (savatda har tovar bo‘yicha)
       const afterOrders: FinishedOrderLink[] = [];
-      const linkAfterOrder = (found: DuplicateDecision) => {
-        const link = found.kind === 'NEW' ? found.afterOrder : undefined;
+      const linkAfterOrder = (link: FinishedOrderLink | null | undefined) => {
         if (link && !afterOrders.some((l) => l.leadId === link.leadId))
           afterOrders.push(link);
       };
+      const afterOrderOf = (found: DuplicateDecision) =>
+        found.kind === 'NEW' ? found.afterOrder : null;
       const firstDecision = await decisionOf(first.productId);
-      linkAfterOrder(firstDecision);
+      linkAfterOrder(afterOrderOf(firstDecision));
       // Ko‘p tovarli savatda biror tovar bo‘yicha faol yoki yaqindagi lid bor — birlashtirilmaydi (yangi tovarlar
       // yo‘qolmasin): yangi lid, faqat qo‘ng‘iroq, operator dublikatni o‘zi belgilaydi (LID-4) [taklif]
       const related: string[] = [];
       const relate = (id: string) => {
         if (!related.includes(id)) related.push(id);
       };
-      if (priced.length > 1)
-        for (const line of priced) {
-          const found =
-            line === first ? firstDecision : await decisionOf(line.productId);
-          if (found.kind !== 'NEW') relate(found.rootId);
-          else linkAfterOrder(found);
-        }
+      // BE-141: shu tovarga sotuvchi sahifasidan lid yoki yakunlanmagan buyurtma bor — SMS yo‘q, operator so‘raydi [taklif]
+      let otherSeller = false;
+      for (const line of priced) {
+        const others = await otherSellerLeads(
+          manager,
+          siteKey(line.productId),
+          now,
+          { lock: false },
+        );
+        const finished = finishedOrderOf(others.order);
+        const live = [
+          ...others.open,
+          ...(others.order && !finished ? [others.order] : []),
+        ];
+        if (live.length) otherSeller = true;
+        if (priced.length === 1) continue;
+        const found =
+          line === first ? firstDecision : await decisionOf(line.productId);
+        if (found.kind !== 'NEW') relate(found.rootId);
+        linkAfterOrder(afterOrderOf(found));
+        for (const lead of live) relate(lead.id);
+        // birinchi tovarniki pastda `linkOthers` da yoziladi
+        if (line !== first) linkAfterOrder(finished);
+      }
       // boshqa ko‘p tovarli sayt lidida shu tovar qatori bor (lid mahsuloti emas) — o‘sha lid faol bo‘lsa
       for (const line of priced) {
         const [active] = (await manager.query(
@@ -306,6 +318,7 @@ export class SiteOrderService {
         delivery !== null &&
         decision.kind === 'NEW' &&
         !related.length &&
+        !otherSeller &&
         !pendingSms &&
         !blacklisted &&
         !heldForReview;
@@ -370,6 +383,13 @@ export class SiteOrderService {
         );
         // BE-50: avvalgi lid buyurtmasi yakunlangan — ikkala lid tarixida havola
         await this.intake.linkAfterOrder(manager, resultLead, afterOrders);
+        // BE-141 (10-qoida): avvalgi sayt lidi rad etilgan — ikkala lid tarixida havola
+        if (firstDecision.kind === 'NEW' && firstDecision.afterRejection)
+          await this.intake.linkAfterRejection(
+            manager,
+            resultLead,
+            firstDecision.afterRejection,
+          );
         target = resultLead;
       } else {
         const root = await leads.findOneOrFail({
@@ -418,6 +438,9 @@ export class SiteOrderService {
         }
         target = root;
       }
+      // BE-141 (9-qoida): sotuvchi sahifasidan kelgan lid bilan bog‘lash — bitta operatorga birga beriladi
+      if (decision.kind !== 'MERGE')
+        await this.intake.linkOthers(manager, target, now, contactDays);
 
       const items = manager.getRepository(LeadItem);
       await items.save(
@@ -481,11 +504,13 @@ export class SiteOrderService {
     const now = new Date();
     return this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
-      const lead = await leads.findOne({
+      const head = await leads.findOne({
         where: { smsTokenHash: tokenHash(token), isDeleted: false },
-        lock: { mode: 'pessimistic_write' },
+        select: { id: true },
       });
-      if (!lead) throw new NotFoundException('Havola noto‘g‘ri');
+      const locked = head && (await lockLead(manager, head.id));
+      if (!locked) throw new NotFoundException('Havola noto‘g‘ri');
+      const { lead, linked } = locked;
       if (
         lead.status === LeadStatus.CONFIRMED &&
         lead.confirmedVia === LeadConfirmedVia.SMS
@@ -524,6 +549,7 @@ export class SiteOrderService {
         via: LeadConfirmedVia.SMS,
         now,
       });
+      await closeRepeats(manager, lead, linked); // BE-141: sotuvchi sahifasidan kelgani — «Takror»
       return { status: 'CONFIRMED' as const };
     });
   }

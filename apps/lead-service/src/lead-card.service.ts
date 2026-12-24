@@ -40,8 +40,10 @@ import {
   LeadHistory,
   LeadItem,
   OfferContent,
+  Stream,
 } from './entities';
 import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
+import { IN_REVIEW } from './lead-admin-view'; // BE-141
 import { reminderHorizon } from './lead-schedule';
 import { pickCallScript } from './offer-script';
 import {
@@ -74,6 +76,8 @@ const GEO_TIMEOUT_MS = 1_500;
  */
 const CARD_CATALOG_TIMEOUT_MS = 3_000;
 const PREVIOUS_LIMIT = 10;
+/** BE-141: bitta mijoz va tovarga bog‘langan arizalar kam bo‘ladi — chegara faqat himoya uchun. */
+const LINKED_LIMIT = 20;
 
 /** Ko‘rinadigan raqam — oxirgi 4 ta raqam: «****4567» (ega qarori 2026-11-23, DZ-11). */
 export const maskPhone = (p: string) => `****${p.slice(-4)}`;
@@ -195,6 +199,7 @@ export class LeadCardService {
       address,
       rejections,
       { items, price },
+      { streamCode, linkedLeads },
     ] = await Promise.all([
       offerRequest,
       this.contents.findOne({
@@ -210,6 +215,7 @@ export class LeadCardService {
       // BE-64: qo‘lda chiqarilgan rad etishlar sanalmaydi — lid qabuli bilan bitta hisob
       countRejections(this.leads.manager, lead.phoneE164),
       this.itemsWithPrice(lead, offerRequest),
+      this.linked(lead, offerRequest),
     ]);
     // BE-90 (OPR-10): lid operatorining profil tili shu so‘rovda (ismlar bilan) — skript shu tilda
     const people = this.names
@@ -266,6 +272,8 @@ export class LeadCardService {
       })),
       history: this.historyView(history, geo, actorName),
       previousLeads: previous,
+      streamCode,
+      linkedLeads,
       createdAt: lead.createdAt,
     };
   }
@@ -589,6 +597,54 @@ export class LeadCardService {
       confirmedAt: lead.addressConfirmedAt?.toISOString() ?? null,
       editedByOperator: edits > 0,
       ...names,
+    };
+  }
+
+  /**
+   * BE-141 (FE-108): lid sahifasi kodi va shu tovarga boshqa sahifalardan bog‘langan arizalar. Rad etilgani bu yerda emas —
+   * `previousLeads` da sababi bilan (10-qoida); tekshiruvdagisi (LID-5) operatorga ko‘rsatilmaydi: u hali tanlanmaydi.
+   */
+  private async linked(
+    lead: Lead,
+    offerRequest: Promise<CatalogOfferSnapshot | null>,
+  ): Promise<Pick<LeadCardDto, 'streamCode' | 'linkedLeads'>> {
+    const rows = lead.linkGroupId
+      ? await this.leads
+          .createQueryBuilder('l')
+          .where('l.link_group_id = :group AND l.id <> :id', {
+            group: lead.linkGroupId,
+            id: lead.id,
+          })
+          .andWhere(
+            `l.is_deleted = false AND l.status <> 'REJECTED' AND NOT ${IN_REVIEW}`,
+          )
+          .orderBy('l.created_at', 'DESC')
+          .addOrderBy('l.id', 'DESC')
+          .take(LINKED_LIMIT)
+          .getMany()
+      : [];
+    const streamIds = [lead, ...rows].flatMap((row) => row.streamId ?? []);
+    const streams = streamIds.length
+      ? await this.leads.manager.getRepository(Stream).find({
+          where: { id: In([...new Set(streamIds)]) },
+          select: { id: true, code: true },
+        })
+      : [];
+    const codes = new Map(streams.map((stream) => [stream.id, stream.code]));
+    const codeOf = (row: Lead) =>
+      row.streamId ? (codes.get(row.streamId) ?? null) : null;
+    const productName = rows.length ? ((await offerRequest)?.name ?? '') : '';
+    return {
+      streamCode: codeOf(lead),
+      linkedLeads: rows.reverse().map((row) => ({
+        id: row.id,
+        createdAt: row.createdAt,
+        status: row.status,
+        streamCode: codeOf(row),
+        productName, // guruh — bitta mahsulot
+        quantity: row.quantity,
+        salePrice: Number(row.salePrice),
+      })),
     };
   }
 
