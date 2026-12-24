@@ -185,34 +185,40 @@ describe('AuthService (C0.4)', () => {
     expect(saveSpy).not.toHaveBeenCalled();
   });
 
-  it('admin profil parolini eski parolsiz yangilaydi va sessiyalarni bekor qiladi', async () => {
-    const registered = await service.register({
-      name: 'Admin',
-      phone: '+998901112233',
-      password: 'OldSecret123',
-      role: Role.AFFILIATE,
-    });
-    expect(sessionStore[0].revokedAt).toBeNull();
-
-    const updated = await service.updateProfile(registered.user.id, {
-      password: 'NewSecret123',
-    });
-
-    expect((updated as any).passwordHash).toBeUndefined();
-    expect(sessionStore[0].revokedAt).toBeInstanceOf(Date);
-    await expect(
-      service.login({
-        phone: '+998901112233',
-        password: 'NewSecret123',
-      }),
-    ).resolves.toBeDefined();
-    await expect(
-      service.login({
+  it.each(
+    Object.values(Role).flatMap(
+      (r) =>
+        [
+          [r, 'on'],
+          [r, 'off'],
+        ] as const,
+    ),
+  )(
+    '%s, SMS_LOGIN=%s: profil orqali parol almashmaydi — 400, hech narsa saqlanmaydi, sessiya ochiq qoladi',
+    async (role, mode) => {
+      const { user } = await service.register({
+        name: 'Eski',
         phone: '+998901112233',
         password: 'OldSecret123',
-      }),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-  });
+      });
+      const row = await (service as any).users.findOne({
+        where: { id: user.id },
+      });
+      const { passwordHash } = Object.assign(row, { role });
+      smsLogin = mode;
+      saveSpy.mockClear();
+      const error = await service
+        .updateProfile(user.id, { password: 'NewSecret123', name: 'Begona' })
+        .catch((e) => e);
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse().details).toEqual([
+        { field: 'password', error: error.message },
+      ]);
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(row).toMatchObject({ passwordHash, name: 'Eski' });
+      expect(sessionStore[0].revokedAt).toBeNull();
+    },
+  );
 
   it('BE-25 13-tur: optovik PATCH /auth/profile bilan kirish raqamini o‘zgartira olmaydi — 403, saqlanmaydi; ism — mumkin', async () => {
     const users = (service as any).users;
