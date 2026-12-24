@@ -18,6 +18,7 @@ import {
 } from '@app/common';
 import {
   COUNTED_REJECTION_SQL,
+  COUNTED_REJECTIONS_SQL,
   countRejections,
   REJECTION_COUNT_SQL,
 } from './blacklist';
@@ -58,8 +59,8 @@ export class BlacklistService {
     const grouped = `
       SELECT l.phone_e164, ${REJECTION_COUNT_SQL} AS rejections, max(l.id) AS last_id,
              array_agg(l.id ORDER BY l.id) AS ids
-        FROM lead.lead l
-       WHERE ${COUNTED_REJECTION_SQL} AND ($1::varchar IS NULL OR l.phone_e164 = $1)
+        FROM ${COUNTED_REJECTIONS_SQL} l
+       WHERE ($1::varchar IS NULL OR l.phone_e164 = $1)
        GROUP BY l.phone_e164
       HAVING ${REJECTION_COUNT_SQL} >= $2`;
     const params = [phone, await this.threshold()];

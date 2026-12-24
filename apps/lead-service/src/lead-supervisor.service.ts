@@ -38,6 +38,7 @@ import {
 } from './lead-rule-settings.service';
 // BE-141: bog‘langan lidlar birga o‘tkaziladi
 import { activeBookings, lockLead } from './lead-links';
+import { visibleTo } from './lead-distribution';
 
 /** TZ 9-bo‘lim «Real vaqt»: 10 daqiqadan ortiq kutgan yangi lidlar qizil ro‘yxatga tushadi. */
 export const RED_LIST_NEW_WAIT_MINUTES = 10;
@@ -239,7 +240,11 @@ export class LeadSupervisorService {
       const locked = await lockLead(m, leadId);
       if (!locked) throw new NotFoundException('Lid topilmadi');
       const { lead } = locked;
-      const linked = locked.linked.filter((row) => row.reviewReason === null);
+      const linked = await visibleTo(
+        m,
+        target,
+        locked.linked.filter((row) => row.reviewReason === null),
+      );
       if (
         !TRANSFERABLE.includes(lead.status) ||
         lead.reviewReason !== null ||

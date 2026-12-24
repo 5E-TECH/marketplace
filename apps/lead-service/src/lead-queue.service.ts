@@ -44,7 +44,7 @@ import {
 import { LeadAddressService } from './lead-address.service';
 import { LeadOutboxRelayService } from './lead-outbox-relay.service';
 import { PostbackService } from './postback.service';
-import { CallService } from './telephony/call.service';
+import { BOOKING_RENEWED, CallService } from './telephony/call.service';
 import { UserNamesClient } from './user-names.client';
 import { transferRefusal } from './distribution-identity.client';
 import { contactDeadline } from './lead-rules';
@@ -79,6 +79,7 @@ import {
   companionsOf,
   groupCallActive,
   groupLeadIds,
+  isOpenLead,
   laterOf,
   LockedLead,
   lockLead,
@@ -344,7 +345,12 @@ export class LeadQueueService {
             lead,
             AffiliatePostbackEvent.CONFIRMED,
           );
-          closedAsDuplicate = await closeRepeats(manager, lead, linked);
+          closedAsDuplicate = await closeRepeats(
+            manager,
+            lead,
+            linked,
+            operatorId,
+          );
           break;
         case LeadOutcome.REJECTED:
           lead.status = LeadStatus.REJECTED;
@@ -373,9 +379,6 @@ export class LeadQueueService {
           note = lead.closedAsRepeat
             ? `Takror: mijoz boshqa sahifadagi arizani (${root.id}) tanladi — haq yozilmaydi`
             : `Dublikat: ${root.id} lidiga qo‘shildi`;
-          // BE-141 [taklif]: tanlangan bog‘langan lid shu operatorda — tasdiqlashga ulgurishi uchun bron yangilanadi
-          if (linked.some((row) => row.id === root.id))
-            await this.renewBookings(manager, linked, operatorId, now, rules);
           break;
         }
         case LeadOutcome.CALL_LATER:
@@ -434,7 +437,10 @@ export class LeadQueueService {
       // BE-45: tasdiqlanmagan suhbatdagi qo‘shimcha tovar keyingi qo‘ng‘iroqqa o‘tmaydi
       if (dto.outcome !== LeadOutcome.CONFIRMED)
         await dropUpsellLines(manager, lead, 'natija kiritildi, tasdiqlanmadi');
-      if (followAt)
+      // BE-141 [taklif]: yakuniy natijada guruhning qolgan lidlari operatorda qoladi — ularni hal qilishga ulgursin
+      if (!followAt)
+        await this.renewBookings(manager, locked, operatorId, now, rules);
+      else
         await this.followLinked(manager, locked, operatorId, {
           at: followAt,
           scheduled: lead.status === LeadStatus.CALLBACK && !!lead.operatorId,
@@ -486,25 +492,36 @@ export class LeadQueueService {
     return new NotFoundException('Lid topilmadi yoki bu operatorda emas');
   }
 
-  /** BE-141: «Takror» dan keyin guruhning shu operatordagi qolgan lidlari — bron muddati shu paytdan qayta. */
+  /**
+   * BE-141: guruhning bir lidiga yakuniy natija kiritildi — shu operatordagi qolganlarining bron muddati shu paytdan qayta
+   * (aks holda uzun suhbatdan keyin bron tugab, mijozga boshqa operator qo‘ng‘iroq qilardi). Eski muddat tarixda: bron
+   * boshlanishi, demak TEL-4 dalili bo‘ladigan qo‘ng‘iroqlar shundan topiladi (`CallService.bookingCalls`).
+   */
   private async renewBookings(
     manager: EntityManager,
-    linked: Lead[],
+    { lead, linked }: LockedLead,
     operatorId: string,
     now: Date,
     rules: LeadRules,
   ): Promise<void> {
+    const history = manager.getRepository(LeadHistory);
     for (const row of linked) {
       if (row.status !== LeadStatus.BOOKED || row.operatorId !== operatorId)
         continue;
+      const previous = row.bookedUntil;
       row.bookedUntil = bookingUntil(now, rules);
       await manager.getRepository(Lead).save(row);
-      await this.history(
-        manager,
-        row,
-        row.status,
-        operatorId,
-        `Bron yangilandi: bog‘langan ariza «Takror» bilan yopildi (bron ${rules.bookingMinutes} daqiqa)`,
+      await history.save(
+        history.create({
+          leadId: row.id,
+          fromStatus: row.status,
+          toStatus: row.status,
+          actorId: operatorId,
+          field: BOOKING_RENEWED,
+          oldValue: { bookedUntil: previous?.toISOString() ?? null },
+          newValue: { bookedUntil: row.bookedUntil.toISOString() },
+          note: `Bron yangilandi: bog‘langan ariza ${lead.id} natijasi kiritildi (bron ${rules.bookingMinutes} daqiqa)`,
+        }),
       );
     }
   }
@@ -920,6 +937,17 @@ export class LeadQueueService {
       throw new BadRequestException({
         message: [
           'duplicateOfLeadId shu raqam va mahsulotdagi boshqa lid bo‘lishi kerak',
+        ],
+      });
+    // mijoz tanlagan ariza «tirik» bo‘lishi kerak: yopilganiga qo‘shilsa mijoz navbatdan jim yo‘qolardi
+    if (
+      root.affiliateId !== lead.affiliateId &&
+      root.status !== LeadStatus.CONFIRMED &&
+      !isOpenLead(root)
+    )
+      throw new BadRequestException({
+        message: [
+          'duplicateOfLeadId yopilgan lid — «Takror» faqat ochiq yoki tasdiqlangan arizaga; buyurtmani shu lidda davom ettiring',
         ],
       });
     if (inReview(root))

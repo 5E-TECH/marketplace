@@ -15,10 +15,17 @@ export const COUNTED_REJECTION_SQL = `l.status = 'REJECTED' AND l.merged_into_id
   )`;
 
 /**
- * BE-141: necha marta rad etgani (`l` — `COUNTED_REJECTION_SQL` qatorlari). Bog‘langan lidlar — bitta mijozga bitta taklif:
- * ikki sotuvchi arizasini bitta suhbatda rad etish ikki marta sanalib, raqamni qora ro‘yxatga tushirmaydi [taklif].
+ * Hisobdagi rad etilgan lidlar (`l`) va necha marta rad etgani. BE-141: bog‘langan lidlar — bitta mijoz; ikki sotuvchi
+ * arizasini bitta suhbatda rad etish ikki marta sanalib, raqamni qora ro‘yxatga tushirmaydi [taklif]. Guruhda har
+ * sotuvchining nechanchi radi ekani (`refusal`) sanaladi: bir sotuvchidan uch marta rad etgan — uch marta. Oynadagi
+ * `phone_e164` — raqam bo‘yicha filtr indeksdan ishlashi uchun (guruh baribir bitta raqamda).
  */
-export const REJECTION_COUNT_SQL = `count(DISTINCT COALESCE(l.link_group_id, l.id))::int`;
+export const COUNTED_REJECTIONS_SQL = `(
+  SELECT l.id, l.phone_e164, COALESCE(l.link_group_id, l.id) AS customer_lead,
+         CASE WHEN l.link_group_id IS NULL THEN 1
+              ELSE row_number() OVER (PARTITION BY l.phone_e164, l.link_group_id, l.affiliate_id ORDER BY l.id) END AS refusal
+    FROM lead.lead l WHERE ${COUNTED_REJECTION_SQL})`;
+export const REJECTION_COUNT_SQL = `count(DISTINCT (l.customer_lead, l.refusal))::int`;
 
 /** Raqamning hisobdagi rad etishlari soni. */
 export async function countRejections(
@@ -26,7 +33,7 @@ export async function countRejections(
   phone: string,
 ): Promise<number> {
   const [row] = (await manager.query(
-    `SELECT ${REJECTION_COUNT_SQL} AS n FROM lead.lead l WHERE l.phone_e164 = $1 AND ${COUNTED_REJECTION_SQL}`,
+    `SELECT ${REJECTION_COUNT_SQL} AS n FROM ${COUNTED_REJECTIONS_SQL} l WHERE l.phone_e164 = $1`,
     [phone],
   )) as Array<{ n: number }>;
   return Number(row?.n ?? 0);

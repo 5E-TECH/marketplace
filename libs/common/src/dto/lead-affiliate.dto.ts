@@ -513,7 +513,8 @@ export class AffiliateStatsRowDto {
   @ApiProperty({ example: 14 }) leads: number;
   @ApiProperty({ example: 12 }) validLeads: number;
 
-  @ApiProperty({
+  // server javobida doim bor; sxemada ixtiyoriy — frontend tiplari buzilmasin (BE-141)
+  @ApiPropertyOptional({
     example: 1,
     description:
       'BE-141 «Takror»: mijoz shu tovarni boshqa sotuvchi sahifasidan tanlagan lidlar — `leads` ichida, `validLeads` da yo‘q',
@@ -591,7 +592,8 @@ export class AffiliateLeadRowDto {
   @ApiProperty({ enum: LeadStatus, example: LeadStatus.CONFIRMED })
   status: LeadStatus;
 
-  @ApiProperty({
+  // server javobida doim bor; sxemada ixtiyoriy — frontend tiplari buzilmasin (BE-141)
+  @ApiPropertyOptional({
     example: false,
     description:
       'BE-141 «Takror»: mijoz boshqa sahifadagi arizasini tanlagan, lid `MERGED` — haq yozilmaydi',

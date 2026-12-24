@@ -549,7 +549,7 @@ export class SiteOrderService {
         via: LeadConfirmedVia.SMS,
         now,
       });
-      await closeRepeats(manager, lead, linked); // BE-141: sotuvchi sahifasidan kelgani — «Takror»
+      await closeRepeats(manager, lead, linked, null); // BE-141: sotuvchi sahifasidan kelgani — «Takror»
       return { status: 'CONFIRMED' as const };
     });
   }

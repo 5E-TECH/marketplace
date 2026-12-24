@@ -178,8 +178,9 @@ export class OperatorLeadsController {
     description:
       'CONFIRMED faqat manzil tasdiqlangan lidga, aks holda 400 va lead.confirmed ketmaydi. REJECTED da sabab majburiy (OPR-3, BE-13). ' +
       'BE-141: CONFIRMED da boshqa sotuvchilarning bog‘langan ochiq lidlari «Takror» bilan yopiladi (`closedAsDuplicate`), haq va ' +
-      'postback faqat tasdiqlanganiga; DUPLICATE — «Takror»: `duplicateOfLeadId` boshqa sotuvchining lidi ham, u shu operatorda ' +
-      'bo‘lsa bron yangilanadi; «javob bermadi», «keyinroq» kabi natijada bog‘langan lidlar shu vaqtga birga rejalanadi.',
+      'postback faqat tasdiqlanganiga; DUPLICATE — «Takror»: `duplicateOfLeadId` boshqa sotuvchining ochiq yoki tasdiqlangan lidi ' +
+      'ham. Yakuniy natijada qolgan bog‘langan lidlarning broni yangilanadi; «javob bermadi», «keyinroq» kabi natijada ular shu ' +
+      'vaqtga birga rejalanadi.',
   })
   @ApiOkResponse({ type: LeadResultAcceptedDto })
   @ApiBadRequestResponse({

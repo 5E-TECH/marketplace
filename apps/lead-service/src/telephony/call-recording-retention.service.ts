@@ -562,7 +562,7 @@ export class CallRecordingRetentionService {
     });
   }
 
-  /** Lidning hamma qo‘ng‘irog‘i. */
+  /** Lidning hamma qo‘ng‘irog‘i; BE-141: «Takror» bilan yopilgan bog‘langan ariza kartasidan qilingani ham — suhbat bitta. */
   private async markLead(
     m: EntityManager,
     leadId: string,
@@ -573,7 +573,9 @@ export class CallRecordingRetentionService {
     if (!ID.test(String(leadId))) return 0;
     const ids = (
       (await m.query(
-        `SELECT id::text AS id FROM lead.call WHERE lead_id = $1`,
+        `SELECT id::text AS id FROM lead.call
+          WHERE lead_id = $1
+             OR lead_id IN (SELECT id FROM lead.lead WHERE merged_into_id = $1 AND closed_as_repeat)`,
         [leadId],
       )) as Array<{ id: string }>
     ).map((r) => r.id);

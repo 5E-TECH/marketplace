@@ -44,6 +44,7 @@ import {
 } from './entities';
 import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 import { IN_REVIEW } from './lead-admin-view'; // BE-141
+import { visibleTo } from './lead-distribution';
 import { reminderHorizon } from './lead-schedule';
 import { pickCallScript } from './offer-script';
 import {
@@ -122,7 +123,7 @@ export class LeadCardService {
       ![LeadStatus.BOOKED, LeadStatus.CALLBACK].includes(lead.status)
     )
       throw new NotFoundException('Lid topilmadi yoki bu operatorda emas');
-    return this.build(lead);
+    return this.build(lead, operatorId);
   }
 
   /** «Mening bronlarim va rejalashtirilgan qo‘ng‘iroqlar» (OPR-1). */
@@ -186,7 +187,8 @@ export class LeadCardService {
     });
   }
 
-  async build(lead: Lead): Promise<LeadCardDto> {
+  /** `operatorId` — karta operatorga (o‘z sotuvchisi operatoriga begona ariza ko‘rsatilmaydi — BE-141); admin uchun berilmaydi. */
+  async build(lead: Lead, operatorId?: string): Promise<LeadCardDto> {
     const offerRequest = this.catalog
       .get(lead.productId, CARD_CATALOG_TIMEOUT_MS)
       .catch(() => null);
@@ -215,7 +217,7 @@ export class LeadCardService {
       // BE-64: qo‘lda chiqarilgan rad etishlar sanalmaydi — lid qabuli bilan bitta hisob
       countRejections(this.leads.manager, lead.phoneE164),
       this.itemsWithPrice(lead, offerRequest),
-      this.linked(lead, offerRequest),
+      this.linked(lead, offerRequest, operatorId),
     ]);
     // BE-90 (OPR-10): lid operatorining profil tili shu so‘rovda (ismlar bilan) — skript shu tilda
     const people = this.names
@@ -607,8 +609,9 @@ export class LeadCardService {
   private async linked(
     lead: Lead,
     offerRequest: Promise<CatalogOfferSnapshot | null>,
+    operatorId?: string,
   ): Promise<Pick<LeadCardDto, 'streamCode' | 'linkedLeads'>> {
-    const rows = lead.linkGroupId
+    const group = lead.linkGroupId
       ? await this.leads
           .createQueryBuilder('l')
           .where('l.link_group_id = :group AND l.id <> :id', {
@@ -623,6 +626,9 @@ export class LeadCardService {
           .take(LINKED_LIMIT)
           .getMany()
       : [];
+    const rows = operatorId
+      ? await visibleTo(this.leads.manager, operatorId, group)
+      : group;
     const streamIds = [lead, ...rows].flatMap((row) => row.streamId ?? []);
     const streams = streamIds.length
       ? await this.leads.manager.getRepository(Stream).find({

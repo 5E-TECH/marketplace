@@ -555,7 +555,8 @@ export class LeadCardDto {
   @ApiProperty({ type: [LeadHistoryEntryDto] }) history: LeadHistoryEntryDto[];
   @ApiProperty({ type: [LeadPreviousDto] }) previousLeads: LeadPreviousDto[];
 
-  @ApiProperty({
+  // BE-141 maydonlari server javobida doim bor; sxemada ixtiyoriy — FE-108 tiplari shunday (eski server bermaydi)
+  @ApiPropertyOptional({
     example: 'rtBcsZ',
     nullable: true,
     type: String,
@@ -564,7 +565,7 @@ export class LeadCardDto {
   })
   streamCode: string | null;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     type: [LeadLinkedDto],
     description:
       'BE-141 (9-qoida): shu mijozning shu tovarga boshqa sahifalardan bog‘langan arizalari, vaqt bo‘yicha (shu lidsiz); ' +
@@ -684,7 +685,7 @@ export class LeadResultAcceptedDto {
   @ApiProperty({ example: null, nullable: true, type: String })
   nextAttemptAt: string | null;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     type: [String],
     example: ['7002'],
     description:

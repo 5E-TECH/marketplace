@@ -1,9 +1,10 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { of } from 'rxjs';
+import { firstValueFrom, of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   AdminLeadTab,
+  AllExceptionsFilter,
   CheckoutDeliveryDestination,
   LEAD_EVENTS,
   LeadErrorCode,
@@ -19,6 +20,8 @@ import {
   OperatorReleaseReason,
   OperatorWorkState,
   OutboxEvent,
+  RpcHttpExceptionFilter,
+  sendRpc,
   SiteConfirmMode,
   StreamDistributionMode,
 } from '@app/common';
@@ -354,6 +357,31 @@ describeWithPostgres(
           message: `Mijoz bog‘langan arizasini tasdiqladi (${second}) — bu lid «Takror» bilan yopildi`,
           errorCode: LeadErrorCode.LINKED_LEAD_CONFIRMED,
           extra: { confirmedLeadId: second },
+        });
+        // RPC filtri → gateway filtri: brauzerga `confirmedLeadId` yuqori darajada yetadi (FE-108 §5)
+        const rpc = await firstValueFrom(
+          new RpcHttpExceptionFilter().catch(
+            late as ConflictException,
+            {} as never,
+          ),
+        ).catch((e: unknown) => e);
+        const gateway = await sendRpc(
+          { send: () => throwError(() => rpc) } as never,
+          { cmd: 'lead.queue.result' },
+          {},
+        ).catch((e: unknown) => e);
+        const json = jest.fn();
+        new AllExceptionsFilter().catch(gateway, {
+          switchToHttp: () => ({
+            getResponse: () => ({ status: () => ({ json }) }),
+            getRequest: () => ({ method: 'POST', url: '/' }),
+          }),
+        } as never);
+        expect(json).toHaveBeenCalledWith({
+          statusCode: 409,
+          message: expect.stringContaining('«Takror» bilan yopildi'),
+          errorCode: LeadErrorCode.LINKED_LEAD_CONFIRMED,
+          confirmedLeadId: second,
         });
         // boshqa operatorga mijoz tanlovi aytilmaydi
         await expect(
@@ -742,8 +770,24 @@ describeWithPostgres(
           await expect(queue().takeNext('50')).rejects.toBeInstanceOf(
             NotFoundException,
           );
+          // o‘z operatoriga o‘tkazilsa ham begona lid unga bormaydi, kartada ko‘rinmaydi, tasdiqda yopilmaydi
+          await supervisor().transfer('1', own.id, { operatorId: '50' });
+          expect((await reload(foreign.id)).operatorId).toBeNull();
+          expect((await cards().forOperator('50', own.id)).linkedLeads).toEqual(
+            [],
+          );
+          await admin().release('1', own.id, 'Sinov');
           expect(await queue().takeNext('41')).toBe(foreign.id);
           expect((await reload(own.id)).operatorId).toBe('41');
+          // platforma operatori ikkalasini ko‘radi
+          expect(
+            (await cards().forOperator('41', foreign.id)).linkedLeads,
+          ).toEqual([expect.objectContaining({ id: own.id })]);
+          await supervisor().transfer('1', own.id, { operatorId: '50' });
+          await expect(
+            result('50', own.id, { outcome: LeadOutcome.CONFIRMED }),
+          ).resolves.toMatchObject({ closedAsDuplicate: [] });
+          expect((await reload(foreign.id)).status).toBe(LeadStatus.BOOKED);
         } finally {
           await db.query(
             `UPDATE lead.lead_distribution_setting SET value = 0 WHERE key = 'own_mode_enabled'`,
@@ -923,6 +967,80 @@ describeWithPostgres(
             rejectedLeadIds: [first, second, again.id],
           }),
         ]);
+      });
+
+      it('biri rad etilgach qolganining broni yangilanadi — uzun suhbatdan keyin mijoz boshqa operatorga o‘tib ketmaydi', async () => {
+        const { first, second } = await bothBooked();
+        await db.query(
+          `UPDATE lead.lead SET booked_until = now() + interval '5 seconds'`,
+        );
+        await reject('41', first);
+        await queue().sweep(new Date(Date.now() + 5 * MINUTE));
+        expect(await reload(second)).toMatchObject({
+          status: LeadStatus.BOOKED,
+          operatorId: '41',
+        });
+      });
+
+      it('qora ro‘yxat: guruh ochiq turganda bir sotuvchidan uch alohida rad — uch marta sanaladi', async () => {
+        const { first, second } = await bothBooked();
+        const at = new Date(Date.now() + DAY);
+        at.setUTCHours(9, 0, 0, 0);
+        const later = () =>
+          result('41', second, {
+            outcome: LeadOutcome.CALL_LATER,
+            callbackAt: at.toISOString(),
+          });
+        await reject('41', first);
+        await later();
+        for (let i = 0; i < 2; i++) {
+          const again = await submit(a); // B bilan bir vaqtga rejalanadi
+          expect((await reload(again.id)).linkGroupId).toBe(first);
+          await db.query(`UPDATE lead.lead SET next_attempt_at = now()`);
+          await queue().takeNext('41');
+          await reject('41', again.id);
+          await later();
+        }
+        const page = await new BlacklistService(db).list();
+        expect(page.items.map((item) => item.rejections)).toEqual([3]);
+      });
+
+      it('«Takror» yopilgan arizaga — 400: mijoz navbatdan jim yo‘qolmaydi', async () => {
+        const { first, second } = await bothBooked();
+        await db.query(
+          `UPDATE lead.lead SET status = 'NO_CONTACT', operator_id = NULL, booked_until = NULL WHERE id = $1`,
+          [first],
+        );
+        await expect(
+          result('41', second, {
+            outcome: LeadOutcome.DUPLICATE,
+            duplicateOfLeadId: first,
+          }),
+        ).rejects.toMatchObject({ status: 400 });
+        expect((await reload(second)).status).toBe(LeadStatus.BOOKED);
+      });
+
+      it('ikki avvalgi buyurtma: keyingisi bekor bo‘lgan bo‘lsa ham yo‘ldagisi bog‘lanadi', async () => {
+        const order = (id: string, status: LeadOrderStatus) =>
+          db.query(
+            `UPDATE lead.lead SET status = 'CONFIRMED', confirmed_at = now(), order_id = 9000 + id, order_status = $2,
+              operator_id = NULL, booked_until = NULL WHERE id = $1`,
+            [id, status],
+          );
+        const first = await submit(a);
+        await order(first.id, LeadOrderStatus.IN_TRANSIT);
+        const second = await submit(b);
+        await order(second.id, LeadOrderStatus.CANCELLED);
+        await expect(
+          siteOrder(['501'], SiteConfirmMode.SMS),
+        ).resolves.toMatchObject({
+          confirmMode: SiteConfirmMode.CALL,
+        });
+        const third = await submit(c);
+        await online('41');
+        await queue().takeNext('41');
+        const card = await cards().forOperator('41', third.id);
+        expect(card.linkedLeads.map((l) => l.id)).toContain(first.id);
       });
 
       it('spam to‘sig‘i: 24 soatda 3 marta rad etilgandan keyingi ariza qo‘shiladi, qo‘ng‘iroq yo‘q; ertasiga — yana yangi lid', async () => {

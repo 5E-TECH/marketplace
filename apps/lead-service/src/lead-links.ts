@@ -2,7 +2,7 @@ import { EntityManager } from 'typeorm';
 import { LeadStatus } from '@app/common';
 import { Lead, LeadHistory, LeadItem } from './entities';
 import { ACTIVE_STATUSES } from './lead-admin-view';
-import { loadOperatorDistribution } from './lead-distribution';
+import { visibleTo } from './lead-distribution';
 import {
   contactDeadline,
   duplicateWindowStart,
@@ -106,22 +106,6 @@ export async function activeBookings(
   return row.n;
 }
 
-/**
- * Sotuvchining o‘z operatoriga (BE-82 OWN rejimi, sukutda o‘chiq) boshqa sotuvchining lidi berilmaydi: tanlovni o‘z
- * sotuvchisi foydasiga hal qilib qo‘ymasin va begona ma’lumotni ko‘rmasin.
- */
-async function visibleTo(
-  m: EntityManager,
-  operatorId: string,
-  leads: Lead[],
-): Promise<Lead[]> {
-  if (!leads.length) return leads;
-  const { ownAffiliateId } = await loadOperatorDistribution(m, operatorId);
-  return ownAffiliateId
-    ? leads.filter((lead) => lead.affiliateId === ownAffiliateId)
-    : leads;
-}
-
 /** Shu operator bilan birga yuradigan bog‘langan lidlar: navbatdagi yoki uning o‘zidagi (boshqa operator bronidagi emas). */
 export function companionsOf(
   m: EntityManager,
@@ -178,7 +162,7 @@ export async function takeCompanions(
 
 /**
  * Shu raqam va mahsulotga BOSHQA sotuvchi(lar)dan kelgan lidlar (sayt — o‘zi alohida «sotuvchi»): ochiqlari (yoshidan
- * qat’i nazar) va 30 kunlik oynadagi oxirgi tasdiqlangani (oyna oxirgi arizadan — 9-qoida). Chaqiruvchi «raqam +
+ * qat’i nazar) va 30 kunlik oynadagi oxirgi tasdiqlangani, avval buyurtmasi yakunlanmagani (9-qoida). Chaqiruvchi «raqam +
  * mahsulot» qulfini olgan bo‘lishi shart; qatorlar ham qulflanadi (`lock: false` — faqat o‘qish).
  */
 export async function otherSellerLeads(
@@ -206,10 +190,14 @@ export async function otherSellerLeads(
   if (lock) qb.setLock('pessimistic_write');
   if (key.id) qb.andWhere('l.id <> :id', { id: key.id });
   const rows = await qb.getMany();
+  const orders = rows.filter((row) => row.status === LeadStatus.CONFIRMED);
   return {
     open: rows.filter(isOpenLead),
+    // yakunlanmagan buyurtma muhimroq: undan keyingi boshqa buyurtma bekor bo‘lgan bo‘lsa ham operator uni ko‘rsin
     order:
-      rows.filter((row) => row.status === LeadStatus.CONFIRMED).pop() ?? null,
+      orders.filter((row) => !isOrderFinished(row.orderStatus)).pop() ??
+      orders.pop() ??
+      null,
   };
 }
 
@@ -333,16 +321,19 @@ async function joinOperator(
 /**
  * Lid tasdiqlandi: guruhdagi boshqa sotuvchilarning ochiq lidlari «Takror» bilan yopiladi (haq va postback yo‘q). Boshqa
  * tovari ham bor savat (BE-34) yopilmaydi — tasdiqlangan buyurtmada yo‘q tovar yo‘qolmasin, uni operator hal qiladi
- * [taklif]. Javob — yopilgan lidlar ID si.
+ * [taklif]. `operatorId` — kim tasdiqladi (null — mijoz SMS havola bilan); sotuvchining o‘z operatori boshqa sotuvchining
+ * lidini yopmaydi, uni platforma operatori hal qiladi. Javob — yopilgan lidlar ID si.
  */
 export async function closeRepeats(
   m: EntityManager,
   confirmed: Lead,
   linked: Lead[],
+  operatorId: string | null,
 ): Promise<string[]> {
-  const others = linked.filter(
+  const rivals = linked.filter(
     (lead) => isOpenLead(lead) && lead.affiliateId !== confirmed.affiliateId,
   );
+  const others = operatorId ? await visibleTo(m, operatorId, rivals) : rivals;
   if (!others.length) return [];
   const goods = await m.getRepository(LeadItem).find({
     where: { leadId: confirmed.id },
