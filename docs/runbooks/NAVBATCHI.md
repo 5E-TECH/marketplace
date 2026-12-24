@@ -870,6 +870,7 @@ Nosozlikda navbatchi ko‘radigan yoki o‘zgartiradigan sozlamalar, `dev` holat
 | `CALL_RECORDING_ENCRYPTION_KEY` | lead-service, api-gateway | Nizoli yozuv nusxasi olinmaydi. Almashtirilsa eski nusxalar ochilmaydi |
 | `PAYOUT_API_URL` | finance-service, api-gateway | Kartaga avtomatik to‘lov yo‘q, moliya qo‘lda ([4.5](#45-kartaga-tolov-ishlamaydi)) |
 | `SMS_PROVIDER` (`eskiz`, `webhook`, `stub`) | notification-service | `stub` — SMS ketmaydi, kirish kodi ham ([4.2](#42-sms-ishlamaydi)). Noma’lum qiymat yoki chala kalit bilan notification-service ko‘tarilmaydi ([BE-71](../BE-71-SMS-ESKIZ.md)) |
+| `SMS_LOGIN` | identity-service | `off` — sotuvchi va optovik parol bilan kiradi, SMS kirish va ro‘yxat yopiq. Sukut `on`: SMS provayderisiz ular kira olmaydi ([BE-140](../BE-140-PAROL-BILAN-KIRISH.md)) |
 | `SMS_WEBHOOK_URL` (faqat `#` bilan o‘chiriladi) | notification-service | `SMS_PROVIDER` berilmagan yoki `webhook` bo‘lsa — SMS ketmaydi |
 | `ESKIZ_CALLBACK_URL`, `ESKIZ_CALLBACK_SECRET` | notification-service; sir api-gateway da ham | SMS ketadi, lekin yetgan-yetmagani bilinmaydi |
 | `SMS_INBOUND_WEBHOOK_SECRET` | api-gateway | Mijozning STOP javobi qabul qilinmaydi (401) |

@@ -71,7 +71,8 @@ Jurnal best-effort: yozilmasa kirish buzilmaydi (xato logga). Har kuni 03:00 (To
 | Sessiyani / hammasini tugatish | 403 «Mening profilim»da | ✅ | 403 | ✅ | 404 |
 | Parolni tiklash | 403 | ✅ | 403 | ✅ | 404 |
 
-Parolni tiklash sotuvchi va optovikka — 409 («SMS kod bilan kiradi — parol tiklanmaydi»). Amal bajaruvchi identity’da
+Parolni tiklash sotuvchi va optovikka — 409 («SMS kod bilan kiradi — parol tiklanmaydi»); `SMS_LOGIN=off` rejimda —
+tiklanadi ([BE-140](BE-140-PAROL-BILAN-KIRISH.md)). Amal bajaruvchi identity’da
 ham tekshiriladi: faol, bloklanmagan ADMIN yoki SUPERADMIN bo‘lmasa — 403.
 
 ## Qarorlar [taklif]
