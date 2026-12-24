@@ -50,8 +50,15 @@ export class OperatorApplicationService {
   ) {}
 
   async mine(userId: string): Promise<MyOperatorApplicationDto> {
-    const user = await this.freelancer(this.dataSource.manager, userId);
-    const last = await this.last(this.dataSource.manager, user.id);
+    const m = this.dataSource.manager;
+    return this.state(m, (await this.freelancer(m, userId)).id);
+  }
+
+  private async state(
+    m: EntityManager,
+    userId: string,
+  ): Promise<MyOperatorApplicationDto> {
+    const last = await this.last(m, userId);
     return {
       status: (last?.status ?? 'NOT_SUBMITTED') as OperatorApplicationState,
       id: last ? String(last.id) : null,
@@ -63,10 +70,7 @@ export class OperatorApplicationService {
       submittedAt: last?.createdAt.toISOString() ?? null,
       decidedAt: last ? decidedAt(last) : null,
       reason: last?.reason ?? null,
-      pendingAgreements: await pendingOperatorAgreements(
-        this.dataSource,
-        user.id,
-      ),
+      pendingAgreements: await pendingOperatorAgreements(m, userId),
     };
   }
 
@@ -83,7 +87,7 @@ export class OperatorApplicationService {
       );
     if (!/^\d{9}$/.test(tin))
       throw fieldError('tin', 'STIR 9 ta raqamdan iborat');
-    await this.dataSource.transaction(async (m) => {
+    return this.dataSource.transaction(async (m) => {
       const user = await this.freelancer(m, input.operatorId, true);
       const last = await this.last(m, user.id);
       if (last?.status === OperatorApplicationStatus.APPROVED)
@@ -106,7 +110,7 @@ export class OperatorApplicationService {
           { id: last.id },
           {
             status: OperatorApplicationStatus.SUPERSEDED,
-            closedAt: () => 'now()',
+            closedAt: () => 'clock_timestamp()',
             closedBy: user.id,
           },
         );
@@ -146,8 +150,9 @@ export class OperatorApplicationService {
           },
         }),
       );
+      // javob shu tranzaksiyada: yozilgandan keyingi xato (masalan, blok) 4xx bo‘lib, gateway faylni o‘chirib yubormasin
+      return this.state(m, user.id);
     });
-    return this.mine(input.operatorId);
   }
 
   async acceptAgreement(

@@ -786,7 +786,13 @@ export class AuthService {
   }
 
   private sanitize(user: User) {
-    const { passwordHash, smsOffPasswordAt, accountOpenedAt, ...rest } = user;
+    const {
+      passwordHash,
+      smsOffPasswordAt,
+      accountOpenedAt,
+      freelanceEndedAt, // BE-80
+      ...rest
+    } = user;
     return {
       ...rest,
       // BE-140: faqat hozirgi rejimda haqiqatan talab qilinsa (SMS yoqiq — doim false)

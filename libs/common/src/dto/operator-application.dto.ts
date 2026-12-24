@@ -285,14 +285,25 @@ export class OperatorApplicationDto {
   reason: string | null;
 }
 
+/** Holatlar soni — har kalit doim bor (0 bilan). */
+export class OperatorApplicationCountsDto implements Record<
+  (typeof OPERATOR_APPLICATION_LIST_STATUSES)[number],
+  number
+> {
+  @ApiProperty({ example: 3 }) PENDING: number;
+  @ApiProperty({ example: 12 }) APPROVED: number;
+  @ApiProperty({ example: 1 }) REJECTED: number;
+  @ApiProperty({ example: 0 }) REVOKED: number;
+}
+
 export class OperatorApplicationPageDto {
   @ApiProperty({ type: [OperatorApplicationDto] })
   items: OperatorApplicationDto[];
   @ApiProperty({
-    example: { PENDING: 3, APPROVED: 12, REJECTED: 1, REVOKED: 0 },
-    description: 'Holatlar soni (filtr va qidiruvdan qat’i nazar)',
+    type: OperatorApplicationCountsDto,
+    description: 'Filtr va qidiruvdan qat’i nazar',
   })
-  counts: Record<(typeof OPERATOR_APPLICATION_LIST_STATUSES)[number], number>;
+  counts: OperatorApplicationCountsDto;
   @ApiProperty({ example: 3 }) total: number;
   @ApiProperty({ example: 1 }) page: number;
   @ApiProperty({ example: 20 }) limit: number;

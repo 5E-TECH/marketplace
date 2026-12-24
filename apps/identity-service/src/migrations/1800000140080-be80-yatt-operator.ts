@@ -3,6 +3,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * BE-80: shtatdan tashqari (YaTT) operator — SMS kod bilan o‘zi ro‘yxatdan o‘tadi, admin arizasini tasdiqlaydi.
  * - `users.employment` — STAFF (mavjud hamma operator) yoki FREELANCE; faqat operator FREELANCE bo‘la oladi.
+ *   `freelance_ended_at` — STAFF ga o‘tgan payt (BE-81 eski buyurtmalar uchun).
  * - `operator_application` — har yuborish alohida qator. Ochiq (tekshiruvda yoki tasdiqlangan) ariza operatorda bitta,
  *   bitta STIR bilan bitta tasdiqlangan operator — parallel so‘rovlarda ham (qisman UNIQUE).
  * - `legal_document` ga `operator-offer` turi: seed 1.0 bo‘sh — matn e’lon qilinmaguncha ro‘yxat yopiq (BE-06 kabi).
@@ -13,6 +14,7 @@ export class YattOperator1800000140080 implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
     await q.query(`ALTER TABLE "identity"."users"
       ADD COLUMN "employment" VARCHAR(10) NOT NULL DEFAULT 'STAFF',
+      ADD COLUMN "freelance_ended_at" TIMESTAMPTZ,
       ADD CONSTRAINT "chk_identity_users_employment"
         CHECK ("employment" = 'STAFF' OR ("employment" = 'FREELANCE' AND "role" = 'OPERATOR_LEAD'))`);
     await q.query(`
@@ -71,7 +73,7 @@ export class YattOperator1800000140080 implements MigrationInterface {
   async down(q: QueryRunner): Promise<void> {
     // `employment` siz tasdiqlanmagan operator oddiy operatorga aylanib, lid ola boshlardi — avval ularni hal qilish kerak
     const [{ count }] = (await q.query(
-      `SELECT count(*)::int AS count FROM "identity"."users" WHERE "employment" = 'FREELANCE'`,
+      `SELECT count(*)::int AS count FROM "identity"."users" WHERE "employment" = 'FREELANCE' AND NOT "is_deleted"`,
     )) as Array<{ count: number }>;
     if (count)
       throw new Error(
@@ -91,6 +93,7 @@ export class YattOperator1800000140080 implements MigrationInterface {
     await q.query(`DROP TABLE "identity"."operator_application"`);
     await q.query(`ALTER TABLE "identity"."users"
       DROP CONSTRAINT "chk_identity_users_employment",
+      DROP COLUMN "freelance_ended_at",
       DROP COLUMN "employment"`);
   }
 }

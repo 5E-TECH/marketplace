@@ -102,14 +102,16 @@ export class OperatorReviewService {
     const counts = (await this.dataSource.query(
       `WITH latest AS (${LATEST}) SELECT status, count(*)::int AS count FROM latest GROUP BY status`,
     )) as Array<{ status: OperatorApplicationStatus; count: number }>;
+    const countOf = (status: OperatorApplicationStatus) =>
+      counts.find((row) => row.status === status)?.count ?? 0;
     return {
       items: rows.map(view),
-      counts: Object.fromEntries(
-        OPERATOR_APPLICATION_LIST_STATUSES.map((status) => [
-          status,
-          counts.find((row) => row.status === status)?.count ?? 0,
-        ]),
-      ) as OperatorApplicationPageDto['counts'],
+      counts: {
+        PENDING: countOf(OperatorApplicationStatus.PENDING),
+        APPROVED: countOf(OperatorApplicationStatus.APPROVED),
+        REJECTED: countOf(OperatorApplicationStatus.REJECTED),
+        REVOKED: countOf(OperatorApplicationStatus.REVOKED),
+      },
       total,
       page,
       limit,
@@ -176,7 +178,7 @@ export class OperatorReviewService {
         { id: row.id },
         {
           status: OperatorApplicationStatus.APPROVED,
-          approvedAt: () => 'now()',
+          approvedAt: () => 'clock_timestamp()',
           approvedBy: String(input.actorId),
         },
       );
@@ -222,14 +224,19 @@ export class OperatorReviewService {
   /**
    * Tasdiqni qaytarib olish: operator keyingi so‘rovidayoq 403 oladi (`is_active = false`), sessiyasi yopilmaydi —
    * sababni ko‘radi va qayta yuboradi. Bronlarni gateway lead-service orqali navbatga qaytaradi. Allaqachon qaytarilgan
-   * ariza — yozuvsiz muvaffaqiyat: bron qaytarish yiqilgan bo‘lsa admin takrorlay oladi.
+   * ariza — yozuvsiz muvaffaqiyat: bron qaytarish yiqilgan bo‘lsa admin takrorlay oladi. Operator keyin yangi ariza bilan
+   * tasdiqlangan bo‘lsa — 409: eski sahifadagi tugma uning hozirgi bronlarini olib qo‘ymasin.
    */
   revoke(
     input: DecideOperatorApplicationInput,
   ): Promise<OperatorApplicationDetailDto> {
     const reason = reasonOf(input);
-    return this.decide(input, async (m, row) => {
-      if (row.status === OperatorApplicationStatus.REVOKED) return;
+    return this.decide(input, async (m, row, user) => {
+      if (row.status === OperatorApplicationStatus.REVOKED) {
+        if (user.isActive)
+          throw closed('Operator yangi ariza bilan tasdiqlangan — uni oching');
+        return;
+      }
       if (row.status !== OperatorApplicationStatus.APPROVED)
         throw closed('Bu ariza tasdiqlangan emas');
       await this.close(
@@ -254,7 +261,11 @@ export class OperatorReviewService {
   /** Tartib hamma joyda bir xil: avval foydalanuvchi qatori qulfi, keyin ariza (yuborish va rol almashtirish kabi). */
   private async decide(
     input: DecideOperatorApplicationInput,
-    change: (m: EntityManager, row: OperatorApplication) => Promise<void>,
+    change: (
+      m: EntityManager,
+      row: OperatorApplication,
+      user: User,
+    ) => Promise<void>,
   ): Promise<OperatorApplicationDetailDto> {
     await this.dataSource.transaction(async (m) => {
       await this.assertAdmin(m, input?.actorId);
@@ -268,7 +279,7 @@ export class OperatorReviewService {
       if (!isFreelanceOperator(user))
         throw closed('Foydalanuvchi endi YaTT operator emas');
       // qulfdan keyin qayta o‘qiladi: shu orada boshqa admin qaror qilgan yoki operator qayta yuborgan bo‘lishi mumkin
-      await change(m, await this.find(m, input.id));
+      await change(m, await this.find(m, input.id), user);
     });
     return this.get(input.id);
   }
@@ -306,7 +317,7 @@ export class OperatorReviewService {
       { id: row.id },
       {
         status,
-        closedAt: () => 'now()',
+        closedAt: () => 'clock_timestamp()',
         closedBy: String(actorId),
         reason,
       },

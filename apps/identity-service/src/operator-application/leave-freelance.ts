@@ -4,7 +4,7 @@ import { OperatorApplication } from '../entities/operator-application.entity';
 import type { User } from '../entities/user.entity';
 import { isFreelanceOperator } from './freelance-operator';
 
-/** Ochiq (tekshiruvda yoki tasdiqlangan) ariza yopiladi — FREELANCE davri shu yerda tugaydi (BE-81). */
+/** Rol almashdi yoki hisob o‘chirildi: ochiq (tekshiruvda, tasdiqlangan) ariza yopiladi, STIR bo‘shaydi. */
 export async function closeOpenApplication(
   m: EntityManager,
   user: User,
@@ -17,7 +17,7 @@ export async function closeOpenApplication(
     .update(OperatorApplication)
     .set({
       status: OperatorApplicationStatus.CLOSED,
-      closedAt: () => 'now()',
+      closedAt: () => 'clock_timestamp()',
       closedBy: String(actorId),
       reason,
     })
@@ -32,9 +32,10 @@ export async function closeOpenApplication(
 }
 
 /**
- * BE-80: superadmin YaTT operator rolini almashtirmoqda — u shtatdagi oddiy foydalanuvchiga aylanadi. Tasdiqlanmagan
- * bo‘lsa hisob faollashadi: rolni superadmin o‘zi berdi, aks holda yangi rol bilan kira olmasdi. Foydalanuvchi qatori
- * chaqiruvchida qulflangan va keyin saqlanadi.
+ * BE-80: superadmin YaTT operator rolini almashtirmoqda — u shtatdagi oddiy foydalanuvchiga aylanadi, FREELANCE ga
+ * qaytmaydi. O‘tgan payt `freelanceEndedAt` da: BE-81 eski buyurtmalarni shundan ajratadi. Tasdiqlanmagan bo‘lsa hisob
+ * faollashadi: rolni superadmin o‘zi berdi, aks holda yangi rol bilan kira olmasdi. Foydalanuvchi qatori chaqiruvchida
+ * qulflangan va keyin saqlanadi.
  */
 export async function leaveFreelance(
   m: EntityManager,
@@ -44,5 +45,6 @@ export async function leaveFreelance(
   if (!isFreelanceOperator(user)) return;
   await closeOpenApplication(m, user, actorId, 'Rol almashtirildi');
   user.employment = OperatorEmployment.STAFF;
+  user.freelanceEndedAt = new Date();
   user.isActive = true;
 }

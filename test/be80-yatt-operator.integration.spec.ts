@@ -69,6 +69,7 @@ import { AdminTeamService } from '../apps/identity-service/src/team/admin-team.s
 import { UserSecurityController } from '../apps/identity-service/src/user-security/user-security.controller';
 import { UserSecurityService } from '../apps/identity-service/src/user-security/user-security.service';
 import { LEAD_DB } from '../apps/lead-service/src/database';
+import { DistributionIdentityClient } from '../apps/lead-service/src/distribution-identity.client';
 import {
   Lead,
   LeadAttempt,
@@ -453,7 +454,12 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       .add(
         queue,
         new LeadSupervisorController(
-          new LeadSupervisorService(leadDb, catalog),
+          new LeadSupervisorService(
+            leadDb,
+            catalog,
+            undefined,
+            new DistributionIdentityClient(identity as never),
+          ),
           {} as never,
           {} as never,
         ),
@@ -1211,6 +1217,19 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       expect((await decide(again.body.data.id, 'approve')).status).toBe(200);
       await online(operator.token);
       expect((await takeNext(operator.token)).body.data.id).toBe(fresh.id);
+
+      // eski sahifadan takror: yangi tasdiq va bron o‘z joyida
+      expect(code(await revoke(operator.applicationId))).toEqual([
+        409,
+        'APPLICATION_CLOSED',
+      ]);
+      expect(
+        await leadDb.getRepository(Lead).findOneByOrFail({ id: fresh.id }),
+      ).toMatchObject({
+        status: LeadStatus.BOOKED,
+        operatorId: operator.id,
+      });
+      expect((await online(operator.token)).status).toBe(200);
     });
 
     it('sababsiz — 400; tekshiruvdagi yoki rad etilgan ariza — 409; takror — xavfsiz, audit bitta', async () => {
@@ -1250,6 +1269,22 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
         ),
       ).toEqual([403, 'OPERATOR_NOT_APPROVED']);
       leadDown = false;
+      // holati «Ishda» bo‘lib qolgan bo‘lsa ham nazoratchi unga lid o‘tkaza olmaydi
+      const supervisor = await addStaff(Role.SUPERVISOR);
+      const transferred = await addLead();
+      expect(
+        await leadDb
+          .getRepository(OperatorState)
+          .findOneByOrFail({ operatorId: operator.id }),
+      ).toMatchObject({ state: OperatorWorkState.ONLINE });
+      expect(
+        code(
+          await call('POST', `/supervisor/leads/${transferred.id}/transfer`, {
+            token: supervisor.token,
+            body: { operatorId: operator.id },
+          }),
+        ),
+      ).toEqual([409, 'OPERATOR_OFFLINE']);
       expect(
         (await revoke(operator.applicationId)).body.data.releasedBookings,
       ).toBe(1);
@@ -1485,6 +1520,42 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       expect((await decide(again.applicationId, 'approve')).status).toBe(200);
     });
 
+    it('BE-81 qoidasi (hujjatdagi so‘rov): tasdiq paytida FREELANCE — qaytarib olish va o‘chirishdan keyin ham; rol almashgach STAFF', async () => {
+      const freelanceAt = async (userId: string, at: Date) =>
+        (
+          await row(
+            `SELECT employment = 'FREELANCE' OR COALESCE(freelance_ended_at > $2, false) AS freelance
+             FROM identity.users WHERE id = $1`,
+            [userId, at],
+          )
+        ).freelance;
+      const revoked = await approved();
+      const staff = await addStaff(Role.OPERATOR_LEAD);
+      const before = new Date();
+      await decide(revoked.applicationId, 'revoke', { reason: 'Sinov uchun' });
+      // qaror paytida yo‘lda bo‘lgan tasdiq ham YaTT niki
+      expect(await freelanceAt(revoked.id, before)).toBe(true);
+      expect(await freelanceAt(revoked.id, new Date())).toBe(true);
+      expect(await freelanceAt(staff.id, before)).toBe(false);
+
+      // tasdig‘i qaytarilgan operator rol orqali shtatga o‘tdi
+      for (const role of ['SUPERVISOR', 'OPERATOR_LEAD'])
+        expect(
+          (
+            await call('PATCH', `/admin/users/${revoked.id}/role`, {
+              token: superadmin,
+              body: { role },
+            })
+          ).status,
+        ).toBe(200);
+      expect(await freelanceAt(revoked.id, before)).toBe(true);
+      expect(await freelanceAt(revoked.id, new Date())).toBe(false);
+
+      const deleted = await approved();
+      await call('DELETE', `/admin/team/${deleted.id}`, { token: superadmin });
+      expect(await freelanceAt(deleted.id, new Date())).toBe(true);
+    });
+
     it('ofertaning yangi versiyasi: ariza yuborishdan oldin qabul qilinadi; tasdiqlangan operatorni to‘xtatmaydi', async () => {
       const working = await approved();
       const { token } = await register();
@@ -1530,8 +1601,8 @@ describeWithPostgres('BE-80 YaTT operator (PostgreSQL)', () => {
       // YaTT operatorlar qolmasa — orqaga va yana oldinga; mavjud operatorlar STAFF
       await runner.query('DELETE FROM identity.operator_application');
       await runner.query(
-        `UPDATE identity.users SET employment = 'STAFF' WHERE employment = 'FREELANCE'`,
-      );
+        `UPDATE identity.users SET employment = 'STAFF' WHERE employment = 'FREELANCE' AND NOT is_deleted`,
+      ); // o‘chirilgan hisoblar to‘smaydi
       await new YattOperator1800000140080().down(runner);
       await new YattOperator1800000140080().up(runner);
       expect(

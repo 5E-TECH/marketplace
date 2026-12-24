@@ -20,7 +20,7 @@ superadmin avvalgidek `POST /admin/team` bilan qo‘shadi.
 yo‘llari, `GET /auth/me`, `POST /auth/password/change`, chiqishdan boshqa har yo‘lni 403 `OPERATOR_NOT_APPROVED` qiladi: navbat, bron,
 karta (BE-139 to‘liq raqami ham), statistika, qo‘ng‘iroq, holat. Yangi qo‘shilgan yo‘l ham sukutda yopiq — `route-roles.spec.ts`
 hammasini tekshiradi. «Faol operator» so‘raydigan joylar (sotuvchi tanlaydigan ro‘yxat, xabarlar) uni ko‘rmaydi; nazoratchi
-unga lid o‘tkaza olmaydi (holati doim oflayn).
+unga lid o‘tkaza olmaydi: o‘tkazishda hisob faolligi ham tekshiriladi (bloklangan operatorga ham 409 `OPERATOR_OFFLINE`).
 
 | Holat | Ma’nosi | Keyin |
 |---|---|---|
@@ -38,7 +38,8 @@ bittasi o‘tadi. Ochiq ariza operatorda bitta, bitta STIR bilan bitta tasdiqlan
 so‘rovdayoq 403. Tasdiq qaytarilganda bronlari navbatga qaytadi, holati «chiqdi» (BE-78 dagi `lead.queue.release-operator`, lid
 tarixida `APPROVAL_REVOKED`). Suhbat ketayotgan lid tegilmaydi — bron muddati bilan qaytadi. Mijoz aytgan qayta qo‘ng‘iroq egasida
 qoladi va vaqtidan 15 daqiqa keyin boshqalarga beriladi (4-qoida). Hisobni butunlay yopish — admin bloki (hamma token 401).
-Lead-service javob bermasa ham tasdiq qaytariladi (`releasedBookings: null`): bron 10 daqiqada o‘zi qaytadi yoki so‘rov takrorlanadi.
+Lead-service javob bermasa ham tasdiq qaytariladi (`releasedBookings: null`): bron 10 daqiqada o‘zi qaytadi yoki admin so‘rovni
+takrorlaydi. Operator yangi ariza bilan tasdiqlangandan keyin eski arizani takror qaytarib olish — 409, hozirgi bronlariga tegilmaydi.
 
 **Oferta e’lon qilinmagan** (`operator-offer` 1.0 bo‘sh keladi) — ro‘yxat 409 `OFFER_NOT_ACCEPTED`, foydalanuvchi yaratilmaydi. Matnni
 superadmin e’lon qiladi: `PUT /admin/legal/documents/operator-offer`. Yangi versiya chiqsa: ariza yuborishdan oldin qabul qilinadi,
@@ -52,11 +53,12 @@ STIR va fayl kaliti auditda yo‘q.
 
 ### BE-81 uchun: buyurtma tasdiqlangan paytda operator FREELANCE bo‘lganmi
 
-`users.employment` — hozirgi holat, keyin o‘zgarishi mumkin (rol almashsa STAFF), shuning uchun haq hisobiga yaramaydi. Tasdiq paytidagi
-ish turi `identity.operator_application` dan: `[approved_at, closed_at)` — operator FREELANCE bo‘lib ishlagan davr (`closed_at` NULL — hozir
-ham). Qatorlar o‘zgarmaydi va o‘chirilmaydi, davrlar kesishmaydi. Kim va qachon tasdiqlagani `lead.confirmed` hodisasida bor
-(`confirmedBy`, `confirmedAt`). Demak finance `(operatorId, confirmedAt)` juftligini identity dan so‘raydi (yangi RPC — BE-81 da) va javobni o‘z
-yozuvida saqlaydi: `EXISTS (… WHERE user_id = $1 AND approved_at <= $2 AND (closed_at IS NULL OR closed_at > $2))` → FREELANCE, aks holda STAFF.
+`users.employment` — hozirgi holat, buyurtmadan keyin o‘zgarishi mumkin. Lekin o‘zgarish bitta: superadmin rolni almashtirsa FREELANCE → STAFF,
+qaytish yo‘q (FREELANCE faqat yangi ro‘yxatda beriladi), va o‘sha payt `users.freelance_ended_at` da qoladi. Kim va qachon tasdiqlagani
+`lead.confirmed` hodisasida bor (`confirmedBy`, `confirmedAt`). Demak finance `(confirmedBy, confirmedAt)` ni identity dan so‘raydi (yangi RPC — BE-81 da) va
+javobni o‘z yozuvida saqlaydi: `employment = 'FREELANCE' OR COALESCE(freelance_ended_at > confirmedAt, false)` → FREELANCE, aks holda STAFF. Tasdiqni
+qaytarib olish, blok va hisobni o‘chirish ish turini o‘zgartirmaydi: qaror paytida yo‘lda bo‘lgan buyurtma ham YaTT niki. `confirmedBy` null (mijoz SMS
+bilan tasdiqlagan) — operator yo‘q.
 
 ## API (frontend uchun)
 
@@ -82,7 +84,7 @@ Yangi maydon `employment` (`STAFF`, `FREELANCE`, operator emas — null): `GET /
 | Status, `errorCode` | Qachon |
 |---|---|
 | 403 `OPERATOR_NOT_APPROVED` | Tasdiqlanmagan operator boshqa yo‘lda → `/operator/application` sahifasini oching |
-| 403 `REMOTE_ACCESS_DENIED` | Tasdiqlangan, lekin telefon yoki planshetdan ruxsatsiz (BE-78) |
+| 403 `REMOTE_ACCESS_DENIED` | Arizasi tasdiqlangan, lekin telefon yoki planshetdan ruxsatsiz (BE-78): ariza sahifasi ham shu javobni oladi — «Tasdiqlandingiz, kompyuterdan kiring yoki admindan ruxsat so‘rang» |
 | 403 | `/operator/application` ga shtatdagi operator |
 | 409 `APPLICATION_CLOSED` | Ariza ko‘rib chiqilgan yoki qayta yuborilgan — ro‘yxatni yangilang |
 | 409 `TIN_TAKEN` | Shu STIR bilan boshqa operator tasdiqlangan |
@@ -93,9 +95,18 @@ Yangi maydon `employment` (`STAFF`, `FREELANCE`, operator emas — null): `GET /
 
 ## Deploy
 
-Migratsiya `1800000140080-be80-yatt-operator` (identity): `users.employment`, `operator_application`, `operator-offer` turi. Yangi env yo‘q.
-Tartib: identity, file, lead, keyin api-gateway. `down` YaTT operator bor bazada to‘xtaydi: ustunsiz tasdiqlanmagan operator oddiy operatorga
-aylanib qolardi.
+Migratsiya `1800000140080-be80-yatt-operator` (identity): `users.employment`, `users.freelance_ended_at`, `operator_application`, `operator-offer`
+turi. Yangi env yo‘q. Tartib: identity, file, lead, keyin api-gateway.
+
+**Orqaga qaytarish.** Eski identity-service `is_active` ni operator so‘rovida tekshirmaydi: tasdiqlanmagan YaTT operator oddiy operator bo‘lib ishlab
+ketardi. YaTT ro‘yxati ishlatilgan bo‘lsa, eski image ga o‘tishdan **oldin** ularni bloklang (keyin admin blokdan chiqaradi):
+
+```sql
+UPDATE identity.users SET is_blocked = true, auth_version = auth_version + 1
+ WHERE employment = 'FREELANCE' AND NOT is_active AND NOT is_blocked;
+```
+
+Migratsiyaning `down` i ham shu sababdan YaTT operator bor bazada to‘xtaydi (o‘chirilgan hisoblar hisobga olinmaydi).
 
 ## Qarorlar [taklif]
 
@@ -107,7 +118,8 @@ aylanib qolardi.
 6. Tasdiqlanmagan operator arizani telefondan ham yuboradi. Tasdiqdan keyin telefondan ishlashga alohida ruxsat kerak (BE-78).
 7. YaTT operator — SMS bilan kiradigan foydalanuvchi: admin unga parol bermaydi. `SMS_LOGIN=off` da ilgari ro‘yxatdan o‘tgani uchun parol
    tiklanadi va birinchi kirishda almashtiriladi (BE-140).
-8. Superadmin rolini almashtirsa ariza yopiladi, hisob STAFF bo‘lib faollashadi. Tasdiqlanmaganlar `GET /admin/team` da ko‘rinmaydi.
+8. Superadmin rolini almashtirsa ariza yopiladi, hisob STAFF bo‘lib faollashadi. Tasdiqlanmaganlar `GET /admin/team` da ko‘rinmaydi;
+   ro‘yxatdan o‘tib ariza yubormagani faqat `GET /admin/users` da (`isActive: false`).
 9. 24 soatda 10 ta ariza; almashtirilgan guvohnomalar tarix uchun saqlanadi.
 
 ## Ega uchun savollar

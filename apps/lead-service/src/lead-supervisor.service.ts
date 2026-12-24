@@ -19,6 +19,7 @@ import {
   TransferLeadDto,
 } from '@app/common';
 import { CatalogOfferClient } from './catalog-offer.client';
+import { DistributionIdentityClient } from './distribution-identity.client';
 import { Lead, LeadHistory, OperatorState } from './entities';
 import {
   bookingUntil,
@@ -84,6 +85,8 @@ export class LeadSupervisorService {
     private readonly catalog: CatalogOfferClient,
     // BE-48: 4, 5, 6-qoidalar raqamlari superadmin sozlamasidan (ulanmagan bo‘lsa — kod sukuti)
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-80: lid faqat faol hisobga o‘tkaziladi
+    @Optional() private readonly identity?: DistributionIdentityClient,
   ) {}
 
   /**
@@ -192,6 +195,15 @@ export class LeadSupervisorService {
       throw new BadRequestException({ message: ['operatorId noto‘g‘ri'] });
     const target = dto.operatorId;
     const reason = dto.reason?.trim() || null;
+    // BE-80: tasdig‘i qaytarilgan (yoki bloklangan) operatorning «Ishda» holati yopilmay qolgan bo‘lishi mumkin
+    if (this.identity) {
+      const user = await this.identity.user(target);
+      if (!user || user.isActive === false || user.isBlocked || user.isDeleted)
+        throw new ConflictException({
+          message: 'Operator hisobi faol emas — boshqasini tanlang',
+          errorCode: LeadErrorCode.OPERATOR_OFFLINE,
+        });
+    }
     const rules = (await leadRuleTimeline(this.rules)).at(now);
     return this.db.transaction(async (m) => {
       await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [

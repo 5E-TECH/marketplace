@@ -92,4 +92,11 @@ export class User extends BaseEntity {
     default: OperatorEmployment.STAFF,
   })
   employment: OperatorEmployment;
+
+  /**
+   * BE-80: FREELANCE dan STAFF ga o‘tgan payt (superadmin rolni almashtirgan); qaytish yo‘q. BE-81 buyurtma tasdiqlangan
+   * paytdagi ish turini shundan biladi (docs/BE-80-YATT-OPERATOR.md).
+   */
+  @Column({ name: 'freelance_ended_at', type: 'timestamptz', nullable: true })
+  freelanceEndedAt: Date | null;
 }

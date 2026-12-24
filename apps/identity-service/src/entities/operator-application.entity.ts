@@ -3,8 +3,7 @@ import { BaseEntity, OperatorApplicationStatus } from '@app/common';
 
 /**
  * BE-80: YaTT operator arizasi. Har yuborish — alohida, keyin o‘zgarmaydigan qator (admin ko‘rgan ma’lumot va hujjatning
- * o‘zini tasdiqlaydi); amaldagisi — oxirgisi. `[approvedAt, closedAt)` — operator FREELANCE bo‘lib ishlagan davr:
- * BE-81 buyurtma tasdiqlangan paytdagi ish turini shundan biladi.
+ * o‘zini tasdiqlaydi); amaldagisi — oxirgisi.
  */
 @Entity('operator_application')
 export class OperatorApplication extends BaseEntity {

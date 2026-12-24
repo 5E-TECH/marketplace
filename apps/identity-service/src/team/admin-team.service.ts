@@ -40,7 +40,8 @@ export class AdminTeamService {
       where: { role: In(TEAM_ROLES), isDeleted: false },
       order: { createdAt: 'ASC', id: 'ASC' },
     });
-    // BE-80: o‘zi ro‘yxatdan o‘tgan, tasdiqlanmagan operator hali jamoa a’zosi emas — `GET /admin/operator-applications`
+    // BE-80: o‘zi ro‘yxatdan o‘tgan, tasdiqlanmagan operator hali jamoa a’zosi emas — u `GET /admin/users` da, yuborgan
+    // arizasi `GET /admin/operator-applications` da
     return rows
       .filter((user) => !awaitingApproval(user))
       .map((user) => this.view(user));

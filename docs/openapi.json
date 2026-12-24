@@ -36851,6 +36851,33 @@
           "reason"
         ]
       },
+      "OperatorApplicationCountsDto": {
+        "type": "object",
+        "properties": {
+          "PENDING": {
+            "type": "number",
+            "example": 3
+          },
+          "APPROVED": {
+            "type": "number",
+            "example": 12
+          },
+          "REJECTED": {
+            "type": "number",
+            "example": 1
+          },
+          "REVOKED": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "PENDING",
+          "APPROVED",
+          "REJECTED",
+          "REVOKED"
+        ]
+      },
       "OperatorApplicationPageDto": {
         "type": "object",
         "properties": {
@@ -36861,14 +36888,12 @@
             }
           },
           "counts": {
-            "type": "object",
-            "example": {
-              "PENDING": 3,
-              "APPROVED": 12,
-              "REJECTED": 1,
-              "REVOKED": 0
-            },
-            "description": "Holatlar soni (filtr va qidiruvdan qat’i nazar)"
+            "description": "Filtr va qidiruvdan qat’i nazar",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorApplicationCountsDto"
+              }
+            ]
           },
           "total": {
             "type": "number",
@@ -43217,7 +43242,7 @@
             ],
             "example": "STAFF",
             "nullable": true,
-            "description": "BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator (tasdiqlanmaganlari bu ro‘yxatda yo‘q — `GET /admin/operator-applications`)"
+            "description": "BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator. Tasdiqlanmagani bu ro‘yxatda yo‘q: u `GET /admin/users` da (`isActive: false`), arizasi `GET /admin/operator-applications` da"
           },
           "createdAt": {
             "format": "date-time",
@@ -43317,7 +43342,7 @@
             ],
             "example": "STAFF",
             "nullable": true,
-            "description": "BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator (tasdiqlanmaganlari bu ro‘yxatda yo‘q — `GET /admin/operator-applications`)"
+            "description": "BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator. Tasdiqlanmagani bu ro‘yxatda yo‘q: u `GET /admin/users` da (`isActive: false`), arizasi `GET /admin/operator-applications` da"
           },
           "createdAt": {
             "format": "date-time",

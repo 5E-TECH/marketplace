@@ -76,8 +76,8 @@ export class AdminTeamMemberDto {
     example: OperatorEmployment.STAFF,
     nullable: true,
     description:
-      'BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator (tasdiqlanmaganlari bu ro‘yxatda yo‘q — ' +
-      '`GET /admin/operator-applications`)',
+      'BE-80: faqat OPERATOR_LEAD da. `FREELANCE` — tasdiqlangan YaTT operator. Tasdiqlanmagani bu ro‘yxatda yo‘q: u ' +
+      '`GET /admin/users` da (`isActive: false`), arizasi `GET /admin/operator-applications` da',
   })
   employment: OperatorEmployment | null;
 
