@@ -6,7 +6,6 @@ import { UpdateAdminSettingsDto } from './admin-settings.dto';
 import { CreateProductDto } from './product.dto';
 import { CreateProductVariantDto } from './product-variant.dto';
 import { AdminReturnRefundDto } from './return-request.dto';
-import { SearchProductsQueryDto } from './search.dto';
 import { StorefrontProductsQueryDto } from './storefront.dto';
 
 /**
@@ -39,7 +38,12 @@ describe('Pul DTO maydonlari — butun so‘m (BE-01)', () => {
       'minPrice',
       10000,
     ],
-    ['SearchProductsQueryDto', SearchProductsQueryDto, 'maxPrice', 90000],
+    [
+      'StorefrontProductsQueryDto',
+      StorefrontProductsQueryDto,
+      'maxPrice',
+      90000,
+    ],
   ];
   const cases = [...bodyCases, ...queryCases];
 
@@ -79,14 +83,11 @@ describe('Pul DTO maydonlari — butun so‘m (BE-01)', () => {
 
   it('narx filtri: URL dagi kasr butunga keltiriladi (min yuqoriga, max pastga)', () => {
     expect(
-      plainToInstance(SearchProductsQueryDto, {
+      plainToInstance(StorefrontProductsQueryDto, {
         minPrice: '1500.5',
         maxPrice: '9000.9',
       }),
     ).toMatchObject({ minPrice: 1501, maxPrice: 9000 });
-    expect(
-      plainToInstance(StorefrontProductsQueryDto, { minPrice: '1500.5' }),
-    ).toMatchObject({ minPrice: 1501 });
   });
 
   it('komissiya foizi kasrligicha qoladi (pul emas)', async () => {

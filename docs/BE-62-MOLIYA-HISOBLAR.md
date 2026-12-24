@@ -11,7 +11,7 @@ o‘qishlaridan farqli; AFFILIATE, WAREHOUSE, ADMIN va qolganlar — 403 «Bu am
 
 | Yo‘l | Javob |
 |---|---|
-| `GET /admin/finance/accounts?type&ownerId&page&limit` | `FinanceAccountsDto` — 7 hisob turi bo‘yicha jami (HOLD / AVAILABLE / balans / qaytarilgan / ushlangan lid haqi / kechki farq), `totals.zeroSum`, oxirgi kechki tekshiruv (`check`), `type=WHOLESALER\|AFFILIATE` bilan — egalar sahifasi (`owners`) |
+| `GET /admin/finance/accounts?type&ownerId&page&limit` | `FinanceAccountsDto` — 8 hisob turi bo‘yicha jami (HOLD / AVAILABLE / balans / qaytarilgan / ushlangan lid haqi / kechki farq), `totals.zeroSum`, oxirgi kechki tekshiruv (`check`), `type=WHOLESALER\|AFFILIATE\|OPERATOR` bilan — egalar sahifasi (`owners`) |
 | `GET /admin/finance/accounts/{type}/{ownerId}/entries?state&journalKind&from&to&search&page&limit` | `FinanceAccountEntryPageDto` — hisob yozuvlari buyurtma raqami bilan, sahifalab; `verification` — shu hisob uchun jonli MOL-1 |
 | `GET /admin/finance/elchi-account?from&to` | `ElchiAccountDto` — Elchi’dan kutilayotgan pul yosh guruhlari bilan, ledger ko‘prigi, ELCHI balansi, o‘tkazmalar |
 | `GET /admin/finance/elchi-account/parcels?bucket&search&page&limit` [taklif] | `ElchiParcelPageDto` — puli kelmagan posilkalar, eskisi birinchi |
@@ -24,8 +24,8 @@ Noma’lum parametr — 400.
 
 ### Hisoblar (`/accounts`)
 
-- `types` — doim 7 qator `FinanceAccountType` tartibida: PLATFORM_SERVICE, CALL_CENTER, WHOLESALER, AFFILIATE,
-  ELCHI, TAX, COD_CLEARING. Hisobi yo‘q turda nollar.
+- `types` — doim 8 qator `FinanceAccountType` tartibida: PLATFORM_SERVICE, CALL_CENTER, WHOLESALER, AFFILIATE,
+  OPERATOR ([BE-81](BE-81-YATT-OPERATOR-HAQI.md): YaTT operator haqi), ELCHI, TAX, COD_CLEARING. Hisobi yo‘q turda nollar.
 - `hold`, `available`, `balance` (= hold + available) — hisob keshidan (`finance.account`).
 - `reversed` — qaytarish bilan bekor qilingan **asl** yozuvlar, asl ishorasi bilan; balansga kirmaydi
   («qaytarish bilan bekor qilingan daromad») [taklif]. Σ (holat = REVERSED) doim 0 (asl + ko‘zgu), shuning uchun
@@ -40,9 +40,9 @@ Noma’lum parametr — 400.
   bo‘lsa `null`.
 - `nightlyDiff` (tur va ega qatorida) — kechki tekshiruvdagi farq: ro‘yxatda bo‘lmagan eski hisobda 0; tekshiruv
   bo‘lmasa yoki hisob undan keyin ochilgan bo‘lsa `null`.
-- `owners` — faqat `type=WHOLESALER|AFFILIATE` bilan; balans kamayishi, keyin ID (son sifatida) bo‘yicha [taklif].
+- `owners` — faqat `type=WHOLESALER|AFFILIATE|OPERATOR` bilan; balans kamayishi, keyin ID (son sifatida) bo‘yicha [taklif].
   `ownerId` — aniq filtr; noma’lum ega — `total: 0`. Ega ismi yo‘q — FE o‘zi topadi [taklif]. `ownerId` boshqa tur
-  bilan — 400 «ownerId faqat WHOLESALER yoki AFFILIATE bilan».
+  bilan — 400 «ownerId faqat WHOLESALER, AFFILIATE yoki OPERATOR bilan».
 - FE havolasi `/finance/accounts?sotuvchi=42` → `accounts?type=AFFILIATE&ownerId=42`; qator bosilsa —
   `accounts/{type}/{ownerId}/entries`.
 
@@ -57,7 +57,7 @@ Noma’lum parametr — 400.
 - Tartib: yaratilgan vaqt kamayishi, keyin ID (indeks tartibi). OFFSET sahifalash (repo odati).
 - Filtrlar: `state`, `journalKind`, `from`/`to` — yozuv yaratilgan Toshkent kuni, chegaralar kiradi [taklif:
   ishlov vaqti — indeks bo‘yicha]. `search` — aniq: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari —
-  yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID manbasi (`withdrawal:15`,
+  yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID / STORAGE_FEE / EARLY_PAYMENT manbasi (`withdrawal:15`,
   `settlement:7`) — qaytarish so‘rovi ID si buyurtma ID si bilan to‘qnashmaydi. `total` — filtrlangan yozuvlar soni.
 - `orderNumber` / `leadId` jurnalda bo‘lmasa — o‘sha buyurtmaning boshqa jurnallaridan (MAX); `L-` raqam
   to‘qib chiqarilmaydi.

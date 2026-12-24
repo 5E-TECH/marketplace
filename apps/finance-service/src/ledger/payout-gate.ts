@@ -1,6 +1,11 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
-import { ErrorCode, normalizeFullName, SelfEmployedStatus } from '@app/common';
+import {
+  ErrorCode,
+  normalizeFullName,
+  SelfEmployedStatus,
+  WithdrawalOwnerType,
+} from '@app/common';
 
 const ID = /^\d{1,19}$/;
 /** Pul yechish qulfi kalit sinfi [taklif]: 2101/2102 lead, 2201 cron, 2301/2302 ledger, 6303 payment band. */
@@ -12,15 +17,43 @@ export function validId(value: unknown, field: string): string {
   return s;
 }
 
-/** Sotuvchining pul yechish qulfi — so‘rov, to‘lov va maqom qarori (BE-25 5-tur) ketma-ket. */
-export async function affiliatePayoutLock(
+/**
+ * BE-81: pul yechuvchi — sotuvchi yoki YaTT operator; tur ledger hisobi turi bilan bir xil. Bitta foydalanuvchida ikkalasi
+ * bo‘lishi mumkin (roli almashgan): hisob, qulf va kunlik cheklov alohida.
+ */
+export interface PayoutOwner {
+  type: WithdrawalOwnerType;
+  id: string;
+}
+
+export const affiliateOwner = (id: string): PayoutOwner => ({
+  type: WithdrawalOwnerType.AFFILIATE,
+  id,
+});
+
+export const operatorOwner = (id: string): PayoutOwner => ({
+  type: WithdrawalOwnerType.OPERATOR,
+  id,
+});
+
+/** Pul yechish qulfi — bir egasining so‘rovi, to‘lovi va (sotuvchida) maqom qarori (BE-25 5-tur) ketma-ket. */
+export async function payoutLock(
   m: EntityManager,
-  affiliateId: string,
+  owner: PayoutOwner,
 ): Promise<void> {
   await m.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
     WITHDRAWAL_LOCK_CLASS,
-    `finance-withdrawal:${affiliateId}`,
+    owner.type === WithdrawalOwnerType.OPERATOR
+      ? `finance-withdrawal:operator:${owner.id}`
+      : `finance-withdrawal:${owner.id}`,
   ]);
+}
+
+export function affiliatePayoutLock(
+  m: EntityManager,
+  affiliateId: string,
+): Promise<void> {
+  return payoutLock(m, affiliateOwner(affiliateId));
 }
 
 export async function selfEmployedGate(

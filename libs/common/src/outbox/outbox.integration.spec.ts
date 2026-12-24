@@ -31,7 +31,7 @@ describeWithPostgres('BE-03 outbox va yetakchi qulf (PostgreSQL)', () => {
   const outbox = (ds: DataSource) =>
     new OutboxService(ds.getRepository(OutboxEvent));
   const event = (id: number) => ({
-    aggregateType: 'sales_order_seller',
+    aggregateType: 'parcel',
     aggregateId: String(id),
     eventType: 'finance.payout.requested',
     payload: { eventId: `e-${id}` },

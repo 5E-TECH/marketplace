@@ -19,6 +19,7 @@ import {
   LeadAddressDto,
   LeadAddressResolution,
   LeadCardDto,
+  LeadCardItemDto,
   LeadHistoryChangeDto,
   LeadHistoryEntryDto,
   LeadOutcome,
@@ -26,6 +27,7 @@ import {
   LeadRegionGroupDto,
   LeadStatus,
   OperatorLeadListItemDto,
+  parcelSnapshotItems,
   RmqClient,
   sendRpc,
   UserNameRow,
@@ -62,8 +64,15 @@ const CHANGE_FIELD: Record<string, LeadHistoryChangeDto['field']> = {
   address_line: 'addressLine',
   where_deliver: 'whereDeliver',
 };
-/** Viloyat/tuman nomlarini kutish: javob bo‘lmasa tarixda SOATO kodi qoladi [taklif]. */
+/** Viloyat/tuman nomlarini kutish: javob bo‘lmasa manzil va tarixda SOATO kodi qoladi [taklif]. */
 const GEO_TIMEOUT_MS = 1_500;
+/**
+ * Karta va «Mening bronlarim» ni ko‘rsatishda katalogni kutish [taklif: 3 s]. Katalog jim — nomsiz va `price: null`.
+ * Katalog 1–2 s ga sekinlashsa nom va narx yo‘qolmaydi; identity va integratsiya ham jim bo‘lsa (3 s + ismlar 1,5 s)
+ * karta ~5 s da ochiladi. PATCH manzil kartani ikki marta yig‘adi: faqat katalog jim bo‘lsa ~6 s, gateway 10 s kutadi.
+ * Summa hisobi (`/quote`), tasdiqlash va tovar qo‘shishda ISHLATILMAYDI — ular `RPC_TIMEOUT_MS` kutadi.
+ */
+const CARD_CATALOG_TIMEOUT_MS = 3_000;
 const PREVIOUS_LIMIT = 10;
 
 /** Ko‘rinadigan raqam — oxirgi 4 ta raqam: «****4567» (ega qarori 2026-11-23, DZ-11). */
@@ -124,7 +133,10 @@ export class LeadCardService {
     });
     const offers = rows.length
       ? await this.catalog
-          .list({ productIds: [...new Set(rows.map((r) => r.productId))] })
+          .list(
+            { productIds: [...new Set(rows.map((r) => r.productId))] },
+            CARD_CATALOG_TIMEOUT_MS,
+          )
           .catch(() => [] as CatalogOfferSnapshot[])
       : [];
     const names = new Map(offers.map((o) => [o.productId, o.name]));
@@ -171,17 +183,20 @@ export class LeadCardService {
   }
 
   async build(lead: Lead): Promise<LeadCardDto> {
+    const offerRequest = this.catalog
+      .get(lead.productId, CARD_CATALOG_TIMEOUT_MS)
+      .catch(() => null);
     const [
       offer,
       content,
       attempts,
-      history,
+      { history, geo },
       previous,
       address,
       rejections,
-      lines,
+      { items, price },
     ] = await Promise.all([
-      this.catalog.get(lead.productId).catch(() => null),
+      offerRequest,
       this.contents.findOne({
         where: { productId: lead.productId, isDeleted: false },
       }),
@@ -189,33 +204,13 @@ export class LeadCardService {
         where: { leadId: lead.id },
         order: { createdAt: 'ASC', id: 'ASC' },
       }),
-      this.history.find({
-        where: { leadId: lead.id },
-        order: { createdAt: 'ASC', id: 'ASC' },
-      }),
+      this.historyWithGeo(lead.id),
       this.previousLeads(lead),
       this.address(lead),
       // BE-64: qo‘lda chiqarilgan rad etishlar sanalmaydi — lid qabuli bilan bitta hisob
       countRejections(this.leads.manager, lead.phoneE164),
-      this.leads.manager.getRepository(LeadItem).find({
-        where: { leadId: lead.id },
-        order: { position: 'ASC', id: 'ASC' },
-      }),
+      this.itemsWithPrice(lead, offerRequest),
     ]);
-    // birinchi qator soni — lidning o‘z soni (operator o‘zgartirishi mumkin)
-    const items = lines.map((line, index) => {
-      const quantity = index === 0 ? lead.quantity : line.quantity;
-      const unitPrice = Number(line.salePrice);
-      return {
-        itemId: String(line.id),
-        productId: String(line.productId),
-        name: line.productName,
-        quantity,
-        unitPrice,
-        lineTotal: unitPrice * quantity,
-        upsell: line.isUpsell, // BE-45
-      };
-    });
     // BE-90 (OPR-10): lid operatorining profil tili shu so‘rovda (ismlar bilan) — skript shu tilda
     const people = this.names
       ? await this.names.lookup([
@@ -237,6 +232,7 @@ export class LeadCardService {
       source: lead.source,
       customerName: lead.name,
       phoneMasked: maskPhone(lead.phoneE164),
+      phone: null, // BE-139: to‘liq raqamni faqat `PhoneRevealService` qo‘yadi (audit bilan)
       product: {
         id: lead.productId,
         name: offer?.name ?? '',
@@ -246,11 +242,7 @@ export class LeadCardService {
       items: items.length > 1 ? items : [],
       confirmMode: lead.confirmMode ?? 'CALL',
       address,
-      price: !lead.whereDeliver
-        ? null
-        : items.length > 1
-          ? await this.parcelPrice(items, lead.whereDeliver)
-          : await this.price(lead, offer, lead.quantity, lead.whereDeliver),
+      price,
       rejectReason: lead.rejectReason,
       callScript: script.text,
       callScriptLanguage: script.language,
@@ -272,30 +264,87 @@ export class LeadCardService {
         comment: a.comment,
         call: a.callId ? (callOf?.get(a.callId) ?? null) : null,
       })),
-      history: await this.historyView(history, actorName),
+      history: this.historyView(history, geo, actorName),
       previousLeads: previous,
       createdAt: lead.createdAt,
     };
   }
 
   /**
-   * Tarix. BE-25 (FE-09 TC5): bitta manzil saqlash (tuzatilgan maydonlar va tasdiq — bitta tranzaksiya, bir xil vaqt va
-   * odam) bitta yozuv, eski va yangi qiymat bilan; o‘zgarishsiz tasdiq — `changes: []`.
+   * Tovar qatorlari va kartada ko‘rinadigan narx. Narx mahsulot nomi bilan parallel so‘raladi: katalog jim bo‘lsa
+   * kutishlar qo‘shilmaydi. Katalog javob bermasa — `null` (faqat ko‘rinish: buyurtma summasini checkout o‘zi hisoblaydi).
    */
-  private async historyView(
-    history: LeadHistory[],
-    actorName: (id: string | null) => string,
-  ): Promise<LeadHistoryEntryDto[]> {
-    const isAddress = (h: LeadHistory) =>
-      h.field !== null &&
-      (h.field in CHANGE_FIELD || h.field === ADDRESS_CONFIRMED);
-    const keyOf = (h: LeadHistory) =>
-      `${h.actorId ?? ''}|${new Date(h.createdAt).getTime()}`;
+  private async itemsWithPrice(
+    lead: Lead,
+    offer: Promise<CatalogOfferSnapshot | null>,
+  ): Promise<{ items: LeadCardItemDto[]; price: LeadPriceDto | null }> {
+    const lines = await this.leads.manager.getRepository(LeadItem).find({
+      where: { leadId: lead.id },
+      order: { position: 'ASC', id: 'ASC' },
+    });
+    // birinchi qator soni — lidning o‘z soni (operator o‘zgartirishi mumkin)
+    const items = lines.map((line, index) => {
+      const quantity = index === 0 ? lead.quantity : line.quantity;
+      const unitPrice = Number(line.salePrice);
+      return {
+        itemId: String(line.id),
+        productId: String(line.productId),
+        name: line.productName,
+        quantity,
+        unitPrice,
+        lineTotal: unitPrice * quantity,
+        upsell: line.isUpsell, // BE-45
+      };
+    });
+    if (!lead.whereDeliver) return { items, price: null };
+    const price =
+      items.length > 1
+        ? await this.parcelPrice(
+            items,
+            lead.whereDeliver,
+            lead,
+            CARD_CATALOG_TIMEOUT_MS,
+          )
+        : await this.price(
+            lead,
+            offer,
+            lead.quantity,
+            lead.whereDeliver,
+            CARD_CATALOG_TIMEOUT_MS,
+          );
+    return { items, price };
+  }
+
+  /** Tarix va undagi hududlar nomi — `address()` bilan parallel: integratsiya jim bo‘lsa kutishlar qo‘shilmaydi. */
+  private async historyWithGeo(
+    leadId: string,
+  ): Promise<{ history: LeadHistory[]; geo: Map<string, string> }> {
+    const history = await this.history.find({
+      where: { leadId },
+      order: { createdAt: 'ASC', id: 'ASC' },
+    });
     const geo = history.some(
       (h) => h.field === 'region_soato' || h.field === 'district_soato',
     )
       ? await this.geoNames()
       : new Map<string, string>();
+    return { history, geo };
+  }
+
+  /**
+   * Tarix. BE-25 (FE-09 TC5): bitta manzil saqlash (tuzatilgan maydonlar va tasdiq — bitta tranzaksiya, bir xil vaqt va
+   * odam) bitta yozuv, eski va yangi qiymat bilan; o‘zgarishsiz tasdiq — `changes: []`.
+   */
+  private historyView(
+    history: LeadHistory[],
+    geo: Map<string, string>,
+    actorName: (id: string | null) => string,
+  ): LeadHistoryEntryDto[] {
+    const isAddress = (h: LeadHistory) =>
+      h.field !== null &&
+      (h.field in CHANGE_FIELD || h.field === ADDRESS_CONFIRMED);
+    const keyOf = (h: LeadHistory) =>
+      `${h.actorId ?? ''}|${new Date(h.createdAt).getTime()}`;
     const text = (h: LeadHistory, value: Record<string, unknown> | null) => {
       const raw = value?.value;
       if (typeof raw !== 'string' || !raw) return null;
@@ -360,12 +409,17 @@ export class LeadCardService {
     return names;
   }
 
-  /** Narx obyekti (FE-09): yetkazish og‘irlikka qarab katalogdan (BE-09); bitta dona — sahifadagi ko‘rinadigan yetkazish. */
+  /**
+   * Narx obyekti (FE-09): yetkazish og‘irlikka qarab katalogdan (BE-09); bitta dona — sahifadagi ko‘rinadigan yetkazish.
+   * `timeoutMs` ni faqat karta beradi; `/quote` — sukutdagi kutish bilan.
+   */
   async price(
-    lead: Pick<Lead, 'productId' | 'salePrice'>,
-    offer: CatalogOfferSnapshot | null,
+    lead: Pick<Lead, 'productId' | 'salePrice'> &
+      Partial<Pick<Lead, 'deliveryTestMode'>>,
+    offer: CatalogOfferSnapshot | null | Promise<CatalogOfferSnapshot | null>,
     quantity: number,
     whereDeliver: CheckoutDeliveryDestination,
+    timeoutMs?: number,
   ): Promise<LeadPriceDto | null> {
     const unitPrice = Number(lead.salePrice);
     let deliveryFee: number | null = null;
@@ -374,15 +428,25 @@ export class LeadCardService {
       quote = await sendRpc<CatalogOfferQuote>(
         this.catalogClient,
         { cmd: LEAD_CATALOG_RPC.OFFER_QUOTE },
-        { productId: lead.productId, quantity, whereDeliver },
+        {
+          productId: lead.productId,
+          quantity,
+          whereDeliver,
+          // BE-102: sinovdagi lid — o‘z rejimida (narx nusxasi bilan bir xil)
+          ...(lead.deliveryTestMode
+            ? { deliveryMode: lead.deliveryTestMode }
+            : {}),
+        },
+        timeoutMs,
       );
       deliveryFee = quote.deliveryFee;
     } catch {
-      if (offer && quantity === 1)
+      const shown = await offer;
+      if (shown && quantity === 1 && !lead.deliveryTestMode)
         deliveryFee =
           whereDeliver === CheckoutDeliveryDestination.CENTER
-            ? offer.centerDeliveryFee
-            : offer.addressDeliveryFee;
+            ? shown.centerDeliveryFee
+            : shown.addressDeliveryFee;
     }
     if (deliveryFee === null) return null;
     const subtotal = unitPrice * quantity;
@@ -401,18 +465,33 @@ export class LeadCardService {
     };
   }
 
-  /** BE-34: ko‘p tovarli sayt lidi — butun posilka (buyurtma bilan bir xil hisob, `catalog.order.snapshot-many`). */
+  /**
+   * BE-34: ko‘p tovarli lid — butun posilka (buyurtma bilan bir xil hisob, `catalog.order.snapshot-many`).
+   * BE-102: `lead` — sinov rejimi faqat lidning o‘z tovariga (`parcelSnapshotItems`).
+   * `timeoutMs` ni faqat karta beradi; `/quote` — sukutdagi kutish bilan.
+   */
   async parcelPrice(
-    items: Array<{ productId: string; quantity: number; unitPrice: number }>,
+    items: Array<{
+      productId: string;
+      quantity: number;
+      unitPrice: number;
+      upsell?: boolean;
+    }>,
     whereDeliver: CheckoutDeliveryDestination,
+    lead: Pick<Lead, 'productId' | 'deliveryTestMode'>,
+    timeoutMs?: number,
   ): Promise<LeadPriceDto | null> {
     let deliveryFee: number | null = null;
     let deliveryMode: DeliveryDisplayMode | null = null;
     let weightGrams: number | null = null;
     try {
       const snapshot = await this.catalog.orderSnapshotMany(
-        items.map(({ productId, quantity }) => ({ productId, quantity })),
+        parcelSnapshotItems(items, {
+          productId: lead.productId,
+          deliveryMode: lead.deliveryTestMode,
+        }),
         whereDeliver,
+        timeoutMs,
       );
       deliveryFee = snapshot?.delivery?.shown ?? null;
       deliveryMode =
@@ -445,16 +524,26 @@ export class LeadCardService {
     };
   }
 
+  /** BE-102: lid muhrlangan sinov rejimi (sinovsiz — null). */
+  async testModeOf(leadId: string): Promise<Lead['deliveryTestMode']> {
+    const lead = await this.leads.findOne({
+      where: { id: leadId },
+      select: { id: true, deliveryTestMode: true },
+    });
+    return lead?.deliveryTestMode ?? null;
+  }
+
   /** POST /operator/leads/:id/quote: miqdor yoki yetkazish turi o‘zgarganda (FE-09 TC2, TC3). Bo‘sh — hisoblab bo‘lmadi. */
   async priceFor(
     productId: string,
     salePrice: number,
     quantity: number,
     whereDeliver: CheckoutDeliveryDestination,
+    deliveryTestMode: Lead['deliveryTestMode'] = null,
   ): Promise<LeadPriceDto | null> {
     const offer = await this.catalog.get(productId).catch(() => null);
     return this.price(
-      { productId, salePrice: String(salePrice) },
+      { productId, salePrice: String(salePrice), deliveryTestMode },
       offer,
       quantity,
       whereDeliver,
@@ -478,6 +567,7 @@ export class LeadCardService {
         this.integration,
         { cmd: 'integration.geo.resolve-address' },
         { regionSoato: lead.regionSoato, districtSoato: lead.districtSoato },
+        GEO_TIMEOUT_MS, // gateway chegarasi (10 s) dan ancha oldin — zaxira yo‘l ulgursin
       );
       if (r.ok)
         names = { regionName: r.regionName, districtName: r.districtName };
@@ -517,7 +607,10 @@ export class LeadCardService {
     });
     if (!rows.length) return [];
     const offers = await this.catalog
-      .list({ productIds: [...new Set(rows.map((r) => r.productId))] })
+      .list(
+        { productIds: [...new Set(rows.map((r) => r.productId))] },
+        CARD_CATALOG_TIMEOUT_MS,
+      )
       .catch(() => [] as CatalogOfferSnapshot[]);
     const names = new Map(offers.map((o) => [o.productId, o.name]));
     return rows.map((r) => ({

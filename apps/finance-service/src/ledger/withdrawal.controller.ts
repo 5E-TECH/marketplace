@@ -51,7 +51,8 @@ export class WithdrawalController {
     input: {
       id: string;
       approverId: string;
-      currentFullName: string;
+      currentFullName?: string;
+      payeeActive?: boolean;
     },
   ) {
     return this.withdrawals.approve(input);

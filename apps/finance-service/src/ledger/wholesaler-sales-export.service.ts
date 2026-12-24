@@ -122,6 +122,7 @@ export class WholesalerSalesExportService {
           r.settlementStatus === 'PAID' && r.paidAt
             ? new Date(r.paidAt).toISOString()
             : null,
+        netted: r.settlementStatus === 'NETTED',
       })),
       nextAfterId:
         rows.length === WHOLESALER_SALES_EXPORT_CHUNK

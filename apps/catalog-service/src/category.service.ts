@@ -85,12 +85,14 @@ export class CategoryService {
   /**
    * BE-87 (ADM-7): ommaviy xabar segmenti «kategoriya» — shu kategoriya va uning ichki kategoriyalaridagi
    * o‘chirilmagan mahsulotlar (holatidan qat’i nazar: sotuvchining eski sahifasi ham segmentga kiradi). Kategoriya
-   * yo‘q yoki o‘chirilgan — 404.
+   * yo‘q yoki o‘chirilgan — 404. BE-109: `includeDeleted` — o‘chirilgan mahsulotlar ham (mijozning eski xaridi).
    */
   async segmentProductIds(input: unknown): Promise<{ productIds: string[] }> {
-    const categoryId = String(
-      (input as { categoryId?: unknown } | null)?.categoryId ?? '',
-    );
+    const { categoryId: rawId, includeDeleted } = (input ?? {}) as {
+      categoryId?: unknown;
+      includeDeleted?: unknown;
+    };
+    const categoryId = String(rawId ?? '');
     if (!isLeadBigintId(categoryId))
       throw new BadRequestException('categoryId musbat son bo‘lsin');
     await this.getById(categoryId);
@@ -102,9 +104,9 @@ export class CategoryService {
           WHERE c.is_deleted = false
        )
        SELECT p.id::text AS id FROM catalog.product p
-        WHERE p.is_deleted = false AND p.category_id IN (SELECT id FROM tree)
+        WHERE (p.is_deleted = false OR $2) AND p.category_id IN (SELECT id FROM tree)
         ORDER BY p.id`,
-      [categoryId],
+      [categoryId, includeDeleted === true],
     )) as Array<{ id: string }>;
     return { productIds: rows.map((row) => row.id) };
   }

@@ -16,6 +16,7 @@ import { DataSource, Repository } from 'typeorm';
 import {
   AcceptAgreementDto,
   AffiliateProfileDto,
+  type AuthClientInfo,
   BusinessException,
   EnsureWholesalerUserInput,
   ErrorCode,
@@ -25,9 +26,11 @@ import {
   LoginOutcome,
   OTP_TTL_SECONDS,
   OtpPurpose,
+  OperatorEmployment,
   OtpSendResultDto,
   PublishLegalDocumentDto,
   RegisterAffiliateDto,
+  RegisterOperatorDto,
   RegisterWholesalerUserInput,
   RmqClient,
   Role,
@@ -51,12 +54,12 @@ import {
   isAllowedOperatorPhone,
   PHONE_OPERATOR_INVALID_MESSAGE,
 } from './phone-operator';
+import {
+  assertSmsLoginEnabled,
+  signsInBySms,
+} from '../password-login/sms-login';
+import { maySignIn } from '../operator-application/freelance-operator'; // BE-80
 
-/** SMS kod bilan kira oladigan rollar (FE-04: «sotuvchi va optovik kirishi»); xodim parol bilan kiradi. */
-const OTP_LOGIN_ROLES: ReadonlySet<Role> = new Set([
-  Role.AFFILIATE,
-  Role.WHOLESALER,
-]);
 /** Ro‘yxat tokeni: kod tasdiqlangandan oferta qadamigacha [taklif, BE-06 savol 3]. */
 const REGISTRATION_TOKEN_TTL = '30m';
 const REGISTRATION_PURPOSE = 'affiliate-registration';
@@ -68,6 +71,7 @@ type LegalPdf = Awaited<ReturnType<typeof legalDocumentPdf>>;
  * BE-06 (TZ 6.1 SOT-1, T9-9): sotuvchi telefon va SMS kod bilan ro‘yxatdan o‘tadi va kiradi, ofertani qabul qiladi.
  * Kod qoidasi `OtpGuardService` da (randomInt, HMAC, 5 daqiqa); telefon va maqsad bo‘yicha 3 xato → 15 daqiqa
  * blok (hisob yangi kod so‘ralganda ham saqlanadi). Kod notification-service ga hodisa bilan ketadi (SMS — BE-24).
+ * BE-140: `SMS_LOGIN=off` bo‘lsa SMS kod, kirish va ro‘yxat yo‘llari 409 `SMS_LOGIN_DISABLED`.
  */
 @Injectable()
 export class AffiliateAuthService {
@@ -91,6 +95,7 @@ export class AffiliateAuthService {
   // ------------------------------------------------------------------ SMS kod
 
   async sendOtp(dto: SendOtpDto): Promise<OtpSendResultDto> {
+    assertSmsLoginEnabled(this.config); // BE-140
     const phone = String(dto?.phone ?? '');
     const purpose = this.purposeOf(dto?.purpose);
     if (!this.operatorAllowed(phone))
@@ -110,13 +115,10 @@ export class AffiliateAuthService {
       );
     if (
       purpose === OtpPurpose.LOGIN &&
-      (!user ||
-        !OTP_LOGIN_ROLES.has(user.role) ||
-        user.isBlocked ||
-        !user.isActive)
+      (!user || !signsInBySms(user) || user.isBlocked || !maySignIn(user))
     )
       throw new BusinessException(
-        'Bu raqam bilan sotuvchi hisobi topilmadi',
+        'Bu raqam bilan SMS kod orqali kiradigan hisob topilmadi',
         ErrorCode.ACCOUNT_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
@@ -157,6 +159,7 @@ export class AffiliateAuthService {
     | { registrationToken: string }
     | Awaited<ReturnType<AuthService['buildAuthResult']>>
   > {
+    assertSmsLoginEnabled(this.config); // BE-140
     const phone = String(dto?.phone ?? '');
     const purpose = this.purposeOf(dto?.purpose);
     const code = String(dto?.code ?? '');
@@ -181,13 +184,8 @@ export class AffiliateAuthService {
     const user = await this.users.findOne({
       where: { phone, isDeleted: false },
     });
-    if (
-      !user ||
-      !OTP_LOGIN_ROLES.has(user.role) ||
-      user.isBlocked ||
-      !user.isActive
-    ) {
-      if (user && OTP_LOGIN_ROLES.has(user.role) && user.isBlocked)
+    if (!user || !signsInBySms(user) || user.isBlocked || !maySignIn(user)) {
+      if (user && signsInBySms(user) && user.isBlocked)
         await recordLoginAttempt(this.dataSource, {
           userId: user.id,
           outcome: LoginOutcome.BLOCKED,
@@ -205,10 +203,12 @@ export class AffiliateAuthService {
       });
     // Telefoni SMS bilan birinchi marta tasdiqlanmoqda (hisob eski parol yo‘li bilan ochilgan bo‘lishi mumkin):
     // parol almashtiriladi, eski sessiyalar yopiladi — raqam egasi bo‘lmagan odam kirib qolmasin.
+    // BE-140: admin bergan, hali almashtirilmagan vaqtinchalik parol ham shunday — uni admin biladi.
     const rotated = (await this.dataSource.query(
       `UPDATE identity.users
-          SET password_hash = $2, auth_version = auth_version + 1, phone_verified_at = now(), updated_at = now()
-        WHERE id = $1 AND phone_verified_at IS NULL
+          SET password_hash = $2, auth_version = auth_version + 1, phone_verified_at = now(), updated_at = now(),
+              must_change_password = false, sms_off_password_at = NULL
+        WHERE id = $1 AND (phone_verified_at IS NULL OR must_change_password)
         RETURNING id`,
       [
         user.id,
@@ -240,9 +240,9 @@ export class AffiliateAuthService {
   ): Promise<void> {
     const user = await this.users.findOne({
       where: { phone, isDeleted: false },
-      select: { id: true, role: true },
+      select: { id: true, role: true, employment: true },
     });
-    if (user && OTP_LOGIN_ROLES.has(user.role))
+    if (user && signsInBySms(user))
       await recordLoginAttempt(this.dataSource, {
         userId: user.id,
         outcome,
@@ -300,6 +300,34 @@ export class AffiliateAuthService {
         wrongVersion:
           'Komissiya shartnomasi va rozilikning joriy versiyasini qabul qiling',
       },
+    );
+  }
+
+  /**
+   * BE-80: shtatdan tashqari (YaTT) operator — SMS tasdiqlangan raqam, operator ofertasi va rozilik. Hisob tasdiqlanmagan
+   * holda ochiladi (`is_active = false`): sessiya faqat ariza sahifasiga yetadi.
+   */
+  async registerOperator(
+    dto: RegisterOperatorDto,
+    ip: string | null,
+    client?: AuthClientInfo,
+  ): Promise<Awaited<ReturnType<AuthService['buildAuthResult']>>> {
+    return this.registerWithDocuments(
+      dto?.registrationToken,
+      Role.OPERATOR_LEAD,
+      '',
+      ip,
+      {
+        documents: [
+          [LegalDocumentType.OPERATOR_OFFER, dto?.offerVersion],
+          [LegalDocumentType.PERSONAL_DATA_CONSENT, dto?.consentVersion],
+        ],
+        notPublished:
+          'Operator ofertasi yoki rozilik matni hali e’lon qilinmagan — ro‘yxat ochilmagan',
+        wrongVersion:
+          'Operator ofertasi va rozilikning joriy versiyasini qabul qiling',
+      },
+      client,
     );
   }
 
@@ -400,8 +428,8 @@ export class AffiliateAuthService {
   /**
    * BE-25 (FE-23 §1, FE-25 §4): optovik kabineti — kirish raqami (foydalanuvchining o‘z raqami), admin taklif qilgan
    * vaqt (audit `wholesaler.owner.link` — shu optovik va shu egaga birinchi yozuv; o‘zi ro‘yxatdan o‘tganda yo‘q →
-   * null [taklif]), birinchi va oxirgi kirish (`auth_session`: har kirish va token yangilanishi yangi qator, «nomidan
-   * kirish» sessiya ochmaydi). Bir so‘rovda `WHOLESALER_CABINET_INFO_LIMIT` tagacha; WHOLESALER bo‘lmagan yoki
+   * null [taklif]), birinchi va oxirgi kirish (`auth_session`: har kirish va token yangilanishi yangi qator).
+   * Bir so‘rovda `WHOLESALER_CABINET_INFO_LIMIT` tagacha; WHOLESALER bo‘lmagan yoki
    * topilmagan foydalanuvchi — qator yo‘q.
    */
   async wholesalerCabinetInfo(
@@ -450,7 +478,7 @@ export class AffiliateAuthService {
 
   private async registerWithDocuments(
     registrationToken: unknown,
-    role: Role.AFFILIATE | Role.WHOLESALER,
+    role: Role.AFFILIATE | Role.WHOLESALER | Role.OPERATOR_LEAD,
     name: string,
     ip: string | null,
     rules: {
@@ -458,7 +486,9 @@ export class AffiliateAuthService {
       notPublished: string;
       wrongVersion: string;
     },
+    client?: AuthClientInfo,
   ): Promise<Awaited<ReturnType<AuthService['buildAuthResult']>>> {
+    assertSmsLoginEnabled(this.config); // BE-140
     let phone: string;
     try {
       const payload = this.jwt.verify<{ sub: string; purpose: string }>(
@@ -517,7 +547,12 @@ export class AffiliateAuthService {
             BCRYPT_ROUNDS,
           ),
           role,
-          isActive: true,
+          // BE-80: o‘zi ro‘yxatdan o‘tgan operator — YaTT, admin tasdig‘igacha faol emas
+          isActive: role !== Role.OPERATOR_LEAD,
+          employment:
+            role === Role.OPERATOR_LEAD
+              ? OperatorEmployment.FREELANCE
+              : OperatorEmployment.STAFF,
         }),
       );
       await m.query(
@@ -531,7 +566,7 @@ export class AffiliateAuthService {
         );
       return created;
     });
-    return this.auth.buildAuthResult(user);
+    return this.auth.buildAuthResult(user, { client });
   }
 
   // ------------------------------------------------------------------ hujjatlar
@@ -642,10 +677,15 @@ export class AffiliateAuthService {
     const lastName = String(dto?.lastName ?? '').trim();
     if (!firstName || !lastName)
       throw new BadRequestException('Ism va familiya majburiy');
-    user.firstName = firstName;
-    user.lastName = lastName;
-    user.name = `${firstName} ${lastName}`.slice(0, 255);
-    await this.users.save(user);
+    // faqat shu ustunlar: `save(user)` parallel parol tiklash yoki blokni eski qiymat bilan qaytarib qo‘yardi (BE-140)
+    await this.users.update(
+      { id: user.id },
+      {
+        firstName,
+        lastName,
+        name: `${firstName} ${lastName}`.slice(0, 255),
+      },
+    );
     return this.profile(userId);
   }
 
@@ -694,7 +734,8 @@ export class AffiliateAuthService {
     if (
       value === LegalDocumentType.AFFILIATE_OFFER ||
       value === LegalDocumentType.PERSONAL_DATA_CONSENT ||
-      value === LegalDocumentType.WHOLESALER_CONTRACT
+      value === LegalDocumentType.WHOLESALER_CONTRACT ||
+      value === LegalDocumentType.OPERATOR_OFFER
     )
       return value;
     throw new NotFoundException('Hujjat topilmadi');

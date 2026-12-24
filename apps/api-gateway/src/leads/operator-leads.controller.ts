@@ -3,14 +3,17 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Inject,
+  Ip,
   Param,
   Patch,
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
@@ -27,6 +30,7 @@ import {
   AddLeadItemDto,
   CurrentUser,
   LEAD_UPSELL_RPC,
+  LEAD_WORK_ROLES,
   LeadCardDto,
   LeadPriceDto,
   LeadPriceQuoteDto,
@@ -49,6 +53,8 @@ import {
   UpdateOperatorStateDto,
 } from '@app/common';
 import { ParseLeadIdPipe } from './lead-id.pipe';
+import { phoneViewer } from './phone-viewer';
+import { RemoteMobileGuard } from '../remote-access/remote-mobile.guard';
 
 /**
  * Operator ish joyi API si (BE-25 shartnomasi).
@@ -57,7 +63,7 @@ import { ParseLeadIdPipe } from './lead-id.pipe';
  * navbat xulosasi — nazoratchi, admin va superadmin.
  */
 @ApiTags('operator')
-@Roles(Role.OPERATOR_LEAD, Role.SUPERVISOR, Role.SUPERADMIN)
+@Roles(...LEAD_WORK_ROLES)
 @ApiBearerAuth()
 @Controller('operator')
 export class OperatorLeadsController {
@@ -65,6 +71,7 @@ export class OperatorLeadsController {
 
   @Post('leads/next')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RemoteMobileGuard) // BE-78: masofaviy operatorga mobil raqamsiz lid berilmaydi
   @ApiOperation({
     summary: 'Keyingi lidni olish va bron qilish (10 daqiqa)',
     description:
@@ -76,10 +83,19 @@ export class OperatorLeadsController {
   })
   @ApiConflictResponse({
     description:
-      'errorCode OPERATOR_ON_BREAK — operator tanaffusda; OPERATOR_OFFLINE — «ishda» holati tanlanmagan; BOOKING_LIMIT_REACHED — 5 ta bron to‘lgan',
+      'errorCode OPERATOR_ON_BREAK — operator tanaffusda; OPERATOR_OFFLINE — «ishda» holati tanlanmagan; BOOKING_LIMIT_REACHED — 5 ta bron to‘lgan; ' +
+      'OPERATOR_MOBILE_MISSING — telefon yoki planshetdan ishlayotgan operatorga mobil raqam biriktirilmagan (BE-78)',
   })
-  takeNext(@CurrentUser('sub') operatorId: string): Promise<LeadCardDto> {
-    return sendRpc(this.lead, { cmd: 'lead.queue.next' }, { operatorId });
+  takeNext(
+    @CurrentUser('sub') operatorId: string,
+    @CurrentUser('role') role: Role,
+    @Ip() ip: string,
+  ): Promise<LeadCardDto> {
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.queue.next' },
+      { operatorId, phoneViewer: phoneViewer(operatorId, role, ip) },
+    );
   }
 
   @Get('leads')
@@ -94,18 +110,27 @@ export class OperatorLeadsController {
   }
 
   @Get('leads/:id')
+  @Header('Cache-Control', 'private, no-store') // BE-139: to‘liq raqam brauzer keshida qolmasin
   @ApiOperation({
     summary: 'Lid kartasi',
     description:
-      'Mahsulot, narx, suhbat skripti, «formadan» manzil, urinishlar, tarix va shu telefondagi oldingi lidlar (OPR-2, BE-42).',
+      'Mahsulot, narx, suhbat skripti, «formadan» manzil, urinishlar, tarix va shu telefondagi oldingi lidlar (OPR-2, BE-42). ' +
+      '`phone` — telefoniyasiz vaqtincha rejimda, faqat bron davomida; har so‘rov auditda, shuning uchun kartani takror-takror ' +
+      'so‘ramang (BE-139).',
   })
   @ApiOkResponse({ type: LeadCardDto })
   @ApiNotFoundResponse({ description: 'Lid topilmadi yoki bu operatorda emas' })
   getCard(
     @CurrentUser('sub') operatorId: string,
     @Param('id', ParseLeadIdPipe) leadId: string,
+    @CurrentUser('role') role: Role,
+    @Ip() ip: string,
   ): Promise<LeadCardDto> {
-    return sendRpc(this.lead, { cmd: 'lead.card.get' }, { operatorId, leadId });
+    return sendRpc(
+      this.lead,
+      { cmd: 'lead.card.get' },
+      { operatorId, leadId, phoneViewer: phoneViewer(operatorId, role, ip) },
+    );
   }
 
   @Get('leads/:id/product')
@@ -187,11 +212,18 @@ export class OperatorLeadsController {
     @CurrentUser('sub') operatorId: string,
     @Param('id', ParseLeadIdPipe) leadId: string,
     @Body() address: UpdateLeadAddressDto,
+    @CurrentUser('role') role: Role,
+    @Ip() ip: string,
   ): Promise<LeadCardDto> {
     return sendRpc(
       this.lead,
       { cmd: 'lead.queue.update-address' },
-      { operatorId, leadId, address },
+      {
+        operatorId,
+        leadId,
+        address,
+        phoneViewer: phoneViewer(operatorId, role, ip),
+      },
     );
   }
 
@@ -270,6 +302,8 @@ export class OperatorLeadsController {
     @CurrentUser('sub') operatorId: string,
     @Param('id', ParseLeadIdPipe) leadId: string,
     @Body() dto: AddLeadItemDto,
+    @CurrentUser('role') role: Role,
+    @Ip() ip: string,
   ): Promise<LeadCardDto> {
     return sendRpc(
       this.lead,
@@ -279,6 +313,7 @@ export class OperatorLeadsController {
         leadId,
         productId: dto.productId,
         quantity: dto.quantity,
+        phoneViewer: phoneViewer(operatorId, role, ip),
       },
     );
   }
@@ -296,6 +331,8 @@ export class OperatorLeadsController {
     @CurrentUser('sub') operatorId: string,
     @Param('id', ParseLeadIdPipe) leadId: string,
     @Param('itemId', ParseLeadIdPipe) itemId: string,
+    @CurrentUser('role') role: Role,
+    @Ip() ip: string,
   ): Promise<LeadCardDto> {
     return sendRpc(
       this.lead,
@@ -304,6 +341,7 @@ export class OperatorLeadsController {
         operatorId,
         leadId,
         itemId,
+        phoneViewer: phoneViewer(operatorId, role, ip),
       },
     );
   }

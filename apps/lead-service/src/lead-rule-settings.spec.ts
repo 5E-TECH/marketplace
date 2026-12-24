@@ -71,8 +71,11 @@ describe('BE-48: lid qoidalari sozlamalari — sof qism', () => {
       [K.MAX_NEW_BOOKINGS, 6, 5],
       [K.REMINDER_MINUTES, 8, 5],
       [K.FINISHED_ORDER_NEW_LEAD, 9, 1],
+      [K.NO_ANSWER_SMS, 13, 0],
+      [K.LATE_THRESHOLD_MINUTES, 0, 10], // BE-88 (OPR-9)
     ]);
-    // har kalit enumda bor va aksincha (10, 13–16-qoidalar — EQ-04 kutilmoqda, yo‘q; 9-qoidadan faqat BE-50 kaliti)
+    // har kalit enumda bor va aksincha (10, 14–16-qoidalar — EQ-04 kutilmoqda, yo‘q; 9-qoidadan faqat BE-50 kaliti,
+    // 13-qoida — BE-49 SMS bayrog‘i)
     expect(LEAD_RULE_SETTINGS.map((d) => d.key).sort()).toEqual(
       Object.values(K).sort(),
     );
@@ -89,9 +92,11 @@ describe('BE-48: lid qoidalari sozlamalari — sof qism', () => {
       retryMinutes: [...QUEUE_RULES.retryMinutes],
       contactWindowDays: LEAD_RULES.contactWindowDays,
       finishedOrderNewLead: true,
+      noAnswerSms: false,
     });
     expect(DEFAULT_LEAD_RULES.bookingMinutes).toBe(10);
     expect(DEFAULT_LEAD_RULES.finishedOrderNewLead).toBe(true);
+    expect(DEFAULT_LEAD_RULES.noAnswerSms).toBe(false);
   });
 
   it('TC5: bron 0 daqiqa → 400, xabar va `details[].field` — kalit nomi', () => {
@@ -150,6 +155,24 @@ describe('BE-48: lid qoidalari sozlamalari — sof qism', () => {
     ]);
     expect(timeline.at(at(19, 23, 59)).finishedOrderNewLead).toBe(true);
     expect(timeline.at(at(20, 0)).finishedOrderNewLead).toBe(false);
+  });
+
+  it('BE-49: `no_answer_sms` — FLAG, sukut o‘chiq; yoqilgan paytdan keyin yoqiq; 2 — 400', () => {
+    const def = settingDef(K.NO_ANSWER_SMS);
+    expect(def).toMatchObject({
+      rule: 13,
+      unit: LeadRuleSettingUnit.FLAG,
+      min: 0,
+      max: 1,
+      defaultValue: 0,
+    });
+    expect(checkSettingValue(def, 1)).toBe(1);
+    expect(fieldOf(() => checkSettingValue(def, 2)).field).toBe(
+      'no_answer_sms',
+    );
+    const timeline = new LeadRuleTimeline([row(K.NO_ANSWER_SMS, 1, at(20, 0))]);
+    expect(timeline.at(at(19, 23, 59)).noAnswerSms).toBe(false);
+    expect(timeline.at(at(20, 0)).noAnswerSms).toBe(true);
   });
 
   it('kuchga kirish: faqat sana — Toshkent kuni boshi; noto‘g‘ri — 400 (effectiveFrom)', () => {

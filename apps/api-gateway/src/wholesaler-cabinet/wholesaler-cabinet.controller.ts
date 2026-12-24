@@ -218,18 +218,13 @@ export class WholesalerCabinetController {
   })
   @ApiForbiddenResponse({
     description:
-      'Optovik rad etilgan yoki to‘xtatilgan (`REJECTED`, `SUSPENDED`); superadmin «nomidan kirish» rejimi',
+      'Optovik rad etilgan yoki to‘xtatilgan (`REJECTED`, `SUSPENDED`)',
   })
   async acceptContract(
     @Body() dto: AcceptWholesalerContractDto,
     @CurrentUser() user: JwtUser,
     @Ip() ip: string,
   ): Promise<WholesalerProfileDto> {
-    // imzo — optovikning o‘z irodasi: superadmin «nomidan kirish» rejimida imzolay olmaydi (C6.5, JShShIR kabi)
-    if (user.impersonatedBy)
-      throw new ForbiddenException(
-        'Impersonation rejimida shartnoma imzolanmaydi',
-      );
     const wholesaler = await ownWholesaler(this.catalog, user);
     if (
       wholesaler.status === ShopStatus.REJECTED ||

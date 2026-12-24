@@ -337,9 +337,9 @@ describePostgres(
     }, 300_000);
 
     beforeEach(async () => {
-      await ds.query(`TRUNCATE finance.settlement_dispute, finance.wholesaler_settlement_item,
+      await ds.query(`TRUNCATE finance.early_payment_approval, finance.early_payment, finance.storage_charge, finance.settlement_dispute, finance.wholesaler_settlement_item,
       finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request,
-      finance.affiliate_payout_profile, finance.ledger_entry, finance.journal, finance.remittance_item,
+      finance.affiliate_payout_profile, finance.ledger_entry, finance.operator_fee, finance.journal, finance.remittance_item,
       finance.elchi_remittance, finance.balance_check, finance.processed_event, finance.event_failure,
       finance.fee_hold, finance.return_pending, finance.elchi_check_item, finance.elchi_check_run,
       finance.order_fact`);
@@ -386,7 +386,7 @@ describePostgres(
     });
 
     describe('hisoblar (TC1–TC3, MOL-1)', () => {
-      it('TC1: yetkazildi — hamma qator HOLD; 7 tur enum tartibida, jami 0; tekshiruvsiz nightlyDiff null, tekshiruvdan keyin 0; egalar sahifasi; yozuvi yo‘q ega — nollar', async () => {
+      it('TC1: yetkazildi — hamma qator HOLD; 8 tur enum tartibida, jami 0; tekshiruvsiz nightlyDiff null, tekshiruvdan keyin 0; egalar sahifasi; yozuvi yo‘q ega — nollar', async () => {
         // hisob ID lari: optovik 501 — 98, sotuvchi 42 — 99, sotuvchi 43 — ≥ 100: teng balansda ID bo‘yicha
         // tartib son sifatida (matn sifatida '100' < '99' bo‘lardi)
         await ds.query(
@@ -422,6 +422,7 @@ describePostgres(
           CALL_CENTER: [12000, 0, 12000],
           WHOLESALER: [140000, 0, 140000],
           AFFILIATE: [65000, 0, 65000],
+          OPERATOR: [0, 0, 0],
           ELCHI: [0, 0, 0],
           TAX: [0, 0, 0],
           COD_CLEARING: [-251000, 0, -251000],
@@ -433,6 +434,7 @@ describePostgres(
           ['CALL_CENTER', false, false],
           ['WHOLESALER', true, false],
           ['AFFILIATE', true, false],
+          ['OPERATOR', true, false],
           ['ELCHI', false, false],
           ['TAX', false, false],
           ['COD_CLEARING', false, true],
@@ -624,6 +626,7 @@ describePostgres(
           CALL_CENTER: [0, 12000],
           WHOLESALER: [0, 140000],
           AFFILIATE: [0, 65000],
+          OPERATOR: [0, 0],
           ELCHI: [0, 0],
           TAX: [0, 0],
           COD_CLEARING: [0, -251000],
@@ -669,6 +672,7 @@ describePostgres(
           CALL_CENTER: [0, 24000, 12000, 24000],
           WHOLESALER: [0, 280000, 140000, 280000],
           AFFILIATE: [65000, 65000, 65000, 130000],
+          OPERATOR: [0, 0, 0, 0],
           ELCHI: [20000, -11000, 11000, 9000],
           TAX: [0, 0, 0, 0],
           COD_CLEARING: [0, -492000, -262000, -492000],
@@ -676,7 +680,7 @@ describePostgres(
         expect(t.AFFILIATE.feeHeld).toBe(65000);
         expect(
           o.types.filter((x) => x.type !== 'AFFILIATE').map((x) => x.feeHeld),
-        ).toEqual([0, 0, 0, 0, 0, 0]);
+        ).toEqual([0, 0, 0, 0, 0, 0, 0]);
         expect(o.totals).toEqual({
           hold: 65000,
           available: -65000,
@@ -862,6 +866,7 @@ describePostgres(
           CALL_CENTER: 5,
           WHOLESALER: 0,
           AFFILIATE: 0,
+          OPERATOR: 0,
           ELCHI: 0,
           TAX: 0,
           COD_CLEARING: 0,
