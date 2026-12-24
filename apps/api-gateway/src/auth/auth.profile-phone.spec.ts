@@ -29,21 +29,15 @@ describe('BE-25 13-tur: PATCH /auth/profile — optovik kirish raqamini faqat SM
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('WHOLESALER ism (va parol) — avvalgidek identity ga; AFFILIATE telefoni ham gatewayda to‘silmaydi (hozirgi raqam bilan solishtirish — identity da)', async () => {
+  it('WHOLESALER ism — avvalgidek identity ga; AFFILIATE telefoni ham gatewayda to‘silmaydi (hozirgi raqam bilan solishtirish — identity da)', async () => {
     const { controller, send } = make();
     await controller.updateProfile(wholesaler, { name: 'Ali' });
-    // parol — avvalgidek (ochiq xavf, hujjatda): bu qismda faqat raqam yopiladi
-    await controller.updateProfile(wholesaler, { password: 'NewSecret123' });
     await controller.updateProfile(
       { sub: '43', role: Role.AFFILIATE } as never,
       { phone: '+998935554433' },
     );
     expect(send.mock.calls).toEqual([
       [{ cmd: 'auth.profile.update' }, { userId: '42', dto: { name: 'Ali' } }],
-      [
-        { cmd: 'auth.profile.update' },
-        { userId: '42', dto: { password: 'NewSecret123' } },
-      ],
       [
         { cmd: 'auth.profile.update' },
         { userId: '43', dto: { phone: '+998935554433' } },

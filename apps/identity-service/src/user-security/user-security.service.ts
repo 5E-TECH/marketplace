@@ -236,7 +236,7 @@ export class UserSecurityService {
         ...(opening ? { accountOpenedAt: new Date() } : {}),
       });
       // noto‘g‘ri parollar bloki ham olinadi — yangi parol bilan darhol kirsin
-      await clearPasswordAttempts(m, user.phone);
+      await clearPasswordAttempts(m, [user.phone, String(user.id)]);
       const smsSent = false;
       await this.audit(m, actorId, 'user.password.reset', user.id, {
         delivery: requested,
