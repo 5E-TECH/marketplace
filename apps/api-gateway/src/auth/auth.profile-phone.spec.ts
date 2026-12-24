@@ -29,7 +29,7 @@ describe('BE-25 13-tur: PATCH /auth/profile — optovik kirish raqamini faqat SM
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('WHOLESALER ism (va parol) — avvalgidek identity ga; AFFILIATE telefoni — o‘zgarmagan xatti-harakat', async () => {
+  it('WHOLESALER ism (va parol) — avvalgidek identity ga; AFFILIATE telefoni ham gatewayda to‘silmaydi (hozirgi raqam bilan solishtirish — identity da)', async () => {
     const { controller, send } = make();
     await controller.updateProfile(wholesaler, { name: 'Ali' });
     // parol — avvalgidek (ochiq xavf, hujjatda): bu qismda faqat raqam yopiladi
