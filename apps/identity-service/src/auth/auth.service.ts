@@ -233,13 +233,25 @@ export class AuthService {
     if (!unique.length) return [];
     const rows = await this.users.find({
       where: { id: In(unique) },
-      select: { id: true, name: true, role: true, language: true },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        language: true,
+        isActive: true,
+        isBlocked: true,
+        isDeleted: true,
+      },
     });
     return rows.map((u) => ({
       id: String(u.id),
       name: u.name?.trim() || null,
       role: u.role,
       language: u.language, // BE-90: lid kartasidagi skript tili
+      // lid o‘tkazsa bo‘ladigan operatorlar ro‘yxati (lead-service `transferRefusal`)
+      isActive: u.isActive,
+      isBlocked: u.isBlocked,
+      isDeleted: u.isDeleted,
     }));
   }
 
