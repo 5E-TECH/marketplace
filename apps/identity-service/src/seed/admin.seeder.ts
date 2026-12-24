@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
-import { Role } from '@app/common';
+import { OperatorEmployment, Role } from '@app/common';
 import { User } from '../entities/user.entity';
 
 /**
@@ -28,6 +28,7 @@ export class AdminSeeder implements OnApplicationBootstrap {
     if (exists) {
       if (exists.role !== Role.SUPERADMIN || !exists.isActive) {
         exists.role = Role.SUPERADMIN;
+        exists.employment = OperatorEmployment.STAFF; // BE-80
         exists.isActive = true;
         await this.users.save(exists);
       }

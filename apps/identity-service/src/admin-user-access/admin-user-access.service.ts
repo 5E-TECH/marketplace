@@ -22,6 +22,7 @@ import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
 import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
 import { pendingAccountGate } from '../password-login/account-gate';
+import { leaveFreelance } from '../operator-application/leave-freelance'; // BE-80
 import {
   smsLoginEnabled,
   temporarySessionClosed,
@@ -90,6 +91,7 @@ export class AdminUserAccessService {
       }
 
       const before = this.view(user);
+      await leaveFreelance(manager, user, actorId); // BE-80
       user.role = dto.role;
       // BE-78: rol almashsa masofaviy ruxsat qaytadan beriladi [taklif] — yangi rolga eski ruxsat o‘tmasin
       user.remoteAllowed = false;

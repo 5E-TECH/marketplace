@@ -41,9 +41,10 @@ import {
 import { replacePassword } from './replace-password';
 import {
   assertSmsLoginDisabled,
-  SMS_LOGIN_ROLES,
+  signsInBySms,
   smsLoginEnabled,
 } from './sms-login';
+import { maySignIn } from '../operator-application/freelance-operator'; // BE-80
 import {
   hashPassword,
   PASSWORD_MAX_BYTES,
@@ -179,9 +180,9 @@ export class AccountService {
           where: { id: String(input.userId), isDeleted: false },
         })
       : null;
-    if (!user || user.isBlocked || !user.isActive)
+    if (!user || user.isBlocked || !maySignIn(user))
       throw new ForbiddenException('Hisob faol emas');
-    if (!SMS_LOGIN_ROLES.has(user.role))
+    if (!signsInBySms(user))
       throw new ForbiddenException(
         'Xodim parolini «Mening profilim»da almashtiradi',
       );
