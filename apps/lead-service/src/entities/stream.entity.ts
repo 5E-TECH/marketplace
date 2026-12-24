@@ -1,5 +1,10 @@
 import { Column, Entity, Index } from 'typeorm';
-import { AffiliateStreamStatus, BaseEntity, StreamTemplate } from '@app/common';
+import {
+  AffiliateStreamStatus,
+  BaseEntity,
+  StreamDistributionMode,
+  StreamTemplate,
+} from '@app/common';
 
 /** Sotuvchi sahifasi (oqim): bitta sotuvchi, bitta mahsulot, unikal kod (T3, SOT-3). */
 @Entity('stream')
@@ -84,6 +89,14 @@ export class Stream extends BaseEntity {
   @Column({ name: 'capi_token_set_at', type: 'timestamptz', nullable: true })
   capiTokenSetAt: Date | null;
 
+  /** BE-111: TikTok Events API tokeni, AES-GCM bilan shifrlangan; javobda qaytmaydi. */
+  @Column({ name: 'tiktok_token_enc', type: 'text', nullable: true })
+  tiktokTokenEnc: string | null;
+
+  /** TikTok tokeni saqlangan vaqt; token o‘chirilsa bo‘sh. */
+  @Column({ name: 'tiktok_token_set_at', type: 'timestamptz', nullable: true })
+  tiktokTokenSetAt: Date | null;
+
   /** Firibgarlik markazi sahifani to‘xtatgan vaqt (BE-35). Sotuvchi bloki olinganda bunday sahifa qayta ochilmaydi. */
   @Column({ name: 'fraud_stopped_at', type: 'timestamptz', nullable: true })
   fraudStoppedAt: Date | null;
@@ -97,4 +110,13 @@ export class Stream extends BaseEntity {
 
   @Column({ name: 'admin_stop_reason', type: 'text', nullable: true })
   adminStopReason: string | null;
+
+  /** BE-82 (16-qoida): lidni kim qo‘ng‘iroq qiladi — sukut ALL (hamma operator). */
+  @Column({
+    name: 'distribution_mode',
+    type: 'varchar',
+    length: 10,
+    default: StreamDistributionMode.ALL,
+  })
+  distributionMode: StreamDistributionMode;
 }

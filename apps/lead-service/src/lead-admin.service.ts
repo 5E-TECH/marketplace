@@ -30,6 +30,8 @@ import {
   csvCell,
   FraudActionType,
   isLeadBigintId,
+  isPiiPhoneToken,
+  LEAD_PII_MASKED,
   LeadErrorCode,
   LeadExportChunk,
   LeadExportChunkInput,
@@ -961,6 +963,13 @@ export class LeadAdminService {
         throw new ConflictException({
           message: 'Faqat «Rad etildi» holatidagi lid qayta ochiladi',
           errorCode: LeadErrorCode.LEAD_NOT_REJECTED,
+        });
+      // BE-127: saqlash muddati o‘tgan — telefon niqoblangan, operator qo‘ng‘iroq qila olmaydi
+      if (isPiiPhoneToken(lead.phoneE164))
+        throw new ConflictException({
+          message:
+            'Saqlash muddati o‘tgan: mijoz ma’lumoti niqoblangan, lid qayta ochilmaydi',
+          errorCode: LEAD_PII_MASKED,
         });
       const active = await this.otherActive(m, lead);
       if (active)

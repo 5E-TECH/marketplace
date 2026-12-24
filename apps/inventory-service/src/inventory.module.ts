@@ -26,6 +26,7 @@ import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
 import { StaleLotsController } from './stale-lots.controller';
 import { StaleLotsService } from './stale-lots.service';
+import { StorageDayService } from './storage-day.service';
 import { WholesalerStockService } from './wholesaler-stock.service';
 import { WholesalerOrderReturnsController } from './wholesaler-order-returns.controller';
 import { WholesalerOrderReturnsService } from './wholesaler-order-returns.service';
@@ -41,6 +42,8 @@ import { InventoryOutboxRelayService } from './inventory-outbox-relay.service';
 import { InventoryOperationsController } from './inventory-operations.controller';
 import { AdminInventoryController } from './admin-inventory.controller';
 import { AdminInventoryQueryService } from './admin-inventory-query.service';
+import { WarehouseSkuController } from './warehouse-sku.controller';
+import { WarehouseSkuService } from './warehouse-sku.service';
 
 const entities = INVENTORY_DB.entities;
 
@@ -65,6 +68,13 @@ const entities = INVENTORY_DB.entities;
             [config.get<string>('RABBITMQ_URL')!],
             RmqQueue.NOTIFICATION,
           ),
+      },
+      // BE-118: pullik saqlash uchun kunlik son (outbox)
+      {
+        name: RmqClient.FINANCE,
+        inject: [ConfigService],
+        useFactory: (config: ConfigService) =>
+          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.FINANCE),
       },
       // aktlarda xodim ismi (`#ID` o‘rniga) — `UserNamesClient`
       {
@@ -99,6 +109,8 @@ const entities = INVENTORY_DB.entities;
     WholesalerOrderReturnsController,
     // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — ro‘yxat va haftalik xabar
     StaleLotsController,
+    // BE-59 (OMB-2): SKU va yacheyka skani, ko‘chirish, SKU yorlig‘i, yacheyka ma’lumotnomasi
+    WarehouseSkuController,
   ],
   providers: [
     InboundService,
@@ -106,6 +118,8 @@ const entities = INVENTORY_DB.entities;
     LotExpiryWarningService,
     // BE-98 (OMB-8): 90 kun sotilmagan partiyalar — optovikka haftalik ro‘yxat (outbox)
     StaleLotsService,
+    // BE-118 (OMB-9): pullik saqlash uchun kunlik son — moliyaga (outbox)
+    StorageDayService,
     ReturnInspectionService,
     WholesalerStockService,
     LotReturnRequestService,
@@ -120,6 +134,7 @@ const entities = INVENTORY_DB.entities;
     OutboxService,
     InventoryOutboxRelayService,
     AdminInventoryQueryService,
+    WarehouseSkuService,
     UserNamesClient,
   ],
   exports: [InventoryService],

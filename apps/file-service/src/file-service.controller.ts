@@ -1,10 +1,12 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  ACADEMY_RPC,
   AFFILIATE_DOCUMENT_RPC,
   CREATIVE_RPC,
   CreativeType,
   INBOUND_DISPUTE_RPC,
+  OPERATOR_APPLICATION_RPC,
   RETURN_PHOTO_RPC,
   RpcHttpExceptionFilter,
   UploadFileCommand,
@@ -52,6 +54,25 @@ export class FileServiceController {
   @MessagePattern({ cmd: CREATIVE_RPC.REMOVE })
   creativeRemove(@Payload() data: { objectKey: string }) {
     return this.creatives.remove(data);
+  }
+
+  /** BE-85: akademiya dars videosi uchun imzolangan POST policy. */
+  @MessagePattern({ cmd: ACADEMY_RPC.VIDEO_UPLOAD_POLICY })
+  academyUploadPolicy(
+    @Payload() data: { courseId: string; contentType: string; size: number },
+  ) {
+    return this.creatives.academyUploadPolicy(data);
+  }
+
+  /** BE-85: yuklangan dars videosini tekshirish va `academy/` ga ko‘chirish. */
+  @MessagePattern({ cmd: ACADEMY_RPC.VIDEO_VERIFY })
+  academyVerify(@Payload() data: { courseId: string; objectKey: string }) {
+    return this.creatives.academyVerify(data);
+  }
+
+  @MessagePattern({ cmd: ACADEMY_RPC.VIDEO_REMOVE })
+  academyRemove(@Payload() data: { objectKey: string }) {
+    return this.creatives.academyRemove(data);
   }
 
   /** BE-30: optovikning yopiq hujjatlari (KYC, sertifikat). */
@@ -151,6 +172,25 @@ export class FileServiceController {
   @MessagePattern({ cmd: WHOLESALER_RETURN_RPC.REMOVE_FILE })
   removeWholesalerReturnActFile(@Payload() data: { objectKey: string }) {
     return this.privateFiles.removeWholesalerReturnActFile(data);
+  }
+
+  /** BE-80: YaTT operator guvohnomasi (yopiq). */
+  @MessagePattern({ cmd: OPERATOR_APPLICATION_RPC.STORE_FILE })
+  storeOperatorDocument(
+    @Payload()
+    data: {
+      operatorId: string;
+      fileName: string;
+      base64: string;
+      deadline: number;
+    },
+  ) {
+    return this.privateFiles.storeOperatorDocument(data);
+  }
+
+  @MessagePattern({ cmd: OPERATOR_APPLICATION_RPC.REMOVE_FILE })
+  removeOperatorDocument(@Payload() data: { objectKey: string }) {
+    return this.privateFiles.removeOperatorDocument(data);
   }
 
   @MessagePattern({ cmd: AFFILIATE_DOCUMENT_RPC.REMOVE })

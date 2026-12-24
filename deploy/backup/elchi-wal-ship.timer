@@ -1,0 +1,10 @@
+# BE-112: har 5 daqiqada. Yo'qotish oynasi: WAL_ARCHIVE_TIMEOUT (5 daqiqa) + shu oraliq (5 daqiqa) + yuborish
+[Unit]
+Description=Elchi Marketplace: WAL arxivi har 5 daqiqada
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

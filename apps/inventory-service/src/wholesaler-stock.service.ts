@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   AttentionVariant,
+  CELL_MOVE_REFERENCE,
   defectActNumber,
   InboundShipmentStatus,
   LOT_EXPIRY_WARNING_DAYS,
@@ -59,6 +60,7 @@ interface LotLineRow {
   /** BE-57 (R4): shu postavka qatoridan qaytarib olish akti bilan optovikka topshirilgan dona. */
   lotReturned: number;
   cell: string | null;
+  /** Muddatli partiya bo‘lagi (BE-59: bo‘lingan bo‘lsa — qoldig‘i bor eng eskisi); `lotQuantity` — hamma bo‘laklar. */
   stockLotId: string | null;
   lotQuantity: number | null;
   expiryDate: string | null;
@@ -338,6 +340,11 @@ export class WholesalerStockService {
    * qator aniq (`stock_lot.quantity`). Javobdagi `received`/`defective` o‘zgarmaydi (xom). `pendingLotReturned` —
    * topshirish tranzaksiyasida shu paytgacha qo‘llangan qaytarib olish qatorlari (postavka qatori → dona): akt hali
    * `HANDED` emas, lekin ular ham chegaradan ayiriladi (aks holda keyingi qator uchun eski qator kam ko‘rinardi).
+   *
+   * BE-59: yacheykadan yacheykaga qisman ko‘chirilgan partiya bir necha `stock_lot` ga bo‘linadi — optovik uchun u bitta
+   * partiya, `limit` ham postavka qatorlarini sanaydi: `onHand` — hamma bo‘laklar yig‘indisi; `stockLotId` — qoldig‘i bor
+   * eng eski bo‘lak (hammasi bo‘sh — asl bo‘lak); muddat va holat — partiyaniki (bo‘linishda ko‘chiriladi, hammasida bir
+   * xil; farq qilib qolsa — eng yaqini); `cell` — qabuldagi yacheyka (ko‘chirishda o‘zgarmaydi).
    */
   async lotItems(
     manager: EntityManager,
@@ -349,9 +356,24 @@ export class WholesalerStockService {
     },
   ): Promise<WholesalerStockLotDto[]> {
     const lines = (await manager.query(
-      `SELECT i.id::text, i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId",
+      `WITH line AS (
+         SELECT i.*, s.received_at
+           FROM inventory.inbound_shipment_item i
+           JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
+          WHERE s.wholesaler_id = $1 AND s.status = ANY($2::text[])
+            AND ($3::bigint IS NULL OR i.product_id = $3::bigint)
+          ORDER BY s.received_at DESC, i.id DESC
+          LIMIT $5
+       ), lot AS (
+         SELECT shipment_item_id, COALESCE(MIN(id) FILTER (WHERE quantity > 0), MIN(id)) AS id,
+                SUM(quantity)::int AS quantity, MIN(expiry_date) AS expiry_date, MIN(sellable_until) AS sellable_until
+           FROM inventory.stock_lot
+          WHERE shipment_item_id IN (SELECT id FROM line)
+          GROUP BY shipment_item_id
+       )
+       SELECT i.id::text, i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId",
               i.product_name AS "productName", i.variant_id::text AS "variantId", i.batch,
-              s.received_at AS "receivedAt", i.declared_qty AS declared,
+              i.received_at AS "receivedAt", i.declared_qty AS declared,
               COALESCE(i.received_qty, 0) AS received, COALESCE(i.defective_qty, 0) AS defective,
               lr.qty AS "lotReturned", i.cell,
               l.id::text AS "stockLotId", l.quantity AS "lotQuantity",
@@ -362,17 +384,13 @@ export class WholesalerStockService {
               l.sellable_until < ${TODAY_SQL} AS blocked,
               r.id::text AS "requestId", r.quantity AS "requestQuantity", r.status AS "requestStatus",
               r.created_at AS "requestCreatedAt", to_char(r.pickup_date, 'YYYY-MM-DD') AS "requestPickupDate"
-         FROM inventory.inbound_shipment_item i
-         JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
-         LEFT JOIN inventory.stock_lot l ON l.shipment_item_id = i.id
+         FROM line i
+         LEFT JOIN lot l ON l.shipment_item_id = i.id
          ${handedLotReturnByItemJoin('lr', 'i.id')}
          -- ochiq so‘rov partiyada bittadan ko‘p emas (qisman UNIQUE indeks) — qator ko‘paymaydi
          LEFT JOIN inventory.lot_return_request r
            ON r.shipment_item_id = i.id AND r.status IN ('${LotReturnRequestStatus.REQUESTED}', '${LotReturnRequestStatus.SCHEDULED}')
-        WHERE s.wholesaler_id = $1 AND s.status = ANY($2::text[])
-          AND ($3::bigint IS NULL OR i.product_id = $3::bigint)
-        ORDER BY s.received_at DESC, i.id DESC
-        LIMIT $5`,
+        ORDER BY i.received_at DESC, i.id DESC`,
       [
         input.wholesalerId,
         [InboundShipmentStatus.RECEIVED, InboundShipmentStatus.DISCREPANCY],
@@ -620,6 +638,8 @@ export class WholesalerStockService {
               WHERE m.created_at >= ($3::date)::timestamp AT TIME ZONE 'Asia/Tashkent'
                 AND m.created_at < ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Tashkent'
                 AND ($5::text IS NULL OR k.kind = $5::text)
+                -- BE-59: yacheykadan yacheykaga ko‘chirish qoldiqni o‘zgartirmaydi — optovik jurnaliga kirmaydi
+                AND m.reference_type IS DISTINCT FROM '${CELL_MOVE_REFERENCE}'
               ORDER BY m.created_at DESC, m.id DESC
               LIMIT $8
            ) x

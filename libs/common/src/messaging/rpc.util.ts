@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
+import { RequestContext } from '../context/request-context';
 import { errorDetailsOf, errorExtraOf } from '../exceptions/business.exception';
 import {
   catchError,
@@ -38,6 +39,10 @@ export function sendRpc<T = unknown>(
   data: unknown,
   timeoutMs: number = RPC_TIMEOUT_MS,
 ): Promise<T> {
+  // BE-73: javob soketdan keladi — xato logi shu so‘rovning ID si bilan chiqsin
+  const logError = RequestContext.bind((message: string, stack?: string) =>
+    logger.error(message, stack),
+  );
   return firstValueFrom(
     client.send<T>(pattern as any, data as any).pipe(
       timeout(timeoutMs),
@@ -61,7 +66,7 @@ export function sendRpc<T = unknown>(
             : HttpStatus.INTERNAL_SERVER_ERROR;
         const clientFacing = status < HttpStatus.INTERNAL_SERVER_ERROR;
         if (!clientFacing) {
-          logger.error(
+          logError(
             `${JSON.stringify(pattern)} → ${status}: ${String(
               err?.message ?? err,
             )}`,

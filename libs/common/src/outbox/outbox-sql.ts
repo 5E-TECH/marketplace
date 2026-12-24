@@ -4,6 +4,7 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import { DataSource, EntityManager } from 'typeorm';
 import { OutboxEvent } from './outbox-event.entity';
+import { attachRequestId, runInEventContext } from './outbox-request-id';
 import {
   OutboxEventInput,
   OutboxPermanentError,
@@ -76,7 +77,7 @@ export async function recordOutboxEvent(
       event.aggregateType,
       String(event.aggregateId).slice(0, 100),
       event.eventType,
-      JSON.stringify(payload),
+      JSON.stringify(attachRequestId(payload)),
     ],
   )) as Array<{ id: string }>;
   return { id: row.id, eventId };
@@ -107,7 +108,7 @@ export async function publishOutboxEventNow(
     if (!event) return 'SKIPPED';
     let status: 'PROCESSED' | 'FAILED' = 'PROCESSED';
     try {
-      await publish(event);
+      await runInEventContext(event, () => publish(event));
     } catch (error) {
       // vaqtinchalik xato — rollback, qator PENDING da (relay oladi)
       if (!(error instanceof OutboxPermanentError)) throw error;

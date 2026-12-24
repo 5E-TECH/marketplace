@@ -1,6 +1,7 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  DeliveryDisplayMode,
   ElchiTariffUpdateValues,
   ElchiTariffValues,
   GlobalPricePolicyValues,
@@ -147,7 +148,10 @@ export class PricingController {
     );
   }
 
-  /** BE-11 shartnomasi: { productId, quantity, whereDeliver } → { deliveryFee } (FE-09 TC3). */
+  /**
+   * BE-11 shartnomasi: { productId, quantity, whereDeliver } → { deliveryFee } (FE-09 TC3); BE-102: `deliveryMode` —
+   * sinovdagi lid rejimi.
+   */
   @MessagePattern({ cmd: LEAD_CATALOG_RPC.OFFER_QUOTE })
   quote(
     @Payload()
@@ -155,12 +159,14 @@ export class PricingController {
       productId: string;
       quantity: number;
       whereDeliver: string;
+      deliveryMode?: DeliveryDisplayMode;
     },
   ) {
     return this.pricing.quote(
       String(data.productId),
       Number(data.quantity),
       String(data.whereDeliver),
+      data.deliveryMode,
     );
   }
 }

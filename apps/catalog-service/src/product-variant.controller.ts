@@ -5,6 +5,7 @@ import {
   RpcHttpExceptionFilter,
   UpdateProductVariantDto,
   CATALOG_INVENTORY_PRODUCTS,
+  CATALOG_VARIANT_BY_CODE,
 } from '@app/common';
 import { ProductVariantService } from './product-variant.service';
 
@@ -110,5 +111,11 @@ export class ProductVariantController {
     },
   ) {
     return this.variants.searchVariantIdsForAdmin(data ?? {});
+  }
+
+  /** BE-59 (OMB-2): ombor skani — SKU yoki shtrix-kod bo‘yicha aniq qidiruv. */
+  @MessagePattern({ cmd: CATALOG_VARIANT_BY_CODE })
+  byCode(@Payload() data: { code: string }) {
+    return this.variants.findByCode(data?.code);
   }
 }

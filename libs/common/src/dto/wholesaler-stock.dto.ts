@@ -150,7 +150,7 @@ export class WholesalerStockLotDto {
     type: String,
     example: '31',
     description:
-      'Ombor partiyasi — admin `GET /admin/inventory/lots` dagi `id`; muddat kuzatilmaydigan qatorda null',
+      'Ombor partiyasi — admin `GET /admin/inventory/lots` dagi `id`; muddat kuzatilmaydigan qatorda null. Partiya yacheykalarga bo‘lingan bo‘lsa — qoldig‘i bor eng eski bo‘lak',
   })
   stockLotId: string | null;
 
@@ -187,7 +187,7 @@ export class WholesalerStockLotDto {
   @ApiProperty({
     example: 60,
     description:
-      'Shu partiyadan omborda qolgani. Muddatli — ombor partiyasining o‘zi; muddatsiz — SKU qoldig‘i (muddatli partiyalardan tashqari) eng yangi qatorlarga taqsimlanadi (har biri ≤ kelgan − brak): eski partiya avval chiqadi',
+      'Shu partiyadan omborda qolgani. Muddatli — ombor partiyasining o‘zi (yacheykalarga bo‘lingan bo‘lsa — hamma bo‘laklar yig‘indisi); muddatsiz — SKU qoldig‘i (muddatli partiyalardan tashqari) eng yangi qatorlarga taqsimlanadi (har biri ≤ kelgan − brak): eski partiya avval chiqadi',
   })
   onHand: number;
 
@@ -226,7 +226,7 @@ export class WholesalerStockLotDto {
     nullable: true,
     type: String,
     example: 'D-01-2',
-    description: 'Qabuldagi yacheyka',
+    description: 'Qabuldagi yacheyka (keyingi ko‘chirishda o‘zgarmaydi)',
   })
   cell: string | null;
 

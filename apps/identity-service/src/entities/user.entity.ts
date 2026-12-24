@@ -1,5 +1,10 @@
 import { Column, Entity } from 'typeorm';
-import { BaseEntity, Role, UserLanguage } from '@app/common';
+import {
+  BaseEntity,
+  OperatorEmployment,
+  Role,
+  UserLanguage,
+} from '@app/common';
 
 /**
  * Platforma foydalanuvchisi: sotuvchi, optovik yoki xodim (BE-05, TZ 3-bo‘lim). Mijoz foydalanuvchi emas.
@@ -54,4 +59,44 @@ export class User extends BaseEntity {
   /** BE-90 (OPR-10): profil tili — operator lid kartasidagi offer skripti shu tilda. */
   @Column({ type: 'varchar', length: 2, default: UserLanguage.UZ })
   language: UserLanguage;
+
+  /**
+   * BE-78 (DZ-11): telefon yoki planshetdan (masofadan) ishlash ruxsati, sukut — o‘chiq. Faqat operatorga tekshiriladi
+   * (`REMOTE_GATED_ROLES`); o‘chirilsa `authVersion` oshadi — ochiq sessiyalar tugaydi.
+   */
+  @Column({ name: 'remote_allowed', type: 'boolean', default: false })
+  remoteAllowed: boolean;
+
+  /** BE-140: vaqtinchalik parol berilgan, egasi hali almashtirmagan (SMS o‘chiq rejimda boshqa yo‘llar yopiq). */
+  @Column({ name: 'must_change_password', type: 'boolean', default: false })
+  mustChangePassword: boolean;
+
+  /**
+   * BE-140: hozirgi parol SMS o‘chiq rejimda berilgan yoki almashtirilgan vaqt (sotuvchi, optovik). SMS qayta yoqilsa
+   * shu parol ishlamaydi; o‘zi SMS kod bilan qo‘ygan paroliniki — NULL.
+   */
+  @Column({ name: 'sms_off_password_at', type: 'timestamptz', nullable: true })
+  smsOffPasswordAt: Date | null;
+
+  /** BE-140: hisobni superadmin ochgan vaqt (kim — auditda `user.account.open`); o‘zi ro‘yxatdan o‘tgan — NULL. */
+  @Column({ name: 'account_opened_at', type: 'timestamptz', nullable: true })
+  accountOpenedAt: Date | null;
+
+  /**
+   * BE-80: operator ish turi. FREELANCE (YaTT) — faqat OPERATOR_LEAD da; `isActive = false` bo‘lsa arizasi
+   * tasdiqlanmagan. Boshqa rollarda ma’nosi yo‘q (STAFF).
+   */
+  @Column({
+    type: 'varchar',
+    length: 10,
+    default: OperatorEmployment.STAFF,
+  })
+  employment: OperatorEmployment;
+
+  /**
+   * BE-80: FREELANCE dan STAFF ga o‘tgan payt (superadmin rolni almashtirgan); qaytish yo‘q. BE-81 buyurtma tasdiqlangan
+   * paytdagi ish turini shundan biladi (docs/BE-80-YATT-OPERATOR.md).
+   */
+  @Column({ name: 'freelance_ended_at', type: 'timestamptz', nullable: true })
+  freelanceEndedAt: Date | null;
 }

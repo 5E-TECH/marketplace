@@ -494,10 +494,26 @@ export class WholesalerMoneyDto {
     description: 'Ushlab turilgan — Elchi puli hali kelmagan sotuvlar',
   })
   held: number;
-  @ApiProperty({ example: 980_000, description: 'To‘lanadigan' })
+  @ApiProperty({
+    example: 980_000,
+    description:
+      'To‘lanadigan (saqlash xizmati va erta to‘lovlar ayirilgan); manfiy — optovik qarzi',
+  })
   payable: number;
   @ApiProperty({ example: 4_300_000, description: 'To‘langan' })
   paid: number;
+  @ApiProperty({
+    example: 35_000,
+    description:
+      'BE-118: saqlash xizmati uchun jami yechilgan (`GET /wholesaler/services`)',
+  })
+  storageFees: number;
+  @ApiProperty({
+    example: 0,
+    description:
+      'BE-120: erta to‘lovlar jami, foizi bilan (`GET /wholesaler/early-payments`); `paid` ga kirmaydi',
+  })
+  earlyPayments: number;
 }
 
 export class WholesalerDashboardDto {
