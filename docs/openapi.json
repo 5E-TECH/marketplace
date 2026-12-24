@@ -21953,6 +21953,115 @@
         ]
       }
     },
+    "/api/v1/wholesaler/money/movements": {
+      "get": {
+        "description": "Kun × mahsulot × holat bo‘yicha jamlangan qatorlar, yangisi tepada; har qator buyurtmalarga bog‘langan (yozuv = bitta buyurtma). Holat: `HELD` — Elchi puli kelmagan, `PAYABLE` — to‘lanadigan, `PAID` — akt bo‘yicha to‘langan (yoki o‘tkazmasiz yopilgan akt: qarz, saqlash haqi yoki erta to‘lov hammasini yopgan), `REVERSED` — teskari yozuv (mijoz qaytargan; manfiy, asl sotuv o‘z holatida qoladi; `reversal.inSettlement` — asl summa aktga kirgan, keyingi aktda ushlanadi). Kun — Toshkent: sotuv yetkazilgan kuni, teskari yozuv qaytarilgan kuni. `entries`, `amount` — filtrdagi hamma qatorlar bo‘yicha; `counts` — tablar soni (holatdan boshqa filtrlar bilan). Faqat tovar puli: saqlash haqi — `GET /wholesaler/services`, erta to‘lov — `GET /wholesaler/early-payments`; aktda haqiqatda o‘tkaziladigan summa — `GET /wholesaler/settlements` dagi `payoutAmount`.",
+        "operationId": "WholesalerMoneyController_movements",
+        "parameters": [
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "description": "Bo‘lmasa — hammasi",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HELD",
+                "PAYABLE",
+                "REVERSED",
+                "PAID"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Buyurtma raqami yoki uning qismi",
+            "schema": {
+              "example": "L-1071",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Kun (Toshkent, kiradi): sotuv — yetkazilgan kun, teskari yozuv — qaytarilgan kun",
+            "schema": {
+              "example": "2027-01-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2027-01-14",
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "501",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WholesalerMoneyMovementPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`from`/`to` sana emas yoki `from > to`, `state`, `productId`, `page`, `limit` noto‘g‘ri — `details[field]`"
+          },
+          "403": {
+            "description": "Optovik emas yoki optovik yozuvi yo‘q"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pul harakatlari: sotuv, qaytarish, akt bo‘yicha to‘lov (OPT-3)",
+        "tags": [
+          "wholesaler"
+        ]
+      }
+    },
     "/api/v1/admin/wholesalers/{id}/review": {
       "post": {
         "description": "`REQUEST_DOCUMENTS` (FE-23 §2): holat `PENDING` qoladi, `documentRequest {note, at}` yoziladi (takror — yangilanadi), optovik yangi KYC hujjat yuklaganda, tasdiq yoki radda yopiladi. Audit: `wholesaler.review` yoki `wholesaler.document-request`. Tasdiq va radda `statusChangedAt`, `statusChangedBy` (shu admin).",
@@ -57768,6 +57877,270 @@
         },
         "required": [
           "phone"
+        ]
+      },
+      "WholesalerMoneyOrderDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "1071"
+          },
+          "orderNumber": {
+            "type": "string",
+            "example": "L-1071"
+          },
+          "deliveredAt": {
+            "type": "string",
+            "example": "2027-01-12T06:30:00.000Z",
+            "description": "Yetkazilgan vaqt"
+          },
+          "amount": {
+            "type": "number",
+            "example": 140000,
+            "description": "Shu buyurtmaning qatordagi summasi (ishorali)"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNumber",
+          "deliveredAt",
+          "amount"
+        ]
+      },
+      "WholesalerMoneyReversalDto": {
+        "type": "object",
+        "properties": {
+          "orderNumber": {
+            "type": "string",
+            "example": "L-0912"
+          },
+          "deliveredAt": {
+            "type": "string",
+            "example": "2027-01-10T09:30:00.000Z"
+          },
+          "stateBefore": {
+            "type": "string",
+            "enum": [
+              "HELD",
+              "PAYABLE",
+              "REVERSED",
+              "PAID"
+            ],
+            "description": "Asl sotuv qaysi holatda (HELD, PAYABLE yoki PAID)"
+          },
+          "elchiPaidAt": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "reversedAt": {
+            "type": "string",
+            "example": "2027-01-14T06:42:00.000Z"
+          },
+          "inSettlement": {
+            "type": "boolean",
+            "description": "Asl summa aktga kirgan (bank fayli yoki to‘langan) — keyingi aktda qarz sifatida ushlanadi"
+          }
+        },
+        "required": [
+          "orderNumber",
+          "deliveredAt",
+          "stateBefore",
+          "elchiPaidAt",
+          "reversedAt",
+          "inSettlement"
+        ]
+      },
+      "WholesalerMoneyMovementDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "2027-01-12:501:PAYABLE:140000"
+          },
+          "day": {
+            "type": "string",
+            "example": "2027-01-12"
+          },
+          "productId": {
+            "type": "string",
+            "example": "501"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Simsiz quloqchinlar"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "HELD",
+              "PAYABLE",
+              "REVERSED",
+              "PAID"
+            ]
+          },
+          "quantity": {
+            "type": "number",
+            "example": 9,
+            "description": "Dona (teskari yozuvda manfiy)"
+          },
+          "unitPrice": {
+            "type": "number",
+            "example": 140000,
+            "description": "Bir dona bazaviy narxi"
+          },
+          "amount": {
+            "type": "number",
+            "example": 1260000,
+            "description": "Ishorali summa"
+          },
+          "entries": {
+            "type": "number",
+            "example": 9,
+            "description": "Yozuvlar (buyurtmalar) soni"
+          },
+          "elchiPaidAt": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-01-13T11:05:00.000Z",
+            "description": "Elchi puli kelgan vaqt (qatordagi eng oxirgisi)"
+          },
+          "reconciliation": {
+            "type": "string",
+            "enum": [
+              "MATCHED",
+              "MISMATCH"
+            ],
+            "nullable": true,
+            "description": "Elchi sverkasi (FE-19): hammasi mos yoki farqi izoh bilan yopilgan — MATCHED; ochiq farq — MISMATCH; hali yo‘q — null"
+          },
+          "settlementNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Yozuv kirgan akt (`AS-…`)"
+          },
+          "orders": {
+            "description": "Birinchi 5 ta buyurtma (yangisi tepada)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerMoneyOrderDto"
+            }
+          },
+          "reversal": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerMoneyReversalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "day",
+          "productId",
+          "productName",
+          "state",
+          "quantity",
+          "unitPrice",
+          "amount",
+          "entries",
+          "elchiPaidAt",
+          "reconciliation",
+          "settlementNumber",
+          "orders",
+          "reversal"
+        ]
+      },
+      "WholesalerMoneyCountsDto": {
+        "type": "object",
+        "properties": {
+          "ALL": {
+            "type": "number",
+            "example": 189
+          },
+          "HELD": {
+            "type": "number",
+            "example": 19
+          },
+          "PAYABLE": {
+            "type": "number",
+            "example": 169
+          },
+          "REVERSED": {
+            "type": "number",
+            "example": 1
+          },
+          "PAID": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "ALL",
+          "HELD",
+          "PAYABLE",
+          "REVERSED",
+          "PAID"
+        ]
+      },
+      "WholesalerMoneyMovementPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WholesalerMoneyMovementDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 33,
+            "description": "Qatorlar soni (filtrda)"
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "example": 10
+          },
+          "totalPages": {
+            "type": "number",
+            "example": 4
+          },
+          "entries": {
+            "type": "number",
+            "example": 189,
+            "description": "Filtrdagi yozuvlar soni (sahifa emas)"
+          },
+          "amount": {
+            "type": "number",
+            "example": 22500000,
+            "description": "Filtrdagi ishorali summa (sahifa emas)"
+          },
+          "counts": {
+            "description": "Tablar soni (yozuvlar) — holatdan boshqa filtrlar bilan",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WholesalerMoneyCountsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages",
+          "entries",
+          "amount",
+          "counts"
         ]
       },
       "ReviewWholesalerDto": {

@@ -91,6 +91,7 @@ import { AdminSettlementsController } from './withdrawals/admin-settlements.cont
 import { AdminReconciliationController } from './withdrawals/admin-reconciliation.controller';
 import { AdminActResponsesController } from './withdrawals/admin-act-responses.controller';
 import { WholesalerSettlementsController } from './withdrawals/wholesaler-settlements.controller';
+import { WholesalerMoneyController } from './wholesaler-cabinet/wholesaler-money.controller'; // BE-133
 import { AdminWholesalerCabinetController } from './wholesaler-cabinet/admin-wholesaler-cabinet.controller';
 import { SignedFilesController } from './wholesaler-cabinet/signed-files.controller';
 import { SignedLinkService } from './wholesaler-cabinet/signed-link';
@@ -362,6 +363,8 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     WholesalerOrdersController,
     // BE-25 13-tur (FE-23 §10): profildan rekvizit va bank hisobi so‘rovi
     WholesalerProfileChangesController,
+    // BE-133 (FE-24): «Pul harakatlari»
+    WholesalerMoneyController,
     AdminWholesalerCabinetController,
     SignedFilesController,
     AdminMetricsController,
