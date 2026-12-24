@@ -14,8 +14,10 @@ import {
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
+  ApiCreatedResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -24,9 +26,13 @@ import {
 import {
   AdminWithdrawalQueryDto,
   AffiliateSelfEmployedDto,
+  CreateOperatorWithdrawalDto,
   CurrentUser,
   ErrorCode,
   FINANCE_WITHDRAWAL_RPC,
+  OPERATOR_FEE_RPC,
+  OperatorPayee,
+  OperatorWithdrawalInput,
   PayoutResultDto,
   RejectWithdrawalDto,
   RmqClient,
@@ -35,6 +41,7 @@ import {
   sendRpc,
   SetSelfEmployedDto,
   WithdrawalDto,
+  WithdrawalOwnerType,
   WithdrawalPageDto,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
@@ -48,6 +55,7 @@ import { writeAudit } from '../admin/audit-write';
  * (`entityType=WithdrawalRequest`) — kim, qachon, eski va yangi holat; kutib yoziladi (`writeAudit`).
  * BE-68: sotuvchiga «Pul o‘tkazildi» hodisasi (`finance.withdrawal.paid`) endi finance-service da, «To‘landi» jurnali
  * bilan bitta tranzaksiyada outboxga yoziladi — gateway yubormaydi.
+ * BE-81: YaTT operator so‘rovlari ham shu ro‘yxatda va shu amallar bilan (`ownerType = OPERATOR`).
  */
 @ApiTags('admin-finance')
 @ApiBearerAuth()
@@ -60,7 +68,11 @@ export class AdminWithdrawalsController {
 
   @Get('withdrawals')
   @Roles(Role.ADMIN, Role.FINANCE, Role.SUPERADMIN)
-  @ApiOperation({ summary: 'Pul yechish so‘rovlari (holat, sotuvchi filtri)' })
+  @ApiOperation({
+    summary: 'Pul yechish so‘rovlari (holat, sotuvchi yoki operator filtri)',
+    description:
+      'BE-81: YaTT operator so‘rovlari ham shu yerda — `ownerType = OPERATOR`, pul `payeeName` (STIR `payeeTin`) ga.',
+  })
   @ApiOkResponse({ type: WithdrawalPageDto })
   list(@Query() query: AdminWithdrawalQueryDto): Promise<WithdrawalPageDto> {
     return sendRpc(
@@ -76,7 +88,7 @@ export class AdminWithdrawalsController {
   @ApiOperation({
     summary: 'Tasdiqlash',
     description:
-      '5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi; bir xodim ikki marta tasdiqlay olmaydi. Maqomi tasdiqlanmagan sotuvchi — 400.',
+      '5 mln dan katta so‘rov ikki xil xodim tasdig‘idan keyin «Tasdiqlandi» bo‘ladi; bir xodim ikki marta tasdiqlay olmaydi. Maqomi tasdiqlanmagan sotuvchi — 400. BE-81: operator o‘rniga ochilgan so‘rovni ochgan xodim tasdiqlamaydi — 409.',
   })
   @ApiOkResponse({ type: WithdrawalDto })
   @ApiNotFoundResponse({ description: 'So‘rov topilmadi' })
@@ -95,18 +107,25 @@ export class AdminWithdrawalsController {
       { cmd: FINANCE_WITHDRAWAL_RPC.GET },
       { id },
     );
+    const approve = (currentFullName?: string) =>
+      sendRpc<WithdrawalDto>(
+        this.finance,
+        { cmd: FINANCE_WITHDRAWAL_RPC.APPROVE },
+        { id, approverId, currentFullName },
+      );
     const { affiliateId } = before;
-    const fullName = await currentFullName(this.identity, affiliateId);
-    const result = await recheckOnNameChange(
-      { finance: this.finance, identity: this.identity },
-      { affiliateId, fullName, actorId: approverId },
-      () =>
-        sendRpc<WithdrawalDto>(
-          this.finance,
-          { cmd: FINANCE_WITHDRAWAL_RPC.APPROVE },
-          { id, approverId, currentFullName: fullName },
-        ),
-    );
+    let result: WithdrawalDto;
+    // BE-81: YaTT operatorda maqom yo‘q, ism va STIR so‘rovga tasdiqlangan arizadan muhrlangan
+    if (before.ownerType === WithdrawalOwnerType.OPERATOR)
+      result = await approve();
+    else {
+      const fullName = await currentFullName(this.identity, affiliateId);
+      result = await recheckOnNameChange(
+        { finance: this.finance, identity: this.identity },
+        { affiliateId, fullName, actorId: approverId },
+        () => approve(fullName),
+      );
+    }
     // har tasdiq yoziladi: 5 mln dan katta so‘rovda birinchi tasdiqdan keyin holat o‘zgarmaydi, tasdiqlar soni oshadi
     await this.audit(approverId, 'withdrawal.approve', id, ip, before, result, {
       approvals: result.approvals?.length ?? null,
@@ -221,6 +240,58 @@ export class AdminWithdrawalsController {
     return result;
   }
 
+  @Post('operators/:id/withdrawals')
+  @Roles(Role.FINANCE, Role.SUPERADMIN)
+  @ApiOperation({
+    summary: 'Ish joyi yopilgan operator o‘rniga pul yechish so‘rovi (BE-81)',
+    description:
+      'Tasdig‘i qaytarilgan, bloklangan, roli almashgan yoki o‘chirilgan YaTT operator kabinetga kira olmaydi, ishlagan puli ' +
+      'esa hisobida qoladi [taklif]. Ishlayotgan operator so‘rovni o‘zi yuboradi — 409. Eng kam summa qo‘llanmaydi; ' +
+      'so‘rovni boshqa xodim tasdiqlaydi. Izoh majburiy, auditga yoziladi.',
+  })
+  @ApiCreatedResponse({ type: WithdrawalDto })
+  @ApiBadRequestResponse({
+    description:
+      '`WITHDRAWAL_DAILY_LIMIT` (bugun so‘rov bor), `WITHDRAWAL_OVER_AVAILABLE`; izoh yoki summa noto‘g‘ri',
+  })
+  @ApiNotFoundResponse({ description: 'Operator topilmadi' })
+  @ApiConflictResponse({
+    description:
+      'INVALID_STATE: operator ishlayapti yoki tasdiqlangan YaTT arizasi yo‘q',
+  })
+  async createForOperator(
+    @Param('id', ParseLeadIdPipe) operatorId: string,
+    @CurrentUser('sub') requestedBy: string,
+    @Body() dto: CreateOperatorWithdrawalDto,
+    @Ip() ip?: string,
+  ): Promise<WithdrawalDto> {
+    const payee = await sendRpc<OperatorPayee>(
+      this.identity,
+      { cmd: OPERATOR_FEE_RPC.PAYEE },
+      { operatorId },
+    );
+    const input: OperatorWithdrawalInput = {
+      payee,
+      amount: dto.amount,
+      requestedBy,
+      comment: dto.comment,
+    };
+    const result = await sendRpc<WithdrawalDto>(
+      this.finance,
+      { cmd: OPERATOR_FEE_RPC.WITHDRAWAL_CREATE },
+      input,
+    );
+    await writeAudit(this.identity, {
+      actorId: requestedBy,
+      action: 'withdrawal.create-for-operator',
+      entityType: 'WithdrawalRequest',
+      entityId: result.id,
+      meta: { operatorId, amount: result.amount, comment: dto.comment },
+      ip,
+    });
+    return result;
+  }
+
   @Put('affiliates/:id/self-employed')
   @Roles(Role.FINANCE, Role.SUPERADMIN)
   @ApiOperation({
@@ -281,6 +352,8 @@ export class AdminWithdrawalsController {
       entityType: 'WithdrawalRequest',
       entityId: id,
       meta: {
+        // BE-81: operator so‘rovida `affiliateId` — operator ID si
+        ownerType: after.ownerType ?? WithdrawalOwnerType.AFFILIATE,
         affiliateId: after.affiliateId ?? before.affiliateId ?? null,
         amount: after.amount ?? before.amount ?? null,
         before: before.status ?? null,
