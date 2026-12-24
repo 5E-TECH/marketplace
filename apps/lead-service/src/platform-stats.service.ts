@@ -229,6 +229,18 @@ export class PlatformStatsService {
       }
     if (salesOnly) return result;
 
+    // BE-106: upsell foizi — davrda tasdiqlanganlardan qo‘shimcha tovarlilari (BE-45 `is_upsell`; BE-28 bilan bir xil)
+    for (const row of (await this.db.query(
+      `SELECT ${key('l.confirmed_at', 'l.affiliate_id', 'l.product_id')} AS key,
+              count(*) FILTER (WHERE EXISTS (
+                SELECT 1 FROM lead.lead_item i WHERE i.lead_id = l.id AND i.is_upsell))::int AS upsold
+         FROM lead.lead l
+        WHERE l.is_deleted = false AND l.confirmed_at >= $1 AND l.confirmed_at < $2${only('l.affiliate_id', 3)}
+        GROUP BY 1`,
+      params(...range),
+    )) as Array<{ key: string; upsold: number }>)
+      at(row.key).upsold = row.upsold;
+
     for (const row of (await this.db.query(
       `SELECT ${key('l.created_at', 'l.affiliate_id', 'l.product_id')} AS key, count(*)::int AS n,
               count(*) FILTER (WHERE l.status = $3)::int AS invalid,
@@ -320,7 +332,9 @@ export class PlatformStatsService {
     for (const row of (await this.db.query(
       `SELECT ${key('confirmed_by', 'confirmed_at')} AS key, count(*)::int AS confirmed,
               count(*) FILTER (WHERE delivered_at IS NOT NULL)::int AS delivered,
-              count(*) FILTER (WHERE refused_at IS NOT NULL AND delivered_at IS NULL)::int AS refused
+              count(*) FILTER (WHERE refused_at IS NOT NULL AND delivered_at IS NULL)::int AS refused,
+              count(*) FILTER (WHERE EXISTS (
+                SELECT 1 FROM lead.lead_item i WHERE i.lead_id = lead.id AND i.is_upsell))::int AS upsold
          FROM lead.lead
         WHERE confirmed_by IS NOT NULL AND confirmed_at >= $1 AND confirmed_at < $2 AND is_deleted = false${only('confirmed_by', 3)}
         GROUP BY 1`,
@@ -330,11 +344,13 @@ export class PlatformStatsService {
       confirmed: number;
       delivered: number;
       refused: number;
+      upsold: number;
     }>) {
       const counts = at(row.key);
       counts.confirmed = row.confirmed;
       counts.delivered = row.delivered;
       counts.refused = row.refused;
+      counts.upsold = row.upsold; // BE-106 (BE-28 operator statistikasi bilan bir xil)
     }
     // o‘z birinchi qo‘ng‘irog‘i: lidning eng birinchi urinishi (kimniki bo‘lishidan qat’i nazar — ichki so‘rov filtrsiz)
     for (const row of (await this.db.query(

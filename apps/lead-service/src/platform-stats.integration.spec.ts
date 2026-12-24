@@ -249,6 +249,7 @@ describeWithPostgres(
         lostLeadRate: 11, // 1 / 9
         firstCallMedianMinutes: 15, // 5, 10, 20, 40
         averageCheck: 189000,
+        upsellRate: 0, // BE-106: qo‘shimcha tovarli buyurtma yo‘q
         affiliateIncome: 130000, // ledger: qaytarilgan L3 ayirilgan
         epc: 5200, // 130 000 / 25
       });
@@ -355,6 +356,68 @@ describeWithPostgres(
       await expect(
         svc().platform({ from: '2025-01-01', to: TO }),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('BE-106: upsell foizi — tasdiqlanganlardan qo‘shimcha tovarlilari; kun, sotuvchi, offer va operator kesimida', async () => {
+      // 2026-12-20 — asosiy ma’lumotdan alohida kun: 4 ta tasdiqlangan (operator 61 — 3 ta, 62 — 1 ta), 1 tasida upsell
+      const DAY20 = '2026-12-20';
+      const s45 = await mkStream('p45', '45', '505');
+      const leads: Lead[] = [];
+      for (let i = 0; i < 4; i++) {
+        const lead = await mkLead(s45, `${DAY20}T05:00:00Z`);
+        await db.query(
+          `UPDATE lead.lead SET status = 'CONFIRMED', confirmed_at = $2, confirmed_by = $3 WHERE id = $1`,
+          [lead.id, `${DAY20}T07:00:00Z`, i < 3 ? '61' : '62'],
+        );
+        leads.push(lead);
+      }
+      // 0-qator — lid tovari, 1-qator — operator qo‘shgan qo‘shimcha tovar
+      await db.query(
+        `INSERT INTO lead.lead_item (lead_id, position, product_id, product_name, quantity, sale_price, is_upsell)
+         VALUES ($1, 0, '505', 'Asosiy', 1, 189000, false), ($1, 1, '506', 'Qo‘shimcha', 1, 30000, true)`,
+        [leads[0].id],
+      );
+      // upsell bo‘lmagan ko‘p qatorli lid (sayt savati) — upsell emas
+      await db.query(
+        `INSERT INTO lead.lead_item (lead_id, position, product_id, product_name, quantity, sale_price, is_upsell)
+         VALUES ($1, 0, '505', 'Asosiy', 1, 189000, false), ($1, 1, '507', 'Savat', 1, 50000, false)`,
+        [leads[1].id],
+      );
+      const q = (groupBy?: PlatformMetricsGroupBy) =>
+        svc().platform({ from: DAY20, to: DAY20, groupBy });
+      expect((await q()).totals).toMatchObject({
+        confirmed: 4,
+        upsellRate: 25,
+      });
+      expect(
+        (await q(PlatformMetricsGroupBy.AFFILIATE)).rows.find(
+          (r) => r.key === '45',
+        ),
+      ).toMatchObject({ confirmed: 4, upsellRate: 25 });
+      expect(
+        (await q(PlatformMetricsGroupBy.OFFER)).rows.map((r) => [
+          r.key,
+          r.upsellRate,
+        ]),
+      ).toEqual([['505', 25]]);
+      const byOperator = await q(PlatformMetricsGroupBy.OPERATOR);
+      expect(
+        byOperator.rows.map((r) => [r.key, r.confirmed, r.upsellRate]),
+      ).toEqual([
+        ['61', 3, 33],
+        ['62', 1, 0],
+      ]);
+      // operator kesimi BE-28 operator statistikasi bilan bir xil
+      const own = await be28().operatorStats({
+        operatorId: '61',
+        query: { from: DAY20, to: DAY20 },
+      });
+      expect(own.upsellRate).toBe(33);
+      // tasdiqlangan yo‘q — null
+      expect(
+        (await svc().platform({ from: '2026-12-21', to: '2026-12-21' })).totals
+          .upsellRate,
+      ).toBeNull();
     });
 
     it('daromad finance dan so‘raladi (kun, sotuvchi, offer); operator kesimida so‘ralmaydi', async () => {

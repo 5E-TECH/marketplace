@@ -29,6 +29,7 @@ const LEAD_TITLES: Record<LeadMetric, string> = {
   lostLeadRate: 'Yo‘qotilgan lid, %',
   firstCallMedianMinutes: 'Birinchi qo‘ng‘iroq (median), daq',
   averageCheck: 'O‘rtacha chek, so‘m',
+  upsellRate: 'Upsell, %',
   affiliateIncome: 'Sotuvchi daromadi, so‘m',
   epc: 'EPC, so‘m',
 };
@@ -57,6 +58,7 @@ const FUNNEL: LeadMetric[] = [
   'lostLeadRate',
   'firstCallMedianMinutes',
   'averageCheck',
+  'upsellRate',
   'affiliateIncome',
   'epc',
 ];
