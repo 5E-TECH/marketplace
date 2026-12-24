@@ -66,6 +66,9 @@ import { AccountService } from './password-login/account.service';
 import { OperatorApplicationController } from './operator-application/operator-application.controller';
 import { OperatorApplicationService } from './operator-application/operator-application.service';
 import { OperatorReviewService } from './operator-application/operator-review.service';
+// BE-81: operator ish turi (moliya, lead) va pul oluvchi
+import { OperatorPayeeController } from './operator-application/operator-payee.controller';
+import { OperatorPayeeService } from './operator-application/operator-payee.service';
 
 const entities = IDENTITY_DB.entities;
 
@@ -119,6 +122,7 @@ const entities = IDENTITY_DB.entities;
     BackInStockOtpController, // BE-136
     AccountController, // BE-140
     OperatorApplicationController, // BE-80
+    OperatorPayeeController, // BE-81
   ],
   providers: [
     AuthService,
@@ -149,6 +153,7 @@ const entities = IDENTITY_DB.entities;
     AccountService, // BE-140
     OperatorApplicationService, // BE-80
     OperatorReviewService, // BE-80
+    OperatorPayeeService, // BE-81
   ],
 })
 export class IdentityModule {}
