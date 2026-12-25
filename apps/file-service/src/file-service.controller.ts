@@ -13,6 +13,7 @@ import {
   UploadFileCommand,
   WHOLESALER_CABINET_RPC,
   WHOLESALER_RETURN_RPC,
+  LANDING_IMAGE_RPC,
 } from '@app/common';
 import { CreativeFileService } from './creative-file.service';
 import { PrivateFileService } from './private-file.service';
@@ -30,6 +31,12 @@ export class FileServiceController {
   @MessagePattern({ cmd: 'file.upload' })
   upload(@Payload() command: UploadFileCommand) {
     return this.files.uploadFile(command);
+  }
+
+  /** BE-116: landing rasmi manzili platforma omborida va mavjudmi. */
+  @MessagePattern({ cmd: LANDING_IMAGE_RPC.VERIFY })
+  verifyLandingImage(@Payload() data: { url: string }) {
+    return this.files.verifyLandingImage(data);
   }
 
   /** BE-08: kreativ yuklash uchun imzolangan POST policy. */

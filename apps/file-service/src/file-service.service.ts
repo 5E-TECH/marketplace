@@ -6,6 +6,7 @@ import {
   ACADEMY_VIDEO_FOLDER,
   CREATIVE_FOLDER,
   ErrorCode,
+  LANDING_MEDIA_FOLDER,
   PRODUCT_IMAGE_MAX_BYTES,
   PUBLIC_MEDIA_FOLDERS,
   UploadFileCommand,
@@ -82,7 +83,10 @@ export class FileServiceService implements OnModuleInit {
     }
 
     const folder = command.folder ?? 'products';
-    if (!PUBLIC_MEDIA_FOLDERS.includes(folder)) {
+    if (
+      !PUBLIC_MEDIA_FOLDERS.includes(folder as never) &&
+      folder !== LANDING_MEDIA_FOLDER
+    ) {
       throw new BadRequestException('Fayl papkasi noto‘g‘ri');
     }
     const objectName = `${folder}/${Date.now()}-${randomUUID()}${extension}`;
@@ -103,6 +107,41 @@ export class FileServiceService implements OnModuleInit {
     };
   }
 
+  /**
+   * BE-116: landing rasmi — platforma omborida, `landings/` papkasida va yuklangan bo‘lishi kerak (boshqa hostdagi yoki
+   * kuzatuvchi rasm sahifaga tushmaydi). Normallashtirilgan manzil qaytadi; aks holda 400.
+   */
+  async verifyLandingImage(input: { url: string }): Promise<{ url: string }> {
+    let url: URL;
+    let root: URL;
+    try {
+      url = new URL(String(input?.url ?? ''));
+      root = new URL(`${this.publicBaseUrl}/${this.bucketName}/`);
+    } catch {
+      throw new BadRequestException('Rasm manzili noto‘g‘ri');
+    }
+    const prefix = `${root.pathname}${LANDING_MEDIA_FOLDER}/`;
+    const objectName = decodeURIComponent(
+      url.pathname.slice(root.pathname.length),
+    );
+    if (
+      url.origin !== root.origin ||
+      !url.pathname.startsWith(prefix) ||
+      url.search ||
+      url.hash ||
+      !/^landings\/[\w.-]+$/.test(objectName)
+    )
+      throw new BadRequestException(
+        'Rasm landing rasmlari yuklash yo‘li orqali yuklangan bo‘lishi kerak',
+      );
+    try {
+      await this.minioClient.statObject(this.bucketName, objectName);
+    } catch {
+      throw new BadRequestException('Rasm topilmadi: qayta yuklang');
+    }
+    return { url: url.toString() };
+  }
+
   private async ensureBucketExists(): Promise<void> {
     const bucketExists = await this.minioClient.bucketExists(this.bucketName);
     if (!bucketExists) {
@@ -119,12 +158,13 @@ export class FileServiceService implements OnModuleInit {
           Effect: 'Allow',
           Principal: '*',
           Action: ['s3:GetObject'],
-          // BE-08: kreativlar ham ochiq o‘qiladi (sotuvchi sahifasi, offer ro‘yxati)
+          // BE-08: kreativlar ham ochiq o‘qiladi (sotuvchi sahifasi, offer ro‘yxati); BE-116: landing rasmlari
           // BE-85: akademiya dars videolari (tekshirilgani) ham ochiq
           Resource: [
             ...PUBLIC_MEDIA_FOLDERS,
             CREATIVE_FOLDER,
             ACADEMY_VIDEO_FOLDER,
+            LANDING_MEDIA_FOLDER,
           ].map((folder) => `arn:aws:s3:::${this.bucketName}/${folder}/*`),
         },
       ],

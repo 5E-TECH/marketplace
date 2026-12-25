@@ -37,6 +37,7 @@ import { Be109RepeatCampaign1800000109000 } from './migrations/1800000109000-be1
 import { Be81BonusEmployment1800000140081 } from './migrations/1800000140081-be81-bonus-employment';
 import { Be141LeadLinks1800000141000 } from './migrations/1800000141000-be141-lead-links';
 import { LEAD_ENTITIES } from './entities';
+import { LandingVersion1800000010700 } from './migrations/1800000010700-landing-version';
 
 /**
  * lead-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`lead.module.ts`) va migratsiya CLI
@@ -70,6 +71,7 @@ export const LEAD_DB: DatabaseDefinition = {
     FraudSetting1800000010650, // BE-65
     OperatorSaleBonus1800000010651, // BE-51
     LeadDeviceId1800000010653, // BE-53
+    LandingVersion1800000010700, // BE-116
     DeliveryTest1800000010760, // BE-102
     CallRecordingRetention1800000005210, // BE-52
     Be108MarketingConsent1800000010808, // BE-108

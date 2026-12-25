@@ -1,3 +1,4 @@
+import { LANDING_MEDIA_FOLDER } from './landing-builder.dto';
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsOptional, Matches } from 'class-validator';
@@ -90,6 +91,9 @@ export type UploadFileCommand = {
   mimeType: string;
   size: number;
   base64: string;
-  /** Berilmasa `products` — mavjud mahsulot rasmlari oqimi o'zgarmaydi. */
-  folder?: MediaFolder;
+  /**
+   * Berilmasa `products` — mavjud mahsulot rasmlari oqimi o'zgarmaydi. BE-116: `landings` — sotuvchi landing rasmlari
+   * (ochiq o‘qiladi; banner manzili tekshiruviga kirmaydi).
+   */
+  folder?: MediaFolder | typeof LANDING_MEDIA_FOLDER;
 };

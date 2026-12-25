@@ -13916,6 +13916,401 @@
         ]
       }
     },
+    "/api/v1/affiliate/streams/{id}/landing": {
+      "get": {
+        "description": "`live` — ochiq sahifadagi oxirgi tasdiqlangan versiya; `working` — qoralama, moderatsiyada yoki rad etilgan (`rejectReason` bilan) versiya.",
+        "operationId": "AffiliateLandingController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateLandingDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa bu sotuvchiniki emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sahifa landingi: ochiq (tasdiqlangan) va ishlanayotgan versiya",
+        "tags": [
+          "affiliate"
+        ]
+      },
+      "put": {
+        "description": "Bloklar tartibda, 20 tagacha: TEXT (oddiy matn) va IMAGE (`…/landing/images` javobidagi `url`, izoh bilan). Qoralama bo‘lsa — yangilanadi, yo‘q yoki rad etilgan bo‘lsa — yangi versiya. Moderatsiyadagi versiya o‘zgartirilmaydi (409).",
+        "operationId": "AffiliateLandingController_saveDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLandingDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateLandingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Blok noto‘g‘ri yoki rasm platformaga yuklanmagan"
+          },
+          "404": {
+            "description": "Sahifa bu sotuvchiniki emas"
+          },
+          "409": {
+            "description": "Versiya moderatsiyada"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qoralamani saqlash",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/streams/{id}/landing/submit": {
+      "post": {
+        "description": "Admin tasdiqlaguncha ochiq sahifada oldingi tasdiqlangan versiya (yoki standart sahifa) ko‘rinadi.",
+        "operationId": "AffiliateLandingController_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AffiliateLandingDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sahifa bu sotuvchiniki emas"
+          },
+          "409": {
+            "description": "Yuboriladigan qoralama yo‘q"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Qoralamani moderatsiyaga yuborish",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/affiliate/streams/{id}/landing/images": {
+      "post": {
+        "description": "JPEG, PNG yoki WEBP, 5 MB gacha; tur bosh baytlardan tekshiriladi. Javobdagi `url` IMAGE blokiga yoziladi.",
+        "operationId": "AffiliateLandingController_uploadImage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LandingImageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Fayl yo‘q yoki formati noto‘g‘ri"
+          },
+          "404": {
+            "description": "Sahifa bu sotuvchiniki emas"
+          },
+          "413": {
+            "description": "Fayl 5 MB dan katta"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Landing rasmini yuklash",
+        "tags": [
+          "affiliate"
+        ]
+      }
+    },
+    "/api/v1/admin/landings": {
+      "get": {
+        "description": "`status` sukut bo‘yicha PENDING — eng oldin yuborilgani tepada; boshqa holatlar — yangisi tepada. Sahifa (`limit` ≤ 100).",
+        "operationId": "AdminLandingController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Sukut — PENDING",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "PENDING",
+                "APPROVED",
+                "REJECTED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLandingPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Landing versiyalari (sukut — moderatsiya navbati)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/landings/{id}": {
+      "get": {
+        "operationId": "AdminLandingController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLandingVersionDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Landing versiyasi topilmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Landing versiyasi: bloklar, sahifa va mahsulot",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/landings/{id}/approve": {
+      "post": {
+        "operationId": "AdminLandingController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLandingVersionDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Versiya moderatsiyada emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tasdiqlash — ochiq sahifada shu versiya ko‘rinadi",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/landings/{id}/reject": {
+      "post": {
+        "description": "Sotuvchi tuzatib yangi versiya yuboradi; ochiq sahifada oldingi tasdiqlangan versiya qoladi.",
+        "operationId": "AdminLandingController_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectLandingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLandingVersionDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Versiya moderatsiyada emas"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rad etish (sabab sotuvchiga ko‘rinadi)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/affiliate/streams/{id}/distribution": {
       "get": {
         "operationId": "AffiliateDistributionController_get",
@@ -48355,6 +48750,37 @@
             "type": "string",
             "example": null,
             "nullable": true
+          },
+          "blocks": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "TEXT",
+                    "IMAGE"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "imageUrl": {
+                  "type": "string"
+                },
+                "caption": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": [
+              {
+                "type": "TEXT",
+                "text": "Nega aynan shu kostyum?"
+              }
+            ]
           }
         },
         "required": [
@@ -48364,7 +48790,8 @@
           "product",
           "price",
           "metaPixelId",
-          "tiktokPixelId"
+          "tiktokPixelId",
+          "blocks"
         ]
       },
       "CreateLandingClickDto": {
@@ -50259,6 +50686,285 @@
           "throttledToday",
           "lastThrottledAt",
           "key"
+        ]
+      },
+      "LandingBlockDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "TEXT",
+              "IMAGE"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Faqat TEXT: oddiy matn (HTML emas), 2000 belgigacha"
+          },
+          "imageUrl": {
+            "type": "string",
+            "description": "Faqat IMAGE: `…/landing/images` javobidagi `url`"
+          },
+          "caption": {
+            "type": "string",
+            "description": "IMAGE izohi, 200 belgigacha"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "LandingVersionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "streamId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number",
+            "description": "Sahifadagi tartib raqami (1, 2, …)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LandingBlockDto"
+            }
+          },
+          "rejectReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "reviewedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "streamId",
+          "version",
+          "status",
+          "blocks",
+          "rejectReason",
+          "createdAt",
+          "updatedAt",
+          "submittedAt",
+          "reviewedAt"
+        ]
+      },
+      "AffiliateLandingDto": {
+        "type": "object",
+        "properties": {
+          "streamId": {
+            "type": "string"
+          },
+          "live": {
+            "nullable": true,
+            "description": "Ochiq sahifadagi (oxirgi tasdiqlangan) versiya",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LandingVersionDto"
+              }
+            ]
+          },
+          "working": {
+            "nullable": true,
+            "description": "Ishlanayotgan versiya: qoralama, moderatsiyada yoki rad etilgan",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LandingVersionDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "streamId",
+          "live",
+          "working"
+        ]
+      },
+      "SaveLandingDraftDto": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LandingBlockDto"
+            }
+          }
+        },
+        "required": [
+          "blocks"
+        ]
+      },
+      "LandingImageDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Blokda `imageUrl` sifatida yuboriladi"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "url",
+          "contentType",
+          "size"
+        ]
+      },
+      "AdminLandingVersionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "streamId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number",
+            "description": "Sahifadagi tartib raqami (1, 2, …)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LandingBlockDto"
+            }
+          },
+          "rejectReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "reviewedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "streamCode": {
+            "type": "string"
+          },
+          "affiliateId": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "reviewedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "productIsBad": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "BAD mahsulot — davolash va’dalari qoidasi (EQ-10) bo‘yicha diqqat bilan; katalog javob bermasa null"
+          }
+        },
+        "required": [
+          "id",
+          "streamId",
+          "version",
+          "status",
+          "blocks",
+          "rejectReason",
+          "createdAt",
+          "updatedAt",
+          "submittedAt",
+          "reviewedAt",
+          "streamCode",
+          "affiliateId",
+          "productId",
+          "reviewedBy",
+          "productIsBad"
+        ]
+      },
+      "AdminLandingPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminLandingVersionDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
+      "RejectLandingDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Davolash va’dasi: «100% shifo» — taqiqlangan"
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "DistributionOperatorDto": {

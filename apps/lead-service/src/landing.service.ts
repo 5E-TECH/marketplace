@@ -81,7 +81,20 @@ export class LandingService {
       },
       metaPixelId: stream.metaPixelId,
       tiktokPixelId: stream.tiktokPixelId,
+      blocks: await this.liveBlocks(stream.id),
     };
+  }
+
+  /** BE-116 (LID-7): faqat admin tasdiqlagan oxirgi versiya bloklari ochiq sahifada; yo‘q — null. */
+  private async liveBlocks(
+    streamId: string,
+  ): Promise<LandingPageDto['blocks']> {
+    const [row] = (await this.streams.manager.query(
+      `SELECT blocks FROM lead.landing_version
+        WHERE stream_id = $1 AND status = 'APPROVED' ORDER BY version DESC LIMIT 1`,
+      [streamId],
+    )) as Array<{ blocks: LandingPageDto['blocks'] }>;
+    return row?.blocks ?? null;
   }
 
   /** TC7: klik shu sahifa va sotuvchiga yoziladi (sub, utm, variant, IP, user agent bilan). */

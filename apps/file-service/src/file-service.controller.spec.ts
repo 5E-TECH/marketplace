@@ -13,6 +13,7 @@ describe('FileServiceService', () => {
     makeBucket: jest.fn(),
     setBucketPolicy: jest.fn(),
     putObject: jest.fn(),
+    statObject: jest.fn(),
   };
   let service: FileServiceService;
 
@@ -73,6 +74,54 @@ describe('FileServiceService', () => {
     );
     expect(result.url).toMatch(
       /^http:\/\/localhost:9000\/marketplace-media\/banners\/.+\.jpg$/,
+    );
+  });
+
+  it('BE-116: landing rasmi ochiq landings/ papkasiga yuklanadi va siyosatda ochiq', async () => {
+    minio.bucketExists.mockResolvedValue(true);
+    const buffer = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    const result = await service.uploadFile({
+      originalName: 'landing.png',
+      mimeType: 'image/png',
+      size: buffer.length,
+      base64: buffer.toString('base64'),
+      folder: 'landings',
+    });
+    expect(result.url).toMatch(
+      /^http:\/\/localhost:9000\/marketplace-media\/landings\/.+\.png$/,
+    );
+    expect(minio.setBucketPolicy).toHaveBeenCalledWith(
+      'marketplace-media',
+      expect.stringContaining('arn:aws:s3:::marketplace-media/landings/*'),
+    );
+  });
+
+  it('BE-116: landing rasmi manzili — faqat platforma omboridagi landings/ fayli', async () => {
+    minio.statObject.mockResolvedValue({ size: 10 });
+    const own =
+      'http://localhost:9000/marketplace-media/landings/1700000000000-ab.jpg';
+    await expect(service.verifyLandingImage({ url: own })).resolves.toEqual({
+      url: own,
+    });
+    expect(minio.statObject).toHaveBeenCalledWith(
+      'marketplace-media',
+      'landings/1700000000000-ab.jpg',
+    );
+    for (const url of [
+      'https://tracker.example/marketplace-media/landings/x.jpg',
+      'http://localhost:9000/marketplace-media/products/x.jpg',
+      'http://localhost:9000/marketplace-media/landings/../products/x.jpg',
+      `${own}?t=1`,
+      'not a url',
+    ])
+      await expect(service.verifyLandingImage({ url })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    minio.statObject.mockRejectedValueOnce(new Error('NotFound'));
+    await expect(service.verifyLandingImage({ url: own })).rejects.toThrow(
+      'Rasm topilmadi: qayta yuklang',
     );
   });
 
