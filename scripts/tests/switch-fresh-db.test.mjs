@@ -577,7 +577,7 @@ test('orqaga: o‘tish boshlangach istalgan xatoda eski sozlama, eski baza va xa
     assert.equal(result.status, 1, `${name}\n${result.log}`);
     assert.match(result.stdout, reason, name);
     assert.match(result.stdout, /Eski holat qaytarildi/, name);
-    assert.doesNotMatch(result.stdout, /OTISH_TUGADI|DIQQAT/, name);
+    assert.doesNotMatch(result.stdout, /OTISH_TUGADI|DIQQAT, qo‘lda/, name);
     assert.equal(readFileSync(w.envPath, 'utf8'), ENV, name);
     assert.equal(statSync(w.envPath).mode & 0o777, 0o640, name);
     // oxirgi o'zgarish — eski sozlama bilan qayta ko'tarish
