@@ -196,7 +196,8 @@ describeWithPostgres(
       await user('Rahbar', Role.SUPERADMIN);
       await user('Admin Nodira', Role.ADMIN);
       await user('Admin Akmal', Role.ADMIN);
-      await user('Operator Dilnoza', Role.OPERATOR_LEAD);
+      // BE-94: operator bitta qurilmada ishlaydi — ko‘p qurilmali sessiyalar nazoratchi xodimda tekshiriladi
+      await user('Operator Dilnoza', Role.SUPERVISOR);
       await user('Operator Sardor', Role.OPERATOR_LEAD);
       await user('Moliya Laylo', Role.FINANCE);
       await user('Sotuvchi Bobur', Role.AFFILIATE);
