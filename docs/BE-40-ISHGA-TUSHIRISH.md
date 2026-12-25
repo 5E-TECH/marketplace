@@ -194,7 +194,7 @@ bo‘lsa workflow boshlanmasligi (navbatdagi deploy bekor bo‘lmasin).
 
 2026-12-25: prod `elchi_marketplace_v2` ga o‘tdi (8-bo‘lim), shundan keyin `GET /regions` va `/regions/tree` 500 bo‘ldi. Viloyat va
 tumanlar `integration.geo_cache` da turadi; u bo‘sh bo‘lsa elchi-integration ro‘yxatni Elchi Partner API dan oladi
-([C1.44](C1.44-GEO-SYNC.md)), u esa bermadi. Eski bazada kesh to‘la bo‘lgani uchun bu oldin ko‘rinmagan. Lid formasi va operator manzili
+([C1.44](C1.44-GEO-SYNC.md)). Taxmin: Elchi ro‘yxatni bermayapti, eski bazadagi to‘la kesh buni yashirgan — hisobot tasdiqlaydi. Lid formasi va operator manzili
 shu ro‘yxatga bog‘liq.
 
 **Yurgizish.** O‘sha workflow, `vazifa` — `geo` (sukut). Avval `apply` siz, keyin `apply` bilan. Serverda qo‘lda:
@@ -203,8 +203,8 @@ shu ro‘yxatga bog‘liq.
 - **Hisobot:** ikkala bazadagi ro‘yxat sonlari; Elchi `/partner/regions` va `/partner/districts` ning HTTP kodi yoki xato turi va qatorlar
   soni; xulosa — sabab Elchi’dami yoki bizning kodda.
 - **`apply`:** hozirgi bazada `geo_cache` butunlay bo‘sh bo‘lsagina eskisidan ko‘chiradi (bitta tranzaksiya, soni ichida tekshiriladi; eski baza
-  faqat o‘qiladi). `LEAD_LANDING_BASE_URL` yo‘q yoki bo‘sh bo‘lsa `https://shop.elchimarket.uz` qo‘yadi va faqat lead-service ni qayta
-  ko‘taradi; u ko‘tarilmasa eski sozlama qaytadi (nusxasi — `.env.production.geo-oldin-<vaqt>`). Oxirida `/regions`, `/regions/tree` va bitta
+  faqat o‘qiladi). SOATO kodi yo‘q faol qator ko‘chirilmaydi, soni logda: bittasi bo‘lsa ham `/regions` yana Elchi’ga borib, 500 bo‘lardi. `LEAD_LANDING_BASE_URL` yo‘q yoki bo‘sh bo‘lsa `https://shop.elchimarket.uz` qo‘yadi va faqat lead-service ni qayta
+  ko‘taradi; u ko‘tarilmasa eski sozlama qaytadi (nusxasi — `.env.production.geo-oldin-<vaqt>`). Oxirida `/regions`, `/regions/tree` va har
   viloyat tumanlari 200 va bo‘sh emasligi tekshiriladi. Bazani almashtirmaydi, qayta yurgizish xavfsiz.
 
 > **Qarz:** ko‘chirilgan ro‘yxat — eski bazadagi holat. Elchi API tuzalmaguncha yangi yoki yopilgan tuman kelmaydi. Tuzalgach kunlik
@@ -214,4 +214,4 @@ shu ro‘yxatga bog‘liq.
 8-bo‘limdagi hisobot endi shu qatorlarni ham ko‘rsatadi: Elchi ro‘yxat bermayotgan bo‘lsa, o‘tishdan oldin ogohlantiradi.
 
 **Qarorlar [taklif]:** alohida skript va bitta workflow ichida `vazifa` tanlovi (sukut — `geo`, bazaga tegmaydigani); o‘chirilgan belgili tumanlar ham
-ko‘chiriladi (keyingi sinxronlash bir xil ishlasin); tekshiruv yiqilsa ko‘chirilgan ro‘yxat qoladi.
+ko‘chiriladi (keyingi sinxronlash bir xil ishlasin), SOATO kodi yo‘q faol qatorlar — yo‘q; tekshiruv yiqilsa ko‘chirilgan ro‘yxat qoladi.

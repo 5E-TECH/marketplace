@@ -58,12 +58,16 @@ globalThis.fetch = async (url, init = {}) => {
   const reply = (status, data) => ({ status, ok: status < 300, json: async () => ({ statusCode: status, data }) });
   if (url.endsWith('/health/readiness')) return reply(process.env.NOT_READY && fs.existsSync(process.env.FAKE_DIR + '/up') ? 503 : 200);
   const rows = JSON.parse(process.env.GEO || '[]');
-  const active = (kind) => rows.filter((row) => row.kind === kind && !row.is_deleted && row.sato_code);
-  if (!active('region').length) return reply(500);
-  if (url.endsWith('/regions')) return reply(200, active('region').map((row) => ({ id: String(row.elchi_id) })));
+  // haqiqiy servis kabi: SOATO kodi yo'q faol qator uchrasa Elchi'ga boradi, Elchi rad etadi — 500 (daraxtdan tashqari)
+  const active = (kind) => rows.filter((row) => row.kind === kind && !row.is_deleted);
+  const list = (items, map) => (items.length && items.every((row) => row.sato_code) ? reply(200, items.map(map)) : reply(500));
   const of = (id) => active('district').filter((row) => String(row.elchi_region_id) === String(id));
-  if (url.endsWith('/regions/tree')) return reply(200, active('region').map((row) => ({ districts: of(row.elchi_id) })));
-  return reply(200, of(/regions\\/(\\d+)\\/districts$/.exec(url)[1]));
+  if (url.endsWith('/regions')) return list(active('region'), (row) => ({ id: String(row.elchi_id) }));
+  if (url.endsWith('/regions/tree'))
+    return active('region').length ? reply(200, active('region').filter((row) => row.sato_code)
+      .map((row) => ({ districts: of(row.elchi_id).filter((one) => one.sato_code) }))) : reply(500);
+  const districts = of(/regions\\/(\\d+)\\/districts$/.exec(url)[1]);
+  return districts.length ? list(districts, (row) => row) : reply(200, []);
 };
 `;
 const DOCKER = `W="$FAKE_DIR"
@@ -154,6 +158,7 @@ ${landing}`;
         `('region', 7, 'maxfiy viloyat', NULL, '1703', false),
          ('region', 8, 'maxfiy O''zi \\ "tab	li"', NULL, '1706', false),
          ('district', 70, 'maxfiy tuman', 7, '1703401', false),
+         ('region', 9, 'SOATO siz', NULL, '', false),
          ('district', 71, 'SOATO siz', 7, NULL, false),
          ('district', 72, 'yopilgan', 7, '1703402', true)`
       }`,
@@ -217,11 +222,11 @@ test(
     assert.equal(result.status, 0, result.log);
     for (const line of [
       'Hozirgi baza: viloyat 0 (SOATO bor: 0), tuman 0 (SOATO bor: 0), o‘chirilgan 0',
-      'Eski baza: viloyat 2 (SOATO bor: 2), tuman 2 (SOATO bor: 1), o‘chirilgan 1',
+      'Eski baza: viloyat 3 (SOATO bor: 2), tuman 2 (SOATO bor: 1), o‘chirilgan 1',
       'Elchi GET /partner/regions → HTTP 401',
       'Elchi GET /partner/districts → HTTP 401',
       'LEAD_LANDING_BASE_URL: yo‘q',
-      'geo_cache: eski bazadan 5 qator ko‘chiriladi',
+      'geo_cache: eski bazadan 4 qator ko‘chiriladi; SOATO kodi yo‘q 2 faol qator qoldiriladi',
       'Natija: to‘siq yo‘q, --apply mumkin',
       'Hech narsa o‘zgarmadi',
       'OTISH_TUGADI',
@@ -249,9 +254,14 @@ test(
   async (t) => {
     const w = workspace(t);
     const old = w.geo(w.oldDb);
+    // SOATO kodi yo'q faol qatordan boshqa hammasi aynan ko'chadi: u bilan GET /regions yana 500 bo'lardi
+    const copied = old
+      .split('\n')
+      .filter((line) => !line.includes('SOATO siz'))
+      .join('\n');
     const result = await w.run(['--apply']);
     assert.equal(result.status, 0, result.log);
-    assert.equal(w.geo(w.newDb), old);
+    assert.equal(w.geo(w.newDb), copied);
     assert.equal(w.geo(w.oldDb), old);
     for (const [db, value] of [
       [w.oldDb, '1'],
@@ -263,7 +273,7 @@ test(
       assert.match(call, /default_transaction_read_only=on/);
     assert.match(
       result.stdout,
-      /geo_cache: 5 qator ko‘chirildi[^]*GET \/regions → HTTP 200, 2 ta\nGET \/regions\/tree → HTTP 200, 2 ta, tuman 1\nGET \/regions\/\{id\}\/districts → HTTP 200, 1 ta\nQARZ: [^\n]*\nOTISH_TUGADI\n$/,
+      /geo_cache: 4 qator ko‘chirildi[^]*GET \/regions → HTTP 200, 2 ta\nGET \/regions\/tree → HTTP 200, 2 ta, tuman 1\nGET \/regions\/\{id\}\/districts → 2 viloyatdan 2 tasida HTTP 200, 1 tuman\nQARZ: [^\n]*\nOTISH_TUGADI\n$/,
     );
     assert.equal(
       readFileSync(w.envPath, 'utf8'),
@@ -288,7 +298,7 @@ test(
     const again = await w.run(['--apply']);
     assert.equal(again.status, 0, again.log);
     assert.match(again.stdout, /geo_cache: bo‘sh emas — tegilmaydi/);
-    assert.equal(w.geo(w.newDb), old);
+    assert.equal(w.geo(w.newDb), copied);
     assert.equal(readFileSync(w.envPath, 'utf8'), env);
     assert.deepEqual(files(w.server), before);
     assert.doesNotMatch(again.calls.join('\n'), / up /);
@@ -371,7 +381,9 @@ test(
     const empty = workspace(t, {
       rows: `('region', 7, 'maxfiy', NULL, NULL, false)`,
     });
-    for (const w of [lost, empty]) {
+    // validator ko'chirishdan oldin: aks holda ro'yxat ko'chib, ish yarmida qolardi
+    const invalid = workspace(t, { landing: 'ELCHI_WEBHOOK_SECRET=\n' });
+    for (const w of [lost, empty, invalid]) {
       const report = await w.run();
       assert.equal(report.status, 0);
       assert.match(report.stdout, /TO‘SIQ: [^]*--apply to‘xtaydi/);
@@ -388,12 +400,30 @@ test(
       assert.equal(result.status, 1, result.log);
       assert.match(result.stdout, /Eski sozlama qaytarildi/);
       assert.equal(readFileSync(w.envPath, 'utf8'), w.env);
-      assert.equal(w.geo(w.newDb), w.geo(w.oldDb));
+      assert.equal(w.geo(w.newDb).split('\n').length, 4);
       assert.match(
         result.calls.filter((call) => call.includes(' up ')).at(-1),
         / up -d --no-deps lead-service /,
       );
     }
+  },
+);
+
+test(
+  'geo --apply: bir viloyatning tumanlari ochilmasa — «tayyor» emas',
+  { skip },
+  async (t) => {
+    const w = workspace(t);
+    psql(
+      w.newDb,
+      `INSERT INTO integration.geo_cache (kind, elchi_id, name, elchi_region_id, sato_code) VALUES
+       ('region', 7, 'x', NULL, '1703'), ('district', 70, 'x', 7, '1703401'),
+       ('region', 8, 'x', NULL, '1706'), ('district', 80, 'x', 8, NULL)`,
+    );
+    const result = await w.run(['--apply']);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /2 viloyatdan 1 tasida HTTP 200, 1 tuman/);
+    assert.doesNotMatch(result.stdout, /OTISH_TUGADI/);
   },
 );
 

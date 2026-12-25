@@ -104,8 +104,8 @@ db_user=$(env_value DB_USERNAME)
 # Kesh bo'sh bo'lsa elchi-integration uni Elchi Partner API dan oladi; Elchi rad etsa GET /regions — 500
 geo_counts() { # <baza>: «viloyat 14 (SOATO bor: 14), tuman 200 (SOATO bor: 199), o‘chirilgan 3», jadval yo'q bo'lsa xato
   sql_read "$1" "SELECT format('viloyat %s (SOATO bor: %s), tuman %s (SOATO bor: %s), o‘chirilgan %s',
-    count(*) FILTER (WHERE kind = 'region' AND NOT is_deleted), count(sato_code) FILTER (WHERE kind = 'region' AND NOT is_deleted),
-    count(*) FILTER (WHERE kind = 'district' AND NOT is_deleted), count(sato_code) FILTER (WHERE kind = 'district' AND NOT is_deleted),
+    count(*) FILTER (WHERE kind = 'region' AND NOT is_deleted), count(nullif(sato_code, '')) FILTER (WHERE kind = 'region' AND NOT is_deleted),
+    count(*) FILTER (WHERE kind = 'district' AND NOT is_deleted), count(nullif(sato_code, '')) FILTER (WHERE kind = 'district' AND NOT is_deleted),
     count(*) FILTER (WHERE is_deleted)) FROM integration.geo_cache"
 }
 # elchi-integration bilan bir xil so'rov va javob o'qish (elchi-api.client.ts: request, list, requiredGeoValue). Chiqadi: HTTP

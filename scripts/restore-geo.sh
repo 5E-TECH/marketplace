@@ -41,18 +41,22 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-rows() { sql_read "$1" 'SELECT count(*) FROM integration.geo_cache'; } # <baza>: hamma qator, o'chirilganlari ham
-# Lid formasi (viloyat, tuman), daraxt va birinchi viloyat tumanlari: 200 va bo'sh emas
+# SOATO kodi yo'q faol qator ko'chirilmaydi: bittasi bo'lsa ham GET /regions Elchi'ga boradi (elchi-integration.service.ts:
+# getRegions, getDistricts) — yana 500. Forma bunday tumanni baribir ko'rsatmaydi (geo-lookup.service.ts)
+usable="is_deleted OR sato_code <> ''"
+# Lid formasi (viloyat, tuman), daraxt va har viloyat tumanlari: 200 va bo'sh emas
 check_regions() {
   answer=$(compose exec -T api-gateway node -e "
     const get = async (path, label) => {
-      let status = 'javob yo‘q', data = [];
+      let status = 'javob yo‘q', data = [], ok = false;
       try {
         const r = await fetch('http://127.0.0.1:3000/api/v1/regions' + path, { signal: AbortSignal.timeout(20000) });
         status = 'HTTP ' + r.status;
-        if (r.ok) data = (await r.json()).data;
+        ok = r.ok;
+        if (ok) data = (await r.json()).data;
       } catch {}
       if (!Array.isArray(data)) data = [];
+      if (label === null) return { ok, count: data.length };
       const tree = path === '/tree' ? ', tuman ' + data.reduce((n, region) => n + (region.districts?.length ?? 0), 0) : '';
       console.log('GET /regions' + label + ' → ' + status + ', ' + data.length + ' ta' + tree);
       return data;
@@ -60,8 +64,11 @@ check_regions() {
     (async () => {
       const regions = await get('', '');
       const tree = await get('/tree', '/tree');
-      const districts = regions.length ? await get('/' + regions[0].id + '/districts', '/{id}/districts') : [];
-      const ok = regions.length && districts.length && tree.some((region) => region.districts?.length);
+      const each = [];
+      for (const { id } of regions) each.push(await get('/' + id + '/districts', null));
+      const good = each.filter((one) => one.ok).length, total = each.reduce((n, one) => n + one.count, 0);
+      console.log('GET /regions/{id}/districts → ' + regions.length + ' viloyatdan ' + good + ' tasida HTTP 200, ' + total + ' tuman');
+      const ok = regions.length && good === regions.length && total && tree.some((region) => region.districts?.length);
       console.log(ok ? 'REGIONS_OK' : 'REGIONS_XATO');
     })();") || answer='gateway ishlamayapti'
   printf '%s\n' "$answer" | grep -v '^REGIONS_' | say_lines
@@ -73,7 +80,7 @@ take_lock "$mode"
 # ── Hisobot: faqat o'qiydi ──
 new_db=$(env_value DB_NAME)
 if [ -z "$new_db" ] || [ -z "$db_user" ]; then die 'DB_NAME yoki DB_USERNAME yo‘q'; fi
-new_rows=$(rows "$new_db") || die 'hozirgi bazadagi geo_cache o‘qilmadi'
+new_rows=$(sql_read "$new_db" 'SELECT count(*) FROM integration.geo_cache') || die 'hozirgi bazadagi geo_cache o‘qilmadi'
 # Oxirgi o'tishdan oldingi sozlama nusxasidagi baza (nomi chiqarilmaydi)
 old_db=''
 for file in "$env_file".oldin-*; do
@@ -85,21 +92,27 @@ done
 say '— Viloyat va tumanlar (geo_cache) —'
 say "Hozirgi baza: $(geo_counts "$new_db" || echo 'o‘qilmadi')"
 old_rows=0
-usable=0
+skipped=0
 if [ -z "$old_db" ]; then
   say 'Eski baza: .env.production.oldin-* da topilmadi'
-elif old_rows=$(rows "$old_db") && usable=$(sql_read "$old_db" "SELECT least(count(*) FILTER (WHERE kind = 'region'),
-  count(*) FILTER (WHERE kind = 'district')) FROM integration.geo_cache WHERE NOT is_deleted AND sato_code <> ''"); then
+elif counts=$(sql_read "$old_db" "SELECT count(*) FILTER (WHERE $usable), count(*) FILTER (WHERE ($usable) IS NOT TRUE),
+  least(count(*) FILTER (WHERE kind = 'region' AND NOT is_deleted AND sato_code <> ''),
+    count(*) FILTER (WHERE kind = 'district' AND NOT is_deleted AND sato_code <> '')) FROM integration.geo_cache"); then
   say "Eski baza: $(geo_counts "$old_db" || echo 'o‘qilmadi')"
+  # viloyat yoki tuman umuman bo'lmasa ko'chirish foydasiz
+  if [ "${counts##*|}" != 0 ]; then
+    old_rows=${counts%%|*}
+    skipped=${counts#*|}
+    skipped=${skipped%|*}
+  fi
 else
-  old_rows=0
   say 'Eski baza: geo_cache o‘qilmadi'
 fi
 
 say '— Elchi Partner API —'
 if say_elchi_geo; then elchi=1; else elchi=''; fi
 if [ "$new_rows" != 0 ]; then
-  say 'Xulosa: kesh to‘la, GET /regions Elchi’ga bog‘liq emas'
+  say 'Xulosa: ro‘yxat bo‘sh emas; to‘liqligini yuqoridagi sonlardan ko‘ring'
 elif [ -n "$elchi" ]; then
   say 'Xulosa: Elchi ro‘yxati to‘liq keldi — GET /regions baribir 500 bo‘lsa, sabab bizning kodda'
 else
@@ -112,15 +125,18 @@ say "LEAD_LANDING_BASE_URL: $(state LEAD_LANDING_BASE_URL)"
 say '— Nima qilinadi —'
 if [ "$new_rows" != 0 ]; then
   say 'geo_cache: bo‘sh emas — tegilmaydi'
-elif [ "$usable" = 0 ]; then
+elif [ "$old_rows" = 0 ]; then
   problem 'eski bazada SOATO kodli viloyat va tuman yo‘q — ko‘chiradigan narsa yo‘q'
 else
-  say "geo_cache: eski bazadan $old_rows qator ko‘chiriladi"
+  say "geo_cache: eski bazadan $old_rows qator ko‘chiriladi; SOATO kodi yo‘q $skipped faol qator qoldiriladi"
 fi
 if [ -n "$(env_value LEAD_LANDING_BASE_URL)" ]; then
   say 'LEAD_LANDING_BASE_URL: bor — tegilmaydi'
 else
   say 'LEAD_LANDING_BASE_URL: qo‘yiladi, faqat lead-service qayta ko‘tariladi'
+  # hozirgi fayl o'tmasa yangisi ham o'tmaydi — ko'chirishdan oldin bilinsin. Xato qatorida faqat sozlama nomi bor
+  checked=$(sh "$script_dir/validate-production-env.sh" "$env_file" 2>&1) ||
+    problem "sozlama tekshiruvdan o‘tmaydi: $(printf '%s\n' "$checked" | tail -n 1)"
 fi
 
 if [ "$mode" != --apply ]; then
@@ -137,7 +153,7 @@ say '— Bajarish —'
 if [ "$new_rows" = 0 ]; then
   columns='kind, elchi_id, name, sato_code, elchi_region_id, is_deleted'
   # avval to'liq o'qiladi: quvurda manba yarmida uzilsa, bu yerda bilinmasdi
-  data=$(sql_read "$old_db" "COPY (SELECT $columns FROM integration.geo_cache ORDER BY id) TO STDOUT") ||
+  data=$(sql_read "$old_db" "COPY (SELECT $columns FROM integration.geo_cache WHERE $usable ORDER BY id) TO STDOUT") ||
     die 'eski ro‘yxat o‘qilmadi — hech narsa o‘zgarmadi'
   # bitta tranzaksiya: jadval qulflanadi (servis shu orada yozmasin), bo'shligi va soni ichida tekshiriladi. COMMIT gacha
   # uzilsa — hech narsa yozilmaydi
