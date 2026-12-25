@@ -9,8 +9,6 @@
 # → servislar ko'tariladi → tekshiruv. Eski baza va navbatdagi xabar hech qachon o'chirilmaydi.
 # Repo ochiq, Actions logini hamma o'qiydi: ekranga faqat nom, son va holat; docker va skriptlar chiqishi — serverdagi logga.
 set -eu
-umask 077
-exec < /dev/null
 
 new_db=${1:-}
 mode=${2:-}
@@ -22,67 +20,12 @@ if [ -z "$new_db" ] || [ "${#new_db}" -gt 40 ] || { [ -n "$mode" ] && [ "$mode" 
   exit 2
 fi
 script_dir=$(cd "$(dirname "$0")" && pwd)
-if [ ! -f .env.production ] || [ ! -f docker-compose.prod.yml ]; then
-  printf 'Prod papkasida yurgizing: .env.production va docker-compose.prod.yml topilmadi\n' >&2
-  exit 2
-fi
-env_file=$(readlink -f .env.production)
-stamp=$(date -u +%Y%m%d%H%M%S)
-next="$env_file.yangi-$stamp"
+# shellcheck source=scripts/lib/prod-db.sh
+. "$script_dir/lib/prod-db.sh"
 copy="$env_file.oldin-$stamp"
-restore="$env_file.qaytarish-$stamp" # huquqlari bilan nusxa: orqaga qaytish — bitta `mv`, disk to'la bo'lsa ham o'tadi
-lock="$env_file.lock"
-log=/dev/null
 switched=''
 aside_done=''
-problems=''
 
-# SSH uzilsa ham (yopiq stdout) skript o'rtada to'xtamasin
-say() {
-  printf '%s\n' "$1" 2> /dev/null || :
-  printf '%s\n' "$1" >> "$log"
-}
-say_lines() { while IFS= read -r line; do say "$line"; done; }
-problem() {
-  problems=1
-  say "TO‘SIQ: $1"
-}
-die() {
-  say "XATO: $1"
-  exit 1
-}
-compose() { timeout 600 docker compose --env-file .env.production -f docker-compose.prod.yml "$@" 2>> "$log"; }
-sql() { compose exec -T postgres psql -X -U "$db_user" -d "$1" -v ON_ERROR_STOP=1 -tAc "$2"; } # <baza> <so'rov>
-
-# Compose kabi o'qiydi (validate-production-env.sh dagi bilan bir xil). Fayl `.` bilan o'qilmaydi: qiymat bo'lagi xato matnida chiqardi
-env_value() {
-  sed -n "s/^$1=[[:space:]]*//p" "$env_file" | tail -n 1 | sed -e 's/^"\([^"]*\)".*$/\1/;t' \
-    -e "s/^'\([^']*\)'.*\$/\1/;t" -e 's/^#.*$//' -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//'
-}
-state() { # bor / bo'sh / yo'q; bayroqda yoqilgan-yoqilmagani ham
-  value=$(env_value "$1")
-  if ! grep -q "^$1=" "$env_file"; then
-    echo 'yo‘q'
-  elif [ -z "$value" ]; then
-    echo 'bo‘sh'
-  else
-    case "$value" in
-      on | true) echo 'bor (yoqilgan)' ;;
-      off | false) echo 'bor (o‘chiq)' ;;
-      *) echo 'bor' ;;
-    esac
-  fi
-}
-env_set() { # <nom> <qiymat> — qiymat argumentda emas, muhitda: `ps` da ko'rinmaydi
-  key=$1 value=$2 awk 'BEGIN { k = ENVIRON["key"] "=" }
-    index($0, k) == 1 { if (!done) print k ENVIRON["value"]; done = 1; next }
-    { print }
-    END { if (!done) print k ENVIRON["value"] }' "$next" > "$next.tmp"
-  mv "$next.tmp" "$next"
-}
-install_env() { # <manba> — huquqlari o'zgarmay, bir yo'la almashadi
-  cp -p "$env_file" "$env_file.tmp-$stamp" && cat "$1" > "$env_file.tmp-$stamp" && mv "$env_file.tmp-$stamp" "$env_file"
-}
 random_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 new_db_state() {
@@ -132,13 +75,6 @@ bring_back() { # <qo'shimcha>
   move $(printf '%s\n' "$found" | awk -v s=".$1" '{ print $1 "=" substr($1, 1, length($1) - length(s)) }')
 }
 
-readiness() { # <muddat, soniya>: ekranga faqat xulosa, qolgani logga
-  code=0
-  result=$(DEPLOY_READY_TIMEOUT=$1 sh "$script_dir/deploy-readiness.sh" 2>> "$log") || code=1
-  printf '%s\n' "$result" >> "$log"
-  printf '%s\n' "$result" | grep -E '^(TAYYOR EMAS|Hamma servis)' | say_lines
-  return "$code"
-}
 api="const api = (path, init) => fetch('http://127.0.0.1:3000/api/v1/auth/' + path, { signal: AbortSignal.timeout(15000), ...init });"
 login_mode() {
   compose exec -T api-gateway node -e "$api
@@ -217,18 +153,10 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# SSH uzilsa skript serverda davom etadi (pastda), GitHub esa yangisini boshlay oladi: ikkinchisi birinchisining sozlamasini
-# «eski» deb saqlab qolmasin
-if [ "$mode" = --apply ]; then
-  exec 9> "$lock"
-  flock -n 9 || die 'boshqa o‘tish yuryapti — tugagach hisobotni yurgizing'
-elif [ -e "$lock" ] && ! flock -n "$lock" true; then
-  say 'DIQQAT: hozir o‘tish yuryapti — hisobot chala bo‘lishi mumkin'
-fi
+take_lock "$mode"
 
 # ── Hisobot: faqat o'qiydi ──
 old_db=$(env_value DB_NAME)
-db_user=$(env_value DB_USERNAME)
 if [ -z "$old_db" ] || [ -z "$db_user" ]; then die 'DB_NAME yoki DB_USERNAME yo‘q'; fi
 sql "$old_db" 'SELECT 1' > /dev/null || die 'Postgres javob bermadi yoki hozirgi baza ochilmadi'
 apps=$(compose config --services | grep -E '^(api-gateway|monitor|elchi-integration|[a-z-]+-service)$') || die 'servislar ro‘yxati o‘qilmadi'
@@ -256,6 +184,12 @@ if [ -n "$(sql "$old_db" "SELECT 1 FROM information_schema.columns WHERE table_s
 fi
 size=$(sql "$old_db" 'SELECT pg_database_size(current_database()) / 1048576')
 say "Hajmi: $size MB; diskda bo‘sh joy: $(df -Pm . | awk 'NR == 2 { print $4 }') MB"
+
+say '— Viloyat va tumanlar —'
+say "Hozirgi baza: $(geo_counts "$old_db" || echo 'o‘qilmadi')"
+if ! say_elchi_geo && [ "$old_db" != "$new_db" ]; then
+  say 'DIQQAT: yangi bazada ro‘yxat bo‘sh bo‘ladi, Elchi’dan ham olinmaydi — GET /regions 500. O‘tgach darhol restore-geo.sh (docs/BE-40-ISHGA-TUSHIRISH.md, 9-bo‘lim)'
+fi
 
 say '— Navbatda kutayotgan xabarlar —'
 busy=$(queues) || die 'RabbitMQ navbatlari o‘qilmadi' # oldin chetga olinganlari (.eski-…) ham ko'rinadi
@@ -321,11 +255,7 @@ fi
 [ -z "$problems" ] || die 'to‘siq bor — hech narsa o‘zgarmadi'
 
 # ── O'tish ──
-trap '' HUP PIPE # SSH uzilsa ham oxirigacha boradi: yo yangi baza tekshirilgan, yo eskisi qaytarilgan
-backup_dir=$(env_value BACKUP_DIR)
-backup_dir=${backup_dir:-backups}
-mkdir -p "$backup_dir"
-log="$backup_dir/switch-fresh-db-$stamp.log"
+start_log switch-fresh-db # shundan keyin SSH uzilsa ham oxirigacha boradi: yo yangi baza tekshirilgan, yo eskisi qaytarilgan
 
 say '— O‘tish —'
 # BACKUP_NAME: kunlik nusxalar muddati (BACKUP_KEEP_DAYS) bu nusxani o'chirmasin
@@ -348,10 +278,7 @@ if [ -z "$(env_value SEED_ADMIN_PHONE)" ]; then env_set SEED_ADMIN_PHONE "$seed_
 if [ -z "$(env_value SEED_ADMIN_PASSWORD)" ]; then env_set SEED_ADMIN_PASSWORD "$(random_hex 12)"; fi
 sed '/^SITE_ORDER_CONFIRM_URL=/d' "$next" > "$next.tmp"
 mv "$next.tmp" "$next"
-checked=$(sh "$script_dir/validate-production-env.sh" "$next" 2>&1) || {
-  # xato qatorida faqat sozlama nomi bor (validate-production-env.sh)
-  die "sozlama tekshiruvdan o‘tmadi — hech narsa o‘zgarmadi: $(printf '%s\n' "$checked" | tail -n 1)"
-}
+check_next_env
 { cat "$env_file" > "$copy" && cp -p "$env_file" "$restore"; } || die 'sozlama nusxasi olinmadi — hech narsa o‘zgarmadi'
 say "3. Yangi sozlama tekshirildi, eskisining nusxasi: .env.production.oldin-$stamp"
 
