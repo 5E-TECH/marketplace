@@ -105,6 +105,10 @@ case "$*" in
       : > "$W/retried"; printf 'checkout_queue_v2\\t4\\t0\\n' >> "$W/queues"
     fi ;;
   *'config --services') cat "$W/services" ;;
+  *'FROM integration.geo_cache'*) echo 'viloyat 14 (SOATO bor: 14), tuman 200 (SOATO bor: 200), o‘chirilgan 1' ;;
+  *'exec -T elchi-integration'*)
+    export ELCHI_PARTNER_API_URL="$(env_of ELCHI_PARTNER_API_URL)" ELCHI_PARTNER_API_KEY="$(env_of ELCHI_PARTNER_API_KEY)"
+    exec node -r "$W/fetch.cjs" -e "$sql" ;;
   *' logs '*) echo "identity.users da eski rollar bor (BUYER: 7) maxfiy-xom-log ${PHONE}" ;;
   *' up -d '*)
     if [ -n "\${TERM_AT_UP:-}" ] && [ ! -e "$W/failed" ]; then
@@ -125,6 +129,8 @@ esac
 const FETCH = `const fs = require('node:fs');
 globalThis.fetch = async (url, init = {}) => {
   if (!(init.signal instanceof AbortSignal)) process.exit(9);
+  if (url.startsWith(process.env.ELCHI_PARTNER_API_URL + '/partner/'))
+    return { status: 401, ok: false, text: async () => 'maxfiy-elchi-javobi' };
   const fresh = process.env.FAKE_DB === '${NEW_DB}';
   const reply = (status, data) => ({ status, ok: status < 300, json: async () => ({ statusCode: status, message: 'OK', data }) });
   if (url.endsWith('/health/readiness')) return reply(fresh && !process.env.NOT_READY ? 200 : 503);
@@ -273,6 +279,8 @@ test('hisobot (--apply siz): faqat o‘qiydi; servis, sabab, rollar, navbat va s
     'identity-service logida «Config validation error»: yo‘q',
     'identity.users BUYER: 7',
     'identity.users SUPERADMIN: 1',
+    'Hozirgi baza: viloyat 14 (SOATO bor: 14), tuman 200 (SOATO bor: 200), o‘chirilgan 1',
+    'Elchi GET /partner/regions → HTTP 401',
     'identity_queue_v2: 11',
     'finance_queue_v2.dlq: 3',
     'BACKUP_REMOTE: yo‘q',
@@ -289,6 +297,8 @@ test('hisobot (--apply siz): faqat o‘qiydi; servis, sabab, rollar, navbat va s
       result.stdout.split('\n').includes(line),
       `${line}\n${result.log}`,
     );
+  // yangi bazada ro'yxat bo'sh qolishi oldindan ko'rinadi
+  assert.match(result.stdout, /DIQQAT: yangi bazada[^\n]*restore-geo\.sh/);
   assert.match(
     result.stdout,
     /Hajmi: 42 MB; diskda bo‘sh joy: \d+ MB\n[^]*OTISH_TUGADI\n$/,
@@ -772,9 +782,11 @@ test('workflow: faqat qo‘lda va faqat main, sukut — hisobot, eng kam huquq, 
   );
   assert.deepEqual(
     [...on.matchAll(/^ {6}(\w+):/gm)].map(([, name]) => name),
-    ['apply'],
+    ['vazifa', 'apply'],
   );
   assert.match(on, /type: boolean\n {8}default: false\n/);
+  // sukut — bazani almashtirmaydigan vazifa
+  assert.match(on, /options: \[geo, yangi-baza\]\n {8}default: geo\n/);
   assert.match(workflow, /^permissions:\n {2}contents: read\n\n/m);
   assert.equal(workflow.match(/permissions:/g).length, 1);
   const jobs = workflow
@@ -816,6 +828,7 @@ test('workflow: skript checkout’dan boradi, apply belgilanmasa hisobot; yarmid
         DEPLOY_USER: 'user',
         DEPLOY_HOST: '10.20.30.40',
         TMPDIR: w.dir,
+        VAZIFA: 'yangi-baza',
         ...extra,
       }),
       cwd: process.cwd(),

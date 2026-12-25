@@ -136,7 +136,8 @@ kerak emas — u panelda parolni tiklaydi yoki blokdan chiqaradi. Aks holda, pro
 > **Qarz (T8, TC4):** eski bazaning tashqi arxivi hali yo‘q. Zaxira serveri tayyor bo‘lgach (BE-26, BE-75)
 > `backups/elchi-arxiv-<vaqt>.dump` o‘sha yerga ko‘chiriladi va TC4 bajariladi. Ungacha server diski buzilsa, eski ma’lumot yo‘qoladi.
 
-**Yurgizish.** GitHub → Actions → «Yangi bo‘sh bazaga o‘tish (BE-40)» → Run workflow, branch `main`:
+**Yurgizish.** GitHub → Actions → «Prod bazasi — geo tiklash, yangi bazaga o'tish (BE-40)» → Run workflow, branch `main`, `vazifa` —
+`yangi-baza`:
 
 1. `apply` belgilanmagan — hisobot, hech narsa o‘zgarmaydi: qaysi servis navbatini hech kim tinglamayapti, identity yiqilishining ma’lum
    sababi, rollar soni, kutayotgan xabarlar, disk, sozlamalar «bor / bo‘sh / yo‘q», oxirida «to‘siq bor» yoki «to‘siq yo‘q».
@@ -167,7 +168,7 @@ Ularni **yangi bazaga qaytarmang**. Ichida mijoz ma’lumoti bo‘lishi mumkin, 
 o‘chiriladi — `rabbitmqctl delete_queue <navbat>.eski-<vaqt>`. RabbitMQ konteyneri qayta yaratilsa (3-bo‘lim 1-qadamdagi `hostname`,
 [BE-130](BE-130-SIRLAR.md) 3.5) hamma navbat, bular ham, ko‘rinmay qoladi — kerak bo‘lsa, undan oldin ko‘rib chiqing.
 
-**O‘tgandan keyin:** superadmin raqami va paroli serverda, `.env.production` da (logda yo‘q). Kirib parolni almashtiring va ikkala qatorni
+**O‘tgandan keyin:** avval 9-bo‘lim (viloyat va tumanlar). Superadmin raqami va paroli serverda, `.env.production` da (logda yo‘q). Kirib parolni almashtiring va ikkala qatorni
 o‘chiring (3-bo‘lim, 5-qadam). Keyin oferta matni (3-bo‘lim, 6-qadam) va 4-bo‘lim.
 
 **Muvaffaqiyatli o‘tishdan keyin qo‘lda qaytish** (`compose` — [NAVBATCHI](runbooks/NAVBATCHI.md) dagi funksiya; `apps` — `.env.production` ni o‘qiydigan servislar):
@@ -188,3 +189,29 @@ compose up -d $apps
 `.env.production` ni o‘qiydigan servislar qayta ko‘tarilishi (Caddy domeni GitHub secret’ida bo‘lishi mumkin); chala baza o‘chirilmay
 nomi o‘zgarishi; `SEED_ADMIN_*` dan bittasi bor bo‘lsa faqat yo‘g‘i to‘ldirilishi; superadmin kira olmasa orqaga qaytmay, logda ogohlantirish; `DB_AUTO_MIGRATE=false` yoki servis DB rollari (BE-36) yoqilgan bo‘lsa to‘xtash; `main` da CI yoki deploy yurayotgan
 bo‘lsa workflow boshlanmasligi (navbatdagi deploy bekor bo‘lmasin).
+
+## 9. O‘tgandan keyin viloyat va tumanlar: `restore-geo.sh`
+
+2026-12-25: prod `elchi_marketplace_v2` ga o‘tdi (8-bo‘lim), shundan keyin `GET /regions` va `/regions/tree` 500 bo‘ldi. Viloyat va
+tumanlar `integration.geo_cache` da turadi; u bo‘sh bo‘lsa elchi-integration ro‘yxatni Elchi Partner API dan oladi
+([C1.44](C1.44-GEO-SYNC.md)), u esa bermadi. Eski bazada kesh to‘la bo‘lgani uchun bu oldin ko‘rinmagan. Lid formasi va operator manzili
+shu ro‘yxatga bog‘liq.
+
+**Yurgizish.** O‘sha workflow, `vazifa` — `geo` (sukut). Avval `apply` siz, keyin `apply` bilan. Serverda qo‘lda:
+`cd /srv/marketplace && sh scripts/restore-geo.sh [--apply]`.
+
+- **Hisobot:** ikkala bazadagi ro‘yxat sonlari; Elchi `/partner/regions` va `/partner/districts` ning HTTP kodi yoki xato turi va qatorlar
+  soni; xulosa — sabab Elchi’dami yoki bizning kodda.
+- **`apply`:** hozirgi bazada `geo_cache` butunlay bo‘sh bo‘lsagina eskisidan ko‘chiradi (bitta tranzaksiya, soni ichida tekshiriladi; eski baza
+  faqat o‘qiladi). `LEAD_LANDING_BASE_URL` yo‘q yoki bo‘sh bo‘lsa `https://shop.elchimarket.uz` qo‘yadi va faqat lead-service ni qayta
+  ko‘taradi; u ko‘tarilmasa eski sozlama qaytadi (nusxasi — `.env.production.geo-oldin-<vaqt>`). Oxirida `/regions`, `/regions/tree` va bitta
+  viloyat tumanlari 200 va bo‘sh emasligi tekshiriladi. Bazani almashtirmaydi, qayta yurgizish xavfsiz.
+
+> **Qarz:** ko‘chirilgan ro‘yxat — eski bazadagi holat. Elchi API tuzalmaguncha yangi yoki yopilgan tuman kelmaydi. Tuzalgach kunlik
+> sinxronlash (02:00) yoki `POST /api/v1/admin/integration/geo/sync` o‘zi yangilaydi. Posilka ham shu kalit bilan yaratiladi:
+> hisobotda 401 yoki 403 bo‘lsa, buyurtma ham Elchi’ga o‘tmasligi mumkin.
+
+8-bo‘limdagi hisobot endi shu qatorlarni ham ko‘rsatadi: Elchi ro‘yxat bermayotgan bo‘lsa, o‘tishdan oldin ogohlantiradi.
+
+**Qarorlar [taklif]:** alohida skript va bitta workflow ichida `vazifa` tanlovi (sukut — `geo`, bazaga tegmaydigani); o‘chirilgan belgili tumanlar ham
+ko‘chiriladi (keyingi sinxronlash bir xil ishlasin); tekshiruv yiqilsa ko‘chirilgan ro‘yxat qoladi.
