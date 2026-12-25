@@ -9,6 +9,7 @@ import {
   LOT_RETURN_REQUESTED_EVENT,
   LOT_EXPIRY_WARNING_EVENT,
   STALE_LOTS_WEEKLY_EVENT,
+  STOCK_COUNT_DISCREPANCY_EVENT,
   LOT_RETURN_SCHEDULED_EVENT,
   LotReturnRequestedEvent,
   OutboxEvent,
@@ -198,6 +199,8 @@ export const NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   STOCK_RESTOCKED_EVENT,
   // BE-98: 90 kun sotilmagan partiyalar — optovik kabinetiga haftalik ro‘yxat
   STALE_LOTS_WEEKLY_EVENT,
+  // BE-97: inventarizatsiya farqi 0,5% dan oshdi — admin va superadminga
+  STOCK_COUNT_DISCREPANCY_EVENT,
 ]);
 
 /**

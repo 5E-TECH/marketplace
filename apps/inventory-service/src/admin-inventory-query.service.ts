@@ -264,7 +264,7 @@ export class AdminInventoryQueryService {
    * Sahifa qatorlari uchun katalog ma’lumoti bitta RPC bilan; optovik (`shopId`) — mahsulot egasi (BE-16: ombor
    * bitta). Qator tushib qolmaydi: katalog javob bermasa — `warnings`, variant topilmasa — `catalogMissing: true`.
    */
-  private async variantInfo(variantIds: string[]): Promise<{
+  async variantInfo(variantIds: string[]): Promise<{
     info: (variantId: string) => VariantInfo & {
       shopId: string | null;
       shopName: string | null;
