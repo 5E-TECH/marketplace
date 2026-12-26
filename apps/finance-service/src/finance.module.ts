@@ -28,6 +28,8 @@ import { FinanceSettingsController } from './ledger/finance-settings.controller'
 import { FinanceSettingsService } from './ledger/finance-settings.service';
 import { SettlementService } from './ledger/settlement.service';
 import { WholesalerBalanceService } from './ledger/wholesaler-balance.service';
+import { FinanceDashboardController } from './ledger/finance-dashboard.controller'; // BE-105
+import { FinanceDashboardService } from './ledger/finance-dashboard.service'; // BE-105
 import { WholesalerMoneyController } from './ledger/wholesaler-money.controller'; // BE-133
 import { WholesalerMoneyService } from './ledger/wholesaler-money.service'; // BE-133
 import { WholesalerSalesExportController } from './ledger/wholesaler-sales-export.controller';
@@ -158,6 +160,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     PayoutController,
     FinanceAccountsController, // BE-62
     BalanceMovementsController, // BE-25 / FE-07
+    FinanceDashboardController, // BE-105
     WholesalerMoneyController, // BE-133
     TaxWithholdingController, // BE-63
     FinanceDocumentsController, // BE-124
@@ -197,6 +200,8 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     // BE-25 / FE-07
     BalanceMovementsService,
     WithdrawalReceiptService,
+    // BE-105
+    FinanceDashboardService,
     // BE-133
     WholesalerMoneyService,
     TaxWithholdingService, // BE-63
