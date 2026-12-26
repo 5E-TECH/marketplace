@@ -18,6 +18,7 @@ export type Counts = Record<
   | 'confirmed'
   | 'delivered'
   | 'refused'
+  | 'upsold'
   | 'goodsTotal'
   | 'income',
   number
@@ -35,6 +36,7 @@ export const empty = (): Counts => ({
   confirmed: 0,
   delivered: 0,
   refused: 0,
+  upsold: 0,
   goodsTotal: 0,
   income: 0,
   firstCall: null,
@@ -85,6 +87,8 @@ export function row(
     firstCallMedianMinutes: c.firstCall,
     averageCheck:
       operator || !c.delivered ? null : Math.round(c.goodsTotal / c.delivered),
+    // BE-106: qo‘shimcha tovarli tasdiqlangan buyurtmalar / tasdiqlanganlar (operator kesimida — o‘zi tasdiqlaganlari)
+    upsellRate: percent(c.upsold, c.confirmed),
     affiliateIncome: operator || !incomeKnown ? null : c.income,
     epc:
       operator || !incomeKnown || !c.clicks

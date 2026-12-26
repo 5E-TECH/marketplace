@@ -26,6 +26,7 @@ export function platformRow(
     lostLeadRate: row.lostLeadRate ?? null,
     firstCallMedianMinutes: row.firstCallMedianMinutes ?? null,
     averageCheck: row.averageCheck ?? null,
+    upsellRate: row.upsellRate ?? null,
     affiliateIncome: row.affiliateIncome ?? null,
     epc: row.epc ?? null,
   };
@@ -52,6 +53,7 @@ export function zeroOperatorRow(key: string): PlatformLeadMetricsRowDto {
     lostLeadRate: null,
     firstCallMedianMinutes: null,
     averageCheck: null,
+    upsellRate: null,
     affiliateIncome: null,
     epc: null,
   };

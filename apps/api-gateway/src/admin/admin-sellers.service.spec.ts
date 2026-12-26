@@ -81,6 +81,8 @@ const stats = (key: string) => ({
   approveRate: 45,
   saleRate: 86,
   lostLeadRate: 7,
+  // BE-106: upsell foizi (lead-service qatorida)
+  upsellRate: 25,
   firstCallMedianMinutes: 4,
   averageCheck: 262000,
   affiliateIncome: 999,
