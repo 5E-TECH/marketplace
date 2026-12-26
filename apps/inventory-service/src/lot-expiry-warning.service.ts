@@ -23,6 +23,9 @@ type DueLot = Omit<LotExpiryWarningEvent, 'eventId' | 'lotNumber'> & {
  * `inventory.lot.expiry-warning` hodisasi — chaqiruvchi tranzaksiyasida (`manager`): `expiry_warned_at` belgisi va outbox
  * yozuvi birga (rollback bo‘lsa ikkalasi ham yo‘q). `newLots` — qabulda shu tranzaksiyada yaratilgan partiyalar, `limit`
  * — kunlik ish (hammasi, shuncha tagacha). Nechta hodisa yozilgani qaytadi.
+ *
+ * BE-59: yacheykalarga bo‘lingan partiyaga (bitta postavka qatorida bir necha `stock_lot`) bitta hodisa — qoldig‘i bor eng
+ * eski bo‘lak nomidan, jami dona bilan. Bitta bo‘lagi ogohlantirilgan bo‘lsa — partiya ogohlantirilgan (keyin bo‘linsa ham).
  */
 export async function recordLotExpiryWarnings(
   manager: EntityManager,
@@ -36,7 +39,9 @@ export async function recordLotExpiryWarnings(
             i.product_name AS "productName", i.sku, l.batch,
             to_char(l.expiry_date, 'YYYY-MM-DD') AS "expiryDate",
             to_char(l.sellable_until, 'YYYY-MM-DD') AS "sellableUntil",
-            (l.sellable_until - ${TODAY_SQL})::int AS "daysLeft", l.quantity
+            (l.sellable_until - ${TODAY_SQL})::int AS "daysLeft",
+            (SELECT SUM(o.quantity)::int FROM inventory.stock_lot o
+              WHERE o.variant_id = l.variant_id AND o.shipment_item_id = l.shipment_item_id AND o.quantity > 0) AS quantity
        FROM inventory.stock_lot l
        JOIN inventory.inbound_shipment_item i ON i.id = l.shipment_item_id
        JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
@@ -44,6 +49,9 @@ export async function recordLotExpiryWarnings(
         AND l.sellable_until >= ${TODAY_SQL}
         AND l.sellable_until <= ${TODAY_SQL} + $1::int
         AND ($2::bigint[] IS NULL OR l.id = ANY($2::bigint[]))
+        AND NOT EXISTS (SELECT 1 FROM inventory.stock_lot o
+                         WHERE o.variant_id = l.variant_id AND o.shipment_item_id = l.shipment_item_id
+                           AND (o.expiry_warned_at IS NOT NULL OR (o.quantity > 0 AND o.id < l.id)))
       ORDER BY l.sellable_until, l.id
       LIMIT $3
       FOR UPDATE OF l SKIP LOCKED`,

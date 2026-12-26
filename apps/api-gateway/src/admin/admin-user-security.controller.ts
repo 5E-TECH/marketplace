@@ -183,12 +183,14 @@ export class AdminUserSecurityController {
   })
   @ApiForbiddenResponse({
     description:
-      'O‘z paroli («Mening profilim»da) yoki admin/superadmin paroli (faqat superadmin)',
+      'O‘z paroli («Mening profilim»da) yoki admin/superadmin paroli (faqat superadmin); hali ochilmagan sotuvchi yoki ' +
+      'optovik hisobiga birinchi parol — faqat superadmin (BE-140)',
     type: AuthErrorResponseDto,
   })
   @ApiConflictResponse({
     description:
-      'Sotuvchi yoki optovik — SMS kod bilan kiradi, parol tiklanmaydi',
+      'Sotuvchi yoki optovik SMS kod yoqiq rejimda — SMS bilan kiradi, parol tiklanmaydi. SMS o‘chiq rejimda (BE-140) ' +
+      'tiklanadi, birinchi kirishda parolni almashtirishi shart',
     type: AuthErrorResponseDto,
   })
   resetPassword(

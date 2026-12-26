@@ -8,7 +8,6 @@ import {
 import { CheckoutService } from './checkout.service';
 import { ConfirmSalesOrderService } from './confirm-sales-order.service';
 import { ElchiWebhookService } from './elchi-webhook.service';
-import { ReviewEligibilityService } from './review-eligibility.service';
 import { AdminIntegrationQueryService } from './admin-integration-query.service';
 import { AdminShipmentsQueryDto, AdminWebhooksQueryDto } from '@app/common';
 
@@ -19,7 +18,6 @@ export class CheckoutController {
     private readonly service: CheckoutService,
     private readonly confirmer: ConfirmSalesOrderService,
     private readonly elchiWebhook: ElchiWebhookService,
-    private readonly reviewEligibility: ReviewEligibilityService,
     private readonly adminIntegration: AdminIntegrationQueryService,
   ) {}
 
@@ -36,22 +34,6 @@ export class CheckoutController {
   @MessagePattern({ cmd: 'checkout.payment-context' })
   paymentContext(@Payload() data: { orderId: string; customerId: string }) {
     return this.service.paymentContext(data.orderId, data.customerId);
-  }
-
-  @MessagePattern({ cmd: 'checkout.review.verify' })
-  verifyReview(
-    @Payload()
-    data: {
-      customerId: string;
-      orderItemId: string;
-      productId: string;
-    },
-  ) {
-    return this.reviewEligibility.verify(
-      data.customerId,
-      data.orderItemId,
-      data.productId,
-    );
   }
 
   @EventPattern('payment.paid')

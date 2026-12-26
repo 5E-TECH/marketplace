@@ -1,0 +1,11 @@
+# BE-75: oylik tiklash mashqi (scripts/restore-drill.sh, zaxira serverida). docker-compose.prod.yml USTIGA qo'yiladi —
+# prodda qaysi servislar bo'lsa, mashqda ham shular.
+#
+# Tarmoq internetsiz (`internal: true`) va bu SHART: tiklangan bazada navbatda turgan SMS, Elchi so'rovi, pul o'tkazish
+# va sotuvchi postback'lari haqiqiy — mashqdagi servislar ularni tashqariga yubormasin.
+networks:
+  backend:
+    internal: true
+  frontend:
+    name: elchi-mashq_edge
+    internal: true

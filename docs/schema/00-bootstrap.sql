@@ -1,11 +1,11 @@
 -- ============================================================================
 -- Elchi Marketplace — DB BOOTSTRAP (provisioning)
--- Topologiya: 1 ta PostgreSQL instance + 10 ta SCHEMA (bounded context har biriga; lead — BE-36 da qo'shildi).
+-- Topologiya: 1 ta PostgreSQL instance + 9 ta SCHEMA (bounded context har biriga; lead — BE-36 da qo'shildi, search — BE-138 da olindi).
 --
 -- Bu fayl drawSQL uchun EMAS — bu real bazani sozlash uchun (DDL provisioning).
 -- Ketma-ketlik:
 --   1) 00-bootstrap.sql  ← shu fayl (database, schema'lar, user'lar, grant'lar)
---   2) 01-identity.sql ... 09-search.sql  ← jadval DDL'lari (har biri o'z schema'sida)
+--   2) servis migratsiyalari (`scripts/migrate.mjs run --dist`, mkt_migrator nomidan)  ← jadvallar
 --
 -- MUHIM:
 --   • Har servis FAQAT o'z schema'siga kira oladi (least-privilege, blast-radius cheklangan).
@@ -40,7 +40,6 @@ CREATE SCHEMA IF NOT EXISTS payment       AUTHORIZATION mkt_migrator;
 CREATE SCHEMA IF NOT EXISTS finance       AUTHORIZATION mkt_migrator;
 CREATE SCHEMA IF NOT EXISTS integration   AUTHORIZATION mkt_migrator;
 CREATE SCHEMA IF NOT EXISTS notification  AUTHORIZATION mkt_migrator;
-CREATE SCHEMA IF NOT EXISTS search        AUTHORIZATION mkt_migrator;
 CREATE SCHEMA IF NOT EXISTS lead          AUTHORIZATION mkt_migrator;
 
 -- ── 3. HAR SERVISGA ALOHIDA APP USER (least-privilege) ──────────────────────
@@ -52,7 +51,7 @@ DECLARE
   usr   TEXT;
   svcs  TEXT[] := ARRAY[
     'identity','catalog','inventory','checkout','payment',
-    'finance','integration','notification','search','lead'
+    'finance','integration','notification','lead'
   ];
 BEGIN
   FOREACH svc IN ARRAY svcs LOOP
@@ -86,15 +85,11 @@ END $$;
 -- ── 4. MIGRATOR search_path (barcha schema ko'rinadi, tartib bilan) ──────────
 ALTER ROLE mkt_migrator SET search_path =
   identity, catalog, inventory, checkout, payment,
-  finance, integration, notification, search, lead, public;
+  finance, integration, notification, lead, public;
 
 -- ============================================================================
--- ESLATMA — 01..09 fayllar boshida allaqachon `SET search_path = <svc>;` bor,
--- shu bois to'g'ridan migrator sifatida bajarish kifoya (schema o'zi tanlanadi):
---   for f in 01-identity 02-catalog 03-inventory 04-checkout 05-payment \
---            06-finance 07-integration 08-notification 09-search; do
---     PGPASSWORD=... psql -U mkt_migrator -d elchi_marketplace -f "$f.sql"; done
--- (drawSQL import'da `SET search_path` qatori e'tiborsiz qoldiriladi — muammo emas.)
+-- ESLATMA — jadvallar faqat servis migratsiyalaridan (BE-04). Eski qo'lda yozilgan DDL (2026-07) —
+-- docs/archive/schema/, amalda emas.
 --
 -- KEYINCHALIK fizik bo'lishga o'tish (masalan payment yuklama ostida):
 --   • o'sha schema'ni alohida instance'ga `pg_dump -n payment` bilan ko'chirasiz,

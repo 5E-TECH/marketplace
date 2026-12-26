@@ -181,7 +181,7 @@ describeWithPostgres(
         gate,
       );
       security = new UserSecurityService(ds);
-      access = new AdminUserAccessService(ds, jwt);
+      access = new AdminUserAccessService(ds);
       twoFactor = new TwoFactorService(ds, gate, auth, config);
       affiliate = new AffiliateAuthService(
         ds.getRepository(User),

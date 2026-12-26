@@ -36,7 +36,7 @@ lead dan `{ include, exclude }`; oxirida identity yakuniy id ro‘yxatini beradi
 1. **Preview** — segment, `offerId`, kanallar, sarlavha va matn tekshiriladi; segmentdagi sotuvchilar soni
    (`recipientsCount`) va `previewToken` qaytadi. Offer sotuvchilarga ochiq bo‘lmasa (yo‘q, `cpaAvailable=false`,
    sotuvdan olingan) — 400; kategoriya yo‘q — 404. SMS tanlangan va hozir 18:00–09:00 bo‘lsa — `smsDeferredUntil`;
-   `smsAvailable` — SMS provayderi (`SMS_WEBHOOK_URL`) sozlanganmi.
+   `smsAvailable` — SMS provayderi (`SMS_PROVIDER`, BE-71) sozlanganmi.
 2. **Send** — tokensiz yoki noto‘g‘ri shakl — 400. Token xabar, segment, offer va sotuvchilar sonidan hisoblanadi:
    biror narsa o‘zgarsa (masalan segmentga yangi lidli sotuvchi qo‘shildi) — 409, admin qayta ko‘rib chiqadi. Bir xil
    token ikkinchi marta — o‘sha xabar (`idempotent: true`), bir vaqtda ikki bosish ham bitta xabar.
@@ -56,13 +56,13 @@ lead dan `{ include, exclude }`; oxirida identity yakuniy id ro‘yxatini beradi
   `{ broadcastId, offerId, offerName, action: "CREATE_STREAM" }` (offersiz — `{ broadcastId }`). FE `action` bo‘yicha
   «Sahifa yaratish» tugmasini chiqaradi → `POST /affiliate/streams { offerId }` (BE-11). Mijoz ma’lumoti (telefon,
   manzil, lid) xabarga yozilmaydi.
-- **SMS** — ixtiyoriy (pulli). Mavjud SMS adapteri (`SMS_WEBHOOK_URL`); sozlanmagan bo‘lsa yetkazish `SKIPPED` — kabinet
+- **SMS** — ixtiyoriy (pulli). Mavjud SMS adapteri (`SMS_PROVIDER`, BE-71); sozlanmagan bo‘lsa yetkazish `SKIPPED` — kabinet
   xabari baribir ketadi. **18:00–09:00 (Toshkent)** da SMS yuborilmaydi: rad etilmaydi, ertasi (yarim tundan keyin —
   shu kuni) **09:00 ga suriladi** [taklif] (yetkazish `PENDING`, `next_retry_at` = 09:00, urinish sanalmaydi; qayta
   urinish ishi 09:00 da yuboradi). Qoida faqat ommaviy xabar turiga (`SMS_QUIET_TYPES`) — tranzaksion SMS (kod,
   buyurtma, to‘lov) kechasi ham ketadi. Kunduzgi xato SMS qayta urinishi ham kechasi ketmaydi.
 - **E-pochta** — avvalgidek ixtiyoriy (C6.8).
-- **Telegram** — BE-84 dan keyin (bu kartada yo‘q).
+- **Telegram** — yo‘q: BE-84 da ommaviy xabar qo‘shilmadi [taklif], kerak bo‘lsa alohida karta.
 
 ## Hodisalar va outbox (BE-68)
 

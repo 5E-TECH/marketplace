@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { SiteOrderSmsController } from './site-order-sms.controller';
+import { SmsProviderError } from './sms/sms-provider';
 
 describe('SiteOrderSmsController (BE-34)', () => {
   const event = (over: Record<string, unknown> = {}) =>
@@ -47,9 +48,67 @@ describe('SiteOrderSmsController (BE-34)', () => {
     expect(off.sms.send).not.toHaveBeenCalled();
   });
 
-  it('provayder xatosi qayta tashlanadi (RMQ jurnali va DLQ)', async () => {
-    const { sms, controller } = make(true);
-    sms.send.mockRejectedValueOnce(new Error('SMS provider HTTP 503'));
-    await expect(controller.send(event())).rejects.toThrow('503');
+  describe('BE-71 TC3: provayder xatosi', () => {
+    const down = new Error('sms provider HTTP 503');
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('15 s va 60 s dan keyin qayta; ID jurnalga yoziladi', async () => {
+      const { sms } = make(true);
+      const receipt = { provider: 'eskiz', messageId: 'a-1' };
+      sms.send
+        .mockRejectedValueOnce(down)
+        .mockRejectedValueOnce(down)
+        .mockResolvedValueOnce(receipt as never);
+      const journal = { sent: jest.fn(async () => undefined) };
+      const sending = new SiteOrderSmsController(
+        sms as never,
+        new ConfigService({ NODE_ENV: 'production' }),
+        journal as never,
+      ).send(
+        event({ expiresAt: new Date(Date.now() + 600_000).toISOString() }),
+      );
+      await jest.advanceTimersByTimeAsync(14_000);
+      expect(sms.send).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(sms.send).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(60_000);
+      await sending;
+      expect(sms.send).toHaveBeenCalledTimes(3);
+      expect(journal.sent).toHaveBeenCalledWith(receipt, {
+        kind: 'site_confirm',
+        phone: '+998901234567',
+      });
+    });
+
+    it('uch urinish ham xato — qayta tashlanadi (RMQ jurnali va DLQ)', async () => {
+      const { sms, controller } = make(true);
+      sms.send.mockRejectedValue(down);
+      const sending = expect(
+        controller.send(
+          event({ expiresAt: new Date(Date.now() + 600_000).toISOString() }),
+        ),
+      ).rejects.toThrow('503');
+      await jest.advanceTimersByTimeAsync(75_000);
+      await sending;
+      expect(sms.send).toHaveBeenCalledTimes(3);
+    });
+
+    it('havola qayta urinishgacha eskiradi yoki provayder raqamni rad etdi — kutilmaydi', async () => {
+      const soon = make(true);
+      soon.sms.send.mockRejectedValue(down);
+      await expect(
+        soon.controller.send(
+          event({ expiresAt: new Date(Date.now() + 10_000).toISOString() }),
+        ),
+      ).rejects.toThrow('503');
+      const rejected = make(true);
+      rejected.sms.send.mockRejectedValue(
+        new SmsProviderError('eskiz HTTP 400', false),
+      );
+      await expect(rejected.controller.send(event())).rejects.toThrow('400');
+      expect(soon.sms.send).toHaveBeenCalledTimes(1);
+      expect(rejected.sms.send).toHaveBeenCalledTimes(1);
+    });
   });
 });

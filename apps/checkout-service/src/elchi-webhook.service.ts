@@ -9,7 +9,6 @@ import { DataSource, EntityManager } from 'typeorm';
 import {
   ElchiWebhookDto,
   CheckoutPaymentMethod,
-  OutboxService,
   ReturnOrderItemsDto,
   RefundPaymentDto,
   RmqClient,
@@ -85,9 +84,6 @@ export class ElchiWebhookService {
     private readonly dataSource: DataSource,
     @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
     @Inject(RmqClient.PAYMENT) private readonly payment: ClientProxy,
-    // BE-03: moliya hodisalari outbox orqali — webhook tranzaksiyasi rollback
-    // bo'lsa (masalan, keyingi qadam xato bersa) hodisa ketmaydi.
-    private readonly outbox: OutboxService,
     // BE-21: lid buyurtmasi (`mp-order:<id>`) — T5 bo‘yicha alohida yo‘l
     private readonly leadWebhook: ElchiLeadWebhookService,
   ) {}
@@ -154,61 +150,30 @@ export class ElchiWebhookService {
           sellerOrder.payment_method !== CheckoutPaymentMethod.COD &&
           sellerOrder.status !== SalesOrderSellerStatus.CANCELLED
         ) {
-          await this.refundOnlinePayment(manager, sellerOrder, event, true);
+          await this.refundOnlinePayment(sellerOrder, event);
         }
       } else if (
         status === SalesOrderSellerStatus.CANCELLED &&
         sellerOrder.payment_method !== CheckoutPaymentMethod.COD
       ) {
-        await this.refundOnlinePayment(manager, sellerOrder, event, false);
+        await this.refundOnlinePayment(sellerOrder, event);
       }
 
       await manager.query(
-        `UPDATE checkout.sales_order_seller
+        `UPDATE checkout.parcel
             SET status=$1, updated_at=now()
           WHERE id=$2`,
         [status, sellerOrder.id],
       );
       await manager.query(
-        `INSERT INTO checkout.sales_order_seller_history
-          (sales_order_seller_id,status,comment)
+        `INSERT INTO checkout.parcel_history
+          (parcel_id,status,comment)
          VALUES($1,$2,$3)`,
         [sellerOrder.id, status, `Elchi webhook: ${event.eventId}`],
       );
       await this.journal(manager, event, sellerOrder.id, 'APPLIED', null);
 
-      if (
-        status === SalesOrderSellerStatus.DELIVERED &&
-        sellerOrder.status !== SalesOrderSellerStatus.DELIVERED &&
-        sellerOrder.payment_method !== CheckoutPaymentMethod.COD
-      ) {
-        await this.financeEvent(
-          manager,
-          sellerOrder,
-          'finance.payout.requested',
-          {
-            eventId: event.eventId,
-            sellerOrderId: sellerOrder.id,
-            salesOrderId: sellerOrder.sales_order_id,
-            shopId: sellerOrder.shop_id,
-            amount: Number(sellerOrder.subtotal),
-            paymentMethod: sellerOrder.payment_method,
-            occurredAt: event.occurredAt,
-          },
-        );
-      }
-      if (settle && sellerOrder.payment_method === CheckoutPaymentMethod.COD) {
-        await this.financeEvent(manager, sellerOrder, 'finance.cod.settled', {
-          eventId: event.eventId,
-          sellerOrderId: sellerOrder.id,
-          salesOrderId: sellerOrder.sales_order_id,
-          shopId: sellerOrder.shop_id,
-          expectedAmount: Number(sellerOrder.subtotal),
-          collectedAmount: Number(codCollected),
-          occurredAt: event.occurredAt,
-        });
-      }
-
+      // BE-70: eski moliya (payout, COD sverka v1, seller_ledger) o‘chirildi — eski yo‘l moliyaga hodisa yubormaydi
       return { received: true, result: 'APPLIED' };
     });
   }
@@ -225,7 +190,7 @@ export class ElchiWebhookService {
     const status = STATUS_MAP[event.status] ?? event.status;
     await manager.query(
       `INSERT INTO checkout.elchi_webhook_event
-        (event_id,shipment_id,sales_order_seller_id,status,occurred_at,payload,result,detail)
+        (event_id,shipment_id,parcel_id,status,occurred_at,payload,result,detail)
        VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8)`,
       [
         event.eventId,
@@ -247,7 +212,7 @@ export class ElchiWebhookService {
     const [row] = (await manager.query(
       `SELECT s.id::text,s.sales_order_id::text,s.shop_id::text,s.subtotal::text,
               s.status,s.elchi_shipment_id::text,o.payment_method,o.payment_id::text
-         FROM checkout.sales_order_seller s
+         FROM checkout.parcel s
          JOIN checkout.sales_order o ON o.id=s.sales_order_id
         WHERE s.id=$1 AND o.source IS NULL
         FOR UPDATE OF s`,
@@ -268,7 +233,7 @@ export class ElchiWebhookService {
     const items = (await manager.query(
       `SELECT variant_id::text AS "variantId", SUM(quantity)::int AS quantity
          FROM checkout.sales_order_item
-        WHERE sales_order_seller_id=$1
+        WHERE parcel_id=$1
         GROUP BY variant_id`,
       [sellerOrder.id],
     )) as ReturnOrderItemsDto['items'];
@@ -280,29 +245,9 @@ export class ElchiWebhookService {
     } satisfies ReturnOrderItemsDto);
   }
 
-  /** Moliya hodisasini webhook tranzaksiyasi ichida outbox ga yozadi. */
-  private async financeEvent(
-    manager: EntityManager,
-    sellerOrder: SellerOrderWebhookRow,
-    eventType: string,
-    payload: Record<string, unknown>,
-  ): Promise<void> {
-    await this.outbox.record(
-      {
-        aggregateType: 'sales_order_seller',
-        aggregateId: sellerOrder.id,
-        eventType,
-        payload,
-      },
-      manager,
-    );
-  }
-
   private async refundOnlinePayment(
-    manager: EntityManager,
     sellerOrder: SellerOrderWebhookRow,
     event: ElchiWebhookDto,
-    reverseLedger: boolean,
   ): Promise<void> {
     await sendRpc(this.payment, { cmd: 'payment.refund' }, {
       paymentId: sellerOrder.payment_id ?? undefined,
@@ -311,18 +256,5 @@ export class ElchiWebhookService {
       reason: `Elchi returned: ${event.eventId}`,
       idempotencyKey: `elchi-refund:${event.eventId}`,
     } satisfies RefundPaymentDto);
-    if (reverseLedger) {
-      await this.financeEvent(
-        manager,
-        sellerOrder,
-        'finance.refund.requested',
-        {
-          eventId: event.eventId,
-          sellerOrderId: sellerOrder.id,
-          shopId: sellerOrder.shop_id,
-          occurredAt: event.occurredAt,
-        },
-      );
-    }
   }
 }

@@ -12,9 +12,13 @@ berish **Elchi pochta** bilan Partner API orqali integratsiya qilingan.
 
 🟢 **Faza 0 — poydevor qurilmoqda.** Backend skeleti ishga tushdi (monorepo, gateway, identity).
 
-- To'liq texnik reja (PRD): [`docs/MARKETPLACE_PLAN.md`](./docs/MARKETPLACE_PLAN.md)
-- API kontrakt (endpoint DTO): [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md)
-- DB sxema: [`docs/schema/`](./docs/schema/) · Hissa qo'shish: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
+- **Texnik topshiriq — TZ v2 (lid-sotuv modeli):** private repo
+  [`Shodiyor-Ergashev/elchi-lid-sotuv`](https://github.com/Shodiyor-Ergashev/elchi-lid-sotuv) (kirish — egadan).
+  Kod izohlari va `docs/BE-*.md` dagi `T9-12`, `OPT-1`, `LID-6` kabi raqamlar shu hujjatdan.
+- Karta bo'yicha qarorlar: [`docs/`](./docs/) dagi `BE-*.md`; hodisalar — [`docs/EVENTS.md`](./docs/EVENTS.md)
+- Eski TZ, PRD va Trello skriptlari (2026-07, ko'p sotuvchili model) — [`docs/archive/`](./docs/archive/), amalda emas
+- API kontrakt: [`docs/openapi.json`](./docs/openapi.json) (koddan, `contract:export`); umumiy konvensiyalar — [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md)
+- DB: sxema va rollar — [`docs/schema/00-bootstrap.sql`](./docs/schema/00-bootstrap.sql), jadvallar — migratsiyalarda · Hissa qo'shish: [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 - Elchi integratsiya kontrakti: `../Elchi-Backend/docs/PARTNER_API.md`
 - Sotuvchi kabineti (frontend): [`Marketplace-FrontEnd`](https://github.com/5E-TECH/Marketplace-FrontEnd)
 
@@ -60,7 +64,7 @@ apps/
   payment-service/ online to'lovlar va provider konfiguratsiyasi
 libs/
   common/           umumiy kod (BaseEntity, guards, filter, outbox, ...)
-docs/               PRD, API kontrakt, DB sxema, Trello
+docs/               karta qarorlari (BE-*), API kontrakt, hodisalar, DB bootstrap; archive/ — eski hujjatlar
 ```
 
 ## Xavfsizlik

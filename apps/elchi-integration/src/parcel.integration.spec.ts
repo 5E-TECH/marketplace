@@ -13,6 +13,7 @@ import { AddGeoSatoCode1725285600000 } from './migrations/1725285600000-add-geo-
 import { AddProvisionTariffs1725375600000 } from './migrations/1725375600000-add-provision-tariffs';
 import { CreateParcelQueue1795392000000 } from './migrations/1795392000000-create-parcel-queue';
 import { ElchiApiError1797638400000 } from './migrations/1797638400000-elchi-api-error';
+import { Be95ParcelRequestSeq1800000095101 } from './migrations/1800000095101-be95-parcel-request-seq';
 import { ParcelService, elchiItemName } from './parcel.service';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -117,6 +118,7 @@ describeWithPostgres('BE-20 Elchi posilka navbati (PostgreSQL)', () => {
         AddProvisionTariffs1725375600000,
         CreateParcelQueue1795392000000,
         ElchiApiError1797638400000,
+        Be95ParcelRequestSeq1800000095101,
       ],
       migrationsRun: true,
       synchronize: false,
@@ -506,6 +508,134 @@ describeWithPostgres('BE-20 Elchi posilka navbati (PostgreSQL)', () => {
 
       expect(elchi.createShipment).toHaveBeenCalledTimes(2);
       expect(await parcel()).toMatchObject({ status: 'FAILED' });
+    });
+
+    describe('bekor qilishda tiklash (posilka ID si noma’lum, 404)', () => {
+      /** Yaratish: chekli so‘rov 400, chek maydonlarisiz so‘rovning javobi yo‘qoladi; keyin «Bekor qilindi». */
+      const lostAnswerThenCancel = async () => {
+        settings.ELCHI_FISCAL_RECEIPT = 'on';
+        elchi.createShipment
+          .mockRejectedValueOnce(new ElchiApiError(400, 'fiscal'))
+          .mockRejectedValueOnce(new Error('timeout'));
+        await service.onOrderStatusChanged(receiptOrder());
+        await service.processDue();
+        await service.onOrderStatusChanged(cancelledEvent('evt-cancel-1'));
+        expect(await parcel()).toMatchObject({
+          status: 'CANCEL_PENDING',
+          shipmentId: null,
+        });
+        elchi.createShipment.mockClear();
+        elchi.cancelShipment.mockRejectedValueOnce(
+          new ElchiApiError(404, 'topilmadi'),
+        );
+      };
+      const receiptsSent = () =>
+        elchi.createShipment.mock.calls.map(
+          (c) => (c[0] as Record<string, any>).delivery_price !== undefined,
+        );
+
+      it('chekli so‘rov rad etilsa (400) chek maydonlarisiz qayta yuboriladi — posilka topiladi va bekor qilinadi', async () => {
+        await lostAnswerThenCancel();
+        let leaseS = 0;
+        elchi.createShipment
+          .mockImplementationOnce(async () => {
+            // birinchi so‘rov uzoq kutdi — band muddati deyarli tugagan
+            await ds.query(
+              `UPDATE integration.parcel_request SET next_attempt_at = now() + interval '1 second'`,
+            );
+            throw new ElchiApiError(400, 'fiscal');
+          })
+          .mockImplementationOnce(async () => {
+            const [row] = await ds.query(
+              `SELECT extract(epoch FROM next_attempt_at - now())::float AS s FROM integration.parcel_request`,
+            );
+            leaseS = row.s;
+            return { shipment_id: '1251131', qr_code_token: 'qr-abc' };
+          });
+        await service.processDue();
+
+        expect(receiptsSent()).toEqual([true, false]);
+        expect(leaseS).toBeGreaterThan(100);
+        expect(elchi.cancelShipment.mock.calls).toEqual([
+          ['mp-order:501'],
+          ['1251131'],
+        ]);
+        expect(await parcel()).toMatchObject({
+          status: 'CANCELLED',
+          shipmentId: '1251131',
+        });
+        expect(await outboxTypes()).toEqual(['elchi.parcel.cancelled']);
+      });
+
+      it('chek maydonlarisiz so‘rov ham rad etilsa (422) — buyurtma Elchi da yo‘q, CANCELLED', async () => {
+        await lostAnswerThenCancel();
+        elchi.createShipment
+          .mockRejectedValueOnce(new ElchiApiError(400, 'fiscal'))
+          .mockRejectedValueOnce(new ElchiApiError(422, 'district'));
+        await service.processDue();
+
+        expect(receiptsSent()).toEqual([true, false]);
+        expect(await parcel()).toMatchObject({
+          status: 'CANCELLED',
+          shipmentId: null,
+          lastError: 'district',
+        });
+        expect(await outboxTypes()).toEqual([]);
+      });
+
+      it.each([
+        ['javobi yo‘qolsa', new Error('timeout')],
+        [
+          '409 ORDER_INTAKE_CLOSED bo‘lsa',
+          new ElchiApiError(409, 'qabul yopiq', {
+            code: 'ORDER_INTAKE_CLOSED',
+            reopens_at: new Date(Date.now() + 3_600_000).toISOString(),
+          }),
+        ],
+      ])(
+        'chek maydonlarisiz so‘rov %s — bekor deb yopilmaydi, navbatda kutadi',
+        async (_name, error) => {
+          await lostAnswerThenCancel();
+          elchi.createShipment
+            .mockRejectedValueOnce(new ElchiApiError(400, 'fiscal'))
+            .mockRejectedValueOnce(error);
+          await service.processDue();
+
+          expect(receiptsSent()).toEqual([true, false]);
+          expect(await parcel()).toMatchObject({
+            status: 'CANCEL_PENDING',
+            waiting: true,
+          });
+        },
+      );
+
+      it('chekli so‘rovga 409 — chek maydonlarisiz qayta yuborilmaydi, CANCELLED', async () => {
+        await lostAnswerThenCancel();
+        elchi.createShipment.mockRejectedValueOnce(
+          new ElchiApiError(409, 'customer conflict', {}),
+        );
+        await service.processDue();
+
+        expect(receiptsSent()).toEqual([true]);
+        expect(await parcel()).toMatchObject({ status: 'CANCELLED' });
+      });
+
+      it('shu orada qator holati o‘zgargan bo‘lsa — qayta yuborilmaydi va holat ustiga yozilmaydi', async () => {
+        await lostAnswerThenCancel();
+        elchi.createShipment.mockImplementationOnce(async () => {
+          await ds.query(
+            `UPDATE integration.parcel_request SET status = 'CREATED', shipment_id = '77'`,
+          );
+          throw new ElchiApiError(400, 'fiscal');
+        });
+        await service.processDue();
+
+        expect(receiptsSent()).toEqual([true]);
+        expect(await parcel()).toMatchObject({
+          status: 'CREATED',
+          shipmentId: '77',
+        });
+      });
     });
 
     it('jami COD ga teng emas — chek maydonlarisiz (noto‘g‘ri chek chiqmaydi)', async () => {

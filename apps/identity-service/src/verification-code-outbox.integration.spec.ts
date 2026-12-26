@@ -140,6 +140,7 @@ describeWithPostgres('BE-68 SMS kod outbox orqali (PostgreSQL)', () => {
         phone,
         code: expect.stringMatching(/^\d{6}$/),
         purpose: OtpPurpose.REGISTER,
+        expiresAt: expect.any(String),
       },
     ]);
     const [row] = await rows(phone);

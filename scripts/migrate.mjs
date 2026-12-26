@@ -18,7 +18,6 @@ export const SERVICES = [
   'payment-service',
   'finance-service',
   'notification-service',
-  'search-service',
   'elchi-integration',
   'lead-service',
 ];

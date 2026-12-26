@@ -1,0 +1,12 @@
+# BE-75: oylik tiklash mashqi — ZAXIRA serverida. O'rnatish: docs/BE-75-ZAXIRA.md, 7-qadam.
+[Unit]
+Description=Elchi Marketplace: oylik tiklash mashqi
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/marketplace-restore
+Environment=RESTORE_ENV_FILE=/etc/elchi-restore.env
+ExecStart=/bin/sh scripts/restore-drill.sh
+TimeoutStartSec=6h

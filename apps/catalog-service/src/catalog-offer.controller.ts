@@ -1,6 +1,7 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  DeliveryDisplayMode,
   CATALOG_DISPLAY_LOOKUP,
   CatalogDisplayLookupRequest,
   CATALOG_MODERATION_RPC,
@@ -30,12 +31,18 @@ export class CatalogOfferController {
       productId: string;
       quantity: number;
       whereDeliver: string;
+      /** BE-102: yetkazish rejimi sinovidagi lid rejimi. */
+      deliveryMode?: DeliveryDisplayMode;
+      /** BE-110: takroriy xarid — javobda takroriy narx taklifi. */
+      repeat?: boolean;
     },
   ) {
     return this.offers.orderSnapshot(
       String(data?.productId ?? ''),
       Number(data?.quantity),
       String(data?.whereDeliver ?? ''),
+      data?.deliveryMode,
+      data?.repeat === true,
     );
   }
 
@@ -44,13 +51,20 @@ export class CatalogOfferController {
   orderSnapshotMany(
     @Payload()
     data: {
-      items: Array<{ productId: string; quantity: number }>;
+      items: Array<{
+        productId: string;
+        quantity: number;
+        deliveryMode?: DeliveryDisplayMode;
+      }>;
       whereDeliver: string;
+      /** BE-110: takroriy xarid. */
+      repeat?: boolean;
     },
   ) {
     return this.offers.orderSnapshotMany(
       data?.items ?? [],
       String(data?.whereDeliver ?? ''),
+      data?.repeat === true,
     );
   }
 

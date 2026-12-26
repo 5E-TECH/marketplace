@@ -6,7 +6,8 @@ faylga, repoga va Trello’ga yozilmaydi.
 ## 1. Servis DB rollari (TC2)
 
 `docs/schema/00-bootstrap.sql`: `mkt_migrator` (DDL egasi) va har sxemaga `mkt_<sxema>` — faqat o‘z sxemasida
-SELECT/INSERT/UPDATE/DELETE, boshqa sxemaga USAGE yo‘q. `lead` sxemasi BE-36 da qo‘shildi (10 sxema).
+SELECT/INSERT/UPDATE/DELETE, boshqa sxemaga USAGE yo‘q. `lead` sxemasi BE-36 da qo‘shildi,
+`search` BE-138 da olindi (9 sxema).
 
 Eng qulay payt — BE-40 dagi toza bazaga o‘tish (yangi bazada jadvallarni boshidan migrator yaratadi).
 
@@ -29,10 +30,10 @@ yaratiladi — yangi volume’da bu foydalanuvchi superuser bo‘ladi. Rollarni 
      talab qiladi — servisda ularga ham shu servis roli yozilsin (rollar yoqilganda servis umumiy foydalanuvchini
      ishlatmaydi). Compose’da `env_file` ni servis bo‘yicha ajratish yoki `environment:` bilan berish — deploy ishi.
    - Sxemalar: IDENTITY, CATALOG, INVENTORY, CHECKOUT, PAYMENT, FINANCE, INTEGRATION (elchi-integration), NOTIFICATION,
-     SEARCH, LEAD.
+     LEAD.
 3. Rollar yoqilganda (kamida bitta `DB_USERNAME_<SXEMA>`) servislar o‘zi migratsiya qilmaydi (`DB_AUTO_MIGRATE`
    e’tiborsiz) va **o‘z roli yoki paroli berilmagan servis ishga tushmaydi** (umumiy foydalanuvchiga jim o‘tmaydi).
-   `scripts/validate-production-env.sh` hamma 10 juftni va noto‘g‘ri yozilgan kalitni tekshiradi.
+   `scripts/validate-production-env.sh` hamma 9 juftni va noto‘g‘ri yozilgan kalitni tekshiradi.
    Deploydan oldin migratsiya bir martalik konteynerda, migrator sirlari bilan (servis konteynerida ular yo‘q):
    `docker compose run --rm -e DB_USERNAME -e DB_PASSWORD api-gateway node scripts/migrate.mjs run --dist`
    (qiymatlar migratsiya qadamining o‘z muhitidan, buyruq qatoriga parol yozilmaydi), keyin `… migrate.mjs check

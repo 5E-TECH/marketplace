@@ -163,7 +163,7 @@ export class AdminLeadOrderDto {
   @ApiProperty({ example: 292000 }) totalAmount: number;
 }
 
-/** `GET /admin/leads/{id}`: operator kartasi + admin bloklari. Telefon niqoblangan (134-savol). */
+/** `GET /admin/leads/{id}`: operator kartasi + admin bloklari. Telefon niqoblangan (134-savol; `phone` — BE-139). */
 export class AdminLeadCardDto extends LeadCardDto {
   @ApiProperty({
     type: AdminLeadOperatorDto,
@@ -295,7 +295,7 @@ export enum LeadReviewResult {
   NOT_FOUND = 'NOT_FOUND',
   /** Tekshiruvda emas (qaror allaqachon qilingan yoki yopilgan). */
   NOT_IN_REVIEW = 'NOT_IN_REVIEW',
-  /** Shu raqam va mahsulotda boshqa faol lid bor — ikkinchisi ochilmaydi (LID-4). */
+  /** Shu raqam, mahsulot va sotuvchida boshqa faol lid bor — ikkinchisi ochilmaydi (LID-4, BE-141). */
   ACTIVE_LEAD_EXISTS = 'ACTIVE_LEAD_EXISTS',
   /** Spam qilib bo‘lmaydi: shu lidga oddiy IP dan ham ariza qo‘shilgan — mijoz haqiqiy bo‘lishi mumkin. */
   HAS_CLEAN_APPLICATION = 'HAS_CLEAN_APPLICATION',

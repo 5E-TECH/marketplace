@@ -6,6 +6,7 @@ import {
   AddLeadItemDto,
   CatalogOfferSnapshot,
   CheckoutDeliveryDestination,
+  DeliveryDisplayMode,
   LEAD_EVENTS,
   LeadOrderStatus,
   LeadConfirmedEvent,
@@ -25,10 +26,12 @@ import {
 } from './entities';
 import { LeadAddressService } from './lead-address.service';
 import { LeadCardService } from './lead-card.service';
+import { LeadQueueController } from './lead-queue.controller';
 import { LeadQueueService } from './lead-queue.service';
 import { LeadStatsService } from './lead-stats.service';
 import { LeadOrderService } from './lead-order.service';
 import { OperatorBonusService } from './operator-bonus.service';
+import { LeadOrderService as CheckoutLeadOrderService } from '../../checkout-service/src/lead-order.service';
 import { orderEvent } from '../../finance-service/src/ledger/order-events.samples';
 import { tashkentParts } from './lead-schedule';
 import {
@@ -797,5 +800,181 @@ describeWithPostgres('BE-45 qo‘shimcha tovar (PostgreSQL)', () => {
       expect(await rowsOf(lead.id)).toEqual([]);
       await bonus().updateSettings('1', { upsellBonus: 0 });
     });
+  });
+
+  /**
+   * BE-102 + BE-45: karta, `/quote` va checkout katalogga bir xil qatorlarni yuboradi — operator aytgan jami summa
+   * buyurtmaniki bilan teng. Buyurtma tomoni — haqiqiy `LeadOrderService` (lead.confirmed hodisasidan).
+   */
+  describe('sinovdagi lid: karta, /quote va buyurtma summasi bir xil', () => {
+    type Line = {
+      productId: string;
+      quantity: number;
+      deliveryMode?: DeliveryDisplayMode;
+    };
+    const FEE = { SEPARATE: 40_000, PARTIAL: 30_000, FREE: 0 };
+    /** Namuna katalog: rejimsiz qator — sukut (PARTIAL); posilkada eng qimmat ko‘rinadigan yetkazish. */
+    const parcel = (items: Line[]) => {
+      const modes = items.map((i) => i.deliveryMode ?? 'PARTIAL');
+      const [mode] = modes.sort((a, b) => FEE[b] - FEE[a]);
+      return {
+        items: items.map(({ productId }) => ({
+          productId,
+          variantId: `9${productId}`,
+          cpaAvailable: true,
+          approvedPrice: offers[productId].approvedPrice,
+          platformService: 10_000,
+          weightGrams: offers[productId].weightGrams,
+        })),
+        delivery: { mode, shown: FEE[mode] },
+      };
+    };
+    const single = jest.fn((data: Line) =>
+      of({
+        deliveryFee: FEE[data.deliveryMode ?? 'PARTIAL'],
+        deliveryMode: data.deliveryMode ?? 'PARTIAL',
+      }),
+    );
+    let defaultParcel: ReturnType<
+      typeof catalogFake.orderSnapshotMany.getMockImplementation
+    >;
+    beforeEach(() => {
+      single.mockClear();
+      defaultParcel = catalogFake.orderSnapshotMany.getMockImplementation();
+      catalogFake.orderSnapshotMany.mockClear();
+      catalogFake.orderSnapshotMany.mockImplementation(
+        async (items) => parcel(items) as never,
+      );
+    });
+    afterEach(() => {
+      catalogFake.orderSnapshotMany.mockImplementation(defaultParcel);
+    });
+
+    const modeCards = () =>
+      new LeadCardService(
+        db.getRepository(Lead),
+        db.getRepository(LeadAttempt),
+        db.getRepository(LeadHistory),
+        db.getRepository(OfferContent),
+        catalogFake as never,
+        { send: (_: unknown, data: Line) => single(data) } as never,
+        { send: () => of([]) } as never,
+      );
+    const quote = (leadId: string, quantity: number) =>
+      new LeadQueueController(
+        {} as never,
+        modeCards(),
+        {} as never,
+        {} as never,
+        {} as never,
+      ).quote({
+        operatorId: '41',
+        leadId,
+        quantity,
+        whereDeliver: CheckoutDeliveryDestination.CENTER,
+      });
+    /** Buyurtmaning mijoz to‘laydigan summasi va katalogga yuborilgan so‘rov. */
+    const orderOf = async (leadId: string) => {
+      const [event] = await confirmedEvents(leadId);
+      const requests: any[] = [];
+      const checkout = new CheckoutLeadOrderService(
+        {} as never,
+        {} as never,
+        {} as never,
+        {
+          send: (_: unknown, data: { items?: Line[] } & Line) => {
+            requests.push(data);
+            const many = parcel(data.items ?? [data]);
+            return of(
+              data.items ? many : { ...many.items[0], delivery: many.delivery },
+            );
+          },
+        } as never,
+        { send: () => of({}) } as never,
+      ) as any;
+      checkout.create = jest.fn(async () => undefined);
+      await checkout.process({
+        id: '1',
+        orderId: '1',
+        leadId,
+        payload: event,
+        attempts: 0,
+      });
+      const [, parts, delivery] = checkout.create.mock.calls[0];
+      return {
+        request: requests[0],
+        total: parts.reduce(
+          (sum: number, { line }: any) => sum + line.salePrice * line.quantity,
+          delivery.shown,
+        ),
+      };
+    };
+    const confirm = (leadId: string) =>
+      queue().submitResult('41', leadId, {
+        outcome: LeadOutcome.CONFIRMED,
+        quantity: 2,
+      } as never);
+
+    it.each([
+      // qo‘shimcha tovar sukut rejimida (PARTIAL): FREE sinovida ham posilka bepul emas
+      [DeliveryDisplayMode.SEPARATE, 40_000],
+      [DeliveryDisplayMode.FREE, 30_000],
+      [null, 30_000],
+    ])(
+      'lid + qo‘shimcha tovar, sinov rejimi %s → yetkazish %i',
+      async (mode, deliveryFee) => {
+        const lead = await mkLead({ quantity: 2, deliveryTestMode: mode });
+        await upsell().add('41', lead.id, '512', 1);
+        catalogFake.orderSnapshotMany.mockClear();
+
+        const card = await modeCards().forOperator('41', lead.id);
+        const quoted = await quote(lead.id, 2);
+        await confirm(lead.id);
+        const order = await orderOf(lead.id);
+
+        const totalAmount = 2 * 189_000 + 85_000 + deliveryFee;
+        expect(order.total).toBe(totalAmount);
+        expect(card.price).toMatchObject({ deliveryFee, totalAmount });
+        expect(quoted).toMatchObject({ deliveryFee, totalAmount });
+        const items = [
+          {
+            productId: '501',
+            quantity: 2,
+            ...(mode ? { deliveryMode: mode } : {}),
+          },
+          { productId: '512', quantity: 1 },
+        ];
+        expect(order.request.items).toStrictEqual(items);
+        const calls = catalogFake.orderSnapshotMany.mock.calls;
+        expect(calls).toHaveLength(3); // karta; /quote — kartani ochish va summa
+        for (const [sent] of calls) expect(sent).toStrictEqual(items);
+      },
+    );
+
+    it.each([
+      [DeliveryDisplayMode.SEPARATE, 40_000],
+      [DeliveryDisplayMode.FREE, 0],
+      [null, 30_000],
+    ])(
+      'bitta tovarli lid, sinov rejimi %s → avvalgidek %i',
+      async (mode, deliveryFee) => {
+        const lead = await mkLead({ quantity: 2, deliveryTestMode: mode });
+        const card = await modeCards().forOperator('41', lead.id);
+        const quoted = await quote(lead.id, 2);
+        await confirm(lead.id);
+        const totalAmount = 2 * 189_000 + deliveryFee;
+        expect((await orderOf(lead.id)).total).toBe(totalAmount);
+        expect(card.price).toMatchObject({ deliveryFee, totalAmount });
+        expect(quoted).toMatchObject({ deliveryFee, totalAmount });
+        expect(catalogFake.orderSnapshotMany).not.toHaveBeenCalled();
+        for (const [sent] of single.mock.calls)
+          expect(sent).toStrictEqual({
+            productId: '501',
+            quantity: 2,
+            whereDeliver: 'CENTER',
+            ...(mode ? { deliveryMode: mode } : {}),
+          });
+      },
+    );
   });
 });

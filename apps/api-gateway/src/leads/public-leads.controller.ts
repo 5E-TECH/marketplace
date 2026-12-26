@@ -20,6 +20,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import {
@@ -90,7 +91,9 @@ export class PublicLeadsController {
     description:
       'Ism, telefon, viloyat, tuman, ko‘cha/uy va yetkazish turi majburiy. Javob bazaga yozilgandan keyin (LID-3). ' +
       'Yashirin maydon to‘ldirilsa lid yozilmaydi, javob baribir 201 (BE-12). Bir IP yoki bir qurilmadan (`deviceId`, ' +
-      'BE-53) qisqa vaqtda ko‘p ariza — lid tekshiruvga tushadi (javob o‘zgarmaydi, 201).',
+      'BE-53) qisqa vaqtda ko‘p ariza — lid tekshiruvga tushadi (javob o‘zgarmaydi, 201). Captcha yoqilgan bo‘lsa ' +
+      '(BE-86) shunday ariza avval 428 oladi: `captchaToken` bilan qayta yuborilsa — navbatga, ' +
+      '`captchaUnavailable: true` bilan — tekshiruvga.',
   })
   @ApiHeader({
     name: 'user-agent',
@@ -101,7 +104,13 @@ export class PublicLeadsController {
   @ApiCreatedResponse({ type: LeadCreatedDto })
   @ApiBadRequestResponse({
     description:
-      'Telefon, manzil yoki `deviceId` formati noto‘g‘ri; javobda maydon nomlari',
+      'Telefon, manzil yoki `deviceId` formati noto‘g‘ri; javobda maydon nomlari. ' +
+      'errorCode CAPTCHA_INVALID — captcha tokeni yaroqsiz (BE-86)',
+  })
+  @ApiResponse({
+    status: 428,
+    description:
+      'errorCode CAPTCHA_REQUIRED — shubhali ariza, captcha kerak; lid yozilmadi (BE-86)',
   })
   @ApiNotFoundResponse({ description: 'Bunday sotuvchi sahifasi yo‘q' })
   @ApiConflictResponse({

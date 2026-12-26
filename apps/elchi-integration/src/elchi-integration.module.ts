@@ -32,12 +32,6 @@ const entities = INTEGRATION_DB.entities;
     ScheduleModule.forRoot(),
     ClientsModule.registerAsync([
       {
-        name: RmqClient.CATALOG,
-        inject: [ConfigService],
-        useFactory: (config: ConfigService) =>
-          rmqOptions([config.get<string>('RABBITMQ_URL')!], RmqQueue.CATALOG),
-      },
-      {
         name: RmqClient.CHECKOUT,
         inject: [ConfigService],
         useFactory: (config: ConfigService) =>

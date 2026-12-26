@@ -10,7 +10,7 @@
  * cheksiz aylanmaydi. Qaytgan xabar odatdagidek qayta urinadi (sanoq yangidan); yana yiqilsa — DLQ ga qaytadi.
  *
  * DIQQAT: hamma iste’molchi takrorga chidamli emas. Moliya, lid va Elchi integratsiyasi `eventId` bo‘yicha takrorni
- * tashlaydi (processOnce); bildirishnoma (SMS, email), qidiruv va `payment.paid` — yo‘q. Bildirishnoma navbatini
+ * tashlaydi (processOnce); bildirishnoma (SMS, email) va `payment.paid` — yo‘q. Bildirishnoma navbatini
  * qaytarishdan oldin xabarlarni ko‘rib chiqing (`--limit`).
  */
 import amqp from 'amqplib';

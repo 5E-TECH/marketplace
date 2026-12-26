@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { Client } from 'pg';
+import { RedactedTypeOrmLogger } from './typeorm-logger';
 
 /**
  * Servis uchun TypeORM sozlamalari (schema-per-service).
@@ -25,6 +26,7 @@ export function typeOrmOptions(
     // BE-04: hech qayerda synchronize yo‘q — sxema faqat migratsiyadan (dev ham), entity o‘zgarsa sxema o‘zi o‘zgarmaydi.
     synchronize: false,
     logging: false,
+    logger: new RedactedTypeOrmLogger(), // BE-73
   };
 }
 

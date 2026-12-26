@@ -82,7 +82,7 @@ export class WholesalerHandoverService {
           `WITH own AS (
              SELECT hi.act_id, hi.parcel_id, i.quantity
                FROM checkout.sales_order_item i
-               JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+               JOIN checkout.parcel p ON p.id = i.parcel_id
                JOIN checkout.handover_act_item hi ON hi.parcel_id = p.id
               WHERE i.product_id = ANY($2::bigint[])
                 AND COALESCE(i.wholesaler_id, p.shop_id) = $1::bigint
@@ -114,7 +114,7 @@ export class WholesalerHandoverService {
             WHERE p.sales_order_id = ANY($2::bigint[])
               AND EXISTS (
                 SELECT 1 FROM checkout.sales_order_item i
-                 WHERE i.sales_order_seller_id = p.id
+                 WHERE i.parcel_id = p.id
                    AND COALESCE(i.wholesaler_id, p.shop_id) = $1::bigint
               )
             ORDER BY 1, 2`,
@@ -157,7 +157,7 @@ export class WholesalerHandoverService {
                   i.product_name AS "productName", i.sku, i.quantity
              FROM checkout.handover_act_item hi
              JOIN checkout.parcel p ON p.id = hi.parcel_id
-             JOIN checkout.sales_order_item i ON i.sales_order_seller_id = p.id
+             JOIN checkout.sales_order_item i ON i.parcel_id = p.id
             WHERE hi.act_id = $1 AND COALESCE(i.wholesaler_id, p.shop_id) = $2::bigint
             ORDER BY hi.id, i.id`,
           [actId, wholesalerId],

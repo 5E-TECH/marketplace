@@ -88,7 +88,9 @@ export function wholesalerSaleLine(
   const state =
     row.state === 'AVAILABLE' && row.paidAt
       ? 'To‘langan'
-      : STATE_LABELS[row.state];
+      : row.state === 'AVAILABLE' && row.netted
+        ? 'Aktda hisoblangan (o‘tkazmasiz)' // BE-120: erta to‘lov, qarz yoki saqlash haqi
+        : STATE_LABELS[row.state];
   return [
     csvCell(row.orderNumber),
     tashkent(row.deliveredAt),

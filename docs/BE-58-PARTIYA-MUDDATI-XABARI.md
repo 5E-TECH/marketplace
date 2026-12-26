@@ -16,7 +16,8 @@ ogohlantiriladi. `[taklif]` — ega tasdiqlashi kerak bo‘lgan qaror (Uzum Mark
   hodisada bir nechta optovik partiyasi bo‘lsa, har biriga faqat o‘ziniki.
 - Partiyaga bitta xabar: hodisa `eventId` bo‘yicha bir marta (`processOnce`) va partiya bo‘yicha `dedupeKey`
   (`lot:<partiya>:blocked|expiry-warning:user:<egasi>`). Ogohlantirish partiyaga bir marta — `stock_lot.expiry_warned_at`
-  (migratsiya `1800000005800-lot-expiry-warning`, `LotExpiryWarning1800000005800`).
+  (migratsiya `1800000005800-lot-expiry-warning`, `LotExpiryWarning1800000005800`). Yacheykalarga bo‘lingan partiya (BE-59)
+  — bitta partiya: bitta xabar, jami dona bilan; keyin bo‘linsa ham qayta bormaydi.
 - Matnlar — shablon (admin «Xabar shablonlari» da tahrirlaydi): `lot_blocked_wholesaler`, `lot_expiry_warning`.
 
 Namuna (standart shablon):

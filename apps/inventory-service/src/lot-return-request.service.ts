@@ -36,7 +36,6 @@ interface LotRow {
   productName: string;
   sku: string;
   variantId: string;
-  stockLotId: string | null;
 }
 
 export interface RequestRow {
@@ -134,6 +133,8 @@ export class LotReturnRequestService {
    * Tekshiruv tartibi — frontend mock bilan bir xil: partiya (o‘zining `RECEIVED`/`DISCREPANCY` postavka qatori, aks
    * holda 404) → qoldiq > 0 (409) → ochiq so‘rov yo‘q (409) → `quantity` 1…qoldiq (400) → izoh ≤ 500 (400). Partiya
    * qatori qulflanadi: bir vaqtdagi ikki so‘rovdan biri o‘tadi, ikkinchisi 409 (qisman UNIQUE indeks — ikkinchi qavat).
+   * Qulf — `FOR NO KEY UPDATE`: partiyani ko‘chirish (BE-59) yangi bo‘lakni shu qatorga bog‘laydi (FK) va kutib qolmaydi,
+   * aks holda ikkalasi bir-birini kutardi (deadlock).
    */
   async create(input: {
     wholesalerId: string;
@@ -156,13 +157,11 @@ export class LotReturnRequestService {
       return await this.dataSource.transaction(async (manager) => {
         const [lot] = (await manager.query(
           `SELECT i.id::text, i.shipment_id::text AS "shipmentId", i.product_id::text AS "productId",
-                  i.product_name AS "productName", i.sku, i.variant_id::text AS "variantId",
-                  (SELECT l.id::text FROM inventory.stock_lot l WHERE l.shipment_item_id = i.id
-                    ORDER BY l.id LIMIT 1) AS "stockLotId"
+                  i.product_name AS "productName", i.sku, i.variant_id::text AS "variantId"
              FROM inventory.inbound_shipment_item i
              JOIN inventory.inbound_shipment s ON s.id = i.shipment_id
             WHERE i.id = $1 AND s.wholesaler_id = $2 AND s.status = ANY($3::text[])
-              FOR UPDATE OF i`,
+              FOR NO KEY UPDATE OF i`,
           [
             lotId,
             wholesalerId,
@@ -171,13 +170,13 @@ export class LotReturnRequestService {
         )) as LotRow[];
         if (!lot) throw new NotFoundException(LOT_NOT_FOUND);
 
-        const onHand =
-          (
-            await this.stock.lotItems(manager, {
-              wholesalerId,
-              productId: lot.productId,
-            })
-          ).find((item) => item.id === lot.id)?.onHand ?? 0;
+        const item = (
+          await this.stock.lotItems(manager, {
+            wholesalerId,
+            productId: lot.productId,
+          })
+        ).find((row) => row.id === lot.id);
+        const onHand = item?.onHand ?? 0;
         if (onHand <= 0) throw new ConflictException(LOT_EMPTY);
 
         // shart qisman UNIQUE indeks sharti bilan aynan bir xil — indeks ishlaydi
@@ -209,7 +208,7 @@ export class LotReturnRequestService {
            RETURNING id::text, created_at AS "createdAt"`,
           [
             lot.id,
-            lot.stockLotId,
+            item?.stockLotId ?? null,
             wholesalerId,
             lot.variantId,
             quantity,

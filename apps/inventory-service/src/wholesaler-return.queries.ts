@@ -296,8 +296,10 @@ export async function sourceRowsByIds(
 }
 
 /**
- * R5 1-qadam: manba qatorlari qulfi — har jadvalda alohida, oddiy `FOR UPDATE` (join va yig‘indisiz), tartib qat’iy:
- * `inbound_shipment_item` → `return_inspection` → `lot_return_request`, ichida ID bo‘yicha.
+ * R5 1-qadam: manba qatorlari qulfi — har jadvalda alohida, `FOR NO KEY UPDATE` (join va yig‘indisiz), tartib qat’iy:
+ * `inbound_shipment_item` → `return_inspection` → `lot_return_request`, ichida ID bo‘yicha. `FOR UPDATE` emas: partiyani
+ * ko‘chirish (BE-59) qoldiq qulfi ostida yangi bo‘lakni postavka qatoriga bog‘laydi (FK, `KEY SHARE`), topshirish esa
+ * qatordan keyin qoldiqni kutadi — deadlock bo‘lardi. O‘zaro va yozuv bilan (`UPDATE`) avvalgidek to‘qnashadi.
  */
 export async function lockSourceRows(
   manager: EntityManager,
@@ -311,7 +313,7 @@ export async function lockSourceRows(
   for (const [source, table] of tables)
     if (ids[source].length)
       await manager.query(
-        `SELECT x.id FROM ${table} x WHERE x.id = ANY($1::bigint[]) ORDER BY x.id FOR UPDATE OF x`,
+        `SELECT x.id FROM ${table} x WHERE x.id = ANY($1::bigint[]) ORDER BY x.id FOR NO KEY UPDATE OF x`,
         [ids[source]],
       );
 }

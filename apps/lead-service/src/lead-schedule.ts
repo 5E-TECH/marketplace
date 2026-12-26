@@ -45,7 +45,7 @@ type LocalParts = {
   minute: number;
 };
 
-/** Toshkent vaqtidagi sana va soat (namuna: finance-service `payout-schedule.util.ts`). */
+/** Toshkent vaqtidagi sana va soat. */
 export function tashkentParts(at: Date): LocalParts {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: TIME_ZONE,

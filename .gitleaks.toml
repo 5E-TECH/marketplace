@@ -1,0 +1,43 @@
+# BE-130 (TC4): repoda va git tarixida kalit yo'qligini tekshirish. Lokal: gitleaks git . --redact
+title = "Elchi Marketplace"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "elchi-partner-api-key"
+description = "Elchi Partner API kaliti (elp_…)"
+regex = '''\belp_[A-Za-z0-9]{16,}\b'''
+keywords = ["elp_"]
+
+# Parol URL ichida (RABBITMQ_URL, REDIS_URL, *_DATABASE_URL): standart qoidalar ko'rmaydi
+[[rules]]
+id = "connection-url-password"
+description = "Ulanish manzilida parol"
+regex = '''(?i)\b(?:amqps?|postgres(?:ql)?|rediss?|mongodb)://[^\s:/@'"`]*:([^\s@'"`$<{]{8,})@'''
+keywords = ["amqp", "postgres", "redis", "mongodb"]
+
+[[rules.allowlists]]
+description = "Namuna va test bazasi"
+regexes = ['''(?i)REPLACE_WITH|change_me|_test_pass|_dev_pass|parol''', '''^[A-Z_]+$''']
+
+# To'ldirilgan env fayl nomi qanday bo'lsa ham (.env.production.bak-…) repoga tushmasin
+[[rules]]
+id = "env-file"
+description = "Env fayl commit qilingan (faqat namunalar mumkin: .env.example, .env.<muhit>.example)"
+path = '''(^|/)\.env(\..+)?$'''
+
+[[rules.allowlists]]
+paths = ['''(^|/)\.env(\.[a-z]+)?\.example$''']
+
+# Testlardagi sintetik kalitlar. Faqat umumiy «entropiya» va URL paroli qoidalari o'chadi — aniq shakldagi kalitlar (AWS, Telegram,
+# SSH, JWT, Elchi) testda ham topiladi.
+[[allowlists]]
+description = "Testlardagi sintetik qiymatlar"
+targetRules = ["generic-api-key", "connection-url-password"]
+paths = [
+  '''\.spec\.ts$''',
+  '''^apps/[^/]+/test/''',
+  '''^test/''',
+  '''^scripts/tests/''',
+]

@@ -165,6 +165,13 @@ export class WholesalerStaleLotDto {
   })
   onHand: number;
 
+  @ApiProperty({
+    example: 40,
+    description:
+      'BE-118: partiyaning omborda turgan jami donasi — pullik saqlash shu songa. `onHand` ga teng (u ham hamma yacheykalardagi bo‘laklar yig‘indisi)',
+  })
+  totalOnHand: number;
+
   @ApiProperty({ nullable: true, type: String, example: null })
   expiryDate: string | null;
 

@@ -4,13 +4,20 @@ import { createServer, Server } from 'http';
 import { AddressInfo } from 'net';
 import { of, throwError } from 'rxjs';
 import { Writable } from 'stream';
+import { randomBytes } from 'crypto';
 import {
   CALL_RPC,
+  CallRecordingSource,
+  encryptRecording,
   IDENTITY_USER_NAMES,
+  MemoryRecordingStore,
+  parseRecordingKey,
   RecordingMode,
   Role,
   ROLES_KEY,
+  sha256Hex,
 } from '@app/common';
+import { CallRecordingCopyService } from './call-recording-copy.service';
 import { AdminOperatorPhoneController } from './admin-operator-phone.controller';
 import { CallRecordingsController } from './call-recordings.controller';
 import { CallsController } from './calls.controller';
@@ -177,6 +184,116 @@ describe('CallsController: tinglash va audit (TC4)', () => {
   });
 });
 
+describe('CallsController: yozuv muddati va nizo (BE-52, TEL-6)', () => {
+  const retention = {
+    keepUntil: '2027-12-22T09:00:00.000Z',
+    dispute: {
+      reason: 'ADMIN',
+      note: 'Mijoz shikoyati',
+      at: '2026-12-22T09:00:00.000Z',
+      until: '2027-12-22T09:00:00.000Z',
+    },
+    copy: 'PENDING',
+  };
+  const setup = () => {
+    const lead = jest.fn((pattern: { cmd: string }) =>
+      of(
+        pattern.cmd === CALL_RPC.RETENTION_SET
+          ? {
+              before: { retentionDays: 90 },
+              after: { retentionDays: 30, disputeKeepDays: 365 },
+            }
+          : retention,
+      ),
+    );
+    const audit = jest.fn(() => of({}));
+    const controller = new CallsController(
+      { send: lead } as never,
+      { send: audit } as never,
+      new RecordingLinkService(config()),
+    );
+    return { controller, lead, audit };
+  };
+  const roles = (name: keyof CallsController) =>
+    Reflect.getMetadata(ROLES_KEY, CallsController.prototype[name]);
+
+  it('TC5: nizo qo‘yish/olish — faqat admin va superadmin (OPERATOR — RolesGuard 403); muddatni o‘zgartirish — faqat superadmin', () => {
+    expect(roles('setDispute')).toEqual([Role.ADMIN, Role.SUPERADMIN]);
+    expect(roles('clearDispute')).toEqual([Role.ADMIN, Role.SUPERADMIN]);
+    expect(roles('retention')).toEqual([Role.ADMIN, Role.SUPERADMIN]);
+    expect(roles('setRetention')).toEqual([Role.SUPERADMIN]);
+    for (const name of ['setDispute', 'clearDispute', 'setRetention'] as const)
+      expect(roles(name)).not.toContain(Role.OPERATOR_LEAD);
+  });
+
+  it('nizo qo‘yish va olish — lead-service ga, auditda', async () => {
+    const { controller, lead, audit } = setup();
+    await expect(
+      controller.setDispute(
+        '501',
+        { note: 'Mijoz shikoyati' },
+        user(Role.ADMIN, '3'),
+        '1.2.3.4',
+      ),
+    ).resolves.toEqual(retention);
+    expect(lead).toHaveBeenCalledWith(
+      { cmd: CALL_RPC.DISPUTE_SET },
+      { callId: '501', note: 'Mijoz shikoyati', actorId: '3' },
+    );
+    expect(audit).toHaveBeenLastCalledWith(
+      { cmd: 'identity.audit.log' },
+      {
+        actorId: '3',
+        action: 'call.recording.dispute.set',
+        entityType: 'Call',
+        entityId: '501',
+        meta: {
+          note: 'Mijoz shikoyati',
+          until: '2027-12-22T09:00:00.000Z',
+          ip: '1.2.3.4',
+        },
+      },
+    );
+    await controller.clearDispute('501', user(Role.SUPERADMIN, '1'), '');
+    expect(lead).toHaveBeenLastCalledWith(
+      { cmd: CALL_RPC.DISPUTE_CLEAR },
+      { callId: '501', actorId: '1' },
+    );
+    expect(audit).toHaveBeenLastCalledWith(
+      { cmd: 'identity.audit.log' },
+      expect.objectContaining({
+        action: 'call.recording.dispute.clear',
+        entityId: '501',
+      }),
+    );
+  });
+
+  it('TC3: muddat 30 ga — auditda avvalgi va yangi qiymat', async () => {
+    const { controller, lead, audit } = setup();
+    await expect(
+      controller.setRetention(
+        { retentionDays: 30 },
+        user(Role.SUPERADMIN, '1'),
+        '1.2.3.4',
+      ),
+    ).resolves.toMatchObject({ retentionDays: 30 });
+    expect(lead).toHaveBeenCalledWith(
+      { cmd: CALL_RPC.RETENTION_SET },
+      { dto: { retentionDays: 30 }, actorId: '1' },
+    );
+    expect(audit).toHaveBeenCalledWith(
+      { cmd: 'identity.audit.log' },
+      {
+        actorId: '1',
+        action: 'call.recording.retention.update',
+        entityType: 'Call',
+        entityId: 'retention',
+        meta: { before: 90, after: 30, ip: '1.2.3.4' },
+      },
+    );
+  });
+});
+
 describe('CallRecordingsController: yozuv oqimi', () => {
   const AUDIO = Buffer.from('0123456789');
   let server: Server;
@@ -231,26 +348,36 @@ describe('CallRecordingsController: yozuv oqimi', () => {
   beforeEach(() => {
     reply = 'audio';
     seen.length = 0;
+    source = undefined;
   });
 
   const links = new RecordingLinkService(config());
+  // BE-52: o‘z nusxasi (MinIO o‘rniga xotira)
+  const KEY = randomBytes(32).toString('base64');
+  const store = new MemoryRecordingStore();
+  let source: CallRecordingSource | undefined;
   const get = async (
     token: string,
     range?: string,
     over: Record<string, unknown> = {},
     method = 'GET',
   ) => {
-    const send = jest.fn(() => of({ recordingRef: 'rec/../5521?x' }));
+    const send = jest.fn(() =>
+      of(source ?? { recordingRef: 'rec/../5521?x', copy: null }),
+    );
     const audit = jest.fn(() => of({}));
+    const settings = config({
+      TELEPHONY_API_URL: url,
+      TELEPHONY_API_TOKEN: 'provider-token',
+      CALL_RECORDING_ENCRYPTION_KEY: KEY,
+      ...over,
+    });
     const controller = new CallRecordingsController(
       { send } as never,
       { send: audit } as never,
       links,
-      config({
-        TELEPHONY_API_URL: url,
-        TELEPHONY_API_TOKEN: 'provider-token',
-        ...over,
-      }),
+      settings,
+      new CallRecordingCopyService(settings, store),
     );
     const chunks: Buffer[] = [];
     const headers: Record<string, string> = {};
@@ -294,7 +421,7 @@ describe('CallRecordingsController: yozuv oqimi', () => {
     expect(body).toBe('0123456789');
     expect(res.code).toBe(200);
     expect(send).toHaveBeenCalledWith(
-      { cmd: CALL_RPC.RECORDING_REF },
+      { cmd: CALL_RPC.RECORDING_SOURCE },
       { callId: '501' },
     );
     expect(seen).toEqual([
@@ -322,7 +449,7 @@ describe('CallRecordingsController: yozuv oqimi', () => {
         action: 'call.recording.play',
         entityType: 'Call',
         entityId: '501',
-        meta: { mode: RecordingMode.LISTEN, ip: '1.2.3.4' },
+        meta: { mode: RecordingMode.LISTEN, ip: '1.2.3.4', source: 'PROVIDER' },
       },
     );
   });
@@ -364,6 +491,99 @@ describe('CallRecordingsController: yozuv oqimi', () => {
     await expect(
       get(token(), undefined, { TELEPHONY_API_URL: '' }),
     ).rejects.toMatchObject({ status: 503 });
+  });
+
+  describe('BE-52: nizoli yozuvning o‘z nusxasi', () => {
+    const stored = async (callId = '501') => {
+      const key = parseRecordingKey(KEY)!;
+      const objectKey = `calls/${callId}/copy.elcr`;
+      await store.put(objectKey, encryptRecording(AUDIO, key, callId));
+      return {
+        recordingRef: null,
+        copy: {
+          objectKey,
+          contentType: 'audio/mpeg',
+          sizeBytes: AUDIO.length,
+          sha256: sha256Hex(AUDIO),
+          keyVersion: 1,
+        },
+      };
+    };
+
+    it('TC8: provayder yozuvni o‘chirgan (404) — baribir o‘z nusxasidan; provayderga so‘rov yo‘q; auditda manba', async () => {
+      source = await stored();
+      reply = 'missing';
+      const { body, res, headers, audit } = await get(token(), undefined, {
+        TELEPHONY_API_URL: '',
+      });
+      expect(res.code).toBe(200);
+      expect(body).toBe('0123456789');
+      expect(seen).toEqual([]);
+      expect(headers).toMatchObject({
+        'content-type': 'audio/mpeg',
+        'content-length': '10',
+        'accept-ranges': 'bytes',
+        'cache-control': 'private, no-store',
+        'content-disposition': 'inline; filename="qongiroq-501.mp3"',
+      });
+      expect(audit).toHaveBeenCalledWith(
+        { cmd: 'identity.audit.log' },
+        expect.objectContaining({
+          action: 'call.recording.play',
+          meta: {
+            mode: RecordingMode.LISTEN,
+            ip: '1.2.3.4',
+            source: 'OWN_COPY',
+          },
+        }),
+      );
+    });
+
+    it('o‘z nusxasida `Range`: 206, oxiri, chegaradan tashqari — 416; HEAD — tanasiz', async () => {
+      source = await stored();
+      const part = await get(token(), 'bytes=2-4');
+      expect(part.res.code).toBe(206);
+      expect(part.body).toBe('234');
+      expect(part.headers['content-range']).toBe('bytes 2-4/10');
+      expect(part.audit).not.toHaveBeenCalled();
+      const tail = await get(token(), 'bytes=-3');
+      expect(tail.body).toBe('789');
+      expect(tail.headers['content-range']).toBe('bytes 7-9/10');
+      const beyond = await get(token(), 'bytes=99-');
+      expect(beyond.res.code).toBe(416);
+      expect(beyond.headers['content-range']).toBe('bytes */10');
+      const head = await get(token(), undefined, {}, 'HEAD');
+      expect(head.body).toBe('');
+      expect(head.headers['content-length']).toBe('10');
+    });
+
+    it('TC7: kalitsiz yoki boshqa kalit bilan ochilmaydi; boshqa qo‘ng‘iroq fayli, buzilgan fayl, xesh mos emas — 502', async () => {
+      source = await stored();
+      await expect(
+        get(token(), undefined, { CALL_RECORDING_ENCRYPTION_KEY: '' }),
+      ).rejects.toMatchObject({ status: 503 });
+      await expect(
+        get(token(), undefined, {
+          CALL_RECORDING_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+        }),
+      ).rejects.toMatchObject({ status: 502 });
+      // MinIO dagi baytlar — ochiq audio emas
+      const raw = await store.get(source.copy!.objectKey);
+      expect(raw!.includes(AUDIO)).toBe(false);
+      // boshqa qo‘ng‘iroq nusxasi shu qo‘ng‘iroq nomidan ochilmaydi (AAD)
+      source = await stored('777');
+      await expect(get(token())).rejects.toMatchObject({ status: 502 });
+      source = await stored();
+      const tampered = Buffer.from(raw!);
+      tampered[tampered.length - 20] ^= 1;
+      await store.put(source.copy!.objectKey, tampered);
+      await expect(get(token())).rejects.toMatchObject({ status: 502 });
+      source = await stored();
+      source.copy!.sha256 = sha256Hex(Buffer.from('boshqa'));
+      await expect(get(token())).rejects.toMatchObject({ status: 502 });
+      await store.remove(source.copy!.objectKey);
+      await expect(get(token())).rejects.toMatchObject({ status: 502 });
+    });
   });
 });
 

@@ -1,3 +1,4 @@
+import type { OrderStatusChangedEvent } from '@app/common';
 import { orderEvent } from './order-events.samples';
 import {
   SplitError,
@@ -229,5 +230,86 @@ describe('deliveryRounding (BE-54, 2.5-7)', () => {
     expect(r(251000, 252000, null, 40000)).toBe(0);
     expect(r(251000, 252000, 292000, null)).toBe(0);
     expect(r(251000, 252000, 30000, 40000)).toBe(0);
+  });
+});
+
+describe('BE-110 takroriy xarid ulushi (SAYT-5)', () => {
+  // takroriy narx 200 000: ulush 3% = 6 000 (qatorda haq o‘rnida), platforma — qoldiq
+  const repeatEvent = (repeat: OrderStatusChangedEvent['repeat']) =>
+    orderEvent(
+      {
+        source: 'SITE',
+        affiliateId: null,
+        streamId: null,
+        leadId: '9100',
+        repeat,
+      },
+      {
+        approvedPrice: 200000,
+        salePrice: 200000,
+        split: { affiliateFee: 6000, callCenterFee: 12000, hiddenDelivery: 0 },
+      },
+    );
+
+  it('TC1: takroriy buyurtma 200 000, ulush 3% → asl sotuvchiga 6 000 (AFFILIATE)', () => {
+    expect(
+      view(
+        splitDelivered(
+          repeatEvent({
+            affiliateId: '77',
+            firstOrderId: '400',
+            sharePercent: 3,
+          }),
+        ),
+      ),
+    ).toEqual({
+      'WHOLESALER:W/WHOLESALER_BASE': 140000,
+      'AFFILIATE:77/AFFILIATE_FEE': 6000,
+      'CALL_CENTER/CALL_CENTER_FEE': 12000,
+      'PLATFORM_SERVICE/PLATFORM_SERVICE': 42000,
+      'COD_CLEARING/COD_RECEIVABLE': -200000,
+    });
+  });
+
+  it('belgisiz SITE buyurtmasi — eski xatti-harakat: haq platformada', () => {
+    const lines = view(splitDelivered(repeatEvent(null)));
+    expect(lines['PLATFORM_SERVICE/AFFILIATE_FEE']).toBe(6000);
+    expect(Object.keys(lines).some((k) => k.startsWith('AFFILIATE:'))).toBe(
+      false,
+    );
+  });
+
+  it('LANDING hodisasidagi `repeat` e’tiborsiz — sahifa egasi sotuvchi', () => {
+    const lines = view(
+      splitDelivered(
+        orderEvent({
+          repeat: { affiliateId: '77', firstOrderId: '1', sharePercent: 3 },
+        }),
+      ),
+    );
+    expect(lines['AFFILIATE:A/AFFILIATE_FEE']).toBe(65000);
+    expect(lines['AFFILIATE:77/AFFILIATE_FEE']).toBeUndefined();
+  });
+
+  it('takroriy xaridda ustama bo‘lsa — sotuvchiga faqat ulush, ustama platformaga; soni 2 — ulush × 2', () => {
+    const event = orderEvent(
+      {
+        source: 'SITE',
+        affiliateId: null,
+        streamId: null,
+        repeat: { affiliateId: '77', firstOrderId: '400', sharePercent: 3 },
+      },
+      {
+        quantity: 2,
+        approvedPrice: 200000,
+        salePrice: 201000,
+        split: { affiliateFee: 12000, callCenterFee: 24000, hiddenDelivery: 0 },
+      },
+    );
+    const lines = view(splitDelivered(event));
+    expect(lines['AFFILIATE:77/AFFILIATE_FEE']).toBe(12000);
+    expect(lines['AFFILIATE:77/AFFILIATE_MARKUP']).toBeUndefined();
+    expect(lines['PLATFORM_SERVICE/AFFILIATE_MARKUP']).toBe(1700);
+    expect(lines['COD_CLEARING/COD_RECEIVABLE']).toBe(-402000);
   });
 });

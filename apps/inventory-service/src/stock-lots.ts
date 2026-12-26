@@ -1,5 +1,6 @@
 import { EntityManager } from 'typeorm';
 import { Stock } from './entities/stock.entity';
+import { takeFromCells } from './warehouse-cells';
 
 /**
  * Yaroqlilik partiyalari (BE-17, TZ OMB-3): muddatga 60 kundan kam qolgan partiya sotuvga chiqmaydi
@@ -141,6 +142,44 @@ export async function writeOffLots(
     if (blocked > 0) throw new LotChoiceRequiredError();
   }
   await trimLots(manager, stock, { preferSellable: true });
+}
+
+/**
+ * Postavka qatori partiyasidan hisobdan chiqarish (BE-57 topshirish): bo‘lingan bo‘lsa (BE-59) — hamma bo‘laklaridan,
+ * asl bo‘lakdan boshlab (ID tartibi). Partiya (yoki bo‘lagi) asosiydan boshqa yacheykada bo‘lsa, olingan
+ * dona `stock_cell` dan ham chiqadi — joylashuv partiyalar bilan mos qoladi. Qoldiq (`quantityOnHand`) kamaytirilgandan KEYIN, qulf ostida chaqiriladi.
+ */
+export async function writeOffShipmentLot(
+  manager: EntityManager,
+  stock: Stock,
+  shipmentItemId: string,
+  quantity: number,
+): Promise<void> {
+  // `l.id` — son: yalang‘och `ORDER BY id` chiqish ustunini (matn) oladi va 10 ni 9 dan oldin qo‘yadi
+  const parts = (await manager.query(
+    `SELECT l.id::text, l.quantity, l.cell_id::text AS "cellId" FROM inventory.stock_lot l
+      WHERE l.shipment_item_id = $1 AND l.variant_id = $2 AND l.warehouse_id = $3
+      ORDER BY l.id FOR UPDATE`,
+    [shipmentItemId, stock.variantId, stock.warehouseId],
+  )) as Array<{ id: string; quantity: number; cellId: string | null }>;
+  if (!parts.length) throw new LotNotFoundError();
+  let remaining = quantity;
+  const taken = new Map<string, number>();
+  for (const part of parts) {
+    const take = Math.min(remaining, Number(part.quantity));
+    if (take <= 0) continue;
+    await manager.query(
+      `UPDATE inventory.stock_lot SET quantity = quantity - $2, updated_at = now() WHERE id = $1`,
+      [part.id, take],
+    );
+    remaining -= take;
+    if (part.cellId)
+      taken.set(part.cellId, (taken.get(part.cellId) ?? 0) + take);
+  }
+  // tranzaksiya bekor bo‘ladi — qisman kamayish qolmaydi
+  if (remaining > 0) throw new LotTooSmallError();
+  await takeFromCells(manager, stock, taken);
+  await trimLots(manager, stock);
 }
 
 export class LotChoiceRequiredError extends Error {

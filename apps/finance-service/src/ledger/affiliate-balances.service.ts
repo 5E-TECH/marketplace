@@ -57,7 +57,7 @@ export class AffiliateBalancesService {
           WHERE type = 'AFFILIATE' AND owner_id = ANY($1::text[])
        ), res AS (
          SELECT affiliate_id AS id, SUM(amount) AS reserved FROM finance.withdrawal_request
-          WHERE affiliate_id = ANY($1::text[]) AND status = ANY($2::text[])
+          WHERE owner_type = 'AFFILIATE' AND affiliate_id = ANY($1::text[]) AND status = ANY($2::text[])
           GROUP BY affiliate_id
        )
        SELECT COALESCE(acc.id, res.id) AS "affiliateId", acc.hold_balance::text AS hold,

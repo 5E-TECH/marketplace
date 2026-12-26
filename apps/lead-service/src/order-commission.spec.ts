@@ -6,7 +6,10 @@ import {
 import { orderEvent } from '../../finance-service/src/ledger/order-events.samples';
 import { splitDelivered } from '../../finance-service/src/ledger/split';
 import { commissionOf } from './lead-stats.service';
-import { expectedAffiliateCommission } from './order-commission';
+import {
+  expectedAffiliateCommission,
+  expectedPlatformIncome,
+} from './order-commission';
 
 describe('«Kutilmoqda» haqi (BE-28, hujjat-statistika-csv H)', () => {
   it('L-1197: 65 000 haq + 25 000 ustamaning 85% i = 86 250', () => {
@@ -126,5 +129,38 @@ describe('haq holati (hujjat-statistika-csv I)', () => {
       expect(commissionOf(LeadStatus.CONFIRMED, o, '65000', undefined)).toEqual(
         { commission: null, commissionState: S.NONE },
       );
+  });
+});
+
+describe('Platforma ulushi (BE-102 sinov hisoboti)', () => {
+  it('finance taqsimotidagi PLATFORM_SERVICE qatorlari bilan bir xil: ustama 0…3 000, 1 va 2 dona', () => {
+    for (const quantity of [1, 2])
+      for (let u = 0; u <= 3000; u += 13) {
+        const event = orderEvent(
+          {},
+          {
+            quantity,
+            salePrice: 251000 + u,
+            split: {
+              affiliateFee: 65000 * quantity,
+              callCenterFee: 12000 * quantity,
+              hiddenDelivery: 10000 * quantity,
+            },
+          },
+        );
+        const ledger = splitDelivered(event)
+          .filter((l) => l.account === 'PLATFORM_SERVICE')
+          .reduce((s, l) => s + l.amount, 0);
+        expect(expectedPlatformIncome(event.items)).toBe(ledger);
+      }
+  });
+
+  it('noto‘g‘ri ma’lumot — null', () => {
+    expect(expectedPlatformIncome([])).toBeNull();
+    expect(
+      expectedPlatformIncome(
+        orderEvent({}, { approvedPrice: 251000, salePrice: 250000 }).items,
+      ),
+    ).toBeNull();
   });
 });

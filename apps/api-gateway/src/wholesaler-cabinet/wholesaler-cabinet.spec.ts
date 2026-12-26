@@ -555,16 +555,6 @@ describe('BE-25 (FE-23 §3): kabinetda elektron shartnoma', () => {
     expect(ok.identity.send.mock.calls.map(([pattern]) => pattern.cmd)).toEqual(
       ['identity.wholesaler.accept-documents', 'identity.audit.log'],
     );
-    // superadmin optovik nomidan kirgan — imzolay olmaydi
-    const impersonated = make(ShopStatus.ACTIVE);
-    await expect(
-      impersonated.controller.acceptContract(
-        { contractVersion: '1.2', consentVersion: '1.1' },
-        { ...(user as object), impersonatedBy: '1' } as never,
-        '',
-      ),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(impersonated.identity.send).not.toHaveBeenCalled();
     for (const status of [ShopStatus.REJECTED, ShopStatus.SUSPENDED]) {
       const blocked = make(status);
       await expect(

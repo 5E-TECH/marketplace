@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import {
@@ -32,6 +33,7 @@ import {
   sendRpc,
 } from '@app/common';
 import { ParseLeadIdPipe } from './lead-id.pipe';
+import { RemoteMobileGuard } from '../remote-access/remote-mobile.guard';
 
 /**
  * BE-15 (OPR-6, TEL-2–4): operator qo‘ng‘iroqlari. Mijoz raqami javoblarda yo‘q — provayder lid bo‘yicha oladi (T6).
@@ -45,6 +47,7 @@ export class OperatorCallsController {
   constructor(@Inject(RmqClient.LEAD) private readonly lead: ClientProxy) {}
 
   @Post('leads/:id/call')
+  @UseGuards(RemoteMobileGuard) // BE-78: masofaviy operatorga qo‘ng‘iroq faqat mobil raqami orqali
   @ApiOperation({
     summary: 'Qo‘ng‘iroq: avval operator telefoni, keyin mijoz',
     description:
@@ -54,7 +57,7 @@ export class OperatorCallsController {
   @ApiNotFoundResponse({ description: 'Lid topilmadi yoki bu operatorda emas' })
   @ApiConflictResponse({
     description:
-      'OPERATOR_PHONE_MISSING — telefon biriktirilmagan; CALL_ACTIVE — operatorda yoki shu lidda tugamagan qo‘ng‘iroq bor; CALL_REQUEST_EXPIRED — so‘rov eskirdi',
+      'OPERATOR_PHONE_MISSING — telefon biriktirilmagan; OPERATOR_MOBILE_MISSING — telefon yoki planshetdan ishlayotgan operatorga mobil raqam biriktirilmagan (BE-78); CALL_ACTIVE — operatorda yoki shu lidda tugamagan qo‘ng‘iroq bor; CALL_REQUEST_EXPIRED — so‘rov eskirdi',
   })
   @ApiBadGatewayResponse({
     description: 'TELEPHONY_FAILED — provayder qo‘ng‘iroqni boshlamadi',

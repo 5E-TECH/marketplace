@@ -122,6 +122,8 @@ Doira [taklif]:
 - **Egasi.** Bonus `lead.confirmed_by` ga yoziladi — yetkazilgan paytdagi tasdiqlagan operatorga. Buyurtma yaratilmay lid
   navbatga qaytsa, `confirmed_by` tozalanadi. Keyin boshqa operator tasdiqlasa, bonus unga yoziladi.
   - SMS bilan tasdiqlangan sayt buyurtmasida operator yo‘q, sotuv bonusi ham yo‘q.
+  - YaTT operatorga sotuv ham, upsell bonusi ham yozilmaydi: haqini moliya har buyurtma uchun yozadi
+    ([BE-81](BE-81-YATT-OPERATOR-HAQI.md) [taklif]).
 - **Bir marta.** `operator_bonus` da `kind = SALE` uchun lidga bitta qator (qisman unikal indeks). Takror va keyingi
   holatlar («Pul o‘tkazildi», «Qaytarish so‘raldi») ikkinchi bonus yozmaydi.
   - Sozlama 0 bo‘lgan paytda yetkazilgan buyurtmaga keyin, sozlama oshirilganda, bonus orqa sana bilan yozilmaydi

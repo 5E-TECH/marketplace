@@ -574,4 +574,69 @@ describe('BE-30 yopiq hujjatlar (file-service)', () => {
       expect(client.removeObject).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('BE-80: YaTT operator guvohnomasi', () => {
+    const make = () => {
+      const svc = new PrivateFileService(config as never);
+      const client = {
+        putObject: jest.fn(async () => undefined),
+        removeObject: jest.fn(async () => undefined),
+        statObject: jest.fn(),
+        getObject: jest.fn(),
+      };
+      (svc as unknown as { client: unknown }).client = client;
+      return { svc, client };
+    };
+    const pdf = Buffer.from('%PDF-1.4 guvohnoma').toString('base64');
+    const input = (over: Record<string, unknown> = {}) => ({
+      operatorId: '41',
+      fileName: 'C:\\hujjat\\guvohnoma.html',
+      base64: pdf,
+      deadline: Date.now() + 5_000,
+      ...over,
+    });
+
+    it('operator papkasiga, tur va kengaytma baytlardan; boshqa tur, bo‘sh, ID siz yoki kechikkan — saqlanmaydi', async () => {
+      const { svc, client } = make();
+      const file = await svc.storeOperatorDocument(input());
+      expect(file).toMatchObject({
+        objectKey: expect.stringMatching(
+          /^private\/operator-applications\/41\/[0-9a-f-]{36}\.pdf$/,
+        ),
+        fileName: 'guvohnoma.pdf',
+        contentType: 'application/pdf',
+      });
+      expect(client.putObject).toHaveBeenCalledTimes(1);
+      for (const [over, status] of [
+        [{ base64: Buffer.from('<html>').toString('base64') }, 400],
+        [{ base64: '' }, 400],
+        [{ operatorId: '0' }, 400],
+        [{ operatorId: '41/../42' }, 400],
+        [{ deadline: Date.now() - 1 }, 503],
+      ] as const)
+        await expect(
+          svc.storeOperatorDocument(input(over)),
+        ).rejects.toMatchObject({ status });
+      expect(client.putObject).toHaveBeenCalledTimes(1);
+    });
+
+    it('o‘chirish faqat operator arizasi kaliti bilan', async () => {
+      const { svc, client } = make();
+      const id = '0f0e8f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6';
+      await expect(
+        svc.removeOperatorDocument({
+          objectKey: `private/operator-applications/41/${id}.pdf`,
+        }),
+      ).resolves.toEqual({ removed: true });
+      for (const objectKey of [
+        `private/wholesaler/41/${id}.pdf`,
+        `private/operator-applications/41/../42/${id}.pdf`,
+        `private/operator-applications/0/${id}.pdf`,
+      ])
+        await expect(
+          svc.removeOperatorDocument({ objectKey }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      expect(client.removeObject).toHaveBeenCalledTimes(1);
+    });
+  });
 });

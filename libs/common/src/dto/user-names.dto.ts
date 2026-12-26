@@ -27,4 +27,8 @@ export interface UserNameRow {
   role: Role;
   /** BE-90: profil tili (eski identity javobida yo‘q bo‘lishi mumkin — o‘zbek deb olinadi). */
   language?: UserLanguage;
+  /** Hisob holati — lid o‘tkazsa bo‘ladigan operatorlar ro‘yxati uchun (eski identity javobida yo‘q bo‘lishi mumkin). */
+  isActive?: boolean;
+  isBlocked?: boolean;
+  isDeleted?: boolean;
 }

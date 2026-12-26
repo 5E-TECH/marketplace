@@ -3,6 +3,7 @@ import { EventPattern, MessagePattern, Payload } from '@nestjs/microservices';
 import {
   CheckoutDeliveryDestination,
   LEAD_EVENTS,
+  LeadPhoneViewer,
   OperatorAttemptsQueryDto,
   OperatorWorkState,
   OrderCreateFailedEvent,
@@ -14,6 +15,7 @@ import { LeadAddressService } from './lead-address.service';
 import { LeadCardService } from './lead-card.service';
 import { LeadQueueService } from './lead-queue.service';
 import { OperatorWorkplaceService } from './operator-workplace.service';
+import { PhoneRevealService } from './telephony/phone-reveal.service';
 
 /** Operator ish joyi RPC lari (BE-13; manzil — BE-38). Operator ID gateway'da tokendan. */
 @Controller()
@@ -24,12 +26,19 @@ export class LeadQueueController {
     private readonly cards: LeadCardService,
     private readonly address: LeadAddressService,
     private readonly workplace: OperatorWorkplaceService,
+    // BE-139: brauzerga ketadigan kartaga to‘liq raqam (ruxsat va audit shu yerda)
+    private readonly phones: PhoneRevealService,
   ) {}
 
   @MessagePattern({ cmd: 'lead.queue.next' })
-  async next(@Payload() input: { operatorId: string }) {
+  async next(
+    @Payload() input: { operatorId: string; phoneViewer?: LeadPhoneViewer },
+  ) {
     const leadId = await this.queue.takeNext(input.operatorId);
-    return this.cards.forOperator(input.operatorId, leadId);
+    return this.phones.withPhone(
+      await this.cards.forOperator(input.operatorId, leadId),
+      input.phoneViewer,
+    );
   }
 
   @MessagePattern({ cmd: 'lead.queue.mine' })
@@ -38,8 +47,18 @@ export class LeadQueueController {
   }
 
   @MessagePattern({ cmd: 'lead.card.get' })
-  card(@Payload() input: { operatorId: string; leadId: string }) {
-    return this.cards.forOperator(input.operatorId, input.leadId);
+  async card(
+    @Payload()
+    input: {
+      operatorId: string;
+      leadId: string;
+      phoneViewer?: LeadPhoneViewer;
+    },
+  ) {
+    return this.phones.withPhone(
+      await this.cards.forOperator(input.operatorId, input.leadId),
+      input.phoneViewer,
+    );
   }
 
   @MessagePattern({ cmd: 'lead.queue.result' })
@@ -66,6 +85,7 @@ export class LeadQueueController {
       operatorId: string;
       leadId: string;
       address: UpdateLeadAddressDto;
+      phoneViewer?: LeadPhoneViewer;
     },
   ) {
     await this.cards.forOperator(input.operatorId, input.leadId);
@@ -75,7 +95,10 @@ export class LeadQueueController {
       input.address,
       { requireOwner: true },
     );
-    return this.cards.forOperator(input.operatorId, input.leadId);
+    return this.phones.withPhone(
+      await this.cards.forOperator(input.operatorId, input.leadId),
+      input.phoneViewer,
+    );
   }
 
   @MessagePattern({ cmd: 'lead.card.quote' })
@@ -89,6 +112,7 @@ export class LeadQueueController {
     },
   ) {
     const card = await this.cards.forOperator(input.operatorId, input.leadId);
+    const deliveryTestMode = await this.cards.testModeOf(input.leadId);
     // BE-34: saytdan ko‘p tovarli lid — butun posilka; operator o‘zgartiradigan son — birinchi tovarniki
     if (card.items.length > 1)
       return this.cards.parcelPrice(
@@ -96,12 +120,14 @@ export class LeadQueueController {
           index === 0 ? { ...item, quantity: input.quantity } : item,
         ),
         input.whereDeliver,
+        { productId: card.product.id, deliveryTestMode },
       );
     return this.cards.priceFor(
       card.product.id,
       card.product.salePrice,
       input.quantity,
       input.whereDeliver,
+      deliveryTestMode,
     );
   }
 

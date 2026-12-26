@@ -14,7 +14,7 @@ bo‘limida.
 | Bekor qilish (§6.2) | `POST /wholesaler/shipments/{id}/cancel` `{reason}` | 200. `DECLARED`, `IN_TRANSIT` → `CANCELLED`; sabab majburiy (1…500). Takror — o‘sha natija. Qabul qilingan — 409 |
 | Tahrirlash (§6.3) | `PATCH /wholesaler/shipments/{id}` | 200. Faqat `DECLARED`; tana `POST` bilan bir xil, qatorlar to‘liq almashtiriladi. Boshqa holat — 409 |
 | Narx hisobi (§5) | `GET /wholesaler/products/pricing-preview?basePrice&weightGrams&categoryId` | 200, `/{id}/pricing` shakli, `productId: null`. Kategoriya topilmasa — 400 `details[categoryId]` |
-| Elektron shartnoma (§3) | `POST /wholesaler/contract/accept` `{contractVersion, consentVersion}` | 200 `WholesalerProfileDto`. Versiya joriy emas — 400 `OFFER_NOT_ACCEPTED`. `REJECTED`, `SUSPENDED` va superadmin «nomidan kirish» rejimi — 403 |
+| Elektron shartnoma (§3) | `POST /wholesaler/contract/accept` `{contractVersion, consentVersion}` | 200 `WholesalerProfileDto`. Versiya joriy emas — 400 `OFFER_NOT_ACCEPTED`. `REJECTED`, `SUSPENDED` — 403 |
 
 Hammasi faqat o‘z optovigi uchun (ID JWT dan). Boshqa optovik postavkasi — 404 (borligi oshkor qilinmaydi). Postavka
 amallari faqat `ACTIVE` optovikka. Audit: `inventory.inbound.update`, `inventory.inbound.in-transit`,
@@ -230,7 +230,7 @@ Mavjud yo‘lga qo‘shilgan maydon: `GET /wholesaler/stock/lots` qatorida `retu
   (404 «Partiya topilmadi» — yo‘q, noto‘g‘ri ID, qabul qilinmagan yoki boshqa optovikniki) → qoldiq (409 «Partiyada
   qoldiq yo‘q») → ochiq so‘rov (409 «Bu partiya bo‘yicha so‘rov allaqachon yuborilgan») → `quantity` 1…qoldiq (400
   `details[quantity]`) → `comment` ≤ 500 (400 `details[comment]`).
-- Bir vaqtdagi so‘rovlardan bittasi o‘tadi: qator `FOR UPDATE` bilan qulflanadi, qisman noyob indeks ikkinchi himoya.
+- Bir vaqtdagi so‘rovlardan bittasi o‘tadi: qator `FOR NO KEY UPDATE` bilan qulflanadi, qisman noyob indeks ikkinchi himoya.
 - So‘rov zaxirani o‘zgartirmaydi va hech narsani band qilmaydi — ombor keyin ko‘rib chiqadi (OMB-6, M2). BE-57: admin
   kun belgilaydi yoki rad etadi, ombor OT-akt bilan topshiradi (`docs/BE-57-OPTOVIKKA-QAYTARISH.md`).
 - Adminlarga (ADMIN, SUPERADMIN) ilova ichida xabar boradi (`inventory.lot.return-requested`, outbox orqali). Audit
@@ -311,7 +311,11 @@ null, kalit doim bor). Kabinetda `PENDING` yoki 30 kun ichidagi `REJECTED` (`not
 `PENDING`. Omborchi (`WAREHOUSE`) ro‘yxatida bu kalitlar yo‘q.
 
 `PATCH /auth/profile` — WHOLESALER `phone` yuborsa 403 «Kirish raqami profil sahifasida SMS kod bilan almashtiriladi»
-(gateway va identity). Boshqa rollar va `name`, `avatar`, `password` o‘zgarmadi.
+(gateway va identity). `name`, `avatar` o‘zgarmadi; `password` — 2026-12-24 dan hamma rolga yopiq
+([BE-140](BE-140-PAROL-BILAN-KIRISH.md)). Sotuvchi va YaTT operator ham (2026-12-24): hozirgisidan
+boshqa `phone` — 403 «Kirish raqami hozircha almashtirilmaydi — administratorga murojaat qiling», `SMS_LOGIN=off` da 409
+`SMS_LOGIN_DISABLED`; o‘sha raqam yuborilsa — xato yo‘q. Xodim (2026-12-24): boshqa `phone` — faqat `currentPassword`
+bilan ([BE-140](BE-140-PAROL-BILAN-KIRISH.md)).
 
 ### Rekvizit va bank so‘rovi
 
@@ -346,7 +350,7 @@ null, kalit doim bor). Kabinetda `PENDING` yoki 30 kun ichidagi `REJECTED` (`not
   (kod raqam almashishidan oldin olingan bo‘lsa ham). Bank kodi ham foydalanuvchiga bog‘langan (`BC:<userId>`): raqam
   boshqa hisobga o‘tsa, oldingi egasining kodi yangi egasining so‘rovini tasdiqlamaydi; tasdiqda eski raqamdagi
   ishlatilmagan bank kodi bekor qilinadi.
-- Raqam almashtirish har qanday do‘kon holatida ishlaydi, impersonation rejimida — yo‘q (403).
+- Raqam almashtirish har qanday do‘kon holatida ishlaydi.
 
 ### Xabarlar (§10)
 
@@ -410,8 +414,7 @@ Mavjud yo‘llarga qo‘shilgan maydonlar: `GET /wholesaler/shipments/{id}` — 
 8. E’tiroz muddati — aktdan 14×24 soat (ombor video va tovar dalili saqlanish muddati). Eski aktlar uchun imtiyoz yo‘q
    — prodda ma’lumot yo‘q.
 9. Bitta aktga bitta e’tiroz: javobdan keyin ikkinchisi, qayta ochish va qaytarib olish yo‘q.
-10. Har qanday do‘kon holatidagi optovik (to‘xtatilgani ham) e’tiroz bera oladi va faylini ocha oladi; impersonation
-    rejimida e’tiroz yuborilmaydi, fayl ochiladi.
+10. Har qanday do‘kon holatidagi optovik (to‘xtatilgani ham) e’tiroz bera oladi va faylini ocha oladi.
 11. Yangi `/admin/wholesalers/attention` turlari qo‘shilmadi — frontend noma’lum turda yiqiladi. Admin so‘rovni optovik
     kartasidan va xabardan ko‘radi.
 
@@ -488,8 +491,10 @@ Ega qarori yoki M2:
 - §4 qoralama (`draft`, `submit`) — ega savoli 43 tavsiyasi: taxtadan olinadi.
 - `contractFile` — shartnoma skani saqlanmaydi (ega savoli 35).
 - Kirish raqamini almashtirishda eski raqamga ham kod (ega savoli 99) — jadval tayyor (`old_code_verified_at`).
-- `PATCH /auth/profile` orqali parol eski parolsiz o‘zgaradi, AFFILIATE kirish raqamini kodsiz o‘zgartiradi — ochiq xavf,
-  ega qarori.
+- Sotuvchi va YaTT operator kirish raqamini almashtirishi: kodsiz yo‘l yopildi (2026-12-24), o‘rniga alohida yo‘l **hali
+  yo‘q** — o‘zi almashtira olmaydi, adminda ham bunday amal yo‘q. Optovik oqimi aynan ishlatilmadi [taklif]: u kodni
+  faqat yangi raqamga yuboradi, o‘g‘irlangan sessiyani to‘xtatmaydi. Ega savoli: eski va yangi raqamga kod (jadval
+  tayyor) yoki superadmin almashtiradimi?
 
 Ma’lum cheklov: o‘chirilgan mahsulot braki `/stock/defects` da bor, panel `stockTotals.defective` esa faqat
 o‘chirilmagan mahsulotlarni sanaydi — bunday optovikda ro‘yxat jami paneldan ko‘p bo‘lishi mumkin.

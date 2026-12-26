@@ -78,6 +78,7 @@ describe('LeadCardService: narx obyekti', () => {
         { productId: '2', quantity: 1, unitPrice: 50_000 },
       ],
       CheckoutDeliveryDestination.CENTER,
+      { productId: '1', deliveryTestMode: null },
     );
     expect(price).toMatchObject({
       totalAmount: 290_000,

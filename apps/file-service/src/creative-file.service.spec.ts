@@ -257,6 +257,13 @@ describe('CreativeFileService (BE-08)', () => {
           Filter: { Prefix: 'private-uploads/' },
           Expiration: { Days: 1 },
         },
+        // BE-85: akademiya dars videolari yuklamasi
+        {
+          ID: 'elchi-academy-uploads-expire',
+          Status: 'Enabled',
+          Filter: { Prefix: 'academy-uploads/' },
+          Expiration: { Days: 1 },
+        },
       ],
     });
   });
@@ -272,5 +279,89 @@ describe('CreativeFileService (BE-08)', () => {
     await expect(
       service.remove({ objectKey: `products/${uuid}.png` }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  describe('BE-85: akademiya dars videosi', () => {
+    const academyUpload = `academy-uploads/3/${uuid}.mp4`;
+    const academyFinal = `academy/3/${uuid}.mp4`;
+    const mp4 = (etag = 'e1') =>
+      withEtag(
+        Readable.from([
+          Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0]),
+        ]),
+        etag,
+      );
+
+    it('imzo: `academy-uploads/<kurs>/` kaliti, faqat video, sukut 500 MB', async () => {
+      const result = await make().academyUploadPolicy({
+        courseId: '3',
+        contentType: 'video/mp4',
+        size: 300 * MB,
+      });
+      expect(result.objectKey).toMatch(
+        /^academy-uploads\/3\/[0-9a-f-]{36}\.mp4$/,
+      );
+      expect(result.maxSize).toBe(500 * MB);
+      expect(policy.setContentLengthRange).toHaveBeenCalledWith(1, 500 * MB);
+      for (const bad of [
+        { courseId: '3', contentType: 'image/png', size: 10 },
+        { courseId: '3', contentType: 'video/mp4', size: 501 * MB },
+        { courseId: 'x', contentType: 'video/mp4', size: 10 },
+      ])
+        await expect(make().academyUploadPolicy(bad)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+    });
+
+    it('tekshiruv: mp4 — `academy/` ga ko‘chadi, ochiq URL; boshqa kurs kaliti — 400', async () => {
+      minio.statObject.mockResolvedValue({
+        size: 2048,
+        etag: 'e1',
+        metaData: { 'content-type': 'video/mp4' },
+      });
+      minio.getPartialObject.mockResolvedValue(mp4());
+      await expect(
+        make().academyVerify({ courseId: '3', objectKey: academyUpload }),
+      ).resolves.toEqual({
+        objectKey: academyFinal,
+        url: `https://api.elchi.test/media/marketplace-media/${academyFinal}`,
+        mimeType: 'video/mp4',
+        size: 2048,
+      });
+      expect(minio.copyObject).toHaveBeenCalledWith(
+        'marketplace-media',
+        academyFinal,
+        `/marketplace-media/${academyUpload}`,
+        conditions,
+      );
+      await expect(
+        make().academyVerify({ courseId: '4', objectKey: academyUpload }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('tekshiruv: rasm (video emas) yuklangan — o‘chiriladi va 400', async () => {
+      minio.statObject.mockResolvedValue({
+        size: 10,
+        etag: 'e1',
+        metaData: { 'content-type': 'image/png' },
+      });
+      await expect(
+        make().academyVerify({ courseId: '3', objectKey: academyUpload }),
+      ).rejects.toThrow('Video qabul qilinmadi');
+      expect(minio.removeObject).toHaveBeenCalledWith(
+        'marketplace-media',
+        academyUpload,
+      );
+      expect(minio.copyObject).not.toHaveBeenCalled();
+    });
+
+    it('o‘chirish: faqat akademiya kaliti', async () => {
+      await expect(
+        make().academyRemove({ objectKey: academyFinal }),
+      ).resolves.toEqual({ removed: true });
+      await expect(
+        make().academyRemove({ objectKey: finalKey }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
   });
 });

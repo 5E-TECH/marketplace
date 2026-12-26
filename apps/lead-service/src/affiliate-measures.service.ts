@@ -7,7 +7,6 @@ import {
   AffiliateMeasuresOverviewDto,
   AffiliateMeasuresPageDto,
   AffiliateQualityDto,
-  AffiliateQualityRulesDto,
   AffiliateStreamQualityDto,
   AffiliateStreamStatus,
   AffiliateVisibleMeasure,
@@ -22,6 +21,10 @@ import {
   pageOf,
   payloadObject,
 } from './admin-stream.payload';
+import {
+  affiliateRatingHistory,
+  qualityRulesView,
+} from './affiliate-quality-rating.service';
 import { FraudRules } from './fraud-settings';
 import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
 
@@ -132,9 +135,10 @@ export class AffiliateMeasuresService {
     const affiliateId = bigintId(p.affiliateId, 'affiliateId');
     const rules = await fraudRulesAt(this.fraudSettings, now);
     const from = new Date(now.getTime() - rules.qualityWindowDays * DAY_MS);
-    const [[totals], [warnings], sanction, held, measures] = await Promise.all([
-      this.db.query(
-        `SELECT count(*)::int AS leads,
+    const [[totals], [warnings], sanction, held, measures, ratingHistory] =
+      await Promise.all([
+        this.db.query(
+          `SELECT count(*)::int AS leads,
                 count(*) FILTER (WHERE l.status = 'INVALID')::int AS invalid,
                 count(*) FILTER (WHERE l.status = 'MERGED')::int AS duplicate,
                 count(*) FILTER (WHERE l.status = 'CONFIRMED')::int AS confirmed
@@ -142,30 +146,36 @@ export class AffiliateMeasuresService {
           WHERE l.affiliate_id = $1 AND l.stream_id IS NOT NULL AND l.is_deleted = false
             AND l.review_reason IS NULL AND l.created_at >= $2 AND l.created_at < $3
             AND (l.attempts > 0 OR l.status IN ('MERGED','INVALID','CONFIRMED','REJECTED','NO_CONTACT'))`,
-        [affiliateId, from, now],
-      ) as Promise<
-        Array<{
-          leads: number;
-          invalid: number;
-          duplicate: number;
-          confirmed: number;
-        }>
-      >,
-      this.db.query(
-        `SELECT count(*)::int AS total, count(*) FILTER (WHERE created_at >= $3)::int AS "inPeriod",
+          [affiliateId, from, now],
+        ) as Promise<
+          Array<{
+            leads: number;
+            invalid: number;
+            duplicate: number;
+            confirmed: number;
+          }>
+        >,
+        this.db.query(
+          `SELECT count(*)::int AS total, count(*) FILTER (WHERE created_at >= $3)::int AS "inPeriod",
                 max(created_at) AS "lastAt"
            FROM lead.fraud_action WHERE affiliate_id = $1 AND action = $2`,
-        [affiliateId, FraudActionType.WARN, from],
-      ) as Promise<
-        Array<{ total: number; inPeriod: number; lastAt: Date | null }>
-      >,
-      this.sanction(affiliateId, now),
-      this.heldFees(affiliateId),
-      this.history({
-        affiliateId,
-        query: { page: 1, limit: AFFILIATE_MEASURES_LIMITS.qualityMeasures },
-      }),
-    ]);
+          [affiliateId, FraudActionType.WARN, from],
+        ) as Promise<
+          Array<{ total: number; inPeriod: number; lastAt: Date | null }>
+        >,
+        this.sanction(affiliateId, now),
+        this.heldFees(affiliateId),
+        this.history({
+          affiliateId,
+          query: { page: 1, limit: AFFILIATE_MEASURES_LIMITS.qualityMeasures },
+        }),
+        // BE-83: kunlik reyting tarixi — faqat o‘z qatorlari
+        affiliateRatingHistory(
+          this.db,
+          affiliateId,
+          AFFILIATE_MEASURES_LIMITS.ratingHistoryDays,
+        ),
+      ]);
     const valid = totals.leads - totals.invalid - totals.duplicate;
     return {
       from,
@@ -193,6 +203,8 @@ export class AffiliateMeasuresService {
       heldFees: { count: held.count, amount: held.amount },
       measures: measures.items,
       measuresTotal: measures.total,
+      rating: ratingHistory[0] ?? null,
+      ratingHistory,
     };
   }
 
@@ -354,11 +366,5 @@ export class AffiliateMeasuresService {
   }
 }
 
-function rulesView(rules: FraudRules): AffiliateQualityRulesDto {
-  return {
-    windowDays: rules.qualityWindowDays,
-    minLeads: rules.qualityMinLeads,
-    validPercent: rules.qualityMinValidPercent,
-    confirmPercent: rules.qualityMinConfirmPercent,
-  };
-}
+/** BE-83: bitta ko‘rinish (`salePercent` bilan) — kunlik reyting bilan bir xil. */
+const rulesView = qualityRulesView;

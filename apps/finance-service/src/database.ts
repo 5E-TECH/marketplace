@@ -19,15 +19,22 @@ import { AddElchiCheckProductName1799366400000 } from './migrations/179936640000
 import { AddDeliveryRoundingLineKind1799452800000 } from './migrations/1799452800000-add-delivery-rounding-line-kind';
 import { CreateCodDailyCheck1796601600000 } from './migrations/1796601600000-create-cod-daily-check';
 import { CreateTextSetting1796774400000 } from './migrations/1796774400000-create-text-setting';
-import { SellerLedger } from './entities/seller-ledger.entity';
-import { Payout } from './entities/payout.entity';
-import { Commission } from './entities/commission.entity';
-import { CodReconciliation } from './entities/cod-reconciliation.entity';
-import { PayoutSchedule } from './entities/payout-schedule.entity';
 import { OutboxEvent } from '@app/common';
 import { FinanceOutbox1800000006800 } from './migrations/1800000006800-finance-outbox';
 // BE-25 / FE-07: balans harakatlari indekslari
 import { BalanceMovements1800000010407 } from './migrations/1800000010407-balance-movements';
+// BE-70: eski do‘kon moliyasi jadvallari
+import { DropLegacyFinance1800000011701 } from './migrations/1800000011701-drop-legacy-finance';
+// BE-110: takroriy xarid ulushi belgisi
+import { Be110RepeatPurchaseShare1800000011811 } from './migrations/1800000011811-be110-repeat-purchase-share';
+// BE-104: aylanma solig‘i sozlamalari va yillik tushum ogohlantirishi
+import { Be104TurnoverTax1800000104000 } from './migrations/1800000104000-be104-turnover-tax';
+// BE-118: pullik saqlash — kunlik hisob, akt ustunlari, ledger turlari
+import { Be118StorageFee1800000118000 } from './migrations/1800000118000-be118-storage-fee';
+// BE-120: optovikka erta to‘lov — so‘rovlar, akt ustuni, ledger turlari
+import { Be120EarlyPayment1800000120000 } from './migrations/1800000120000-be120-early-payment';
+// BE-81: YaTT operator haqi — OPERATOR hisobi, haq qarori, pul yechishda egasi turi
+import { Be81OperatorFee1800000140081 } from './migrations/1800000140081-be81-operator-fee';
 
 /**
  * finance-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`finance.module.ts`) va migratsiya CLI
@@ -36,11 +43,6 @@ import { BalanceMovements1800000010407 } from './migrations/1800000010407-balanc
 export const FINANCE_DB: DatabaseDefinition = {
   schema: 'finance',
   entities: [
-    SellerLedger,
-    Payout,
-    Commission,
-    CodReconciliation,
-    PayoutSchedule,
     // BE-68: notification-service hodisalari outbox orqali
     OutboxEvent,
   ],
@@ -68,5 +70,17 @@ export const FINANCE_DB: DatabaseDefinition = {
     FinanceOutbox1800000006800,
     // BE-25 / FE-07
     BalanceMovements1800000010407,
+    // BE-70
+    DropLegacyFinance1800000011701,
+    // BE-110
+    Be110RepeatPurchaseShare1800000011811,
+    // BE-104
+    Be104TurnoverTax1800000104000,
+    // BE-118
+    Be118StorageFee1800000118000,
+    // BE-120
+    Be120EarlyPayment1800000120000,
+    // BE-81
+    Be81OperatorFee1800000140081,
   ],
 };

@@ -7,6 +7,9 @@ export interface PlatformSettingsView {
   commissionPercent: number;
   minimumOrderAmount: number;
   supportPhone: string;
+  /** BE-85 */
+  academyPassPercent: number;
+  academyDailyAttempts: number;
   updatedBy: string | null;
   updatedAt: Date;
 }
@@ -36,6 +39,11 @@ export class PlatformSettingsService {
       settings.commissionPercent = dto.commissionPercent;
       settings.minimumOrderAmount = dto.minimumOrderAmount;
       settings.supportPhone = dto.supportPhone;
+      // BE-85: ixtiyoriy — eski mijozlar (3 maydon) yuborganda akademiya sozlamasi o‘zgarmaydi
+      if (dto.academyPassPercent !== undefined)
+        settings.academyPassPercent = dto.academyPassPercent;
+      if (dto.academyDailyAttempts !== undefined)
+        settings.academyDailyAttempts = dto.academyDailyAttempts;
       settings.updatedBy = actorId;
       const saved = await repo.save(settings);
       const after = this.view(saved);
@@ -72,7 +80,16 @@ export class PlatformSettingsService {
       !Number.isSafeInteger(dto?.minimumOrderAmount) ||
       dto.minimumOrderAmount < 0 ||
       dto.minimumOrderAmount > MAX_MONEY ||
-      !/^(?:|\+998\d{9})$/.test(dto?.supportPhone)
+      !/^(?:|\+998\d{9})$/.test(dto?.supportPhone) ||
+      // BE-85
+      (dto.academyPassPercent !== undefined &&
+        (!Number.isFinite(dto.academyPassPercent) ||
+          dto.academyPassPercent < 1 ||
+          dto.academyPassPercent > 100)) ||
+      (dto.academyDailyAttempts !== undefined &&
+        (!Number.isSafeInteger(dto.academyDailyAttempts) ||
+          dto.academyDailyAttempts < 0 ||
+          dto.academyDailyAttempts > 100))
     ) {
       throw new BadRequestException('Platforma sozlamalari noto‘g‘ri');
     }
@@ -83,6 +100,8 @@ export class PlatformSettingsService {
       commissionPercent: Number(settings.commissionPercent),
       minimumOrderAmount: Number(settings.minimumOrderAmount),
       supportPhone: settings.supportPhone,
+      academyPassPercent: Number(settings.academyPassPercent ?? 80),
+      academyDailyAttempts: Number(settings.academyDailyAttempts ?? 5),
       updatedBy: settings.updatedBy,
       updatedAt: settings.updatedAt,
     };

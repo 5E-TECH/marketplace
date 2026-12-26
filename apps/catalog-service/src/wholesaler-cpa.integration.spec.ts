@@ -129,7 +129,6 @@ describeWithPostgres('BE-07 optovik va CPA mahsulot (PostgreSQL)', () => {
       ds.getRepository(Category),
       ds.getRepository(ProductVariant),
       emitter,
-      emitter,
       new ModerationRulesService(
         ds.getRepository(BannedItem),
         ds.getRepository(ModerationCheckItem),
@@ -638,7 +637,6 @@ describeWithPostgres('BE-07 optovik va CPA mahsulot (PostgreSQL)', () => {
     const archives = new ProductArchiveService(
       ds.getRepository(Product),
       ds.getRepository(ProductVariant),
-      products,
       none as never,
       { send: () => of({}) } as never,
     );

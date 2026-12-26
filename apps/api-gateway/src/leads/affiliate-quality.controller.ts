@@ -39,7 +39,9 @@ export class AffiliateQualityController {
     description:
       'Hamma sahifalar birga, firibgarlik qoidasi davri va ta’rifi bilan (amaldagi sozlama: `rules`). ' +
       '`quality`: NOT_RATED — lid chegaradan kam, LOW — yaroqli yoki tasdiq chegaradan past, OK. Ogohlantirishlar ' +
-      'soni, joriy jazo, ushlangan haq (soni va summasi) va oxirgi 10 chora (sabab va sahifa kodi bilan).',
+      'soni, joriy jazo, ushlangan haq (soni va summasi) va oxirgi 10 chora (sabab va sahifa kodi bilan). ' +
+      'BE-83 (SOT-8): `rating` — oxirgi kunlik reyting (yaroqli %, tasdiq %, sotilish %, lid soni; har kuni ' +
+      'yangilanadi, NOT_RATED — «hisoblanmagan»), `ratingHistory` — oxirgi 30 kun. Faqat o‘z ma’lumoti (ID tokendan).',
   })
   @ApiOkResponse({ type: AffiliateQualityDto })
   @ApiUnauthorizedResponse({ type: AuthErrorResponseDto })

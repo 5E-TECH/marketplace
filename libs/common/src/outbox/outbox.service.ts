@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { OutboxEvent, OutboxStatus } from './outbox-event.entity';
+import { runInEventContext } from './outbox-request-id';
 
 /**
  * Qayta urinish foyda bermaydigan xato (masalan, hodisa turi uchun qabul
@@ -80,10 +81,12 @@ export class OutboxService {
       let sent = 0;
       for (const event of pending) {
         try {
-          await publish(event);
+          await runInEventContext(event, () => publish(event));
         } catch (e) {
-          this.logger.error(
-            `Outbox publish xatosi (id=${event.id}): ${(e as Error).message}`,
+          runInEventContext(event, () =>
+            this.logger.error(
+              `Outbox publish xatosi (id=${event.id}): ${(e as Error).message}`,
+            ),
           );
           if (e instanceof OutboxPermanentError) {
             await repo.update(event.id, { status: OutboxStatus.FAILED });

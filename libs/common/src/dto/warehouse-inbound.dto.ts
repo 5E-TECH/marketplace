@@ -62,6 +62,8 @@ export const INVENTORY_VARIANT_CELLS = 'inventory.variant-cells';
 export interface InventoryVariantCell {
   variantId: string;
   cell: string | null;
+  /** BE-59: yacheyka zonasi (ma’lumotnomadan). */
+  zone?: string | null;
 }
 
 /** inventory → catalog: CPA mahsulotining yagona faol varianti (SKU, shtrix-kod, optovik). */
@@ -101,6 +103,19 @@ export interface InboundReceivedEvent {
 export const STOCK_DEPLETED_EVENT = 'inventory.offer.out-of-stock';
 
 export interface StockDepletedEvent {
+  variantIds: string[];
+  /** ISO 8601 */
+  at: string;
+}
+
+/**
+ * BE-136: inventory → notification (outbox) — HQ dagi bo‘sh, sotuvga yaroqli qoldiq 0 dan ko‘tarildi: postavka qabuli,
+ * qaytgan tovar, tuzatish yoki bandning bekor bo‘lishi (`STOCK_DEPLETED_EVENT` ning aksi). «Qaytganda xabar bering»
+ * obunalari uchun; qabul qiluvchi hozirgi qoldiqni katalogdan qayta tekshiradi.
+ */
+export const STOCK_RESTOCKED_EVENT = 'inventory.offer.restocked';
+
+export interface StockRestockedEvent {
   variantIds: string[];
   /** ISO 8601 */
   at: string;

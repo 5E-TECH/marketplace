@@ -6,7 +6,7 @@ export const EXPORT_AUDIT_FAILED =
   'Audit yozilmadi — eksport hozir ochilmaydi, qayta urinib ko‘ring';
 
 /**
- * BE-79 (TC3): eksport audit jurnaliga yoziladi — kim (impersonatsiyada kim nomidan), qaysi hisobot, filtr, qatorlar
+ * BE-79 (TC3): eksport audit jurnaliga yoziladi — kim, qaysi hisobot, filtr, qatorlar
  * soni, IP. Audit yozilmasa fayl berilmaydi (503) — lidlar, buyurtmalar va sverka eksporti bilan bir qoida.
  */
 export async function auditExport(
@@ -31,9 +31,6 @@ export async function auditExport(
         entityId: entry.entityId ?? null,
         meta: {
           ...entry.meta,
-          ...(user.impersonatedBy
-            ? { impersonatedBy: user.impersonatedBy }
-            : {}),
           ip: ip || null,
         },
       },

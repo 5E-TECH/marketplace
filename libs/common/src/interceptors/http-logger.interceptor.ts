@@ -10,8 +10,9 @@ import { RequestContext } from '../context/request-context';
 import { redactUrl } from '../security/redact-url';
 
 /**
- * Har HTTP so'rov uchun bitta kirish log satri: requestId, metod, yo'l,
- * status va davomiylik. Xatolar `AllExceptionsFilter`da alohida loglanadi.
+ * Har HTTP so'rov uchun bitta kirish log satri: metod, yo'l, status va
+ * davomiylik. So'rov ID'sini `AppLogger` qo'shadi (BE-73). Xatolar
+ * `AllExceptionsFilter`da alohida loglanadi.
  */
 @Injectable()
 export class HttpLoggerInterceptor implements NestInterceptor {
@@ -26,14 +27,14 @@ export class HttpLoggerInterceptor implements NestInterceptor {
     const request = http.getRequest<{ method?: string; url?: string }>();
     const response = http.getResponse<{ statusCode?: number }>();
     const startedAt = Date.now();
-    const requestId = RequestContext.requestId() ?? '-';
 
-    const write = (status: number | string) => {
+    // Controller RMQ Observable'ini qaytarsa `tap` soket kontekstida ishlaydi — so'rovnikiga bog'lanadi
+    const write = RequestContext.bind((status: number | string) => {
       const ms = Date.now() - startedAt;
       this.logger.log(
-        `[${requestId}] ${request?.method} ${redactUrl(request?.url)} → ${status} (${ms}ms)`,
+        `${request?.method} ${redactUrl(request?.url)} → ${status} (${ms}ms)`,
       );
-    };
+    });
 
     return next.handle().pipe(
       tap({

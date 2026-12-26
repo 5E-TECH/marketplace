@@ -12,6 +12,7 @@ import {
 } from '@app/common';
 import { CatalogOfferClient } from './catalog-offer.client';
 import { tashkentDayStart } from './lead-schedule';
+import { LEAD_GOODS, LEAD_ITEMS_JOIN } from './platform-stats.service';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Elchi’ga topshirilgan yoki keyingi holat (bekor qilingan kirmaydi). */
@@ -68,9 +69,11 @@ const empty = (): Counts => ({
  * - Kogorta: davrdagi tashriflar (klik) va arizalar; ularning keyingi natijasi (tasdiq, jo‘natish, qabul) qachon
  *   bo‘lganidan qat’i nazar hisobga olinadi.
  * - Variant — ariza yozilgan variant; dublikat ariza birinchi arizaning (asosiy lidning) variantida (9-qoida).
- *   Variantsiz lidlar (sotuvchi API si, sayt) kirmaydi.
+ *   «Takror» (BE-141: mijoz boshqa sotuvchi sahifasini tanlagan) ham dublikat, lekin o‘z sahifasi variantida. Variantsiz
+ *   lidlar (sotuvchi API si, sayt) kirmaydi.
  * - Yaroqli, tasdiq, jo‘natilgan, qabul — asosiy lidlar bo‘yicha; yaroqli ta’rifi BE-28 bilan bir xil.
- * - Summa — qabul qilingan va qaytarilmagan posilkalar: lid narxi × miqdor (mijoz to‘lagan tovar puli, yetkazishsiz) [taklif].
+ * - Summa — qabul qilingan va qaytarilmagan posilkalar: buyurtmaning to‘liq tovar jami (mijoz to‘lagan tovar puli,
+ *   yetkazishsiz) [taklif]; ko‘p tovarli buyurtma lidning mahsuloti qatorida (`LEAD_GOODS`).
  */
 @Injectable()
 export class VariantReportService {
@@ -119,16 +122,18 @@ export class VariantReportService {
                 count(*) FILTER (WHERE l.merged_into_id IS NULL AND l.delivered_at IS NOT NULL)::int AS accepted,
                 count(*) FILTER (WHERE l.merged_into_id IS NULL AND l.delivered_at IS NOT NULL
                                    AND l.order_status = ANY($5::text[]))::int AS returned,
-                COALESCE(SUM(l.sale_price * l.quantity) FILTER (
+                COALESCE(SUM(${LEAD_GOODS}) FILTER (
                   WHERE l.merged_into_id IS NULL AND l.delivered_at IS NOT NULL
                     AND NOT (l.order_status = ANY($5::text[]))), 0)::bigint::text AS amount
-           FROM lead.lead l
-           -- Dublikat zanjiri (ariza → operator «Dublikat» → …) oxirgi asosiy lidgacha; variant — o‘shaniki
+           FROM lead.lead l${LEAD_ITEMS_JOIN}
+           -- Dublikat zanjiri (ariza → operator «Dublikat» → …) oxirgi asosiy lidgacha; variant — o‘shaniki.
+           -- «Takror» — alohida sahifadan alohida lid: zanjir shu lidda to‘xtaydi (BE-141)
            CROSS JOIN LATERAL (
              WITH RECURSIVE up AS (
-               SELECT l.id AS id, l.merged_into_id AS next, l.variant AS variant, 0 AS depth
+               SELECT l.id AS id, CASE WHEN NOT l.closed_as_repeat THEN l.merged_into_id END AS next,
+                      l.variant AS variant, 0 AS depth
                UNION ALL
-               SELECT p.id, p.merged_into_id, p.variant, up.depth + 1
+               SELECT p.id, CASE WHEN NOT p.closed_as_repeat THEN p.merged_into_id END, p.variant, up.depth + 1
                  FROM up JOIN lead.lead p ON p.id = up.next WHERE up.depth < 20
              )
              SELECT variant FROM up WHERE next IS NULL LIMIT 1

@@ -5,16 +5,21 @@ import {
   AdminLeadsQueryDto,
   AdminLeadViewer,
   LeadExportChunkInput,
+  LeadPhoneViewer,
   LeadReviewDecisionDto,
   RpcHttpExceptionFilter,
 } from '@app/common';
 import { LeadAdminService } from './lead-admin.service';
+import { PhoneRevealService } from './telephony/phone-reveal.service';
 
 /** Admin va nazoratchi lidlar RPC lari (BE-42; FE-26 — BE-25). Ko‘ruvchi roli — gateway tokenidan. */
 @Controller()
 @UseFilters(RpcHttpExceptionFilter)
 export class LeadAdminController {
-  constructor(private readonly admin: LeadAdminService) {}
+  constructor(
+    private readonly admin: LeadAdminService,
+    private readonly phones: PhoneRevealService, // BE-139
+  ) {}
 
   @MessagePattern({ cmd: 'lead.admin.list' })
   list(
@@ -24,8 +29,18 @@ export class LeadAdminController {
   }
 
   @MessagePattern({ cmd: 'lead.admin.card' })
-  card(@Payload() input: { leadId: string; viewer?: AdminLeadViewer }) {
-    return this.admin.card(input.leadId, viewerOf(input.viewer));
+  async card(
+    @Payload()
+    input: {
+      leadId: string;
+      viewer?: AdminLeadViewer;
+      phoneViewer?: LeadPhoneViewer;
+    },
+  ) {
+    return this.phones.withPhone(
+      await this.admin.card(input.leadId, viewerOf(input.viewer)),
+      input.phoneViewer,
+    );
   }
 
   @MessagePattern({ cmd: 'lead.admin.filter-options' })

@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { RmqQueue, rmqServer } from '@app/common';
+import { appLogger, RmqQueue, rmqServer } from '@app/common';
 import { ElchiIntegrationModule } from './elchi-integration.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(ElchiIntegrationModule);
+  const app = await NestFactory.create(ElchiIntegrationModule, {
+    logger: appLogger('elchi-integration'), // BE-73
+  });
   const config = app.get(ConfigService);
 
   app.connectMicroservice(

@@ -116,7 +116,7 @@ describeWithPostgres('BE-36 servis DB rollari (PostgreSQL)', () => {
     }
   });
 
-  it('bootstrap har servisga rol yaratadi — lead ham (10 sxema)', () => {
+  it('bootstrap har servisga rol yaratadi — lead ham (9 sxema)', () => {
     expect(roles).toEqual(
       [
         'catalog',
@@ -129,7 +129,6 @@ describeWithPostgres('BE-36 servis DB rollari (PostgreSQL)', () => {
         'migrator',
         'notification',
         'payment',
-        'search',
       ].map((name) => `${prefix}${name}`),
     );
   });

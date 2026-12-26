@@ -96,7 +96,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(
-        `[${requestId ?? '-'}] ${request?.method} ${redactUrl(request?.url)} → ${status} ${errorCode}`,
+        `${request?.method} ${redactUrl(request?.url)} → ${status} ${errorCode}`,
       );
     }
 

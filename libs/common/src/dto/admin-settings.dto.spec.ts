@@ -26,6 +26,19 @@ describe('UpdateAdminSettingsDto (C6.2)', () => {
     { commissionPercent: 101, minimumOrderAmount: 0, supportPhone: '' },
     { commissionPercent: 5, minimumOrderAmount: -1, supportPhone: '' },
     { commissionPercent: 5, minimumOrderAmount: 0, supportPhone: '712000000' },
+    // BE-85: akademiya chegarasi 1–100, kunlik urinishlar 0–100 (butun)
+    {
+      commissionPercent: 5,
+      minimumOrderAmount: 0,
+      supportPhone: '',
+      academyPassPercent: 0,
+    },
+    {
+      commissionPercent: 5,
+      minimumOrderAmount: 0,
+      supportPhone: '',
+      academyDailyAttempts: 1.5,
+    },
   ])('TC3: noto‘g‘ri qiymatni rad etadi: %j', async (value) => {
     await expect(
       pipe.transform(value, {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Logger } from '@nestjs/common';
 import {
   CustomStrategy,
@@ -6,6 +7,11 @@ import {
   ServerRMQ,
 } from '@nestjs/microservices';
 import { isObservable, lastValueFrom } from 'rxjs';
+import {
+  REQUEST_ID_HEADER,
+  RequestContext,
+  safeRequestId,
+} from '../context/request-context';
 import {
   deadLetterQueue,
   RMQ_PREFETCH_COUNT,
@@ -71,6 +77,12 @@ export const RMQ_DEFAULT_RETRY_DELAY_MS = 10_000;
  */
 export class ReliableRmqServer extends ServerRMQ {
   private readonly reliableLogger = new Logger('ReliableRmqServer');
+  /** BE-73: har ishlangan xabar — bitta qator (HTTP kirish logi kabi). */
+  private readonly accessLogger = new Logger('RMQ');
+  private readonly traces = new WeakMap<
+    object,
+    { requestId: string; startedAt: number }
+  >();
   private readonly settled = new WeakSet<object>();
   private readonly maxAttempts: number;
   private readonly retryDelayMs: number;
@@ -108,8 +120,22 @@ export class ReliableRmqServer extends ServerRMQ {
     rawChannel: any,
   ): Promise<void> {
     const message = rawMessage as AmqpMessage | null;
-    const channel = rawChannel as AmqpChannel;
     if (!message) return;
+    // BE-73: so‘rov ID si sarlavhadan; yo‘q bo‘lsa (cron hodisasi, eski xabar) — yangi. Shu xabar tufayli yozilgan har
+    // log va yuborilgan har keyingi xabar bir xil ID bilan.
+    const requestId =
+      safeRequestId(message.properties.headers?.[REQUEST_ID_HEADER]) ??
+      randomUUID();
+    this.traces.set(message, { requestId, startedAt: Date.now() });
+    return RequestContext.run({ requestId }, () =>
+      this.processMessage(message, rawChannel as AmqpChannel),
+    );
+  }
+
+  private async processMessage(
+    message: AmqpMessage,
+    channel: AmqpChannel,
+  ): Promise<void> {
     let packet: { id?: string; pattern: unknown; data: unknown };
     let pattern: string;
     try {
@@ -189,12 +215,39 @@ export class ReliableRmqServer extends ServerRMQ {
         `Javob yuborilmadi: ${(error as Error).message}`,
       );
     }
-    if ((message as { isDisposed?: boolean } | null)?.isDisposed)
-      this.settle(
-        context.getChannelRef() as AmqpChannel,
-        context.getMessage() as AmqpMessage,
-        'ack',
+    if ((message as { isDisposed?: boolean } | null)?.isDisposed) {
+      const request = context.getMessage() as AmqpMessage;
+      this.settle(context.getChannelRef() as AmqpChannel, request, 'ack');
+      this.logProcessed(
+        'RPC',
+        context.getPattern(),
+        request,
+        (message as { err?: unknown }).err,
       );
+    }
+  }
+
+  /**
+   * BE-73: `RPC lead.create → ok (12ms)`; xatoda — status va kod (matni emas: unda mijoz ma’lumoti bo‘lishi mumkin).
+   * Sog‘liq so‘rovi (monitor har 30 s) — faqat `debug`.
+   */
+  private logProcessed(
+    kind: 'RPC' | 'Hodisa',
+    pattern: string,
+    message: AmqpMessage,
+    error?: unknown,
+  ): void {
+    const trace = this.traces.get(message);
+    if (!trace) return;
+    const name = /^\{"cmd":"([^"]+)"\}$/.exec(pattern)?.[1] ?? pattern;
+    const result = error ? describeRpcError(error) : 'ok';
+    const line = `${kind} ${name} → ${result} (${Date.now() - trace.startedAt}ms)`;
+    // Handler Observable qaytarsa javob boshqa soket kontekstida keladi — ID xabarnikidan
+    RequestContext.run({ requestId: trace.requestId }, () =>
+      name === 'system.health'
+        ? this.accessLogger.debug(line)
+        : this.accessLogger.log(line),
+    );
   }
 
   private async handleReliableEvent(
@@ -219,6 +272,7 @@ export class ReliableRmqServer extends ServerRMQ {
         if (isObservable(result))
           await lastValueFrom(result, { defaultValue: undefined });
         this.settle(channel, message, 'ack');
+        this.logProcessed('Hodisa', pattern, message);
       } catch (error) {
         await this.retryOrDeadLetter(pattern, channel, message, error);
       } finally {
@@ -250,6 +304,8 @@ export class ReliableRmqServer extends ServerRMQ {
         persistent: true,
         headers: {
           ...(message.properties.headers ?? {}),
+          // BE-73: qayta urinish ham shu so‘rov ID si bilan (sarlavhasiz kelgan hodisada ham)
+          [REQUEST_ID_HEADER]: this.traces.get(message)?.requestId,
           [RMQ_ATTEMPT_HEADER]: attempt,
         },
       });
@@ -315,6 +371,17 @@ function publishConfirmed(
       reject(error as Error);
     }
   });
+}
+
+/** Servis filtri xatoni `{statusCode, errorCode}` qilib qaytaradi; Nest’ning umumiy xatosi — `{status: 'error'}`. */
+function describeRpcError(error: unknown): string {
+  const { statusCode, errorCode } = (error ?? {}) as {
+    statusCode?: unknown;
+    errorCode?: unknown;
+  };
+  return typeof statusCode === 'number'
+    ? [statusCode, errorCode].filter(Boolean).join(' ')
+    : 'xato';
 }
 
 function attemptOf(message: AmqpMessage): number {

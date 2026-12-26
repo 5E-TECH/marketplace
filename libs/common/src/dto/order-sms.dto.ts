@@ -7,15 +7,18 @@ export const ORDER_SMS_RPC = {
   RESEND: 'notification.order-sms.resend',
 } as const;
 
-/** Mijozga avtomatik buyurtma SMS lari (BE-24, BUY-6) — `notification.type` qiymatlari. */
+/** Mijozga avtomatik buyurtma SMS lari (BE-24, BE-126; BUY-6) — `notification.type` qiymatlari. */
 export const ORDER_SMS_TYPES = [
   'order_confirmed',
   'order_in_transit',
   'order_delivered',
+  // BE-126 (BUY-3, MOL-4)
+  'order_cancelled',
+  'order_return_requested',
 ] as const;
 export type OrderSmsType = (typeof ORDER_SMS_TYPES)[number];
 
-/** Frontend jurnal holatlari (`JournalState`) dan: yuborildi, navbatda, yuborilmadi. */
+/** Frontend jurnal holatlari (`JournalState`) dan: yuborildi, navbatda, yuborilmadi (yoki yetmadi, BE-71). */
 export const ORDER_SMS_STATES = ['SENT', 'PENDING', 'FAILED'] as const;
 export type OrderSmsState = (typeof ORDER_SMS_STATES)[number];
 
@@ -41,11 +44,17 @@ export class OrderSmsDto {
     type: String,
     nullable: true,
     example: null,
-    description: 'Izoh: navbatda qayta urinilmoqda yoki yuborilmadi',
+    description:
+      'Izoh: navbatda, yuborilmadi, «mijozga yetkazildi» yoki «mijozga yetkazilmadi (UNDELIV)» — provayder holati (BE-71)',
   })
   detail: string | null;
 
-  @ApiProperty({ enum: ORDER_SMS_STATES, example: 'SENT' })
+  @ApiProperty({
+    enum: ORDER_SMS_STATES,
+    example: 'SENT',
+    description:
+      '`FAILED` — yuborilmadi yoki provayder mijoz telefoniga yetkaza olmadi (sababi `detail` da)',
+  })
   state: OrderSmsState;
 }
 
@@ -54,7 +63,7 @@ export class OrderSmsResendRequestDto {
   @ApiProperty({
     example: 'order_confirmed',
     description:
-      'Qaysi SMS: shablon kodi (`order_confirmed | order_in_transit | order_delivered`) yoki jurnaldagi `title`',
+      'Qaysi SMS: shablon kodi (`order_confirmed | order_in_transit | order_delivered | order_cancelled | order_return_requested`) yoki jurnaldagi `title`',
   })
   @IsString()
   @IsNotEmpty()

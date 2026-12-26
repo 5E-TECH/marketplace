@@ -377,4 +377,74 @@ describeWithPostgres('BE-24 SMS (PostgreSQL)', () => {
       await settled();
     }, 20_000);
   });
+
+  describe('BE-126: bekor qilindi, qaytarish qabul qilindi (BUY-3, MOL-4)', () => {
+    it('TC1: tasdiqlangan buyurtma bekor qilindi — bitta «Bekor qilindi» SMS, 1 daqiqa ichida', async () => {
+      const started = Date.now();
+      await controller.onOrderStatus(event(LeadOrderStatus.CONFIRMED));
+      await controller.onOrderStatus(
+        event(LeadOrderStatus.CANCELLED, {
+          previousStatus: LeadOrderStatus.CONFIRMED,
+        }),
+      );
+      expect(Date.now() - started).toBeLessThan(60_000); // BUY-6
+      expect(sms.send).toHaveBeenCalledTimes(2);
+      expect(sms.send.mock.calls[1][0]).toMatchObject({
+        recipient: '+998901234567',
+        title: 'Buyurtma bekor qilindi',
+        body: 'Elchi Market: L-1284 buyurtmangiz bekor qilindi (Simsiz quloqchinlar). Siz hech narsa to‘lamaysiz.',
+      });
+    });
+
+    it('TC2: takror holat hodisasi (boshqa eventId bilan ham) — ikkinchi SMS yo‘q', async () => {
+      const cancelled = event(LeadOrderStatus.CANCELLED, {
+        previousStatus: LeadOrderStatus.PACKED,
+      });
+      await controller.onOrderStatus(cancelled);
+      await controller.onOrderStatus(cancelled);
+      await controller.onOrderStatus({ ...cancelled, eventId: 'e-boshqa' });
+      expect(sms.send).toHaveBeenCalledTimes(1);
+      const rows = (await ds.query(
+        `SELECT dedupe_key FROM notification.notification`,
+      )) as Array<{ dedupe_key: string }>;
+      expect(rows).toEqual([{ dedupe_key: 'order:1284:CANCELLED' }]);
+    });
+
+    it('TC3: qaytarish so‘rovi qayd etildi — SMS ketadi va buyurtma SMS jurnalida; qayta yuborish ishlaydi', async () => {
+      await controller.onOrderStatus(
+        event(LeadOrderStatus.RETURN_REQUESTED, {
+          previousStatus: LeadOrderStatus.REMITTED,
+        }),
+      );
+      expect(sms.send).toHaveBeenCalledTimes(1);
+      expect(sms.send.mock.calls[0][0].body).toBe(
+        'Elchi Market: L-1284 buyurtma bo‘yicha qaytarish so‘rovingiz qabul qilindi (Simsiz quloqchinlar). Ko‘rib chiqib, siz bilan bog‘lanamiz.',
+      );
+      expect(await controller.list({ orderId: '1284' })).toEqual([
+        {
+          template: 'order_return_requested',
+          title: 'Qaytarish so‘rovi qabul qilindi',
+          at: expect.any(String),
+          detail: null,
+          state: 'SENT',
+        },
+      ]);
+      const again = await controller.resend({
+        orderId: '1284',
+        template: 'order_return_requested',
+        actorId: '7',
+      });
+      expect(again.template).toBe('order_return_requested');
+      for (let i = 0; i < 100 && sms.send.mock.calls.length < 2; i++)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sms.send).toHaveBeenCalledTimes(2);
+    });
+
+    it('oldingi holatsiz «bekor» hodisasi SMS bermaydi', async () => {
+      await controller.onOrderStatus(
+        event(LeadOrderStatus.CANCELLED, { previousStatus: null }),
+      );
+      expect(sms.send).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -21,15 +21,20 @@ const SERVICES = [
   'finance',
   'integration',
   'notification',
-  'search',
   'file',
   'lead',
 ];
 /**
- * BE-29: o‘chirilgan servis (echo-service) navbatlari — ko‘chirilmaydi, tinglovchisi yo‘q bo‘lsa xabarlari bilan
- * o‘chiriladi (echo faqat RPC so‘rovi qabul qilardi, javob kutgan chaqiruvchi yo‘q).
+ * O‘chirilgan servislar navbatlari — ko‘chirilmaydi, tinglovchisi yo‘q bo‘lsa xabarlari bilan o‘chiriladi:
+ * BE-29 echo (faqat RPC so‘rovi qabul qilardi, javob kutgan chaqiruvchi yo‘q); BE-138 qidiruv indeksi (katalogdan
+ * hosil qilinadigan nusxa — xabarlari kerak emas).
  */
-const RETIRED = ['echo_queue', 'echo_queue_v2', 'echo_queue_v2.dlq'];
+const RETIRED = ['echo', 'search'].flatMap((name) => [
+  `${name}_queue`,
+  `${name}_queue_v2`,
+  `${name}_queue_v2.retry`,
+  `${name}_queue_v2.dlq`,
+]);
 const apply = process.argv.includes('--apply');
 const url = process.env.RABBITMQ_URL;
 if (!url) {
@@ -129,7 +134,7 @@ try {
     } catch (error) {
       failed = true;
       console.error(
-        `${queue}: ${error.message} (echo-service hali ishlayaptimi?)`,
+        `${queue}: ${error.message} (o‘chirilgan servis konteyneri hali ishlayaptimi?)`,
       );
     } finally {
       await channel.close().catch(() => undefined);

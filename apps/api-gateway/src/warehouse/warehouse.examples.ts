@@ -63,6 +63,8 @@ export const PICK_LIST_EXAMPLE: PickListPage = {
         error:
           'DISTRICT_NOT_FOUND: Tuman topilmadi: SOATO 1726266 (viloyat 1726)',
         qrCodeToken: null,
+        seq: 1,
+        count: 1,
       },
     },
     {
@@ -101,6 +103,9 @@ export const PICK_LIST_EXAMPLE: PickListPage = {
         labelReady: true,
         error: null,
         qrCodeToken: 'qr-8f2c1d',
+        // BE-95: og‘ir buyurtmaning 1-posilkasi («1/2»)
+        seq: 1,
+        count: 2,
       },
     },
   ],

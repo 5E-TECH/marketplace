@@ -34,33 +34,6 @@ export class UpdateUserLanguageDto {
   language: UserLanguage;
 }
 
-export class ImpersonatedUserDto {
-  @ApiProperty({ example: '42' })
-  id: string;
-
-  @ApiProperty({ example: 'Ali Valiyev' })
-  name: string;
-
-  @ApiProperty({ enum: Role, example: Role.AFFILIATE })
-  role: Role;
-}
-
-export class ImpersonationResultDto {
-  @ApiProperty({
-    description: '15 daqiqalik, refresh qilib bo‘lmaydigan token',
-  })
-  impersonationToken: string;
-
-  @ApiProperty({ example: 900 })
-  expiresIn: number;
-
-  @ApiProperty()
-  expiresAt: Date;
-
-  @ApiProperty({ type: ImpersonatedUserDto })
-  user: ImpersonatedUserDto;
-}
-
 /** C1.29 — `GET /admin/users` — rol/blok/qidiruv filtri + sahifalash. */
 export class AdminUsersQueryDto {
   @ApiPropertyOptional({ enum: Role, example: Role.AFFILIATE })

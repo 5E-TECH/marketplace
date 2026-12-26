@@ -7,6 +7,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import {
   AllExceptionsFilter,
+  appLogger,
   HttpLoggerInterceptor,
   TransformInterceptor,
 } from '@app/common';
@@ -16,6 +17,7 @@ import { configureTrustProxy } from './trust-proxy';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
+    logger: appLogger('api-gateway'), // BE-73
   });
   const config = app.get(ConfigService);
   const port = config.get<number>('API_GATEWAY_PORT', 3000);

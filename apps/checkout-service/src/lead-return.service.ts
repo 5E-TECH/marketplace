@@ -159,7 +159,7 @@ export class LeadReturnService {
         `SELECT i.id::text, i.product_id::text AS "productId", i.quantity, i.unit_price::text AS "unitPrice",
                 p.id::text AS "parcelId", p.shop_id::text AS "shopId"
            FROM checkout.sales_order_item i
-           JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+           JOIN checkout.parcel p ON p.id = i.parcel_id
           WHERE p.sales_order_id = $1`,
         [orderId],
       )) as Array<{
@@ -205,7 +205,7 @@ export class LeadReturnService {
       const parcel = items[0];
       const [created] = (await manager.query(
         `INSERT INTO checkout.return_request
-           (sales_order_id, sales_order_seller_id, shop_id, customer_id, status, reason, comment,
+           (sales_order_id, parcel_id, shop_id, customer_id, status, reason, comment,
             requested_amount, source, created_by)
          VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, 'STAFF', $8)
          RETURNING id::text`,
@@ -376,8 +376,11 @@ export class LeadReturnService {
       `SELECT (SELECT h.from_status FROM checkout.order_status_history h
                 WHERE h.order_id = $1::bigint AND h.to_status = 'RETURN_REQUESTED' AND h.accepted = TRUE
                 ORDER BY h.id DESC LIMIT 1) AS "before",
-              EXISTS (SELECT 1 FROM checkout.elchi_webhook_event w
-                       WHERE w.order_id = $1::bigint AND w.status = 'paid' AND w.result <> 'REJECTED') AS paid`,
+              -- BE-95: bo‘lingan buyurtmada hamma posilka puli kelgan bo‘lishi kerak
+              (SELECT COUNT(DISTINCT w.shipment_id) FROM checkout.elchi_webhook_event w
+                WHERE w.order_id = $1::bigint AND w.status = 'paid' AND w.result <> 'REJECTED')
+                >= (SELECT GREATEST(COALESCE(MAX(p.parcel_count), 1), 1) FROM checkout.parcel p
+                     WHERE p.sales_order_id = $1::bigint) AS paid`,
       [orderId],
     )) as Array<{ before: LeadOrderStatus | null; paid: boolean }>;
     if (row?.paid) return LeadOrderStatus.REMITTED;

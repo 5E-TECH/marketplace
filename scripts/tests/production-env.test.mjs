@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -10,9 +10,11 @@ const validator = resolve('scripts/validate-production-env.sh');
 const validEnv = {
   DB_PASSWORD: 'db-secret',
   RABBITMQ_PASSWORD: 'rabbit-secret',
-  JWT_SECRET: 'jwt-secret',
-  JWT_REFRESH_SECRET: 'refresh-secret',
-  INTEGRATION_CREDENTIAL_SECRET: 'integration-secret',
+  RABBITMQ_URL: 'amqp://marketplace:rabbit-secret@rabbitmq:5672',
+  JWT_SECRET: 'sintetik-jwt-secret',
+  JWT_REFRESH_SECRET: 'sintetik-refresh-secret',
+  INTEGRATION_CREDENTIAL_SECRET: 'sintetik-integration-secret',
+  MINIO_ACCESS_KEY: 'minio-user',
   MINIO_SECRET_KEY: 'minio-secret',
   CORS_ORIGINS: 'https://admin.marketplace.uz',
   ELCHI_PARTNER_API_URL: 'https://api.elchipochta.uz',
@@ -88,6 +90,56 @@ test('AUTH_TOKENS_IN_BODY false bo‘lmasa deploy to‘xtamaydi, lekin eslatilad
   assert.doesNotMatch(cookieOnly.stderr, /AUTH_TOKENS_IN_BODY/);
 });
 
+test('BE-36/BE-138: servis DB rollari — 9 sxema; eski SEARCH kaliti faqat eslatiladi, noma’lumi to‘xtatadi', async (t) => {
+  const roles = Object.fromEntries(
+    [
+      'IDENTITY',
+      'CATALOG',
+      'INVENTORY',
+      'CHECKOUT',
+      'PAYMENT',
+      'FINANCE',
+      'INTEGRATION',
+      'NOTIFICATION',
+      'LEAD',
+    ].flatMap((schema) => [
+      [`DB_USERNAME_${schema}`, `mkt_${schema.toLowerCase()}`],
+      [`DB_PASSWORD_${schema}`, 'test-role-password'],
+    ]),
+  );
+  const ok = await run(t, { ...validEnv, ...roles });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.doesNotMatch(ok.stderr, /DB_USERNAME/);
+
+  const leftover = await run(t, {
+    ...validEnv,
+    ...roles,
+    DB_USERNAME_SEARCH: 'mkt_search',
+    DB_PASSWORD_SEARCH: 'test-role-password',
+  });
+  assert.equal(leftover.status, 0, leftover.stderr);
+  assert.match(leftover.stderr, /DB_USERNAME_SEARCH.*endi ishlatilmaydi/);
+
+  const typo = await run(t, {
+    ...validEnv,
+    ...roles,
+    DB_USERNAME_CATLOG: 'mkt_catalog',
+  });
+  assert.notEqual(typo.status, 0);
+  assert.match(
+    typo.stderr,
+    /Noma’lum servis DB roli kaliti: DB_USERNAME_CATLOG/,
+  );
+
+  const missing = await run(t, {
+    ...validEnv,
+    ...roles,
+    DB_PASSWORD_LEAD: '',
+  });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /DB_PASSWORD_LEAD/);
+});
+
 test('BE-36: Redis ixtiyoriy; REDIS_URL parol bilan, profil yoqilsa parol URL bilan bir xil', async (t) => {
   const password = 'a1b2c3d4e5f6a7b8c9d0e1f2';
   const enabled = {
@@ -160,4 +212,39 @@ test('BE-25: JShShIR kaliti — yo‘q bo‘lsa ogohlantirish, qisqa bo‘lsa xa
   });
   assert.equal(ok.status, 0, ok.stderr);
   assert.doesNotMatch(ok.stderr, /SELF_EMPLOYED_SECRET_KEY/);
+});
+
+test('BE-75: age yopiq kaliti prod env faylida — deploy to‘xtaydi, qiymati ko‘rsatilmaydi; ochiq kalit yo‘q — ogohlantirish', async (t) => {
+  const secret = 'AGE-SECRET-KEY-1TESTTESTTEST';
+  const leaked = await run(t, { ...validEnv, BACKUP_AGE_RECIPIENT: secret });
+  assert.equal(leaked.status, 1);
+  assert.match(leaked.stderr, /YOPIQ kaliti/);
+  assert.ok(!leaked.stderr.includes(secret));
+
+  const remote = { ...validEnv, BACKUP_REMOTE: 'backup@zaxira:/srv/z' };
+  const warned = await run(t, remote);
+  assert.equal(warned.status, 0, warned.stderr);
+  assert.match(warned.stderr, /BACKUP_AGE_RECIPIENT yo‘q/);
+  const ready = await run(t, { ...remote, BACKUP_AGE_RECIPIENT: 'age1abc' });
+  assert.doesNotMatch(ready.stderr, /BACKUP_AGE_RECIPIENT/);
+});
+
+test('BE-75: namunadan (.env.production.example) to‘ldirilgan fayl auditdan o‘tadi — izohlar yopiq kalit deb olinmaydi', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'production-env-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, '.env.production');
+  const example = await readFile('.env.production.example', 'utf8');
+  await writeFile(
+    file,
+    example
+      .replace('REPLACE_WITH_AGE_PUBLIC_KEY', 'age1abc')
+      .replace(/REPLACE_\w+/g, 'a'.repeat(40))
+      .replace(/example\.com/g, 'elchi.uz'),
+  );
+  const result = spawnSync('sh', [validator, file], {
+    encoding: 'utf8',
+    env: baseEnv,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /YOPIQ|BACKUP_AGE_RECIPIENT/);
 });

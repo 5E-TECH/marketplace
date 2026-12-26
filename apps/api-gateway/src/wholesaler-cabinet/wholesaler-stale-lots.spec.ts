@@ -261,6 +261,7 @@ describe('BE-98 sotilmagan tovar — gateway', () => {
       'lastSaleAt',
       'daysWithoutSale',
       'onHand',
+      'totalOnHand',
       'expiryDate',
       'notifiedAt',
       'returnRequest',

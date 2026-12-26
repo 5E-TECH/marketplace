@@ -1,0 +1,99 @@
+// BE-73 — Alloy: serverdagi hamma Docker konteyner logini Loki'ga yuboradi.
+logging {
+	level = "warn"
+}
+
+local.file_match "docker" {
+	path_targets = [{"__path__" = "/var/lib/docker/containers/*/*-json.log"}]
+}
+
+loki.source.file "docker" {
+	targets    = local.file_match.docker.targets
+	forward_to = [loki.process.docker.receiver]
+}
+
+loki.process "docker" {
+	// 1. Docker qatori: {"log": "...", "stream": "...", "attrs": {...}, "time": "..."}.
+	// `attrs` — compose'dagi `logging.options.labels` dan (servis nomi).
+	stage.json {
+		expressions = {
+			line    = "log",
+			time    = "time",
+			service = "attrs.\"com.docker.compose.service\"",
+		}
+	}
+
+	stage.timestamp {
+		source = "time"
+		format = "RFC3339Nano"
+	}
+
+	// Belgisiz konteyner (frontend va storefront o'z compose'ida) ham yo'qolmasin
+	stage.template {
+		source   = "service"
+		template = "{{ if .Value }}{{ .Value }}{{ else }}boshqa{{ end }}"
+	}
+
+	stage.output {
+		source = "line"
+	}
+
+	// 2. Bizning servislar JSON yozadi (AppLogger). Boshqalarda (Postgres, RabbitMQ)
+	// daraja va so'rov ID si bo'lmaydi — qatorning o'zi saqlanadi.
+	stage.json {
+		expressions = {
+			level     = "level",
+			requestId = "requestId",
+		}
+	}
+
+	// Loki label'lari kam qiymatli bo'lishi shart; so'rov ID si — structured metadata.
+	stage.labels {
+		values = {
+			service = "",
+			level   = "",
+		}
+	}
+
+	stage.structured_metadata {
+		values = {
+			requestId = "",
+		}
+	}
+
+	stage.label_drop {
+		values = ["filename"]
+	}
+
+	// 3. Ikkinchi niqob: servislar o'zi yashiradi, lekin tayyor obrazlar (Postgres
+	// xatosidagi `DETAIL: Key (phone)=(+998…)`, cloudflared xatosidagi manzil) —
+	// yo'q. Qavs ichidagi qism almashtiriladi.
+	stage.replace {
+		expression = "(?i)((?:\\+|%2B)?998(?:(?:[ ().+-]|%2[089]){0,3}\\d){5})(?:(?:[ ().+-]|%2[089]){0,3}\\d){4}"
+		replace    = "****"
+	}
+
+	stage.replace {
+		expression = "(?i)/(?:call-recordings|signed-files|exports|marketing-consent/unsubscribe|order-status|holat|repeat-offers|taklif|tasdiq|webhooks/sms/eskiz)/([^/?#\\s\"\\\\]+)"
+		replace    = "[yashirildi]"
+	}
+
+	// So'rov qatoridagi qiymatlar — Caddyfile `log_redacted_url` bilan bir xil ro'yxat
+	stage.replace {
+		expression = "(?i)[?&](?:[\\w-]*phone|tel|q|query|search|(?:full_?|customer_?)?name|[\\w-]*token|(?:api_?)?key|[\\w-]*secret|[\\w-]*password|sig|sign|[\\w-]*signature|x-amz-credential)=([^&#\\s\"\\\\]+)"
+		replace    = "[yashirildi]"
+	}
+
+	stage.replace {
+		expression = "Failing row contains (\\([^\\n]*\\))"
+		replace    = "([yashirildi])"
+	}
+
+	forward_to = [loki.write.store.receiver]
+}
+
+loki.write "store" {
+	endpoint {
+		url = sys.env("LOKI_URL")
+	}
+}

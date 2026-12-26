@@ -16,7 +16,6 @@ test('consumer outage retries failed alerts, deduplicates and retries recovery',
     'finance',
     'integration',
     'notification',
-    'search',
     'file',
     'lead',
   ];
@@ -77,7 +76,6 @@ test('BE-02: DLQ ogohlantirishi alohida — asosiy ogohlantirishni bosmaydi', as
     'finance',
     'integration',
     'notification',
-    'search',
     'file',
     'lead',
   ];

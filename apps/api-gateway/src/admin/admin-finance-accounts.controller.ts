@@ -103,18 +103,18 @@ export class AdminFinanceAccountsController {
     summary:
       'Moliya hisoblari: turlar bo‘yicha jami, egalar sahifasi va oxirgi kechki tekshiruv',
     description:
-      'Har tur bo‘yicha jami — doim 7 qator `FinanceAccountType` tartibida (hisobi yo‘q turda nollar). `hold`, `available`, `balance` (= hold + available) — hisob keshidan; ' +
+      'Har tur bo‘yicha jami — doim 8 qator `FinanceAccountType` tartibida (hisobi yo‘q turda nollar). `hold`, `available`, `balance` (= hold + available) — hisob keshidan; ' +
       '`reversed` — qaytarish bilan bekor qilingan asl yozuvlar, asl ishorasi bilan; balansga kirmaydi («qaytarish bilan bekor qilingan daromad») [taklif]. ' +
       '`feeHeld` — sotuvchi hisobida lid to‘lovi ushlangan (HELD/CANCELLED) HOLD yozuvlar — bo‘shamaydi. ' +
       'COD_CLEARING — mijoz puli kliringi, texnik hisob (`technical: true`) [taklif]: usiz Σ balans 0 bo‘lmaydi. `totals.zeroSum` — jonli: Σ balans = 0 va Σ reversed = 0. ' +
       '`check` — oxirgi kechki (03:00) MOL-1 tekshiruvi, hali bo‘lmagan bo‘lsa null; `stale` — 26 soatdan eski [taklif]. `nightlyDiff` — shu tekshiruvdagi farq: ro‘yxatda bo‘lmagan eski hisobda 0, tekshiruv bo‘lmasa yoki hisob undan keyin ochilgan bo‘lsa null. ' +
-      '`owners` — faqat type=WHOLESALER yoki AFFILIATE bilan: egalar sahifasi, balans kamayishi bo‘yicha [taklif]; `ownerId` — aniq filtr, noma’lum ega — `total: 0`. Ega ismi yo‘q — frontend o‘zi topadi [taklif]. ' +
+      '`owners` — faqat type=WHOLESALER, AFFILIATE yoki OPERATOR bilan: egalar sahifasi, balans kamayishi bo‘yicha [taklif]; `ownerId` — aniq filtr, noma’lum ega — `total: 0`. Ega ismi yo‘q — frontend o‘zi topadi [taklif]. ' +
       'FE havolasi `/finance/accounts?sotuvchi=42` → `?type=AFFILIATE&ownerId=42`, qator bosilsa — `accounts/{type}/{ownerId}/entries`.',
   })
   @ApiOkResponse({ type: FinanceAccountsDto })
   @ApiBadRequestResponse({
     description:
-      '`type` noto‘g‘ri; `ownerId` raqam emas yoki WHOLESALER/AFFILIATE siz («ownerId faqat WHOLESALER yoki AFFILIATE bilan»); `page`/`limit` chegaradan tashqari; noma’lum parametr',
+      '`type` noto‘g‘ri; `ownerId` raqam emas yoki WHOLESALER/AFFILIATE/OPERATOR siz («ownerId faqat WHOLESALER, AFFILIATE yoki OPERATOR bilan»); `page`/`limit` chegaradan tashqari; noma’lum parametr',
   })
   @ApiServiceUnavailableResponse(TIMEOUT_RESPONSE)
   accounts(
@@ -134,7 +134,7 @@ export class AdminFinanceAccountsController {
       'Yo‘l: optovik/sotuvchi hisobida `ownerId` — ega ID si (raqam), tizim hisobida — «-» [taklif] (masalan `accounts/AFFILIATE/42/entries`, `accounts/ELCHI/-/entries`); javobda tizim hisobining `ownerId` si null. ' +
       '`verification` — jonli MOL-1: butun hisob bo‘yicha (filtrlarsiz), yozuvlar bilan bir snapshotda — Σ HOLD = hold, Σ AVAILABLE = available, Σ REVERSED (ko‘zgu yozuvlar bilan) = 0, Σ hammasi = balans; `diff` > 0 — kesh siljigan. ' +
       'Yozuvlar: yaratilgan vaqt kamayishi, keyin ID. Filtrlar: `state`, `journalKind`, `from`/`to` — yozuv yaratilgan Toshkent kuni, kiradi [taklif: ishlov vaqti — indeks bo‘yicha]; ' +
-      '`search` — aniq: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID manbasi (`withdrawal:15`, `settlement:7`). `total` — filtrlangan yozuvlar soni. ' +
+      '`search` — aniq: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari — yetkazildi, hisob-kitob, qaytarish) yoki faqat WITHDRAWAL_PAID / WHOLESALER_PAID / STORAGE_FEE / EARLY_PAYMENT manbasi (`withdrawal:15`, `settlement:7`, `early-payment:12`). `total` — filtrlangan yozuvlar soni. ' +
       'Ko‘zgu yozuv (qaytarish) — asl summaning teskarisi, `reversesEntryId` bilan. `orderNumber`/`leadId` jurnalda bo‘lmasa — o‘sha buyurtmaning boshqa jurnallaridan. `feeHoldStatus` — faqat AFFILIATE: lid to‘lovi ushlangan — HOLD yozuv bo‘shamaydi. ' +
       'Hali yozuvi yo‘q ega — 200: nollar, `accountId: null`, bo‘sh sahifa, `verification.ok: true` [taklif].',
   })

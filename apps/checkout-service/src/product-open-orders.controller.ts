@@ -40,7 +40,7 @@ export class ProductOpenOrdersService {
     const rows = (await this.dataSource.query(
       `SELECT i.product_id::text AS "productId", COUNT(DISTINCT o.id)::int AS count
          FROM checkout.sales_order_item i
-         JOIN checkout.parcel p ON p.id = i.sales_order_seller_id
+         JOIN checkout.parcel p ON p.id = i.parcel_id
          JOIN checkout.sales_order o ON o.id = p.sales_order_id
         WHERE i.product_id = ANY($1::bigint[]) AND o.status = ANY($2::text[])
         GROUP BY i.product_id`,

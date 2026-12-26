@@ -50,22 +50,6 @@ export class AdminUserAccessController {
     );
   }
 
-  @MessagePattern({ cmd: 'identity.user.impersonate' })
-  impersonate(
-    @Payload()
-    data: {
-      actorId: string;
-      userId: string;
-      ip?: string;
-    },
-  ) {
-    return this.access.impersonate(
-      String(data.actorId),
-      String(data.userId),
-      data.ip,
-    );
-  }
-
   @MessagePattern({ cmd: 'identity.user.authorize-token' })
   authorizeToken(
     @Payload()
@@ -75,6 +59,8 @@ export class AdminUserAccessController {
       authVersion?: number;
       /** BE-25 (FE-15 §7): tokendagi sessiya (qurilma) ID si. */
       sid?: string;
+      /** BE-78 (DZ-11): so‘rov telefon yoki planshetdan. */
+      remote?: boolean;
     },
   ) {
     return this.access.authorizeToken(
@@ -82,6 +68,7 @@ export class AdminUserAccessController {
       data.role,
       data.authVersion,
       data.sid,
+      data.remote === true,
     );
   }
 }

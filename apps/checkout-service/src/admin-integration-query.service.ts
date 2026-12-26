@@ -66,7 +66,7 @@ export class AdminIntegrationQueryService {
               o.where_deliver AS "whereDeliver",
               s.created_at AS "createdAt",
               s.updated_at AS "updatedAt"
-         FROM checkout.sales_order_seller s
+         FROM checkout.parcel s
          JOIN checkout.sales_order o ON o.id=s.sales_order_id
          ${condition}
         ORDER BY s.created_at DESC,s.id DESC
@@ -75,7 +75,7 @@ export class AdminIntegrationQueryService {
     );
     const [count] = await this.dataSource.query(
       `SELECT count(*)::int AS total
-         FROM checkout.sales_order_seller s
+         FROM checkout.parcel s
          JOIN checkout.sales_order o ON o.id=s.sales_order_id
          ${condition}`,
       params,
@@ -94,7 +94,7 @@ export class AdminIntegrationQueryService {
     const where = ['TRUE'];
     this.add(where, params, 'event_id', query.eventId);
     this.add(where, params, 'shipment_id', query.shipmentId);
-    this.add(where, params, 'sales_order_seller_id', query.sellerOrderId);
+    this.add(where, params, 'parcel_id', query.sellerOrderId);
     this.add(where, params, 'status', query.status);
     this.add(where, params, 'order_id', query.orderId);
     this.add(where, params, 'result', query.result);
@@ -106,7 +106,7 @@ export class AdminIntegrationQueryService {
     const rows = await this.dataSource.query(
       `SELECT event_id AS "eventId",
               shipment_id::text AS "shipmentId",
-              sales_order_seller_id::text AS "sellerOrderId",
+              parcel_id::text AS "sellerOrderId",
               status,occurred_at AS "occurredAt",processed_at AS "processedAt",
               result,detail,order_id::text AS "orderId",
               payload

@@ -143,6 +143,9 @@ export const PHONE_CHANGE_MESSAGES = {
    * sessiya kodsiz raqamni almashtirib, bank hisobini ham o‘zgartirardi; 72 soatlik cheklov chetlab o‘tilardi).
    */
   VIA_PROFILE: 'Kirish raqami profil sahifasida SMS kod bilan almashtiriladi',
+  /** `PATCH /auth/profile`: sotuvchi va YaTT operator — SMS bilan kiradi, raqamni tasdiqlab almashtirish yo‘li hali yo‘q. */
+  CLOSED:
+    'Kirish raqami hozircha almashtirilmaydi — administratorga murojaat qiling',
 } as const;
 
 // ------------------------------------------------------------------ RPC va hodisalar

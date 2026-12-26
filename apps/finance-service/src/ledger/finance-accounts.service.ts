@@ -37,7 +37,7 @@ export const BALANCE_CHECK_STALE_MS = 26 * 3_600_000;
 /** Javobdagi farqi bor hisoblar ro‘yxati chegarasi (soni `accountDiffCount` da to‘liq). */
 export const ACCOUNT_DIFFS_LIMIT = 100;
 export const OWNER_TYPE_REQUIRED =
-  'ownerId faqat WHOLESALER yoki AFFILIATE bilan';
+  'ownerId faqat WHOLESALER, AFFILIATE yoki OPERATOR bilan';
 
 export interface AccountsPaging {
   page: number;
@@ -194,7 +194,7 @@ const ENTRY_FILTER = `($2::text IS NULL OR e.state = $2::text)
 
 /**
  * E0: aniq qidiruv → jurnallar: buyurtma ID si yoki raqami (buyurtmaning hamma jurnallari) yoki faqat
- * WITHDRAWAL_PAID / WHOLESALER_PAID manbasi — qaytarish so‘rovi ID si buyurtma ID si bilan to‘qnashmasin.
+ * WITHDRAWAL_PAID / WHOLESALER_PAID / STORAGE_FEE / EARLY_PAYMENT manbasi — qaytarish so‘rovi ID si buyurtma ID si bilan to‘qnashmasin.
  * UNION: har tarmoq o‘z indeksi bilan (`order_number` indekssiz — bitta skan).
  */
 const SEARCH_JOURNALS_SQL = `SELECT COALESCE(array_agg(s.id), '{}')::bigint[] AS ids FROM (
@@ -205,7 +205,7 @@ const SEARCH_JOURNALS_SQL = `SELECT COALESCE(array_agg(s.id), '{}')::bigint[] AS
                               WHERE o.order_number = $1::text AND o.order_id IS NOT NULL)
        UNION
        SELECT j.id FROM finance.journal j
-        WHERE j.kind IN ('WITHDRAWAL_PAID','WHOLESALER_PAID') AND j.reference_id = $1::text
+        WHERE j.kind IN ('WITHDRAWAL_PAID','WHOLESALER_PAID','STORAGE_FEE','EARLY_PAYMENT') AND j.reference_id = $1::text
      ) s`;
 
 /** E2: jonli MOL-1 (butun hisob, filtrlarsiz) va filtrlangan jami — hisob yozuvlarining bitta o‘tishida. */
@@ -293,7 +293,7 @@ type EntryRow = {
 /**
  * BE-62: moliya hisoblari (BE-22 ledger) — faqat o‘qish.
  * - `overview` — har tur bo‘yicha jami (kesh), REVERSED (ko‘zgu yozuvlardan), lid haqi ushlanganlari, oxirgi kechki
- *   tekshiruv va (WHOLESALER/AFFILIATE) egalar sahifasi;
+ *   tekshiruv va (WHOLESALER/AFFILIATE/OPERATOR) egalar sahifasi;
  * - `entries` — bitta hisob yozuvlari va jonli MOL-1 tekshiruvi (butun hisob, o‘sha snapshotda).
  * Har so‘rov — bitta REPEATABLE READ snapshot va bitta muddat (`readWithTimeout`, 8 s): kesh va yozuvlar bir
  * tranzaksiyada o‘zgaradi, shuning uchun bitta snapshot doim mos juftlikni ko‘radi. Kirish tranzaksiyadan oldin

@@ -1,0 +1,15 @@
+# BE-75: MinIO fayllarining kunlik zaxirasi — PROD serverda. O'rnatish: docs/BE-75-ZAXIRA.md, 5-qadam.
+[Unit]
+Description=Elchi Marketplace: MinIO fayllarining zaxirasi
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# deploy qiladigan foydalanuvchi: docker guruhida, zaxira serverining kaliti (known_hosts) unda
+User=deploy
+WorkingDirectory=/srv/marketplace
+ExecStart=/bin/sh scripts/minio-backup.sh
+# birinchi nusxa hamma faylni yuboradi — uzoq bo'lishi mumkin
+TimeoutStartSec=12h
+Nice=10

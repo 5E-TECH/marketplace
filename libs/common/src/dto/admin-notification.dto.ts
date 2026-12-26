@@ -269,7 +269,7 @@ export class BroadcastPreviewResultDto {
   smsDeferredUntil: string | null;
   @ApiProperty({
     description:
-      'Shu muhitda SMS provayderi sozlanganmi (`SMS_WEBHOOK_URL`). false — SMS tanlansa ham yuborilmaydi ' +
+      'Shu muhitda SMS provayderi sozlanganmi (`SMS_PROVIDER`, BE-71). false — SMS tanlansa ham yuborilmaydi ' +
       '(yetkazish SKIPPED), kabinet xabari baribir ketadi',
   })
   smsAvailable: boolean;

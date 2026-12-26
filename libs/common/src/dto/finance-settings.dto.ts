@@ -22,7 +22,48 @@ export enum FinanceSettingKey {
   REFUSAL_FEE = 'refusal_fee',
   /** Minimal pul yechish, so‘m (seed 50 000 — BE-23). */
   WITHDRAWAL_MIN = 'withdrawal_min',
+  /** Aylanma solig‘i stavkasi, % (seed 4 — BE-104). */
+  TURNOVER_TAX_PERCENT = 'turnover_tax_percent',
+  /** QQS chegarasi: yillik platforma ulushi, so‘m (seed 5 mlrd — BE-104). */
+  VAT_TURNOVER_LIMIT = 'vat_turnover_limit',
+  /** Chegaraning necha foizida ogohlantiriladi (seed 80 — BE-104). */
+  VAT_WARNING_PERCENT = 'vat_warning_percent',
+  /**
+   * BE-118 (OMB-9): 90 kun sotilmagan tovarni saqlash — bir dona, kuniga so‘m. Seed yo‘q: kiritilmaguncha o‘chiq, 0 —
+   * o‘chirish. Kun narxi — o‘sha kun boshida (00:00 Toshkent) amaldagisi: yangi qiymat ertangi kundan.
+   */
+  STORAGE_FEE_PER_UNIT_DAY = 'storage_fee_per_unit_day',
+  /**
+   * BE-120 (MOL-10): optovikka erta to‘lov foizi, %. Seed yo‘q: foiz va limitdan biri kiritilmagan yoki 0 bo‘lsa — o‘chiq.
+   * So‘rovga yuborilgan paytdagi foiz muhrlanadi.
+   */
+  EARLY_PAYMENT_FEE_PERCENT = 'early_payment_fee_percent',
+  /** BE-120: bir optovikning hali aktda ayirilmagan erta to‘lovlari jami, so‘m [taklif]. */
+  EARLY_PAYMENT_LIMIT = 'early_payment_limit',
+  /**
+   * BE-81: YaTT operator haqi — yetkazilgan har buyurtma uchun, so‘m. Seed yo‘q: kiritilmaguncha 0 (haq yozilmaydi).
+   * Yetkazilgan paytda amaldagisi olinadi; narxdagi «Qo‘ng‘iroq markazi» qatoridan ortig‘i qabul qilinmaydi.
+   */
+  OPERATOR_ORDER_FEE = 'operator_order_fee',
+  /**
+   * BE-81 [taklif, EQ-23]: YaTT operator pul yechganda ushlanadigan soliq, %: 1 — sotuvchidagi kabi (seed), 0 —
+   * ushlanmaydi (YaTT soliqni o‘zi to‘laydi). So‘rov yuborilgan paytdagisi muhrlanadi.
+   */
+  OPERATOR_WITHDRAWAL_TAX_PERCENT = 'operator_withdrawal_tax_percent',
 }
+
+/** Foizdagi sozlamalar; qolganlari — butun so‘m. */
+export const FINANCE_PERCENT_SETTINGS: ReadonlySet<FinanceSettingKey> = new Set(
+  [
+    FinanceSettingKey.TURNOVER_TAX_PERCENT,
+    FinanceSettingKey.VAT_WARNING_PERCENT,
+    FinanceSettingKey.EARLY_PAYMENT_FEE_PERCENT,
+    FinanceSettingKey.OPERATOR_WITHDRAWAL_TAX_PERCENT,
+  ],
+);
+
+/** BE-81: soliq ushlanadi (1%, sotuvchi va reestrdagi stavka) yoki ushlanmaydi (0) — boshqa stavka yo‘q. */
+export const OPERATOR_WITHDRAWAL_TAX_MAX_PERCENT = 1;
 
 export const FINANCE_SETTINGS_RPC = {
   LIST: 'finance.settings.list',
@@ -31,7 +72,10 @@ export const FINANCE_SETTINGS_RPC = {
 } as const;
 
 export class FinanceSettingValueDto {
-  @ApiProperty({ example: 20000, description: 'Butun so‘m' })
+  @ApiProperty({
+    example: 20000,
+    description: 'Butun so‘m; `*_percent` kalitlarida — butun foiz',
+  })
   value: number;
   @ApiProperty({ example: '2026-12-01T00:00:00.000Z' })
   effectiveFrom: string;
@@ -66,7 +110,12 @@ export class FinanceSettingStateDto {
 
 /** `PUT /admin/finance/settings/{key}` — yangi qiymat; izoh — kim so‘radi va nega (audit). */
 export class UpdateFinanceSettingDto {
-  @ApiProperty({ example: 20000, minimum: 0, description: 'Butun so‘m' })
+  @ApiProperty({
+    example: 20000,
+    minimum: 0,
+    description:
+      'Butun so‘m; `*_percent` kalitlarida — butun foiz (0–100); `storage_fee_per_unit_day` — 0–100 000 so‘m (bir dona, kuniga; 0 — o‘chirish); `early_payment_fee_percent` — 0–20 (0 — o‘chirish)',
+  })
   @IsInt()
   @Min(0)
   @Max(MAX_MONEY)

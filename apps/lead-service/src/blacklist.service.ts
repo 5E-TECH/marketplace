@@ -16,7 +16,12 @@ import {
   PHONE_UZ_PATTERN,
   plainText,
 } from '@app/common';
-import { COUNTED_REJECTION_SQL } from './blacklist';
+import {
+  COUNTED_REJECTION_SQL,
+  COUNTED_REJECTIONS_SQL,
+  countRejections,
+  REJECTION_COUNT_SQL,
+} from './blacklist';
 import { BlacklistRelease, LeadHistory } from './entities';
 import { LOCK_SPACE_FRAUD } from './fraud.service';
 import { FraudSettingsService, fraudRulesAt } from './fraud-settings.service';
@@ -52,12 +57,12 @@ export class BlacklistService {
         "phone +998XXXXXXXXX formatida bo'lishi kerak",
       );
     const grouped = `
-      SELECT l.phone_e164, count(*)::int AS rejections, max(l.id) AS last_id,
+      SELECT l.phone_e164, ${REJECTION_COUNT_SQL} AS rejections, max(l.id) AS last_id,
              array_agg(l.id ORDER BY l.id) AS ids
-        FROM lead.lead l
-       WHERE ${COUNTED_REJECTION_SQL} AND ($1::varchar IS NULL OR l.phone_e164 = $1)
+        FROM ${COUNTED_REJECTIONS_SQL} l
+       WHERE ($1::varchar IS NULL OR l.phone_e164 = $1)
        GROUP BY l.phone_e164
-      HAVING count(*) >= $2`;
+      HAVING ${REJECTION_COUNT_SQL} >= $2`;
     const params = [phone, await this.threshold()];
     const [[{ total }], rows] = await Promise.all([
       this.db.query(
@@ -146,9 +151,10 @@ export class BlacklistService {
         `SELECT l.id::text AS id FROM lead.lead l WHERE l.phone_e164 = $1 AND ${COUNTED_REJECTION_SQL} ORDER BY l.id`,
         [lead.phone],
       )) as Array<{ id: string }>;
-      if (counted.length < threshold)
+      const rejections = await countRejections(m, lead.phone);
+      if (rejections < threshold)
         throw new ConflictException(
-          `Raqam qora ro‘yxatda emas (hisobdagi rad etishlar: ${counted.length})`,
+          `Raqam qora ro‘yxatda emas (hisobdagi rad etishlar: ${rejections})`,
         );
       const ids = counted.map((row) => row.id);
       const repo = m.getRepository(BlacklistRelease);

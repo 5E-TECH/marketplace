@@ -182,7 +182,7 @@ Hodisa formati — `docs/EVENTS.md`, `fraud.fee.overdue`.
 Sotuvchining hamma sahifalari bo‘yicha. Ta’rif sifat tekshiruvi bilan bir xil:
 
 - faqat natijasi bor lidlar, tekshiruvdagilar kirmaydi;
-- yaroqli = lid − yaroqsiz − dublikat;
+- yaroqli = lid − yaroqsiz − dublikat (BE-141 «Takror» ham dublikat ichida, dalilda `repeat` alohida);
 - tasdiq yaroqlidan hisoblanadi.
 
 | Maydon | Ma’nosi |

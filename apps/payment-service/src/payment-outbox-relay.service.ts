@@ -1,7 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { OutboxEvent, OutboxStatus, PaymentStatus } from '@app/common';
+import {
+  OutboxEvent,
+  OutboxStatus,
+  PaymentStatus,
+  runInEventContext,
+} from '@app/common';
 import { Repository } from 'typeorm';
 import { PaymentEventsService } from './payment-events.service';
 import { Payment } from './entities/payment.entity';
@@ -42,9 +47,11 @@ export class PaymentOutboxRelayService {
             continue;
           }
           try {
-            await this.events.publish(event);
+            await runInEventContext(event, () => this.events.publish(event));
           } catch {
-            this.logger.warn(`Payment outbox retry pending (id=${event.id})`);
+            runInEventContext(event, () =>
+              this.logger.warn(`Payment outbox retry pending (id=${event.id})`),
+            );
             continue;
           }
           event.status = OutboxStatus.PROCESSED;

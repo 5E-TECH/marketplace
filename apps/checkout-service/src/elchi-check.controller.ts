@@ -83,7 +83,7 @@ export class ElchiCheckParcelsService {
                 LIMIT $3) c
          LEFT JOIN LATERAL (
            SELECT i.product_name, COUNT(*) OVER ()::int AS lines
-             FROM checkout.sales_order_item i JOIN checkout.parcel x ON x.id = i.sales_order_seller_id
+             FROM checkout.sales_order_item i JOIN checkout.parcel x ON x.id = i.parcel_id
             WHERE x.sales_order_id = c.order_id ORDER BY i.id LIMIT 1) li ON true
         ORDER BY c.handed_over_at, c.order_id`,
       [ELCHI_CHECK_OPEN_STATUSES, ELCHI_CHECK_RECENT_DAYS, limit + 1, orderIds],

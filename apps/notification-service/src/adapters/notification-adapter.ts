@@ -6,10 +6,17 @@ export interface AdapterMessage {
   body: string;
 }
 
+/** BE-71: provayder xabarga bergan ID — yetkazish holati shu bo‘yicha keladi. */
+export interface DeliveryReceipt {
+  provider: string;
+  messageId: string;
+}
+
 export interface NotificationAdapter {
   readonly channel: NotificationChannel;
   isConfigured(): boolean;
-  send(message: AdapterMessage): Promise<void>;
+  /** ID bermaydigan kanal (webhook, email, Telegram) hech narsa qaytarmaydi. */
+  send(message: AdapterMessage): Promise<DeliveryReceipt | void>;
 }
 
 export const NOTIFICATION_ADAPTERS = Symbol('NOTIFICATION_ADAPTERS');

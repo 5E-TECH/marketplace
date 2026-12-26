@@ -1,11 +1,18 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { RmqQueue, rmqServer, RpcHttpExceptionFilter } from '@app/common';
+import {
+  appLogger,
+  RmqQueue,
+  rmqServer,
+  RpcHttpExceptionFilter,
+} from '@app/common';
 import { IdentityModule } from './identity.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(IdentityModule);
+  const app = await NestFactory.create(IdentityModule, {
+    logger: appLogger('identity-service'), // BE-73
+  });
   const config = app.get(ConfigService);
 
   const microservice = app.connectMicroservice(

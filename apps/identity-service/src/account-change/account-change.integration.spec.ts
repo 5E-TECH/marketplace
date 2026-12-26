@@ -809,7 +809,7 @@ describeWithPostgres(
       expect(owners).toHaveLength(1);
     });
 
-    it('PATCH /auth/profile (identity): optovik raqamni o‘zgartira olmaydi — 403; ism va bir xil raqam — mumkin; sotuvchi — avvalgidek', async () => {
+    it('PATCH /auth/profile (identity): optovik raqamni o‘zgartira olmaydi — 403; ism va bir xil raqam — mumkin; sotuvchi ham — 403', async () => {
       const user = await createUser();
       const target = nextPhone();
       await expect(
@@ -824,8 +824,12 @@ describeWithPostgres(
       ).resolves.toMatchObject({ phone: user.phone, name: 'Yangi ism' });
       const seller = await createUser(Role.AFFILIATE);
       await expect(
-        auth.updateProfile(seller.id, { phone: target }),
-      ).resolves.toMatchObject({ phone: target });
+        errorOf(auth.updateProfile(seller.id, { phone: target })),
+      ).resolves.toMatchObject({
+        status: 403,
+        message: PHONE_CHANGE_MESSAGES.CLOSED,
+      });
+      expect((await userRow(seller.id)).phone).toBe(seller.phone);
     });
 
     // ---------------------------------------------------------------- bank hisobi kodi (BANK_CHANGE)

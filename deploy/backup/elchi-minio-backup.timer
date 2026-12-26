@@ -1,0 +1,10 @@
+# BE-75: har kuni 04:20 (Toshkent) — baza zaxirasidan (production-backup.yml, 02:15) keyin: bazadagi har fayl nusxada bo'lsin
+[Unit]
+Description=Elchi Marketplace: MinIO zaxirasi har kuni
+
+[Timer]
+OnCalendar=*-*-* 04:20:00 Asia/Tashkent
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -21,8 +21,10 @@ export abstract class WebhookAdapter implements NotificationAdapter {
       body: JSON.stringify(message),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) {
-      throw new Error(`${this.channel} provider HTTP ${response.status}`);
-    }
+    if (!response.ok) throw this.httpError(response.status);
+  }
+
+  protected httpError(status: number): Error {
+    return new Error(`${this.channel} provider HTTP ${status}`);
   }
 }

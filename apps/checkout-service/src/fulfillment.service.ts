@@ -43,6 +43,7 @@ import {
   ShippingLabelDocument,
   ShippingLabelService,
 } from './shipping-label.service';
+import { otherTasksBehind, parcelLabel } from './parcel-split';
 
 const ID = /^[1-9]\d{0,18}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -154,7 +155,10 @@ export class FulfillmentService {
               t.packed_at AS "packedAt", o.buyer_name AS "customerName",
               o.region_soato AS "regionSoato", o.district_soato AS "districtSoato",
               o.where_deliver AS "whereDeliver",
-              COALESCE(p.elchi_to_be_paid, o.cod_amount)::text AS "codAmount",
+              -- BE-95: bo‘lingan buyurtmada — shu posilka COD i
+              COALESCE(p.elchi_to_be_paid,
+                       CASE WHEN p.parcel_count > 1 THEN p.cod_amount ELSE o.cod_amount END)::text AS "codAmount",
+              p.parcel_seq AS "parcelSeq", p.parcel_count AS "parcelCount",
               COALESCE((SELECT r.payload->>'confirmedAt' FROM checkout.lead_order_request r
                          WHERE r.order_id = o.id LIMIT 1),
                        to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "confirmedAt",
@@ -163,13 +167,13 @@ export class FulfillmentService {
                         'productName', x.product_name, 'sku', x.sku, 'barcode', x.barcode,
                         'quantity', x.quantity, 'pickedQty', x.picked_qty,
                         'weightGrams', x.weight_grams) ORDER BY x.id)
-                 FROM checkout.sales_order_item x WHERE x.sales_order_seller_id = p.id) AS lines
+                 FROM checkout.sales_order_item x WHERE x.parcel_id = p.id) AS lines
          FROM checkout.fulfillment_task t
          JOIN checkout.parcel p ON p.id = t.parcel_id
          JOIN checkout.sales_order o ON o.id = t.order_id
          JOIN LATERAL (
            SELECT product_name, sku, barcode FROM checkout.sales_order_item
-            WHERE sales_order_seller_id = p.id ORDER BY id LIMIT 1
+            WHERE parcel_id = p.id ORDER BY id LIMIT 1
          ) i ON TRUE
         WHERE t.pick_date <= $1::date
           AND t.status IN ('TO_PICK', 'PICKED', 'PACKED')
@@ -225,6 +229,8 @@ export class FulfillmentService {
         labelReady: Boolean(r.labelReady),
         error: (r.elchiError as string) ?? null,
         qrCodeToken: (r.qrCodeToken as string) ?? null,
+        seq: Number(r.parcelSeq ?? 1),
+        count: Number(r.parcelCount ?? 1),
       },
     }));
     const count = (status: FulfillmentTaskStatus) =>
@@ -262,7 +268,7 @@ export class FulfillmentService {
       const codeOf = `COALESCE(NULLIF(btrim(barcode), ''), NULLIF(btrim(sku), ''))`;
       const [line] = (await manager.query(
         `SELECT id::text AS id FROM checkout.sales_order_item
-          WHERE sales_order_seller_id = $1 AND picked_qty < quantity AND ${codeOf} = $2
+          WHERE parcel_id = $1 AND picked_qty < quantity AND ${codeOf} = $2
           ORDER BY id LIMIT 1
           FOR UPDATE`,
         [task.parcelId, scanned],
@@ -275,7 +281,7 @@ export class FulfillmentService {
       if (!line) {
         const [known] = (await manager.query(
           `SELECT 1 FROM checkout.sales_order_item
-            WHERE sales_order_seller_id = $1 AND ${codeOf} = $2 LIMIT 1`,
+            WHERE parcel_id = $1 AND ${codeOf} = $2 LIMIT 1`,
           [task.parcelId, scanned],
         )) as unknown[];
         // kutilgan kod aytilmaydi — qo‘lda terib o‘tkazib yuborilmasin
@@ -343,12 +349,21 @@ export class FulfillmentService {
       const task = await this.lockTask(manager, taskId);
       if (task.status !== FulfillmentTaskStatus.PICKED)
         throw this.taskState(task, 'qadoqlash');
-      const applied = await this.status.applyTransition(manager, {
-        orderId: task.orderId,
-        to: LeadOrderStatus.PACKED,
-        actor: who,
-        reason: null,
-      });
+      // BE-95: bo‘lingan buyurtma — «Qadoqlandi» ikkinchi posilka ham qadoqlanganda
+      const behind = await otherTasksBehind(
+        manager,
+        task.orderId,
+        [task.id],
+        [FulfillmentTaskStatus.PACKED, FulfillmentTaskStatus.HANDED_OVER],
+      );
+      const applied = behind
+        ? null
+        : await this.status.applyTransition(manager, {
+            orderId: task.orderId,
+            to: LeadOrderStatus.PACKED,
+            actor: who,
+            reason: null,
+          });
       await manager.query(
         `UPDATE checkout.fulfillment_task
             SET status = 'PACKED', packed_at = now(), packed_by = $2, updated_at = now()
@@ -364,7 +379,7 @@ export class FulfillmentService {
         },
       };
     }, who);
-    await this.status.sendInventoryNow(result.applied.command);
+    await this.status.sendInventoryNow(result.applied?.command ?? null);
     return result.view;
   }
 
@@ -372,7 +387,7 @@ export class FulfillmentService {
    * Yorliq ma’lumoti (OMB-4, TC3): Elchi posilka raqami va QR token, mijoz — operator tasdiqlagan manzil (viloyat va
    * tuman nomi SOATO dan), telefon, COD. Elchi posilkasi hali yo‘q bo‘lsa — 409.
    */
-  async labelData(orderId: string): Promise<ShippingLabelData> {
+  async labelData(orderId: string, parcelSeq = 1): Promise<ShippingLabelData> {
     if (!ID.test(String(orderId ?? '')))
       throw new NotFoundException('Buyurtma topilmadi');
     const [row] = (await this.dataSource.query(
@@ -382,14 +397,18 @@ export class FulfillmentService {
               o.cod_amount::text AS "codAmount", p.id::text AS "parcelId",
               p.elchi_shipment_id::text AS "shipmentId", p.qr_code_token AS "qrToken",
               p.elchi_to_be_paid::text AS "toBePaid", p.elchi_state AS "elchiState",
-              p.elchi_error AS "elchiError", o.status AS "orderStatus"
+              p.elchi_error AS "elchiError", o.status AS "orderStatus",
+              p.cod_amount::text AS "parcelCod", p.parcel_seq AS "parcelSeq",
+              p.parcel_count AS "parcelCount"
          FROM checkout.sales_order o
          JOIN checkout.parcel p ON p.sales_order_id = o.id
-        WHERE o.id = $1 AND o.source IS NOT NULL
+        WHERE o.id = $1 AND o.source IS NOT NULL AND p.parcel_seq = $2
         ORDER BY p.id LIMIT 1`,
-      [String(orderId)],
+      [String(orderId), parcelSeq],
     )) as Array<Record<string, string | null>>;
     if (!row) throw new NotFoundException('Buyurtma topilmadi');
+    const count = Number(row.parcelCount ?? 1);
+    const part = parcelLabel(Number(row.parcelSeq ?? 1), count);
     if (
       row.orderStatus === LeadOrderStatus.CANCELLED ||
       row.elchiState === ParcelElchiState.CANCELLED
@@ -402,13 +421,13 @@ export class FulfillmentService {
       throw new ConflictException({
         message:
           row.elchiState === ParcelElchiState.FAILED
-            ? `Elchi posilkasi yaratilmadi: ${row.elchiError ?? 'sabab noma’lum'}`
-            : 'Elchi posilkasi hali yaratilmagan — yorliqni keyinroq chop eting',
+            ? `Elchi posilkasi${part ? ` ${part}` : ''} yaratilmadi: ${row.elchiError ?? 'sabab noma’lum'}`
+            : `Elchi posilkasi${part ? ` ${part}` : ''} hali yaratilmagan — yorliqni keyinroq chop eting`,
         errorCode: ErrorCode.INVALID_STATE,
       });
     const items = (await this.dataSource.query(
       `SELECT product_name AS "productName", quantity
-         FROM checkout.sales_order_item WHERE sales_order_seller_id = $1 ORDER BY id`,
+         FROM checkout.sales_order_item WHERE parcel_id = $1 ORDER BY id`,
       [row.parcelId],
     )) as Array<{ productName: string; quantity: number }>;
     const geo = await this.geoNames(
@@ -426,16 +445,37 @@ export class FulfillmentService {
       regionName: geo.regionName,
       districtName: geo.districtName,
       deliveryAddress: String(row.address ?? ''),
-      codAmount: Number(row.toBePaid ?? row.codAmount ?? 0),
+      // BE-95: bo‘lingan buyurtmada — shu posilka COD i (Elchi javobi bo‘lmasa)
+      codAmount: Number(
+        row.toBePaid ?? (count > 1 ? row.parcelCod : row.codAmount) ?? 0,
+      ),
       items: items.map((item) => ({
         productName: item.productName,
         quantity: Number(item.quantity),
       })),
+      ...(count > 1
+        ? { parcelSeq: Number(row.parcelSeq), parcelCount: count }
+        : {}),
     };
   }
 
+  /**
+   * BE-95: buyurtmaning hamma posilkasi yorlig‘i — bo‘lingan buyurtmada ikkita («1/2», «2/2», bitta buyurtma raqami).
+   * Bittasi tayyor bo‘lmasa — buyurtma yorlig‘i chiqmaydi (posilkalar alohida yopishtirilib adashmasin).
+   */
+  async labelsData(orderId: string): Promise<ShippingLabelData[]> {
+    const first = await this.labelData(orderId, 1);
+    const labels = [first];
+    for (let seq = 2; seq <= (first.parcelCount ?? 1); seq++)
+      labels.push(await this.labelData(orderId, seq));
+    return labels;
+  }
+
   async label(orderId: string): Promise<ShippingLabelDocument> {
-    return this.labels.generate(await this.labelData(orderId));
+    const labels = await this.labelsData(orderId);
+    return labels.length > 1
+      ? this.labels.generateBatch(labels)
+      : this.labels.generate(labels[0]);
   }
 
   /** Berilgan ID lardan lid buyurtmalari (admin yorliq partiyasi shu bo‘yicha ajratiladi). */
@@ -461,11 +501,11 @@ export class FulfillmentService {
     const skipped: Array<{ orderId: string; reason: string }> = [];
     // parallel: Elchi geo javob bermasa ham partiya bitta kutish (3 s) bilan tugaydi
     const results = await Promise.allSettled(
-      orderIds.map((orderId) => this.labelData(orderId)),
+      orderIds.map((orderId) => this.labelsData(orderId)),
     );
     results.forEach((result, index) => {
       if (result.status === 'fulfilled') {
-        labels.push(result.value);
+        labels.push(...result.value);
         return;
       }
       const error = result.reason as Error;
@@ -584,15 +624,22 @@ export class FulfillmentService {
         [rows.length, who.id],
       )) as Array<{ id: string }>;
       const applied: AppliedTransition[] = [];
+      const taskIds = rows.map((r) => r.taskId);
       for (const row of rows) {
-        applied.push(
-          await this.status.applyTransition(manager, {
-            orderId: row.orderId,
-            to: LeadOrderStatus.HANDED_TO_ELCHI,
-            actor: who,
-            reason: `Topshirish akti ${act.id}`,
-          }),
-        );
+        // BE-95: bo‘lingan buyurtma — «Elchi’ga topshirildi» (band chiqimga) ikkinchi posilka ham topshirilganda
+        if (
+          !(await otherTasksBehind(manager, row.orderId, taskIds, [
+            FulfillmentTaskStatus.HANDED_OVER,
+          ]))
+        )
+          applied.push(
+            await this.status.applyTransition(manager, {
+              orderId: row.orderId,
+              to: LeadOrderStatus.HANDED_TO_ELCHI,
+              actor: who,
+              reason: `Topshirish akti ${act.id}`,
+            }),
+          );
         await manager.query(
           `UPDATE checkout.fulfillment_task
               SET status = 'HANDED_OVER', handed_over_at = now(), handed_over_by = $2,
@@ -749,7 +796,7 @@ export class FulfillmentService {
          JOIN checkout.sales_order o ON o.id = t.order_id
          JOIN LATERAL (
            SELECT sku, barcode FROM checkout.sales_order_item
-            WHERE sales_order_seller_id = t.parcel_id ORDER BY id LIMIT 1
+            WHERE parcel_id = t.parcel_id ORDER BY id LIMIT 1
          ) i ON TRUE
         WHERE t.id = $1
         FOR UPDATE OF t`,

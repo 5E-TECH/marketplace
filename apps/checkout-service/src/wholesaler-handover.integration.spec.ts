@@ -73,7 +73,7 @@ describeWithPostgres(
       for (const line of lines)
         await db.query(
           `INSERT INTO checkout.sales_order_item
-             (sales_order_seller_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
+             (parcel_id, product_id, product_name, variant_id, quantity, unit_price, line_total,
               wholesaler_id, is_upsell, sku)
            VALUES ($1, $2, $3, $4, $5, 262000, 262000, $6, $7, $8)`,
           [

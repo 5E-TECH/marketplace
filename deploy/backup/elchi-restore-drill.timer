@@ -1,0 +1,10 @@
+# BE-75: har oyning 1-kuni 06:00 (Toshkent). Yopiq kalit qo'yilmagan bo'lsa, mashq kanalga eslatma yuboradi.
+[Unit]
+Description=Elchi Marketplace: tiklash mashqi har oy
+
+[Timer]
+OnCalendar=*-*-01 06:00:00 Asia/Tashkent
+Persistent=true
+
+[Install]
+WantedBy=timers.target

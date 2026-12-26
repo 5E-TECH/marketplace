@@ -39,7 +39,7 @@ export const ADMIN_ORDERS_PAGE_EXAMPLE = {
       streamCode: 'k7m2qa',
       affiliateName: 'Jasur T.',
       statusAt: '2026-12-01T09:14:00.000Z',
-      statusDetail: 'ertangi to‘lqin',
+      statusDetail: 'bugungi yig‘ish',
       trackNumber: '880113',
       elchiState: 'CREATED',
       confirmedBy: { name: 'Dilnoza R.', at: '2026-12-01T09:14:00.000Z' },
@@ -134,8 +134,8 @@ export const ADMIN_ORDER_EXAMPLE = {
   // BE-25 (FE-26)
   phoneMasked: '****4567',
   statusAt: '2026-12-01T09:14:00.000Z',
-  statusDetail: 'ertangi to‘lqin',
-  shipDate: '2026-12-02',
+  statusDetail: 'bugungi yig‘ish',
+  shipDate: '2026-12-01',
   customer: {
     regionName: 'Toshkent shahri',
     districtName: 'Yunusobod tumani',
@@ -172,7 +172,7 @@ export const ADMIN_ORDER_EXAMPLE = {
   elchiEvents: [],
   picking: {
     by: null,
-    wave: '2026-12-02',
+    wave: '2026-12-01',
     from: null,
     to: null,
     scanned: 0,

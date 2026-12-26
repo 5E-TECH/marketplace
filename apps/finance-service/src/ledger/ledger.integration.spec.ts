@@ -14,6 +14,7 @@ import { CreateSettlementResponse1796947200000 } from '../migrations/17969472000
 import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-create-return-pending';
 import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
+import { FinanceOutbox1800000006800 } from '../migrations/1800000006800-finance-outbox';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
@@ -101,6 +102,7 @@ describePostgres('BE-22 hisoblar va taqsimot (PostgreSQL)', () => {
         CreateReturnPending1799193600000,
         CreateOrderFact1799280000000,
         AddDeliveryRoundingLineKind1799452800000,
+        FinanceOutbox1800000006800, // BE-74: farq xabari
       ],
       migrationsRun: true,
       synchronize: false,

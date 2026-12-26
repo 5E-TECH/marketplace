@@ -218,6 +218,7 @@ describeWithPostgres(
             offers,
             catalogDs.getRepository(ProductVariant),
           ),
+          undefined as never, // BE-136: to‘plam filtri bu testga kerak emas
         ),
       );
       const quiet = {
@@ -230,7 +231,6 @@ describeWithPostgres(
         catalogDs.getRepository(Shop),
         catalogDs.getRepository(Category),
         catalogDs.getRepository(ProductVariant),
-        quiet,
         quiet,
         new ModerationRulesService(
           catalogDs.getRepository(BannedItem),

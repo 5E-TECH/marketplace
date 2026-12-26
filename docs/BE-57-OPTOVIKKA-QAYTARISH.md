@@ -83,7 +83,8 @@ Bir vaqtdagi ikki akt bitta qatorga — biri o‘tadi, ikkinchisi 409 (manba qat
 4. Qoldiq qatorlari variant ID si tartibida qulflanadi. Har akt qatoriga bitta `RETURN_TO_SUPPLIER` harakati, son −q,
    `reference = ('WHOLESALER_RETURN_LINE', qator ID)`:
    - brak qatori — omborda soni o‘zgarmaydi (brak qoldiqda emas edi);
-   - qaytarib olish qatori — omborda −q va partiya −q, qatorma-qator, har qatordan keyin qayta hisoblab.
+   - qaytarib olish qatori — omborda −q va partiya −q, qatorma-qator, har qatordan keyin qayta hisoblab. Yacheykalarga
+     bo‘lingan partiya — hamma bo‘laklaridan ([BE-59](BE-59-OMBOR-SKU-YACHEYKA.md#qoidalar)).
 5. So‘rovlar `DONE`, akt `HANDED` (vakil, ishonchnoma, e’tiroz — boshqaruv belgilari tozalangan). «Offer qoldig‘i
    tugadi» — faqat bo‘sh qoldiq shu topshirish bilan > 0 dan 0 ga tushgan variantda. Outbox `act-handed`.
 
@@ -92,7 +93,7 @@ Bir vaqtdagi ikki topshirish — bitta o‘tish, bitta harakatlar to‘plami, bi
 ### Qaytarib olish qatori — partiya qoidasi (akt tuzishda va topshirishda bir xil)
 
 - Qator qoldig‘i — kabinetdagi partiya qoldig‘i (`WholesalerStockService.lotItems`): muddatli partiya — `stock_lot`
-  soni; muddatsiz qatorlar — muddatsiz qoldiq yangisidan taqsimlanadi, qator chegarasi = qabul − brak − shu qatordan
+  soni (bo‘lingan bo‘lsa — hamma bo‘laklari); muddatsiz qatorlar — muddatsiz qoldiq yangisidan taqsimlanadi, qator chegarasi = qabul − brak − shu qatordan
   avval topshirilgani. `q` dan kam — 409 «Partiyada N dona qoldi — aktda M (RR-…)».
 - Bo‘sh = omborda − band − bloklangan (sotuvdan chiqqan partiyalar). Sotuvdagi partiya yoki muddatsiz qator: bo‘sh ≥ q;
   sotuvdan chiqqan partiya: omborda − q ≥ band. Aks holda 409 «N dona buyurtmalarga band — band bo‘shamaguncha

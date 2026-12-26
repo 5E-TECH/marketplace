@@ -9,6 +9,7 @@ import {
   BaseEntity,
   ModerationCheckCode,
   ModerationCheckScope,
+  ModerationRulePlace,
 } from '@app/common';
 
 /**
@@ -25,6 +26,10 @@ export class BannedItem extends BaseEntity {
 
   @Column({ name: 'source_document', type: 'varchar', length: 500 })
   sourceDocument: string;
+
+  /** BE-25 (FE-45): «Nimalar kiradi». */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  scope: string | null;
 
   @Column({ name: 'category_id', type: 'bigint', nullable: true })
   categoryId: string | null;
@@ -62,6 +67,15 @@ export class ModerationCheckItem extends BaseEntity {
 
   @Column({ name: 'sort_order', type: 'integer', default: 0 })
   sortOrder: number;
+
+  /** BE-25 (FE-45): qayerda tekshiriladi; mahsulot tasdig‘ida faqat `PRODUCT` li bandlar majburiy. */
+  @Column({
+    type: 'varchar',
+    length: 10,
+    array: true,
+    default: () => "'{PRODUCT}'",
+  })
+  places: ModerationRulePlace[];
 
   @Column({ name: 'created_by', type: 'bigint', nullable: true })
   createdById: string | null;

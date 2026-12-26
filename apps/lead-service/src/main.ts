@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { RmqQueue, rmqServer } from '@app/common';
+import { appLogger, RmqQueue, rmqServer } from '@app/common';
 import { LeadModule } from './lead.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(LeadModule);
+  const app = await NestFactory.create(LeadModule, {
+    logger: appLogger('lead-service'), // BE-73
+  });
   const config = app.get(ConfigService);
 
   // 4xx xatolar gateway'ga o‘z kodi bilan yetishi uchun har controller'da

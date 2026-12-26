@@ -30,6 +30,7 @@ import {
   Stream,
 } from '../entities';
 import { LeadAddressService } from '../lead-address.service';
+import { CallReview1800000010890 } from '../migrations/1800000010890-call-review';
 import { Telephony1798675200000 } from '../migrations/1798675200000-telephony';
 import { LeadCardService } from '../lead-card.service';
 import { LeadQueueService } from '../lead-queue.service';
@@ -939,13 +940,70 @@ describeWithPostgres('BE-15 telefoniya (PostgreSQL)', () => {
     });
   });
 
+  describe('BE-141: bog‘langan lidlar — bitta mijoz, bitta suhbat', () => {
+    const pair = async () => {
+      const first = await booked({ linkGroupId: '1' });
+      const second = await booked({ linkGroupId: '1', affiliateId: '78' });
+      return { first: first.id, second: second.id };
+    };
+
+    it('A kartasidan qo‘ng‘iroq, B «Takror» → A: bron yangilanadi, lekin qo‘ng‘iroq dalili yo‘qolmaydi (TEL-4)', async () => {
+      const { first, second } = await pair();
+      const call = await calls().start(OPERATOR, first);
+      await completed(call.id, CallEndReason.NO_ANSWER);
+      // bron deyarli tugagan: yangilanmasa mijoz boshqa operatorga o‘tib ketardi
+      await db.query(
+        `UPDATE lead.lead SET booked_until = now() + interval '5 seconds'`,
+      );
+      await db.query(
+        `UPDATE lead.call SET requested_at = now() - interval '5 minutes'`,
+      );
+      await queue().submitResult(OPERATOR, second, {
+        outcome: LeadOutcome.DUPLICATE,
+        duplicateOfLeadId: first,
+      });
+      const lead = await db.getRepository(Lead).findOneByOrFail({ id: first });
+      expect(lead.bookedUntil!.getTime()).toBeGreaterThan(
+        Date.now() + 9 * 60_000,
+      );
+      await expect(
+        queue().submitResult(OPERATOR, first, {
+          outcome: LeadOutcome.NO_ANSWER,
+        }),
+      ).resolves.toMatchObject({ status: LeadStatus.CALLBACK });
+      const [attempt] = await db
+        .getRepository(LeadAttempt)
+        .find({ where: { leadId: first } });
+      expect(attempt.callId).toBe(call.id);
+    });
+
+    it('guruh o‘tkazilganda birinchi operator hali gaplashayotgan bo‘lsa — bog‘langan lid kartasidan ham ikkinchi qo‘ng‘iroq yo‘q', async () => {
+      const { first, second } = await pair();
+      await calls().start(OPERATOR, first);
+      await calls().setPhone(
+        OTHER,
+        { kind: OperatorPhoneKind.EXTENSION, value: '102' },
+        '3',
+      );
+      await db.query(`UPDATE lead.lead SET operator_id = $1`, [OTHER]);
+      for (const id of [first, second])
+        await expect(calls().start(OTHER, id)).rejects.toMatchObject({
+          response: { errorCode: CallErrorCode.CALL_ACTIVE },
+        });
+    });
+  });
+
   it('migratsiya qaytariladi', async () => {
     const migration = new Telephony1798675200000();
     const runner = db.createQueryRunner();
+    // BE-89: `call_review` `call` ga bog‘langan — avval u, oxirida qayta
+    const review = new CallReview1800000010890();
+    await review.down(runner);
     await migration.down(runner);
     expect(await runner.hasTable('lead.call')).toBe(false);
     await migration.up(runner);
     expect(await runner.hasTable('lead.call')).toBe(true);
+    await review.up(runner);
     await runner.release();
   });
 });

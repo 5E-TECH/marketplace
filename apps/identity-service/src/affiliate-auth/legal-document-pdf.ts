@@ -11,11 +11,13 @@ const TITLE: Record<LegalDocumentType, string> = {
   [LegalDocumentType.PERSONAL_DATA_CONSENT]:
     'Shaxsiy ma’lumotlarni qayta ishlashga rozilik',
   [LegalDocumentType.WHOLESALER_CONTRACT]: 'Komissiya shartnomasi (optovik)',
+  [LegalDocumentType.OPERATOR_OFFER]: 'Operator ofertasi (YaTT)',
 };
 const FILE: Record<LegalDocumentType, string> = {
   [LegalDocumentType.AFFILIATE_OFFER]: 'sotuvchi-ofertasi',
   [LegalDocumentType.PERSONAL_DATA_CONSENT]: 'rozilik',
   [LegalDocumentType.WHOLESALER_CONTRACT]: 'komissiya-shartnomasi',
+  [LegalDocumentType.OPERATOR_OFFER]: 'operator-ofertasi',
 };
 
 /** Kuchga kirgan sana — Toshkent kuni, `dd.mm.yyyy`. */

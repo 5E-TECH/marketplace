@@ -30,6 +30,8 @@ export interface VerificationCodeMessage {
   phone: string;
   code: string;
   purpose: string;
+  /** ISO; notification-service to‘xtab turgan bo‘lsa eskirgan kod yuborilmaydi (BE-71). */
+  expiresAt: string;
 }
 
 /**
@@ -85,6 +87,7 @@ export function verificationCodeMessage(
     phone: String(stored.phone),
     code,
     purpose: String(stored.purpose),
+    expiresAt: expiresAt.toISOString(),
   };
 }
 

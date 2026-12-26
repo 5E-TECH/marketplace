@@ -19,6 +19,8 @@ import {
   CallErrorCode,
   CallListQueryDto,
   CallPageDto,
+  CallRecordingCopyStatus,
+  CallRecordingDisputeReason,
   CallRecordingState,
   CallStatus,
   CallStatusEvent,
@@ -48,6 +50,13 @@ import {
 } from '../lead-rule-settings.service';
 import { UserNamesClient } from '../user-names.client';
 import {
+  applyRecordingRetention,
+  RECORDING_LIVE,
+  RETENTION_COLUMNS,
+  retentionView,
+} from './call-recording-retention.sql';
+import { PhoneNumberService } from './phone-number.service';
+import {
   TelephonyProvider,
   TelephonyRejectedError,
 } from './telephony.provider';
@@ -61,6 +70,8 @@ const PHONE_INDEX = 'uq_lead_operator_phone_value';
 const START_MAX_AGE_MS = 10_000;
 /** Tugamagan va tugatish so‘ralmagan qo‘ng‘iroq; bir kundan eskisi — hodisasi yo‘qolgan. */
 export const ACTIVE_CALL = `ended_at IS NULL AND hangup_requested_at IS NULL AND requested_at > now() - interval '1 day'`;
+/** BE-141: `lead_history.field` — bog‘langan lid natijasidan keyin bron uzaytirildi (`old_value.bookedUntil` — avvalgisi). */
+export const BOOKING_RENEWED = 'booking_renewed';
 const ACTIVE_CALL_OF = (alias: string) =>
   ACTIVE_CALL.replace(
     /\b(ended_at|hangup_requested_at|requested_at)\b/g,
@@ -98,6 +109,12 @@ interface CallRow {
   durationSeconds: number | null;
   endReason: CallEndReason | null;
   recording: CallRecordingState;
+  keepUntil: Date | null;
+  disputeReason: CallRecordingDisputeReason | null;
+  disputeNote: string | null;
+  disputeAt: Date | null;
+  disputeUntil: Date | null;
+  copyStatus: CallRecordingCopyStatus | null;
 }
 
 /**
@@ -106,6 +123,8 @@ interface CallRow {
  * yo‘qolgan bo‘lsa — tugatish so‘ralgan vaqtdan yoki javobdan bir kun keyin (eng uzun qo‘ng‘iroq chegarasi) hisoblanadi.
  */
 const RECORDING_STATE = `CASE
+  WHEN c.recording_expired_at IS NOT NULL OR (c.recording_ready_at IS NOT NULL
+       AND GREATEST(c.retain_until, c.dispute_until) <= now()) THEN 'EXPIRED'
   WHEN c.recording_ready_at IS NOT NULL THEN 'READY'
   WHEN c.answered_at IS NULL AND (c.ended_at IS NOT NULL
        OR COALESCE(c.hangup_requested_at, c.requested_at) > now() - make_interval(mins => $1::int)) THEN 'NONE'
@@ -119,8 +138,10 @@ const RECORDING_STATE = `CASE
 const CALL_SELECT = `SELECT c.id::text, c.lead_id::text AS "leadId", c.operator_id::text AS "operatorId",
     c.attempt_id::text AS "attemptId", l.name AS "customerName", c.channel, c.status,
     c.requested_at AS "requestedAt", c.answered_at AS "answeredAt", c.ended_at AS "endedAt",
-    c.duration_seconds AS "durationSeconds", c.end_reason AS "endReason", ${RECORDING_STATE} AS recording
-  FROM lead.call c JOIN lead.lead l ON l.id = c.lead_id`;
+    c.duration_seconds AS "durationSeconds", c.end_reason AS "endReason", ${RECORDING_STATE} AS recording,
+    ${RETENTION_COLUMNS}
+  FROM lead.call c JOIN lead.lead l ON l.id = c.lead_id
+  LEFT JOIN lead.call_recording cr ON cr.call_id = c.id`;
 
 /**
  * Qo‘ng‘iroqlar (BE-15; TZ 6.4 TEL-1–5, TEL-7; OPR-6; T6). Provayder (EQ-02) ulanmagan bo‘lsa hammasi o‘chiq: natija
@@ -137,6 +158,8 @@ export class CallService {
     @Optional() private readonly names?: UserNamesClient,
     // BE-48: bron muddati sozlamadan — bron boshlanishi o‘sha paytdagi qiymat bilan tiklanadi
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-93: chiquvchi raqamlar to‘plami — `callerId` navbat bilan
+    @Optional() private readonly numbers?: PhoneNumberService,
   ) {}
 
   /**
@@ -186,7 +209,6 @@ export class CallService {
         errorCode: CallErrorCode.TELEPHONY_NOT_CONFIGURED,
       });
     const ref = randomUUID();
-    const callerId = this.provider.callerId();
     const started = await this.db
       .transaction(async (manager) => {
         const lead = await manager.getRepository(Lead).findOne({
@@ -202,9 +224,12 @@ export class CallService {
         )
           throw new NotFoundException('Lid topilmadi yoki bu operatorda emas');
         // lid boshqa operatorga o‘tgan bo‘lsa ham mijoz bilan suhbat ketayotganda ikkinchi qo‘ng‘iroq boshlanmaydi
+        // (BE-141: bog‘langan lidlar — bitta mijoz)
         const [busy] = (await manager.query(
-          `SELECT 1 FROM lead.call WHERE lead_id = $1 AND operator_id <> $2 AND ${ACTIVE_CALL} LIMIT 1`,
-          [leadId, operatorId],
+          `SELECT 1 FROM lead.call
+            WHERE (lead_id = $1 OR lead_id IN (SELECT id FROM lead.lead WHERE link_group_id = $3))
+              AND operator_id <> $2 AND ${ACTIVE_CALL} LIMIT 1`,
+          [leadId, operatorId, lead.linkGroupId],
         )) as unknown[];
         if (busy)
           throw new ConflictException({
@@ -220,6 +245,10 @@ export class CallService {
               'Sizga telefon biriktirilmagan — admin ichki raqam yoki mobil raqam kiritadi',
             errorCode: CallErrorCode.OPERATOR_PHONE_MISSING,
           });
+        const fallback = this.provider.callerId();
+        const callerId = this.numbers
+          ? await this.numbers.pick(manager, fallback)
+          : fallback;
         const call = await manager.getRepository(Call).save(
           manager.getRepository(Call).create({
             ref,
@@ -240,6 +269,7 @@ export class CallService {
           id: call.id,
           operator: { kind: phone.kind, value: phone.value },
           customer: lead.phoneE164,
+          callerId,
         };
       })
       .catch((error: unknown) => {
@@ -256,7 +286,7 @@ export class CallService {
         callRef: ref,
         operator: started.operator,
         customer: started.customer,
-        callerId,
+        callerId: started.callerId,
       });
       if (providerCallId)
         await this.db
@@ -351,12 +381,18 @@ export class CallService {
 
   /** `recording.ready`: yozuv kaliti; `completed` dan oldin ham kelishi mumkin. */
   async onRecordingReady(event: RecordingReadyEvent): Promise<void> {
-    await this.apply(event, 'recording', (call) => {
-      if (call.recordingReadyAt) return false;
-      call.recordingRef = event.recordingRef;
-      call.recordingReadyAt = new Date(event.at);
-      return true;
-    });
+    await this.apply(
+      event,
+      'recording',
+      (call) => {
+        if (call.recordingReadyAt) return false;
+        call.recordingRef = event.recordingRef;
+        call.recordingReadyAt = new Date(event.at);
+        return true;
+      },
+      // BE-52: saqlash muddati (shu paytdagi sozlama); nizoli qo‘ng‘iroq bo‘lsa — nusxa navbatiga
+      (manager, call) => applyRecordingRetention(manager, call.id),
+    );
   }
 
   /** Bitta hodisa bir marta (`event_id`), qator qulfi bilan; noma’lum qo‘ng‘iroq — log va e’tiborsiz. */
@@ -364,6 +400,7 @@ export class CallService {
     event: { eventId: string; callRef: string },
     type: string,
     change: (call: Call) => boolean,
+    after?: (manager: EntityManager, call: Call) => Promise<void>,
   ): Promise<void> {
     await this.db.transaction(async (manager) => {
       const calls = manager.getRepository(Call);
@@ -383,7 +420,9 @@ export class CallService {
         [event.eventId, call.id, type],
       )) as unknown[];
       if (!inserted.length) return;
-      if (change(call)) await calls.save(call);
+      if (!change(call)) return;
+      await calls.save(call);
+      await after?.(manager, call);
     });
   }
 
@@ -444,7 +483,9 @@ export class CallService {
     operatorId: string,
   ): Promise<Call[]> {
     const since = lead.bookedUntil
-      ? await this.bookingStart(lead.bookedUntil)
+      ? await this.bookingStart(
+          await this.firstBookedUntil(manager, lead.id, lead.bookedUntil),
+        )
       : new Date(0);
     return manager
       .getRepository(Call)
@@ -457,6 +498,24 @@ export class CallService {
       .andWhere('c.attempt_id IS NULL AND c.requested_at >= :since', { since })
       .orderBy('c.id', 'DESC')
       .getMany();
+  }
+
+  /** BE-141: bron uzaytirilgan bo‘lsa — shu bronning birinchi muddati (boshlanishi shundan tiklanadi). */
+  private async firstBookedUntil(
+    manager: EntityManager,
+    leadId: string,
+    bookedUntil: Date,
+  ): Promise<Date> {
+    const [row] = (await manager.query(
+      `SELECT h.old_value->>'bookedUntil' AS until FROM lead.lead_history h
+        WHERE h.lead_id = $1 AND h.field = $2 AND h.id > COALESCE((
+          SELECT max(b.id) FROM lead.lead_history b
+           WHERE b.lead_id = $1 AND b.to_status = 'BOOKED'
+             AND (b.from_status IS DISTINCT FROM 'BOOKED' OR b.field = 'transfer')), 0)
+        ORDER BY h.id LIMIT 1`,
+      [leadId, BOOKING_RENEWED],
+    )) as Array<{ until: string | null }>;
+    return row?.until ? new Date(row.until) : bookedUntil;
   }
 
   /** Qo‘ng‘iroqlarni saqlangan urinishga bog‘laydi. */
@@ -654,6 +713,11 @@ export class CallService {
       !RECORDING_DOWNLOAD_ROLES.includes(input.role)
     )
       return { allowed: false, reason: 'DOWNLOAD_FORBIDDEN', ...target };
+    if (call.recording === CallRecordingState.EXPIRED)
+      throw new NotFoundException({
+        message: 'Yozuvning saqlash muddati tugagan',
+        errorCode: CallErrorCode.RECORDING_EXPIRED,
+      });
     if (call.recording !== CallRecordingState.READY)
       throw new NotFoundException({
         message: 'Yozuv yo‘q yoki hali tayyor emas',
@@ -665,7 +729,8 @@ export class CallService {
   /** Imzolangan havola uchun (gateway): provayderdagi yozuv kaliti. */
   async recordingRef(callId: string): Promise<{ recordingRef: string }> {
     const [row] = (await this.db.query(
-      `SELECT recording_ref AS "recordingRef" FROM lead.call WHERE id = $1 AND recording_ready_at IS NOT NULL`,
+      `SELECT recording_ref AS "recordingRef" FROM lead.call
+        WHERE id = $1 AND recording_ready_at IS NOT NULL AND ${RECORDING_LIVE}`,
       [this.id(callId)],
     )) as Array<{ recordingRef: string | null }>;
     if (!row?.recordingRef)
@@ -759,6 +824,7 @@ export class CallService {
         : null,
       recording: row.recording,
       attemptId: row.attemptId,
+      retention: retentionView(row),
     }));
   }
 

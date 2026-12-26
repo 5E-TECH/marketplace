@@ -46,6 +46,8 @@ export async function enqueueLeadConfirmed(
     confirmedVia: opts.via,
     addressConfirmedBy: lead.addressConfirmedBy,
     confirmedAt: opts.now.toISOString(),
+    // BE-102: sinovdagi lid — buyurtma narx nusxasi sahifa rejimida
+    ...(lead.deliveryTestMode ? { deliveryMode: lead.deliveryTestMode } : {}),
     ...(items.length
       ? {
           items: items.map((item) => ({

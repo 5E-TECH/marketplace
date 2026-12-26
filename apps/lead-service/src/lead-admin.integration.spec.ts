@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { Client } from 'pg';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { DataSource } from 'typeorm';
 import {
   AdminLeadSort,
@@ -24,6 +24,8 @@ import {
   LeadStatus,
   OperatorActivityKind,
   OperatorWorkState,
+  Role,
+  UserNameRow,
 } from '@app/common';
 import { LEAD_DB } from './database';
 import {
@@ -157,6 +159,21 @@ describeWithPostgres('BE-25 (FE-26): admin lidlari PostgreSQL da', () => {
     });
     return new CallService(db, new TelephonyProvider(config), config, names);
   };
+  /** `GET /operator/queue-summary` (nazoratchi va admin ko‘rinishi); `identity` — ism RPC si yoki uning qatorlari. */
+  const queueSummary = (
+    identity: UserNameRow[] | jest.Mock,
+    service?: CallService,
+  ) =>
+    new LeadQueueService(
+      db,
+      {} as never,
+      undefined,
+      undefined,
+      new UserNamesClient({
+        send: Array.isArray(identity) ? () => of(identity) : identity,
+      } as never),
+      service,
+    ).summary();
   const cards = () =>
     new LeadCardService(
       db.getRepository(Lead),
@@ -739,14 +756,14 @@ describeWithPostgres('BE-25 (FE-26): admin lidlari PostgreSQL da', () => {
       nextAttemptAt: new Date(Date.now() + 60 * MIN),
     });
     const queue = (service: CallService) =>
-      new LeadQueueService(
-        db,
-        {} as never,
-        undefined,
-        undefined,
-        names,
+      queueSummary(
+        ['41', '42', '43', '44'].map((id) => ({
+          id,
+          name: id === '41' ? 'Dilnoza R.' : null,
+          role: Role.OPERATOR_LEAD,
+        })),
         service,
-      ).summary();
+      );
     const { operators } = await queue(calls());
     const of_ = (id: string) => operators.find((o) => o.operatorId === id)!;
     expect(of_('41')).toMatchObject({
@@ -776,6 +793,75 @@ describeWithPostgres('BE-25 (FE-26): admin lidlari PostgreSQL da', () => {
     });
     const off = await queue(calls(false));
     expect(off.operators.every((o) => o.activity === null)).toBe(true);
+  });
+
+  it('navbat xulosasi: faqat lid o‘tkazsa bo‘ladigan operatorlar (rol va hisob holati); tanaffus va oflayn qoladi; identity — bitta so‘rov', async () => {
+    const people: UserNameRow[] = [
+      { id: '41', name: 'Dilnoza R.', role: Role.OPERATOR_LEAD },
+      { id: '42', name: 'Umida S.', role: Role.SUPERVISOR },
+      { id: '43', name: 'Tanaffus', role: Role.OPERATOR_LEAD },
+      { id: '44', name: 'Oflayn', role: Role.OPERATOR_LEAD },
+      { id: '45', name: 'Omborchi', role: Role.WAREHOUSE },
+      {
+        id: '46',
+        name: 'Bloklangan',
+        role: Role.OPERATOR_LEAD,
+        isBlocked: true,
+      },
+      {
+        id: '47',
+        name: 'O‘chirilgan',
+        role: Role.OPERATOR_LEAD,
+        isDeleted: true,
+      },
+      // YaTT: tasdig‘i yo‘q yoki qaytarilgan
+      {
+        id: '48',
+        name: 'Tasdiqsiz',
+        role: Role.OPERATOR_LEAD,
+        isActive: false,
+      },
+    ].map((row) => ({
+      isActive: true,
+      isBlocked: false,
+      isDeleted: false,
+      ...row,
+    }));
+    const states: Record<string, OperatorWorkState> = {
+      43: OperatorWorkState.BREAK,
+      44: OperatorWorkState.OFFLINE,
+    };
+    for (const id of [...people.map((p) => p.id), '49'])
+      await operator(id, states[id]);
+    // sobiq operator (46) bronidagi lid jami sonda qoladi
+    for (const operatorId of ['41', '46'])
+      await addLead({
+        status: LeadStatus.BOOKED,
+        operatorId,
+        bookedUntil: new Date(Date.now() + 8 * MIN),
+      });
+
+    const send = jest.fn((): unknown => of(people));
+    const { operators, ...counts } = await queueSummary(send);
+    expect(operators.map((o) => [o.operatorId, o.name, o.state])).toEqual([
+      ['41', 'Dilnoza R.', OperatorWorkState.ONLINE],
+      ['42', 'Umida S.', OperatorWorkState.ONLINE],
+      ['43', 'Tanaffus', OperatorWorkState.BREAK],
+      ['44', 'Oflayn', OperatorWorkState.OFFLINE],
+    ]);
+    expect(counts).toEqual({ newLeads: 0, dueCallbacks: 0, booked: 2 });
+    expect(send).toHaveBeenCalledTimes(1);
+
+    // identity javob bermadi: ro‘yxat yiqilmaydi, hammasi ko‘rinadi — o‘tkazishni `transfer()` o‘zi tekshiradi
+    send.mockReturnValue(throwError(() => new Error('identity yo‘q')));
+    const blind = await queueSummary(send);
+    expect(blind).toMatchObject(counts);
+    expect(blind.operators.map((o) => [o.operatorId, o.name])).toEqual(
+      ['41', '42', '43', '44', '45', '46', '47', '48', '49'].map((id) => [
+        id,
+        `#${id}`,
+      ]),
+    );
   });
 
   it('karta: kimda, bron vaqti, manba (IP/qurilma/sub faqat admin), postback, shu raqamdagi lidlar', async () => {

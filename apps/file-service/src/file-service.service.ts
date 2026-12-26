@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Client } from 'minio';
 import { randomUUID } from 'node:crypto';
 import {
+  ACADEMY_VIDEO_FOLDER,
   CREATIVE_FOLDER,
   ErrorCode,
   PRODUCT_IMAGE_MAX_BYTES,
@@ -119,9 +120,12 @@ export class FileServiceService implements OnModuleInit {
           Principal: '*',
           Action: ['s3:GetObject'],
           // BE-08: kreativlar ham ochiq o‘qiladi (sotuvchi sahifasi, offer ro‘yxati)
-          Resource: [...PUBLIC_MEDIA_FOLDERS, CREATIVE_FOLDER].map(
-            (folder) => `arn:aws:s3:::${this.bucketName}/${folder}/*`,
-          ),
+          // BE-85: akademiya dars videolari (tekshirilgani) ham ochiq
+          Resource: [
+            ...PUBLIC_MEDIA_FOLDERS,
+            CREATIVE_FOLDER,
+            ACADEMY_VIDEO_FOLDER,
+          ].map((folder) => `arn:aws:s3:::${this.bucketName}/${folder}/*`),
         },
       ],
     };

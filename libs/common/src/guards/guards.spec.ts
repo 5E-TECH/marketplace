@@ -10,6 +10,9 @@ describe('JwtAuthGuard (TC3 — 401)', () => {
   const jwt = {
     verify: (t: string) => {
       if (t === 'good') return { sub: '1', role: Role.AFFILIATE };
+      // BE-138: deploydan oldin berilgan «nomidan kirish» tokeni (imzosi yaroqli)
+      if (t === 'impersonation')
+        return { sub: '1', role: Role.AFFILIATE, impersonatedBy: '9' };
       throw new Error('bad');
     },
   } as any;
@@ -41,6 +44,24 @@ describe('JwtAuthGuard (TC3 — 401)', () => {
     } as any;
     expect(new JwtAuthGuard(jwt, reflector).canActivate(context)).toBe(true);
     expect(req.user).toEqual({ sub: '1', role: Role.AFFILIATE });
+  });
+
+  it('BE-138 (EQ-40): impersonatsiya tokeni — 401, header va cookie bilan, req.user qo‘yilmaydi', () => {
+    for (const headers of [
+      { authorization: 'Bearer impersonation' },
+      { cookie: 'accessToken=impersonation' },
+    ]) {
+      const req: any = { method: 'GET', headers };
+      const context = {
+        switchToHttp: () => ({ getRequest: () => req }),
+        getHandler: () => ({}),
+        getClass: () => ({}),
+      } as any;
+      expect(() =>
+        new JwtAuthGuard(jwt, reflector).canActivate(context),
+      ).toThrow(UnauthorizedException);
+      expect(req.user).toBeUndefined();
+    }
   });
 
   it('@Public() -> auth talab qilinmaydi', () => {

@@ -2,12 +2,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
+  BALANCE_CHECK_MISMATCH_EVENT,
   COD_RECONCILIATION_MISMATCH_EVENT,
   ELCHI_CHECK_MISMATCH_EVENT,
   NotificationOutboxRelay,
   OutboxService,
   RmqClient,
   SETTLEMENT_PAID_EVENT,
+  TURNOVER_THRESHOLD_EVENT,
   WITHDRAWAL_CONFLICT_EVENT,
   WITHDRAWAL_FAILED_EVENT,
   WITHDRAWAL_OVERDUE_EVENT,
@@ -26,6 +28,8 @@ export const FINANCE_NOTIFICATION_EVENTS: ReadonlySet<string> = new Set([
   SETTLEMENT_PAID_EVENT,
   ELCHI_CHECK_MISMATCH_EVENT,
   COD_RECONCILIATION_MISMATCH_EVENT,
+  BALANCE_CHECK_MISMATCH_EVENT, // BE-74
+  TURNOVER_THRESHOLD_EVENT, // BE-104
 ]);
 
 /**

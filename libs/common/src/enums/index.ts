@@ -32,9 +32,9 @@ export const STAFF_ROLES: readonly Role[] = [
 ];
 
 /**
- * Eski do‘kon rollari (BE-05 da bekor qilindi). Faqat BE-29 da o‘chiriladigan eski yo‘llarning `@Roles` ida qoldi:
- * bazadagi `chk_identity_users_role` ularni qabul qilmaydi, shuning uchun bu yo‘llar hech kimga ochilmaydi
- * (tokensiz 401, har qanday yangi rol bilan 403).
+ * Eski do‘kon rollari (BE-05 da bekor qilindi). BE-70: faqat `payments.controller.ts` (`POST /payments`) `@Roles` ida
+ * qoldi — u fayl EQ-19 qarorini kutadi («yo‘q» — o‘chiriladi, «ha» — BE-72 da qayta yoziladi), shu bilan birga bu enum
+ * ham o‘chadi. Bazadagi `chk_identity_users_role` ularni qabul qilmaydi: yo‘l hech kimga ochilmaydi (401/403).
  */
 export enum LegacyRole {
   SELLER = 'SELLER',
@@ -155,35 +155,6 @@ export const PUBLIC_PAYMENT_STATUSES = [
  */
 export function publicPaymentStatus(status: PaymentStatus): PaymentStatus {
   return status === PaymentStatus.CREATED ? PaymentStatus.PENDING : status;
-}
-
-export enum CommissionType {
-  PERCENT = 'PERCENT',
-  FIXED = 'FIXED',
-}
-
-export enum FinanceLedgerEntryType {
-  SALE = 'SALE',
-  COD_SALE = 'COD_SALE',
-  COD_SETTLEMENT = 'COD_SETTLEMENT',
-  COMMISSION = 'COMMISSION',
-  PAYOUT = 'PAYOUT',
-  REFUND = 'REFUND',
-  ADJUST = 'ADJUST',
-}
-
-export enum FinancePayoutStatus {
-  PENDING = 'PENDING',
-  APPROVED = 'APPROVED',
-  HELD = 'HELD',
-  PAID = 'PAID',
-}
-
-/** Sotuvchiga pul o'tkazish chastotasi — do'kon o'zi tanlaydi. */
-export enum PayoutScheduleFrequency {
-  DAILY = 'DAILY',
-  WEEKLY = 'WEEKLY',
-  MONTHLY = 'MONTHLY',
 }
 
 /** C4.2 — xaridorning qaytarish so'rovi holatlari (har o'tish tarixga yoziladi). */

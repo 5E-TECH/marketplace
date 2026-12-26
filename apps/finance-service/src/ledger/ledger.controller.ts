@@ -1,11 +1,13 @@
 import { Controller, UseFilters } from '@nestjs/common';
 import { EventPattern, MessagePattern, Payload } from '@nestjs/microservices';
 import {
+  BALANCE_CHECK_LATEST_RPC,
   COD_DAILY_CHECK_RPC,
   FINANCE_AFFILIATE_RPC,
   FinanceAffiliateIncomeQuery,
   FraudFeeEvent,
   LEAD_EVENTS,
+  LeadOrderStatus,
   ORDER_EVENTS,
   OrderReturnedEvent,
   OrderStatusChangedEvent,
@@ -15,6 +17,7 @@ import { BalanceCheckService } from './balance-check.service';
 import { CodDailyCheckService } from './cod-daily-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
+import { OperatorFeeService } from './operator-fee.service';
 
 /** BE-22: yangi hisoblar modeli hodisalari va o'qish RPC lari [taklif nomlar]. */
 @Controller()
@@ -25,11 +28,15 @@ export class LedgerController {
     private readonly queries: LedgerQueryService,
     private readonly balance: BalanceCheckService,
     private readonly codDaily: CodDailyCheckService,
+    private readonly operatorFees: OperatorFeeService,
   ) {}
 
   @EventPattern(ORDER_EVENTS.STATUS_CHANGED)
-  orderStatusChanged(@Payload() event: OrderStatusChangedEvent) {
-    return this.ledger.onOrderStatusChanged(event);
+  async orderStatusChanged(@Payload() event: OrderStatusChangedEvent) {
+    await this.ledger.onOrderStatusChanged(event);
+    // BE-81: taqsimot yozildi — YaTT operator haqi (identity javob bermasa, cron qayta urinadi)
+    if (event?.status === LeadOrderStatus.DELIVERED && event.confirmedBy)
+      await this.operatorFees.resolve(String(event.orderId));
   }
 
   @EventPattern(ORDER_EVENTS.RETURNED)
@@ -80,7 +87,7 @@ export class LedgerController {
     return this.codDaily.run(data);
   }
 
-  @MessagePattern({ cmd: 'finance.balance-check.latest' })
+  @MessagePattern({ cmd: BALANCE_CHECK_LATEST_RPC })
   balanceLatest() {
     return this.balance.latest();
   }

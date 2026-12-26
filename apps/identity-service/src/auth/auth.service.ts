@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Optional,
   ForbiddenException,
   Inject,
@@ -11,10 +12,11 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { ClientProxy } from '@nestjs/microservices';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomUUID } from 'crypto';
 import {
+  ActivityLog,
   BusinessException,
   CreateSupportTicketDto,
   ForgotPasswordDto,
@@ -32,6 +34,7 @@ import {
   ErrorCode,
   LoginMethod,
   LoginOutcome,
+  type AuthClientInfo,
 } from '@app/common';
 import { User } from '../entities/user.entity';
 import { AuthSession } from '../entities/auth-session.entity';
@@ -45,8 +48,40 @@ import {
 import { normalizeClient } from '../user-security/client-info';
 import { recordLoginAttempt } from '../user-security/login-attempts';
 import { withBlockInfo } from '../user-security/user-block-info';
+import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
+import { PHONE_CODE_SMS_OFF_MESSAGE } from '../account-change/account-change.service';
+// BE-140: SMS o‘chiq rejim (`SMS_LOGIN=off`) — sotuvchi va optovik parol bilan kiradi
+import {
+  clearPasswordAttempts,
+  PASSWORD_ATTEMPT,
+  passwordAttemptsBlocked,
+  reservePasswordAttempt,
+} from '../password-login/password-attempts';
+import {
+  assertSmsLoginEnabled,
+  passwordChangeRequired,
+  passwordClosed,
+  signsInBySms,
+  smsLoginEnabled,
+  temporarySessionClosed,
+} from '../password-login/sms-login';
+import { passwordMatches } from '../password-login/temporary-password';
+import {
+  isFreelanceOperator,
+  maySignIn,
+} from '../operator-application/freelance-operator'; // BE-80
+import { assertSuperadminRemains } from '../team/last-superadmin';
 
 const BCRYPT_ROUNDS = 10;
+const SMS_RESET_DISABLED_MESSAGE =
+  'SMS kod vaqtincha o‘chiq — parolni administrator tiklaydi';
+const PASSWORD_VIA_CHANGE_MESSAGE =
+  'Parol hozirgi parol bilan almashtiriladi: POST /auth/password/change';
+const PHONE_NEEDS_PASSWORD_MESSAGE =
+  'Kirish raqamini almashtirish uchun hozirgi parolni kiriting';
+
+export const fieldError = (field: string, message: string) =>
+  new BadRequestException({ message, details: [{ field, error: message }] });
 
 /** Sessiya natijasi (`buildAuthResult`). */
 export type AuthResult = Awaited<ReturnType<AuthService['buildAuthResult']>>;
@@ -119,11 +154,31 @@ export class AuthService {
   /**
    * BE-25 (FE-15 §7): `client` — gateway uzatgan qurilma (IP, User-Agent): sessiyaga va kirishlar jurnaliga yoziladi.
    * Jurnalga faqat mavjud foydalanuvchi urinishi tushadi; 2FA bosqichi (challenge) — yozilmaydi, natija 2FA kodida.
+   *
+   * BE-140, `SMS_LOGIN=off`: sotuvchi va optovik ham shu yerdan kiradi, raqam bo‘yicha ketma-ket 10 xatodan keyin 15
+   * daqiqa blok (429) — ro‘yxatda yo‘q raqamga ham bir xil. Xodimni begona odam uning raqami bilan bloklab qo‘ymasin:
+   * u blokda ham to‘g‘ri parol bilan kiradi (noto‘g‘risiga javob — hammaniki kabi 429).
    */
   async login(dto: LoginDto & { client?: unknown }) {
+    const smsLogin = smsLoginEnabled(this.config);
+    const wait = smsLogin
+      ? 0
+      : await reservePasswordAttempt(
+          this.dataSource,
+          dto.phone,
+          PASSWORD_ATTEMPT.LOGIN,
+        );
     const user = await this.users.findOne({
       where: { phone: dto.phone, isDeleted: false },
     });
+    const matches =
+      (await passwordMatches(dto.password, user?.passwordHash)) &&
+      !!user &&
+      !passwordClosed(user, smsLogin);
+    // urinishlar jadvali yo‘q raqamlar bilan cheksiz o‘smasin (1 kundan eski, bloksiz qatorlar)
+    if (!smsLogin && !matches) await this.otp.cleanup(this.dataSource);
+    if (wait && !(matches && !signsInBySms(user)))
+      throw passwordAttemptsBlocked(wait);
     // Bir xil xabar — foydalanuvchi mavjudligini oshkor qilmaslik uchun
     if (!user) throw new UnauthorizedException('Telefon yoki parol xato');
     const attempt = (outcome: LoginOutcome) =>
@@ -133,15 +188,24 @@ export class AuthService {
         method: LoginMethod.PASSWORD,
         client: dto.client,
       });
-    if (!(await bcrypt.compare(dto.password, user.passwordHash))) {
+    if (!matches) {
       await attempt(LoginOutcome.WRONG_PASSWORD);
       throw new UnauthorizedException('Telefon yoki parol xato');
     }
+    if (!smsLogin)
+      await clearPasswordAttempts(
+        this.dataSource,
+        [dto.phone],
+        [PASSWORD_ATTEMPT.LOGIN],
+      );
     // C1.29 — bloklangan foydalanuvchi tizimga kira olmaydi.
     if (user.isBlocked) {
       await attempt(LoginOutcome.BLOCKED);
       throw new UnauthorizedException('Hisobingiz bloklangan');
     }
+    // BE-140: SMS kirishidagi qoida (`verifyOtp`) — faol bo‘lmagan sotuvchi yoki optovik kirmaydi
+    if (!smsLogin && signsInBySms(user) && !maySignIn(user))
+      throw new UnauthorizedException('Hisob faol emas');
     // BE-26: admin va moliya — sessiya o‘rniga 2FA bosqichi (bayroq yoqilganda)
     if (this.twoFactor.required(user)) return this.twoFactor.challenge(user);
     const result = await this.buildAuthResult(user, { client: dto.client });
@@ -157,10 +221,17 @@ export class AuthService {
 
   /** Foydalanuvchini faollashtiradi/o'chiradi (admin approve/reject). */
   async setActive(userId: string, isActive: boolean) {
-    const user = await this.users.findOne({ where: { id: userId } });
-    if (!user) throw BusinessException.conflict('Foydalanuvchi topilmadi');
-    user.isActive = isActive;
-    const saved = await this.users.save(user);
+    const saved = await this.changeLocked({ id: userId }, async (user, m) => {
+      // BE-80: YaTT operatorni faqat ariza qarori yoqadi va o‘chiradi (`OperatorReviewService`)
+      if (isFreelanceOperator(user))
+        throw BusinessException.invalidState(
+          'YaTT operator ariza orqali tasdiqlanadi',
+        );
+      if (!isActive && user.role === Role.SUPERADMIN)
+        await assertSuperadminRemains(m, user.id);
+      user.isActive = isActive;
+    });
+    if (!saved) throw BusinessException.conflict('Foydalanuvchi topilmadi');
     return this.sanitize(saved);
   }
 
@@ -172,13 +243,25 @@ export class AuthService {
     if (!unique.length) return [];
     const rows = await this.users.find({
       where: { id: In(unique) },
-      select: { id: true, name: true, role: true, language: true },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        language: true,
+        isActive: true,
+        isBlocked: true,
+        isDeleted: true,
+      },
     });
     return rows.map((u) => ({
       id: String(u.id),
       name: u.name?.trim() || null,
       role: u.role,
       language: u.language, // BE-90: lid kartasidagi skript tili
+      // lid o‘tkazsa bo‘ladigan operatorlar ro‘yxati (lead-service `transferRefusal`)
+      isActive: u.isActive,
+      isBlocked: u.isBlocked,
+      isDeleted: u.isDeleted,
     }));
   }
 
@@ -198,28 +281,6 @@ export class AuthService {
       phone: u.phone,
       email: u.email ?? null,
     }));
-  }
-
-  /** C1.28 — foydalanuvchilar soni rol bo'yicha (admin dashboard). BE-05: sakkiz rol, yo‘q rol — 0. */
-  async countUsersByRole(): Promise<{ total: number } & Record<Role, number>> {
-    const rows = await this.users
-      .createQueryBuilder('u')
-      .select('u.role', 'role')
-      .addSelect('COUNT(*)', 'count')
-      .where('u.is_deleted = FALSE')
-      .groupBy('u.role')
-      .getRawMany<{ role: string; count: string }>();
-
-    const base = Object.fromEntries(
-      Object.values(Role).map((role) => [role, 0]),
-    ) as Record<Role, number>;
-    let total = 0;
-    for (const row of rows) {
-      const n = Number(row.count);
-      total += n;
-      if (row.role in base) base[row.role as Role] = n;
-    }
-    return { total, ...base };
   }
 
   /**
@@ -283,26 +344,104 @@ export class AuthService {
     return (await withBlockInfo(this.dataSource, [withTeam]))[0]; // BE-25 (FE-15 §5)
   }
 
-  /** Admin profil/user ma'lumotlarini, zarur bo'lsa eski parolsiz yangilaydi. */
-  async updateProfile(userId: string, dto: UpdateProfileDto) {
+  /**
+   * Foydalanuvchi o‘z profilini yangilaydi. Parol bu yerda hech bir rolga va hech bir rejimda almashmaydi (2026-12-24):
+   * hozirgi parol so‘ralmasa, o‘g‘irlangan sessiya yangi parol qo‘yib hisobni egallardi. Yo‘li —
+   * `POST /auth/password/change`. So‘rovdagi boshqa maydonlar ham saqlanmaydi.
+   *
+   * Kirish raqamini faqat xodim va faqat hozirgi paroli (`currentPassword`) bilan almashtiradi — `confirmPhoneChange`.
+   */
+  async updateProfile(
+    userId: string,
+    dto: UpdateProfileDto,
+    session: { mfa?: boolean; ip?: string | null } = {},
+  ) {
+    if (dto.password) throw fieldError('password', PASSWORD_VIA_CHANGE_MESSAGE);
+    const confirmed = await this.confirmPhoneChange(userId, dto, session.mfa);
+    const saved = await this.changeLocked(
+      { id: String(userId), isDeleted: false },
+      (user, m) =>
+        this.applyProfile(user, dto, m, confirmed, session.ip ?? null),
+    );
+    if (!saved) throw BusinessException.conflict('Foydalanuvchi topilmadi');
+    return this.sanitize(saved);
+  }
+
+  /**
+   * Kirish raqami almashadigan bo‘lsa — ruxsat va hozirgi parol tekshiriladi, tekshirilgan foydalanuvchi qaytadi.
+   * Raqam yuborilmagan yoki hozirgisi bilan bir xil (frontend butun formani yuborgan) — null, parol so‘ralmaydi.
+   *
+   * 2026-12-24: xodim raqamni parolsiz almashtirardi — o‘g‘irlangan sessiya uni o‘ziniki qilib, `forgot-password`
+   * kodi bilan parol ham qo‘yardi; SMS o‘chiq rejimda esa egasi eski raqami bilan kira olmay qolardi.
+   */
+  private async confirmPhoneChange(
+    userId: string,
+    dto: UpdateProfileDto,
+    mfa: unknown,
+  ): Promise<User | null> {
+    if (!dto.phone) return null;
     const user = await this.users.findOne({
       where: { id: String(userId), isDeleted: false },
     });
-    if (!user) throw BusinessException.conflict('Foydalanuvchi topilmadi');
+    if (!user || user.phone === dto.phone) return null;
+    // BE-25 13-tur: optovik kirish raqamini faqat kabinetda SMS kod bilan almashtiradi (gateway ham rad etadi) —
+    // kodsiz almashtirish bank hisobi o‘zgarishining 72 soatlik cheklovini chetlab o‘tardi.
+    if (user.role === Role.WHOLESALER)
+      throw new ForbiddenException(PHONE_CHANGE_MESSAGES.VIA_PROFILE);
+    // Sotuvchi va YaTT operator ham shu raqamga kelgan SMS kod bilan kiradi: tasdiqsiz almashtirilsa, o‘g‘irlangan
+    // sessiya hisobni butunlay egallardi. Optovik oqimi kodni faqat YANGI raqamga yuboradi — bunga to‘siq emas,
+    // shuning uchun eski raqam tasdig‘i qurilguncha yo‘l yopiq [taklif]. SMS o‘chiq — optovikdagi kabi 409.
+    if (signsInBySms(user)) {
+      assertSmsLoginEnabled(this.config, PHONE_CODE_SMS_OFF_MESSAGE);
+      throw new ForbiddenException(PHONE_CHANGE_MESSAGES.CLOSED);
+    }
+    // gateway tekshiruvidan keyin bloklangan bo‘lsa (parolni almashtirishdagi kabi)
+    if (user.isBlocked || !maySignIn(user))
+      throw new ForbiddenException('Hisob faol emas');
+    this.assertTwoFactorPassed(user, mfa);
+    if (!dto.currentPassword)
+      throw fieldError('currentPassword', PHONE_NEEDS_PASSWORD_MESSAGE);
+    await this.confirmPassword(user, dto.currentPassword);
+    return user;
+  }
 
+  /** `updateProfile` o‘zgarishlari — foydalanuvchi qatori qulfi ostida; `confirmed` — `confirmPhoneChange` natijasi. */
+  private async applyProfile(
+    user: User,
+    dto: UpdateProfileDto,
+    m: EntityManager,
+    confirmed: User | null,
+    ip: string | null,
+  ): Promise<void> {
     if (dto.phone && dto.phone !== user.phone) {
-      // BE-25 13-tur: optovik kirish raqamini faqat kabinetda SMS kod bilan almashtiradi (gateway ham rad etadi) —
-      // kodsiz almashtirish bank hisobi o‘zgarishining 72 soatlik cheklovini chetlab o‘tardi. AFFILIATE — o‘zgarmagan.
-      if (user.role === Role.WHOLESALER)
-        throw new ForbiddenException(PHONE_CHANGE_MESSAGES.VIA_PROFILE);
-      const duplicate = await this.users.findOne({
+      // Tekshiruvdan beri parol, rol, blok yoki sessiyalar o‘zgargan (`authVersion` +1), yoki raqam tekshiruvda hali
+      // hozirgisi edi (shu orada boshqa oynada almashgan) — tasdiqsiz raqam yozilmaydi.
+      if (!confirmed || confirmed.authVersion !== user.authVersion)
+        throw new ConflictException(
+          'Raqam, parol yoki hisob holati shu orada o‘zgardi — sahifani yangilab, qayta urining',
+        );
+      const duplicate = await m.getRepository(User).findOne({
         where: { phone: dto.phone },
       });
-      if (duplicate && String(duplicate.id) !== String(userId)) {
+      if (duplicate && String(duplicate.id) !== String(user.id)) {
         throw BusinessException.conflict(
           "Bu telefon raqam allaqachon ro'yxatdan o'tgan",
         );
       }
+      const logs = m.getRepository(ActivityLog);
+      await logs.save(
+        logs.create({
+          actorId: String(user.id),
+          action: 'user.phone.change',
+          entityType: 'User',
+          entityId: String(user.id),
+          meta: {
+            phoneLast4: dto.phone.slice(-4),
+            previousPhoneLast4: user.phone.slice(-4),
+            ip,
+          },
+        }),
+      );
       user.phone = dto.phone;
     }
     if (dto.name !== undefined) user.name = dto.name.trim();
@@ -313,21 +452,28 @@ export class AuthService {
         throw new BadRequestException('language uz yoki ru bo‘lishi kerak');
       user.language = dto.language;
     }
+  }
 
-    if (dto.password) {
-      user.passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
-      user.authVersion = (user.authVersion ?? 1) + 1;
-    }
-    const saved = await this.users.save(user);
-
-    // Yangi parol o'rnatilgach o'g'irlangan/eski refresh tokenlar ishlamasin.
-    if (dto.password) {
-      await this.sessions.update(
-        { userId: String(userId), revokedAt: IsNull() },
-        { revokedAt: new Date() },
-      );
-    }
-    return this.sanitize(saved);
+  /**
+   * BE-140: foydalanuvchi qatori qulf ostida o‘qiladi va saqlanadi. `save` bazadagidan farq qiladigan HAR ustunni
+   * yozadi, shuning uchun qulfsiz o‘qilgan eski nusxa parallel parol tiklash yoki blokni qaytarib qo‘yardi: eski parol va
+   * eski token yana ishlab ketardi. Foydalanuvchi topilmasa — null.
+   */
+  private changeLocked(
+    where:
+      { id: string; isDeleted?: boolean } | { phone: string; isDeleted: false },
+    change: (user: User, m: EntityManager) => void | Promise<void>,
+  ): Promise<User | null> {
+    return this.dataSource.transaction(async (m) => {
+      const users = m.getRepository(User);
+      const user = await users.findOne({
+        where,
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!user) return null;
+      await change(user, m);
+      return users.save(user);
+    });
   }
 
   /**
@@ -340,6 +486,7 @@ export class AuthService {
    * blokdan chiqarilgach yangi sessiya ochardi. Firibgarlik markazidagi blok ham shu RPC dan o‘tadi.
    * Bloklanmagan foydalanuvchini «blokdan chiqarish» hech narsani o‘zgartirmaydi: `authVersion` oshsa, `refresh`
    * endi uni tekshirgani uchun faol foydalanuvchi bekorga tizimdan chiqib ketardi.
+   * Oxirgi kira oladigan superadmin bloklanmaydi — 409 (`assertSuperadminRemains`).
    */
   async setBlocked(actorId: string, userId: string, blocked: boolean) {
     if (blocked && String(actorId) === String(userId)) {
@@ -364,6 +511,8 @@ export class AuthService {
         }
       }
       if (!blocked && !user.isBlocked) return user;
+      if (blocked && user.role === Role.SUPERADMIN)
+        await assertSuperadminRemains(manager, user.id, actorId);
 
       user.isBlocked = blocked;
       user.authVersion = (user.authVersion ?? 1) + 1;
@@ -426,21 +575,23 @@ export class AuthService {
     const user = await this.users.findOne({
       where: { id: payload.sub, isDeleted: false },
     });
-    if (!user || !user.isActive || user.isBlocked)
+    if (!user || !maySignIn(user) || user.isBlocked)
       throw new UnauthorizedException('Hisob faol emas');
     // BE-05 (QA 2026-12-16): blok, rol, parol, telefon yoki 2FA almashgach (`authVersion` +1) eski refresh token
     // yangi sessiya ochmaydi — sessiyasi biror sababdan yopilmay qolgan bo‘lsa ham (access token bilan bir qoida)
     if ((user.authVersion ?? 1) !== Number(payload.authVersion))
       throw new UnauthorizedException('Sessiya bekor qilingan');
-    // BE-26: 2FA yoqilgan bo‘lsa — 2FA siz ochilgan (eski yoki bayroqdan oldingi) xodim sessiyasi yangilanmaydi
-    if (this.twoFactor.required(user) && payload.mfa !== true)
-      throw new UnauthorizedException('2FA kerak — qayta kiring');
+    // BE-140: SMS yoqiq — almashtirilmagan vaqtinchalik parol bilan ochilgan sessiya davom etmaydi
+    if (temporarySessionClosed(user, smsLoginEnabled(this.config)))
+      throw new UnauthorizedException('Sessiya bekor qilingan');
+    this.assertTwoFactorPassed(user, payload.mfa);
     const now = normalizeClient(client);
     return this.buildAuthResult(user, {
       mfa: payload.mfa === true,
       client: {
         ip: now.ip ?? session.ip ?? null,
         userAgent: now.userAgent ?? session.userAgent ?? null,
+        remote: (client as AuthClientInfo | undefined)?.remote === true,
       },
       family: {
         id: session.familyId ?? session.id,
@@ -449,10 +600,45 @@ export class AuthService {
     });
   }
 
+  /**
+   * BE-26: 2FA yoqilgan bo‘lsa — 2FA siz ochilgan (eski yoki bayroqdan oldingi) xodim sessiyasi o‘rniga yangisi
+   * berilmaydi: refresh da ham, parolni almashtirishda ham (`AccountService.changePassword`). Kirish raqami ham
+   * almashmaydi.
+   */
+  assertTwoFactorPassed(user: User, mfa: unknown): void {
+    if (this.twoFactor.required(user) && mfa !== true)
+      throw new UnauthorizedException('2FA kerak — qayta kiring');
+  }
+
+  /**
+   * Hozirgi parol tasdig‘i — parolni (`AccountService.changePassword`) va kirish raqamini almashtirishda bir xil,
+   * urinishlar hisobi ham umumiy. Noto‘g‘ri — 400 (401 emas: frontend uni sessiya tugagan deb o‘ylardi), ketma-ket
+   * 10 xato — 15 daqiqa 429.
+   */
+  async confirmPassword(user: User, password: string): Promise<void> {
+    const userId = String(user.id);
+    const wait = await reservePasswordAttempt(
+      this.dataSource,
+      userId,
+      PASSWORD_ATTEMPT.CHANGE,
+    );
+    if (wait) throw passwordAttemptsBlocked(wait);
+    if (!(await passwordMatches(password, user.passwordHash)))
+      throw fieldError('currentPassword', 'Hozirgi parol noto‘g‘ri');
+    await clearPasswordAttempts(
+      this.dataSource,
+      [userId],
+      [PASSWORD_ATTEMPT.CHANGE],
+    );
+  }
+
   async createVerificationCode(
     dto: ForgotPasswordDto,
     purpose = 'PASSWORD_RESET',
   ) {
+    // BE-140: SMS o‘chiq — kelmaydigan kod kutilmasin; javob hamma raqamga bir xil (hisob borligi bilinmaydi)
+    if (purpose === 'PASSWORD_RESET')
+      assertSmsLoginEnabled(this.config, SMS_RESET_DISABLED_MESSAGE);
     const user = await this.users.findOne({
       where: { phone: dto.phone, isDeleted: false },
     });
@@ -519,17 +705,22 @@ export class AuthService {
   }
 
   async resetPassword(dto: ResetPasswordDto) {
+    assertSmsLoginEnabled(this.config, SMS_RESET_DISABLED_MESSAGE); // BE-140
     await this.consumeCode(dto.phone, dto.code, 'PASSWORD_RESET');
-    const user = await this.users.findOne({
-      where: { phone: dto.phone, isDeleted: false },
-    });
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
+    const user = await this.changeLocked(
+      { phone: dto.phone, isDeleted: false },
+      (locked) => {
+        locked.passwordHash = passwordHash;
+        locked.authVersion = (locked.authVersion ?? 1) + 1;
+        locked.mustChangePassword = false; // BE-140: egasi o‘zi tanladi
+        locked.smsOffPasswordAt = null;
+      },
+    );
     if (!user)
       throw new BadRequestException(
         'Tasdiqlash kodi noto‘g‘ri yoki muddati tugagan',
       );
-    user.passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
-    user.authVersion = (user.authVersion ?? 1) + 1;
-    await this.users.save(user);
     await this.logout(user.id);
     return { reset: true };
   }
@@ -645,6 +836,11 @@ export class AuthService {
       family?: { id: string; startedAt: Date };
     } = {},
   ) {
+    // BE-78 (DZ-11): ruxsatsiz operatorga telefon yoki planshetda sessiya ochilmaydi (kirish, kod, refresh) — 403
+    assertRemoteAllowed(
+      user,
+      (opts.client as AuthClientInfo | undefined)?.remote,
+    );
     const sessionId = randomUUID();
     const familyId = opts.family?.id ?? sessionId;
     // BE-05: tokenda do‘kon (shopId) yo‘q — sotuvchi, optovik va xodim o‘z ID si (`sub`) bo‘yicha.
@@ -692,7 +888,21 @@ export class AuthService {
   }
 
   private sanitize(user: User) {
-    const { passwordHash, ...rest } = user;
-    return rest;
+    const {
+      passwordHash,
+      smsOffPasswordAt,
+      accountOpenedAt,
+      freelanceEndedAt, // BE-80
+      ...rest
+    } = user;
+    return {
+      ...rest,
+      // BE-140: faqat hozirgi rejimda haqiqatan talab qilinsa (SMS yoqiq — doim false)
+      mustChangePassword: passwordChangeRequired(
+        user,
+        smsLoginEnabled(this.config),
+      ),
+      employment: user.role === Role.OPERATOR_LEAD ? user.employment : null, // BE-80
+    };
   }
 }

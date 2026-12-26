@@ -98,7 +98,6 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
       ds.getRepository(Category),
       ds.getRepository(ProductVariant),
       emitter,
-      emitter,
       new ModerationRulesService(
         ds.getRepository(BannedItem),
         ds.getRepository(ModerationCheckItem),

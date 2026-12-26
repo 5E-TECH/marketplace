@@ -71,7 +71,8 @@ Jurnal best-effort: yozilmasa kirish buzilmaydi (xato logga). Har kuni 03:00 (To
 | Sessiyani / hammasini tugatish | 403 «Mening profilim»da | ✅ | 403 | ✅ | 404 |
 | Parolni tiklash | 403 | ✅ | 403 | ✅ | 404 |
 
-Parolni tiklash sotuvchi va optovikka — 409 («SMS kod bilan kiradi — parol tiklanmaydi»). Amal bajaruvchi identity’da
+Parolni tiklash sotuvchi va optovikka — 409 («SMS kod bilan kiradi — parol tiklanmaydi»); `SMS_LOGIN=off` rejimda —
+tiklanadi ([BE-140](BE-140-PAROL-BILAN-KIRISH.md)). Amal bajaruvchi identity’da
 ham tekshiriladi: faol, bloklanmagan ADMIN yoki SUPERADMIN bo‘lmasa — 403.
 
 ## Qarorlar [taklif]
@@ -93,7 +94,7 @@ ham tekshiriladi: faol, bloklanmagan ADMIN yoki SUPERADMIN bo‘lmasa — 403.
 5. **Kirishlar jurnali 90 kun**, faqat mavjud foydalanuvchi; jadval o‘zgarmas emas (audit emas — `activity_log` dan
    farqli), tozalanadi.
 6. **Sotuvchi va optovikka parol tiklanmaydi** (409): ular SMS kod bilan kiradi; admin bergan parol ularga parol bilan
-   kirish yo‘lini ochib, «nomidan kirish» auditini chetlab o‘tardi.
+   kirish yo‘lini ochib, admin ular nomidan iz qoldirmay kira olardi.
 7. **Blok sababi kartada auditdan** (`activity_log`, `user.block`) — operatorlar jamoasi va sotuvchilar ro‘yxatidagi
    qoida bilan bir xil; alohida ustun qo‘shilmadi.
 

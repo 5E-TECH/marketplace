@@ -32,6 +32,7 @@ import {
   OrderCreateFailedReason,
   OutboxEvent,
   SubmitLeadResultDto,
+  UserNameRow,
 } from '@app/common';
 import {
   Lead,
@@ -43,9 +44,12 @@ import {
 import { LeadAddressService } from './lead-address.service';
 import { LeadOutboxRelayService } from './lead-outbox-relay.service';
 import { PostbackService } from './postback.service';
-import { ACTIVE_CALL, CallService } from './telephony/call.service';
+import { BOOKING_RENEWED, CallService } from './telephony/call.service';
+import { PhoneRevealService } from './telephony/phone-reveal.service'; // BE-139
 import { UserNamesClient } from './user-names.client';
+import { transferRefusal } from './distribution-identity.client';
 import { contactDeadline } from './lead-rules';
+import { inReview } from './lead-admin-view';
 import {
   bookingUntil,
   callbackGraceStart,
@@ -61,14 +65,32 @@ import {
   LeadRuleSettingsService,
 } from './lead-rule-settings.service';
 import { enqueueLeadConfirmed } from './lead-confirmed.event';
+import { logOperatorState } from './operator-state-log'; // BE-88
 import { dropUpsellLines, LeadUpsellService } from './lead-upsell.service';
+// BE-82 (16-qoida): sahifa taqsimlash rejimi — «Keyingi lid» faqat ruxsatli operatorga
+import {
+  distributionCondition,
+  loadOperatorDistribution,
+  OperatorDistribution,
+} from './lead-distribution';
+// BE-141 (9-qoida): bog‘langan lidlar bitta operatorda — birga olinadi, birga rejalanadi, tasdiqda qolgani «Takror»
+import {
+  activeBookings,
+  closeRepeats,
+  companionsOf,
+  groupCallActive,
+  groupLeadIds,
+  isOpenLead,
+  laterOf,
+  LockedLead,
+  lockLead,
+  markRepeat,
+  takeCompanions,
+  tryLockLeadKey,
+} from './lead-links';
+// 1-qoida zinapoyasi faqat aloqa bo‘lmagan natijalar soniga qarab yuradi (TZ 5-bo‘lim jadvali); 13-qoida SMS i (BE-49)
+import { enqueueNoAnswerSms, MISSED_OUTCOMES } from './no-answer-sms.event';
 
-/** 1-qoida zinapoyasi faqat aloqa bo‘lmagan natijalar soniga qarab yuradi (TZ 5-bo‘lim jadvali). */
-const MISSED_OUTCOMES = [
-  LeadOutcome.NO_ANSWER,
-  LeadOutcome.BUSY,
-  LeadOutcome.PHONE_OFF,
-];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -97,6 +119,8 @@ export class LeadQueueService {
     @Optional() private readonly upsell?: LeadUpsellService,
     // BE-48: qoidalar raqamlari superadmin sozlamasidan (ulanmagan bo‘lsa — kod sukuti)
     @Optional() private readonly rules?: LeadRuleSettingsService,
+    // BE-139: telefoniyasiz vaqtincha rejim belgisi (`phoneReveal`); raqamning o‘zi bu servisdan o‘tmaydi
+    @Optional() private readonly phones?: PhoneRevealService,
   ) {}
 
   /**
@@ -116,14 +140,25 @@ export class LeadQueueService {
     operatorId: string,
     state: OperatorWorkState,
   ): Promise<OperatorStateDto> {
-    const repo = this.db.getRepository(OperatorState);
-    const row =
-      (await repo.findOne({ where: { operatorId } })) ??
-      repo.create({ operatorId });
-    // holat o‘zgarmasa «qachondan beri» saqlanadi (takror bosish vaqtni nolga tushirmasin)
-    if (row.state !== state || !row.stateSince) row.stateSince = new Date();
-    row.state = state;
-    await repo.save(row);
+    const row = await this.db.transaction(async (manager) => {
+      // BE-88: «Keyingi lid» va masofaviy ruxsat (BE-78) bilan bir qulf — holat va jurnal bir xil tartibda yoziladi
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `operator:${operatorId}`,
+      ]);
+      const repo = manager.getRepository(OperatorState);
+      const current =
+        (await repo.findOne({ where: { operatorId } })) ??
+        repo.create({ operatorId });
+      // holat o‘zgarmasa «qachondan beri» saqlanadi (takror bosish vaqtni nolga tushirmasin)
+      const changed = current.state !== state || !current.stateSince;
+      if (changed) current.stateSince = new Date();
+      current.state = state;
+      await repo.save(current);
+      // BE-88: kelish va tanaffus hisobi uchun holat jurnali
+      if (changed)
+        await logOperatorState(manager, operatorId, state, current.stateSince!);
+      return current;
+    });
     return this.stateView(row);
   }
 
@@ -143,13 +178,11 @@ export class LeadQueueService {
     const rules = await this.rulesAt(new Date());
     return {
       state: row.state,
-      activeBookings: await this.activeNewBookings(
-        this.db.manager,
-        row.operatorId,
-      ),
+      activeBookings: await activeBookings(this.db.manager, row.operatorId),
       maxBookings: rules.maxNewBookings,
       since: row.stateSince?.toISOString() ?? null,
       callEnabled: (await this.calls?.enabledFor(row.operatorId)) ?? false,
+      phoneReveal: this.phones?.enabled() ?? false,
     };
   }
 
@@ -157,7 +190,7 @@ export class LeadQueueService {
    * «Keyingi lid» (5–7-qoidalar): avval vaqti kelgan qayta qo‘ng‘iroqlar, keyin eng yangi lidlar. Bron muddati va
    * chegara — shu paytda kuchga kirgan sozlamadan (BE-48; sukut 10 daqiqa, 5 ta).
    * Ikki operator bitta lidni ololmaydi (SKIP LOCKED); 5 ta chegara oshmaydi (operator advisory lock): chegara to‘lsa
-   * faqat mijoz aytgan (egasi bor) qayta qo‘ng‘iroq beriladi.
+   * faqat mijoz aytgan (egasi bor) qayta qo‘ng‘iroq beriladi. BE-141: bog‘langan lidlar shu bronga birga olinadi.
    */
   async takeNext(operatorId: string): Promise<string> {
     const timeline = await this.ruleTimeline();
@@ -181,58 +214,72 @@ export class LeadQueueService {
       const now = new Date();
       const rules = timeline.at(now);
       const atLimit =
-        (await this.activeNewBookings(manager, operatorId)) >=
-        rules.maxNewBookings;
+        (await activeBookings(manager, operatorId)) >= rules.maxNewBookings;
+      const distribution = await loadOperatorDistribution(manager, operatorId);
 
-      let lead = await this.pick(
+      let picked = await this.pick(
         manager,
         'due',
         operatorId,
         now,
         atLimit,
         rules,
+        distribution,
       );
-      if (!lead && atLimit)
+      if (!picked && atLimit)
         throw new ConflictException({
           message: `Bir vaqtda ${rules.maxNewBookings} tadan ortiq yangi lid bron qilinmaydi`,
           errorCode: LeadErrorCode.BOOKING_LIMIT_REACHED,
         });
-      if (!lead)
-        lead = await this.pick(
+      if (!picked)
+        picked = await this.pick(
           manager,
           'fresh',
           operatorId,
           now,
           atLimit,
           rules,
+          distribution,
         );
-      if (!lead)
+      if (!picked)
         throw new NotFoundException({
           message: 'Navbat bo‘sh',
           errorCode: LeadErrorCode.LEAD_QUEUE_EMPTY,
         });
 
-      const from = lead.status;
+      const { lead, companions } = picked;
       // 6-qoida: faqat mijoz aytgan (egasi bor) qayta qo‘ng‘iroq chegaraga kirmaydi.
-      lead.bookedFromCallback =
-        from === LeadStatus.CALLBACK && lead.operatorId !== null;
-      lead.status = LeadStatus.BOOKED;
-      lead.operatorId = operatorId;
-      // mavjud bronlar o‘z muddati bilan qoladi — yangi qiymat faqat shundan keyingi bronga (BE-48 TC1)
-      lead.bookedUntil = bookingUntil(now, rules);
-      await manager.getRepository(Lead).save(lead);
-      await this.history(
-        manager,
-        lead,
-        from,
-        operatorId,
-        `Operator oldi (bron ${rules.bookingMinutes} daqiqa)`,
-      );
+      const scheduled = (row: Lead) =>
+        row.status === LeadStatus.CALLBACK && row.operatorId !== null;
+      const fromCallback = scheduled(lead);
+      for (const row of [lead, ...companions]) {
+        const from = row.status;
+        row.bookedFromCallback =
+          fromCallback || row.bookedFromCallback || scheduled(row);
+        row.status = LeadStatus.BOOKED;
+        row.operatorId = operatorId;
+        // mavjud bronlar o‘z muddati bilan qoladi — yangi qiymat faqat shundan keyingi bronga (BE-48 TC1)
+        row.bookedUntil = bookingUntil(now, rules);
+        await manager.getRepository(Lead).save(row);
+        await this.history(
+          manager,
+          row,
+          from,
+          operatorId,
+          row === lead
+            ? `Operator oldi (bron ${rules.bookingMinutes} daqiqa)`
+            : `Bog‘langan ariza ${lead.id} bilan birga berildi (bron ${rules.bookingMinutes} daqiqa)`,
+        );
+      }
       return lead.id;
     });
   }
 
-  /** Natija (OPR-3; TZ 5-bo‘lim natijalar jadvali, 1–3-qoidalar). Lid shu operatorda bron bo‘lishi kerak. */
+  /**
+   * Natija (OPR-3; TZ 5-bo‘lim natijalar jadvali, 1–3-qoidalar). Lid shu operatorda bron bo‘lishi kerak.
+   * BE-141: tasdiqda bog‘langan ochiq lidlar «Takror» bilan yopiladi; aloqa bo‘lmagan va «keyinroq» natijada ular shu
+   * lid bilan birga rejalanadi (bitta mijoz — bitta qo‘ng‘iroq); rad etilgan yoki yaroqsizda — operatorda qoladi.
+   */
   async submitResult(
     operatorId: string,
     leadId: string,
@@ -242,18 +289,16 @@ export class LeadQueueService {
     if (dto?.outcome === LeadOutcome.CONFIRMED)
       await this.upsell?.checkBeforeConfirm(operatorId, leadId);
     const timeline = await this.ruleTimeline();
-    const accepted = await this.db.transaction(async (manager) => {
+    const result = await this.db.transaction(async (manager) => {
       const leads = manager.getRepository(Lead);
-      const lead = await leads.findOne({
-        where: { id: leadId, isDeleted: false },
-        lock: { mode: 'pessimistic_write' },
-      });
+      const locked = await lockLead(manager, leadId);
       if (
-        !lead ||
-        lead.status !== LeadStatus.BOOKED ||
-        lead.operatorId !== operatorId
+        !locked ||
+        locked.lead.status !== LeadStatus.BOOKED ||
+        locked.lead.operatorId !== operatorId
       )
-        throw new NotFoundException('Lid topilmadi yoki bu operatorda emas');
+        throw await this.notBooked(manager, locked, operatorId);
+      const { lead, linked } = locked;
       const now = new Date();
       this.validate(dto, now);
       const rules = timeline.at(now);
@@ -284,6 +329,10 @@ export class LeadQueueService {
       lead.bookedFromCallback = false;
       if (dto.quantity !== undefined) lead.quantity = dto.quantity;
       let note: string;
+      let sms = false;
+      let closedAsDuplicate: string[] = [];
+      /** BE-141: bog‘langan lidlar uchun navbatdagi qo‘ng‘iroq vaqti (natija yakuniy bo‘lsa — null). */
+      let followAt: Date | null = null;
 
       switch (dto.outcome) {
         case LeadOutcome.CONFIRMED:
@@ -299,6 +348,12 @@ export class LeadQueueService {
             manager,
             lead,
             AffiliatePostbackEvent.CONFIRMED,
+          );
+          closedAsDuplicate = await closeRepeats(
+            manager,
+            lead,
+            linked,
+            operatorId,
           );
           break;
         case LeadOutcome.REJECTED:
@@ -323,10 +378,11 @@ export class LeadQueueService {
             lead,
             dto.duplicateOfLeadId!,
           );
-          lead.status = LeadStatus.MERGED;
-          lead.mergedIntoId = root.id;
+          markRepeat(lead, root);
           lead.nextAttemptAt = null;
-          note = `Dublikat: ${root.id} lidiga qo‘shildi`;
+          note = lead.closedAsRepeat
+            ? `Takror: mijoz boshqa sahifadagi arizani (${root.id}) tanladi — haq yozilmaydi`
+            : `Dublikat: ${root.id} lidiga qo‘shildi`;
           break;
         }
         case LeadOutcome.CALL_LATER:
@@ -342,6 +398,7 @@ export class LeadQueueService {
               lead.expiresAt,
               contactDeadline(at, rules.contactWindowDays),
             );
+            followAt = at;
             note = 'Rejalashtirilgan qo‘ng‘iroq (4-qoida: operatorda qoladi)';
             break;
           }
@@ -349,9 +406,17 @@ export class LeadQueueService {
           lead.status = LeadStatus.CALLBACK;
           lead.operatorId = null;
           lead.nextAttemptAt = nextDayAt(now, rules);
+          followAt = lead.nextAttemptAt;
           note = 'O‘ylab ko‘radi: ertasi kuni qayta qo‘ng‘iroq';
           break;
         default: {
+          // BE-49 (13-qoida): ikkinchi muvaffaqiyatsiz urinish — mijozga bir martalik SMS (sozlama yoqilgan bo‘lsa)
+          sms = await enqueueNoAnswerSms(manager, lead, {
+            enabled: rules.noAnswerSms,
+            now,
+          });
+          const missed = await this.missedInWindow(manager, lead, timeline);
+          followAt = retryAt(missed, now, rules);
           if (isContactExhausted(lead.attempts, lead.expiresAt, now, rules)) {
             lead.status = LeadStatus.NO_CONTACT;
             lead.nextAttemptAt = null;
@@ -359,29 +424,169 @@ export class LeadQueueService {
             note = 'Aloqa bo‘lmadi (2-qoida: 6 urinish yoki 3 kun)';
             break;
           }
-          const missed = await this.missedInWindow(manager, lead, timeline);
           lead.status = LeadStatus.CALLBACK;
           lead.operatorId = null;
-          lead.nextAttemptAt = retryAt(missed, now, rules);
+          lead.nextAttemptAt = followAt;
           note = 'Qayta qo‘ng‘iroq rejalandi (1, 3-qoidalar)';
         }
       }
       await leads.save(lead);
-      await this.history(manager, lead, from, operatorId, note);
+      await this.history(
+        manager,
+        lead,
+        from,
+        operatorId,
+        sms ? `${note}; mijozga SMS navbatga qo‘yildi (13-qoida)` : note,
+      );
       // BE-45: tasdiqlanmagan suhbatdagi qo‘shimcha tovar keyingi qo‘ng‘iroqqa o‘tmaydi
       if (dto.outcome !== LeadOutcome.CONFIRMED)
         await dropUpsellLines(manager, lead, 'natija kiritildi, tasdiqlanmadi');
+      // BE-141 [taklif]: yakuniy natijada guruhning qolgan lidlari operatorda qoladi — ularni hal qilishga ulgursin
+      if (!followAt)
+        await this.renewBookings(manager, locked, operatorId, now, rules);
+      else
+        await this.followLinked(manager, locked, operatorId, {
+          at: followAt,
+          scheduled: lead.status === LeadStatus.CALLBACK && !!lead.operatorId,
+          missed: MISSED_OUTCOMES.includes(dto.outcome),
+          now,
+          rules,
+        });
       return {
-        leadId: lead.id,
-        status: lead.status,
-        nextAttemptAt: lead.nextAttemptAt?.toISOString() ?? null,
+        accepted: {
+          leadId: lead.id,
+          status: lead.status,
+          nextAttemptAt: lead.nextAttemptAt?.toISOString() ?? null,
+          closedAsDuplicate,
+        },
+        sms,
       };
     });
-    if (accepted.status === LeadStatus.CONFIRMED) this.relay?.trigger();
-    return accepted;
+    // BE-49 TC1: SMS hodisasi ham commit dan keyin darhol (cron 10 s — zaxira)
+    if (result.accepted.status === LeadStatus.CONFIRMED || result.sms)
+      this.relay?.trigger();
+    return result.accepted;
   }
 
-  /** Nazoratchi: navbat hajmi va operatorlar holati (BE-13). Ism — identity bilan (BE-05 dan keyin). */
+  /**
+   * Natija yuborilgan lid operator bronida emas. BE-141: mijoz bog‘langan boshqa arizani tasdiqlagani uchun shu
+   * operatorning lidi «Takror» bilan yopilgan bo‘lsa — 409 va tasdiqlangan lid; qolgan hollarda 404.
+   */
+  private async notBooked(
+    manager: EntityManager,
+    locked: LockedLead | null,
+    operatorId: string,
+  ): Promise<Error> {
+    const lead = locked?.lead;
+    if (lead?.closedAsRepeat && lead.operatorId === operatorId) {
+      const root = await manager.getRepository(Lead).findOne({
+        where: {
+          id: lead.mergedIntoId!,
+          status: LeadStatus.CONFIRMED,
+          isDeleted: false,
+        },
+      });
+      if (root)
+        return new ConflictException({
+          message: `Mijoz bog‘langan arizasini tasdiqladi (${root.id}) — bu lid «Takror» bilan yopildi`,
+          errorCode: LeadErrorCode.LINKED_LEAD_CONFIRMED,
+          extra: { confirmedLeadId: root.id },
+        });
+    }
+    return new NotFoundException('Lid topilmadi yoki bu operatorda emas');
+  }
+
+  /**
+   * BE-141: guruhning bir lidiga yakuniy natija kiritildi — shu operatordagi qolganlarining bron muddati shu paytdan qayta
+   * (aks holda uzun suhbatdan keyin bron tugab, mijozga boshqa operator qo‘ng‘iroq qilardi). Eski muddat tarixda: bron
+   * boshlanishi, demak TEL-4 dalili bo‘ladigan qo‘ng‘iroqlar shundan topiladi (`CallService.bookingCalls`).
+   */
+  private async renewBookings(
+    manager: EntityManager,
+    { lead, linked }: LockedLead,
+    operatorId: string,
+    now: Date,
+    rules: LeadRules,
+  ): Promise<void> {
+    const history = manager.getRepository(LeadHistory);
+    for (const row of linked) {
+      if (row.status !== LeadStatus.BOOKED || row.operatorId !== operatorId)
+        continue;
+      const previous = row.bookedUntil;
+      row.bookedUntil = bookingUntil(now, rules);
+      await manager.getRepository(Lead).save(row);
+      await history.save(
+        history.create({
+          leadId: row.id,
+          fromStatus: row.status,
+          toStatus: row.status,
+          actorId: operatorId,
+          field: BOOKING_RENEWED,
+          oldValue: { bookedUntil: previous?.toISOString() ?? null },
+          newValue: { bookedUntil: row.bookedUntil.toISOString() },
+          note: `Bron yangilandi: bog‘langan ariza ${lead.id} natijasi kiritildi (bron ${rules.bookingMinutes} daqiqa)`,
+        }),
+      );
+    }
+  }
+
+  /**
+   * BE-141 [taklif]: yakuniy bo‘lmagan natija bitta mijoz bilan bitta suhbat haqida — bog‘langan lidlar ham shu vaqtga va
+   * shu operatorga (yoki navbatga) rejalanadi, urinish ularda ham sanaladi. 2-qoida har lidning o‘z urinishlari va
+   * aloqa oynasi bo‘yicha: birinchi arizaning muddati tugasa ham keyinroq kelgani davom etadi.
+   */
+  private async followLinked(
+    manager: EntityManager,
+    locked: LockedLead,
+    operatorId: string,
+    plan: {
+      at: Date;
+      /** Mijoz aytgan vaqt — operatorda qoladi (4-qoida). */
+      scheduled: boolean;
+      missed: boolean;
+      now: Date;
+      rules: LeadRules;
+    },
+  ): Promise<void> {
+    const { rules, now, at } = plan;
+    for (const row of await companionsOf(manager, locked, operatorId)) {
+      const from = row.status;
+      row.attempts += 1;
+      row.bookedUntil = null;
+      row.bookedFromCallback = false;
+      row.operatorId = plan.scheduled ? operatorId : null;
+      const exhausted =
+        plan.missed &&
+        isContactExhausted(row.attempts, row.expiresAt, now, rules);
+      row.status = exhausted ? LeadStatus.NO_CONTACT : LeadStatus.CALLBACK;
+      row.nextAttemptAt = exhausted ? null : at;
+      if (plan.scheduled) {
+        row.callbackRemindedAt = null;
+        row.expiresAt = laterOf(
+          row.expiresAt,
+          contactDeadline(at, rules.contactWindowDays),
+        );
+      }
+      await manager.getRepository(Lead).save(row);
+      await this.history(
+        manager,
+        row,
+        from,
+        operatorId,
+        exhausted
+          ? `Aloqa bo‘lmadi: bog‘langan ariza ${locked.lead.id} natijasi bilan (2-qoida)`
+          : `Bog‘langan ariza ${locked.lead.id} natijasi bilan birga rejalandi (9-qoida)`,
+      );
+      await dropUpsellLines(manager, row, 'natija kiritildi, tasdiqlanmadi');
+    }
+  }
+
+  /**
+   * Nazoratchi: navbat hajmi va operatorlar holati (BE-13). Operatorlar — faqat lid o‘tkazsa bo‘ladiganlar: rol va hisob
+   * holati `transfer()` bilan bitta qoidadan (`transferRefusal`), tanaffusdagi va oflayn ham ko‘rinadi. Ism, rol va
+   * holat — identity ga bitta so‘rov; u javob bermasa ro‘yxat yiqilmaydi, hammasi `#ID` bilan ko‘rinadi [taklif]:
+   * o‘tkazishda qoida baribir tekshiriladi. Sonlar umumiy, ro‘yxatga bog‘liq emas.
+   */
   async summary(
     options: { operatorView?: boolean } = {},
   ): Promise<OperatorQueueSummaryDto> {
@@ -410,24 +615,23 @@ export class LeadQueueService {
             .getRepository(OperatorState)
             .find({ order: { operatorId: 'ASC' } }),
     ]);
-    const nameOf =
-      this.userNames && states.length
-        ? await this.userNames.resolve(states.map((s) => s.operatorId))
-        : (id: string) => `#${id}`;
-    const ids = states.map((s) => s.operatorId);
+    const people =
+      (await this.userNames?.lookup(states.map((s) => s.operatorId))) ??
+      new Map<string, UserNameRow>();
+    const shown = people.size
+      ? states.filter((s) => !transferRefusal(people.get(s.operatorId) ?? null))
+      : states;
+    const ids = shown.map((s) => s.operatorId);
     const [scheduled, activity] = await Promise.all([
       this.scheduledCalls(ids),
       ids.length ? this.calls?.activity(ids) : undefined,
     ]);
     const operators = await Promise.all(
-      states.map(async (s) => ({
+      shown.map(async (s) => ({
         operatorId: s.operatorId,
-        name: nameOf(s.operatorId),
+        name: people.get(s.operatorId)?.name || `#${s.operatorId}`,
         state: s.state,
-        activeBookings: await this.activeNewBookings(
-          this.db.manager,
-          s.operatorId,
-        ),
+        activeBookings: await activeBookings(this.db.manager, s.operatorId),
         maxBookings: rules.maxNewBookings,
         scheduledCalls: scheduled.get(s.operatorId) ?? 0,
         activity: activity?.get(s.operatorId) ?? null,
@@ -442,7 +646,7 @@ export class LeadQueueService {
   ): Promise<Map<string, number>> {
     if (!operatorIds.length) return new Map();
     const rows = (await this.db.query(
-      `SELECT operator_id::text AS id, count(*)::int AS n FROM lead.lead
+      `SELECT operator_id::text AS id, count(DISTINCT COALESCE(link_group_id, id))::int AS n FROM lead.lead
         WHERE status = 'CALLBACK' AND operator_id = ANY($1::bigint[])
           AND is_deleted = false AND review_reason IS NULL AND merged_into_id IS NULL
         GROUP BY operator_id`,
@@ -477,10 +681,8 @@ export class LeadQueueService {
           now,
         })
         .andWhere('l.is_deleted = false')
-        .andWhere(
-          `NOT EXISTS (SELECT 1 FROM lead.call c
-             WHERE c.lead_id = l.id AND c.operator_id = l.operator_id AND ${ACTIVE_CALL})`,
-        )
+        // BE-141: bog‘langan lidda suhbat ketayotgan bo‘lsa ham — guruh ajralmaydi
+        .andWhere(`NOT ${groupCallActive('l')}`)
         .getMany();
       for (const lead of expired) {
         if (lead.bookedFromCallback) {
@@ -514,9 +716,14 @@ export class LeadQueueService {
         lock: locked,
       });
       const outbox = manager.getRepository(OutboxEvent);
+      const reminded = new Set<string>();
       for (const lead of remind) {
         lead.callbackRemindedAt = now;
         await leads.save(lead);
+        // BE-141: bog‘langan lidlar — bitta mijozga bitta qo‘ng‘iroq, bitta eslatma
+        const call = `${lead.operatorId}:${lead.linkGroupId ?? `lead-${lead.id}`}`;
+        if (reminded.has(call)) continue;
+        reminded.add(call);
         await outbox.save(
           outbox.create({
             aggregateType: 'lead',
@@ -559,7 +766,7 @@ export class LeadQueueService {
       }
       return {
         released: expired.length,
-        reminded: remind.length,
+        reminded: reminded.size,
         closed: exhausted.length,
       };
     });
@@ -636,61 +843,66 @@ export class LeadQueueService {
     now: Date,
     atLimit: boolean,
     rules: LeadRules,
-  ): Promise<Lead | null> {
-    const qb = manager
-      .getRepository(Lead)
-      .createQueryBuilder('l')
-      .where('l.is_deleted = false')
-      .andWhere('l.review_reason IS NULL')
-      .andWhere('l.merged_into_id IS NULL');
-    if (kind === 'due') {
-      qb.andWhere(
-        `l.status = 'CALLBACK' AND l.next_attempt_at <= :now
+    distribution: OperatorDistribution,
+  ): Promise<{ lead: Lead; companions: Lead[] } | null> {
+    const allowed = distributionCondition('l', distribution, now); // BE-82
+    const queued = () => {
+      const qb = manager
+        .getRepository(Lead)
+        .createQueryBuilder('l')
+        .where('l.is_deleted = false')
+        .andWhere('l.review_reason IS NULL')
+        .andWhere('l.merged_into_id IS NULL')
+        .andWhere(allowed.sql, allowed.params);
+      if (kind === 'due') {
+        qb.andWhere(
+          `l.status = 'CALLBACK' AND l.next_attempt_at <= :now
           AND (l.operator_id = :op OR l.operator_id IS NULL OR l.next_attempt_at <= :grace)`,
-        { now, op: operatorId, grace: callbackGraceStart(now, rules) },
-      );
-      // Chegara to‘lgan: faqat mijoz aytgan (egasi bor) qayta qo‘ng‘iroq (6-qoida).
-      if (atLimit) qb.andWhere('l.operator_id IS NOT NULL');
-      qb.orderBy('l.next_attempt_at', 'ASC');
-    } else
-      qb.andWhere(
-        `l.status = 'NEW' AND (l.next_attempt_at IS NULL OR l.next_attempt_at <= :now)`,
-        { now },
-      ).orderBy('l.created_at', 'DESC');
-    return qb
-      .addOrderBy('l.id', 'DESC')
-      .limit(1)
-      .setLock('pessimistic_write')
-      .setOnLocked('skip_locked')
-      .getOne();
-  }
-
-  private activeNewBookings(
-    manager: EntityManager,
-    operatorId: string,
-  ): Promise<number> {
-    return manager.getRepository(Lead).count({
-      where: {
-        operatorId,
-        status: LeadStatus.BOOKED,
-        bookedFromCallback: false,
-        isDeleted: false,
-      },
-    });
+          { now, op: operatorId, grace: callbackGraceStart(now, rules) },
+        );
+        // Chegara to‘lgan: faqat mijoz aytgan (egasi bor) qayta qo‘ng‘iroq (6-qoida).
+        if (atLimit) qb.andWhere('l.operator_id IS NOT NULL');
+        qb.orderBy('l.next_attempt_at', 'ASC');
+      } else
+        qb.andWhere(
+          `l.status = 'NEW' AND (l.next_attempt_at IS NULL OR l.next_attempt_at <= :now)`,
+          { now },
+        ).orderBy('l.created_at', 'DESC');
+      return qb.addOrderBy('l.id', 'DESC').limit(1);
+    };
+    // BE-141: avval «raqam + mahsulot» qulfi (kutmasdan), keyin qatorlar — bog‘langan ikki lidning har birini boshqa
+    // operator ushlab qolmaydi. Guruhi band (boshqa operatorda yoki tranzaksiyada) lid o‘tkazib yuboriladi.
+    for (const skipped: string[] = []; ;) {
+      const next = await queued()
+        .andWhere('l.id <> ALL(CAST(:skipped AS bigint[]))', { skipped })
+        .getOne();
+      if (!next) return null;
+      skipped.push(next.id);
+      if (!(await tryLockLeadKey(manager, next))) continue;
+      const lead = await queued()
+        .andWhere('l.id = :id', { id: next.id })
+        .setLock('pessimistic_write')
+        .setOnLocked('skip_locked')
+        .getOne();
+      const companions =
+        lead && (await takeCompanions(manager, lead, distribution));
+      if (lead && companions) return { lead, companions };
+    }
   }
 
   /**
    * Joriy aloqa oynasidagi aloqasiz natijalar (oyna — `expires_at` dan 3 kun oldin; qayta ochilganda yangilanadi).
-   * Oyna boshi — oyna ochilgan paytdagi kun soni bilan (BE-48: sozlama keyin o‘zgargan bo‘lsa ham).
+   * Oyna boshi — oyna ochilgan paytdagi kun soni bilan (BE-48: sozlama keyin o‘zgargan bo‘lsa ham). Bog‘langan lidlar
+   * bo‘yicha birga (BE-141): qaysi kartada kiritilganidan qat’i nazar — bitta mijozga qilingan qo‘ng‘iroqlar.
    */
-  private missedInWindow(
+  private async missedInWindow(
     manager: EntityManager,
     lead: Lead,
     timeline: LeadRuleTimeline,
   ): Promise<number> {
     const where: Record<string, unknown> = {
-      leadId: lead.id,
-      outcome: In(MISSED_OUTCOMES),
+      leadId: In(await groupLeadIds(manager, lead)),
+      outcome: In([...MISSED_OUTCOMES]),
     };
     if (lead.expiresAt)
       where.createdAt = MoreThanOrEqual(
@@ -703,22 +915,25 @@ export class LeadQueueService {
     return manager.getRepository(LeadAttempt).count({ where });
   }
 
-  /** Dublikat: avvalgi lid shu raqam va mahsulotda bo‘lishi kerak; zanjir oxiridagi asosiy lidga qo‘shiladi. */
+  /**
+   * Dublikat yoki «Takror» (BE-141): asosiy lid shu raqam va mahsulotda bo‘lishi kerak (boshqa sotuvchiniki ham); zanjir
+   * oxiridagi lidga qo‘shiladi. Tekshiruvdagi (LID-5) lid bo‘lmaydi: u operatorga berilmaydi, mijoz buyurtmasi yo‘qolardi.
+   */
   private async duplicateRoot(
     manager: EntityManager,
     lead: Lead,
     duplicateOfLeadId: string,
   ): Promise<Lead> {
     const leads = manager.getRepository(Lead);
-    let root = await leads.findOne({
-      where: { id: duplicateOfLeadId, isDeleted: false },
-    });
-    if (root?.mergedIntoId)
-      root = await leads.findOne({
-        where: { id: root.mergedIntoId, isDeleted: false },
-      });
+    let id: string | null = duplicateOfLeadId;
+    let root: Lead | null = null;
+    for (let depth = 0; id && depth < 20; depth++) {
+      root = await leads.findOne({ where: { id, isDeleted: false } });
+      id = root?.mergedIntoId ?? null;
+    }
     if (
       !root ||
+      root.mergedIntoId ||
       root.id === lead.id ||
       root.phoneE164 !== lead.phoneE164 ||
       root.productId !== lead.productId
@@ -726,6 +941,23 @@ export class LeadQueueService {
       throw new BadRequestException({
         message: [
           'duplicateOfLeadId shu raqam va mahsulotdagi boshqa lid bo‘lishi kerak',
+        ],
+      });
+    // mijoz tanlagan ariza «tirik» bo‘lishi kerak: yopilganiga qo‘shilsa mijoz navbatdan jim yo‘qolardi
+    if (
+      root.affiliateId !== lead.affiliateId &&
+      root.status !== LeadStatus.CONFIRMED &&
+      !isOpenLead(root)
+    )
+      throw new BadRequestException({
+        message: [
+          'duplicateOfLeadId yopilgan lid — «Takror» faqat ochiq yoki tasdiqlangan arizaga; buyurtmani shu lidda davom ettiring',
+        ],
+      });
+    if (inReview(root))
+      throw new BadRequestException({
+        message: [
+          'duplicateOfLeadId tekshiruvdagi lid bo‘la olmaydi — buyurtmani shu lidda davom ettiring',
         ],
       });
     return root;
@@ -782,6 +1014,3 @@ export class LeadQueueService {
     );
   }
 }
-
-const laterOf = (a: Date | null, b: Date) =>
-  a && a.getTime() > b.getTime() ? a : b;

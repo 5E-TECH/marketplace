@@ -14,11 +14,24 @@ describe('BE-26: GET /health/ops (monitor)', () => {
       ),
     },
     rateLimit = { redisConfigured: false, store: 'memory' },
+    finance = {
+      send: jest.fn((_pattern: { cmd: string }) =>
+        of<unknown>({
+          id: '9',
+          startedAt: '2026-12-21T22:00:00.000Z',
+          finishedAt: '2026-12-21T22:00:04.000Z',
+          ok: true,
+          diffAbsTotal: 0,
+          details: { accounts: [] },
+        }),
+      ),
+    },
   ) =>
     new OpsHealthController(
       { get: (k: string) => env[k] } as never,
       integration as never,
       lead as never,
+      finance as never,
       { health: () => rateLimit } as never,
     );
 
@@ -44,6 +57,11 @@ describe('BE-26: GET /health/ops (monitor)', () => {
       leadQueue: { waiting: 4, oldestMinutes: 11 },
       rateLimit: { redisConfigured: false, store: 'memory' },
       leadRateLimit: { redisConfigured: true, store: 'redis' },
+      balanceCheck: {
+        ok: true,
+        diffAbsTotal: 0,
+        checkedAt: '2026-12-21T22:00:04.000Z',
+      },
     });
     expect(integration.send).toHaveBeenCalledWith(
       { cmd: 'integration.ops.errors' },
@@ -62,6 +80,19 @@ describe('BE-26: GET /health/ops (monitor)', () => {
         ),
       }).ops(token),
     ).resolves.toMatchObject({ leadQueue: null, leadRateLimit: null });
+  });
+
+  it('BE-74: balans tekshiruvi — hali o‘tmagan va finance javob bermagan holat farqlanadi', async () => {
+    const withFinance = (send: jest.Mock) =>
+      make({ MONITOR_TOKEN: token }, undefined, undefined, undefined, {
+        send,
+      }).ops(token);
+    await expect(withFinance(jest.fn(() => of(null)))).resolves.toMatchObject({
+      balanceCheck: { ok: null, diffAbsTotal: 0, checkedAt: null },
+    });
+    await expect(
+      withFinance(jest.fn(() => throwError(() => new Error('rmq')))),
+    ).resolves.toMatchObject({ balanceCheck: null, elchiApiErrors5m: 12 });
   });
 
   it('BE-36: so‘rov chegarasi holati — Redis berilgan, lekin uzilgan', async () => {

@@ -19,6 +19,7 @@ import { LeadQueueService } from './lead-queue.service';
 import { tashkentParts } from './lead-schedule';
 import { LeadStatsService, STATS_TOTAL_KEY } from './lead-stats.service';
 import { CreateLeadTables1794787200000 } from './migrations/1794787200000-create-lead-tables';
+import { Be141LeadLinks1800000141000 } from './migrations/1800000141000-be141-lead-links';
 import { CreateOfferContent1794873600000 } from './migrations/1794873600000-create-offer-content';
 import { AddLeadReview1794960000000 } from './migrations/1794960000000-add-lead-review';
 import { AddLeadQueue1795046400000 } from './migrations/1795046400000-add-lead-queue';
@@ -34,8 +35,16 @@ import { OperatorBonus1799452800000 } from './migrations/1799452800000-operator-
 import { AdminStreamStop1799539200000 } from './migrations/1799539200000-admin-stream-stop';
 import { BlacklistRelease1800000006400 } from './migrations/1800000006400-blacklist-release';
 import { PostbackTestDetail1800000010310 } from './migrations/1800000010310-postback-test-detail';
+import { Be81BonusEmployment1800000140081 } from './migrations/1800000140081-be81-bonus-employment';
 import { OperatorSaleBonus1800000010651 } from './migrations/1800000010651-operator-sale-bonus';
 import { LeadDeviceId1800000010653 } from './migrations/1800000010653-lead-device-id';
+import { DeliveryTest1800000010760 } from './migrations/1800000010760-delivery-test';
+import { Be108MarketingConsent1800000010808 } from './migrations/1800000010808-be108-marketing-consent';
+import { OperatorShift1800000010880 } from './migrations/1800000010880-operator-shift';
+import { CallRecordingRetention1800000005210 } from './migrations/1800000005210-call-recording-retention';
+import { StreamDistribution1800000010915 } from './migrations/1800000010915-stream-distribution';
+import { Be111TiktokEvents1800000011100 } from './migrations/1800000011100-be111-tiktok-events';
+import { Be109RepeatCampaign1800000109000 } from './migrations/1800000109000-be109-repeat-campaign';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithPostgres = testDatabaseUrl ? describe : describe.skip;
@@ -186,6 +195,15 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         PostbackTestDetail1800000010310, // BE-25 / FE-28
         OperatorSaleBonus1800000010651, // BE-51: operator statistikasi sotuv bonusini o‘qiydi
         LeadDeviceId1800000010653, // BE-53: Lead entity’dagi `device_id` ustuni
+        DeliveryTest1800000010760, // BE-102: Lead entity’dagi sinov va `platform_income` ustunlari
+        Be108MarketingConsent1800000010808, // BE-108: TRUNCATE LEAD_ENTITIES va lid qabulidagi rozilik jadvali
+        OperatorShift1800000010880, // BE-88: smena va holat jurnali (LEAD_ENTITIES da)
+        CallRecordingRetention1800000005210, // BE-52: Call entity’dagi muddat/nizo ustunlari va call_recording
+        StreamDistribution1800000010915, // BE-82: stream.distribution_mode, stream_operator, seller_operator
+        Be111TiktokEvents1800000011100, // BE-111: stream va click ustunlari, tiktok_delivery
+        Be109RepeatCampaign1800000109000, // BE-109: TRUNCATE LEAD_ENTITIES
+        Be81BonusEmployment1800000140081, // BE-81: bonus hisobidagi `employment_checked`
+        Be141LeadLinks1800000141000, // BE-141: Lead entity’dagi guruh va «Takror» ustunlari
       ],
       synchronize: false,
       logging: false,
@@ -251,6 +269,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         clicks: 0,
         leads: 0,
         validLeads: 0,
+        repeatLeads: 0,
         confirmed: 0,
         delivered: 0,
         refused: 0,
@@ -269,6 +288,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
         clicks: 25,
         leads: 10,
         validLeads: 10,
+        repeatLeads: 0,
         confirmed: 5,
         delivered: 4,
         refused: 1,
@@ -450,6 +470,7 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
       'id',
       'orderStatus',
       'phoneLast4',
+      'repeat',
       'status',
       'streamCode',
       'sub1',
@@ -911,6 +932,15 @@ describeWithPostgres('BE-28 statistika (PostgreSQL)', () => {
 
   describe('migratsiya', () => {
     it('mavjud tasdiqlangan lidlarga tasdiq vaqti va operatori oxirgi CONFIRMED urinishidan yoziladi; down/up', async () => {
+      await db.undoLastMigration(); // BE-141 (bog‘langan lidlar)
+      await db.undoLastMigration(); // BE-81 (bonus egasining ish turi)
+      await db.undoLastMigration(); // BE-109 (takroriy xarid kampaniyasi)
+      await db.undoLastMigration(); // BE-111 (TikTok hodisalari)
+      await db.undoLastMigration(); // BE-82 (taqsimlash rejimlari)
+      await db.undoLastMigration(); // BE-88 (smena jadvali, holat jurnali)
+      await db.undoLastMigration(); // BE-108 (reklama roziligi)
+      await db.undoLastMigration(); // BE-52 (yozuv muddati va nizo)
+      await db.undoLastMigration(); // BE-102 (yetkazish rejimi sinovi)
       await db.undoLastMigration(); // BE-53 (qurilma ID si)
       await db.undoLastMigration(); // BE-51 (sotuv bonusi)
       await db.undoLastMigration(); // BE-25 / FE-28 (postback tarixi, sinov)

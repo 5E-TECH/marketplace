@@ -34,6 +34,18 @@ export interface OfferSalesRates {
   saleRate: number | null;
 }
 
+/**
+ * Buyurtmaning tovar jami (yetkazishsiz; TZ 9-bo‘lim «O‘rtacha chek»; QA 2026-12-16). Ko‘p tovarli sayt lidi (BE-34)
+ * va operator qo‘shgan qo‘shimcha tovar (BE-45) qatorlari `lead.lead_item` da — 0-qator lidning o‘z tovari, tasdiqda
+ * lid soniga moslanadi (`enqueueLeadConfirmed`); «Mijoz olmadi» qatorlari u yerda qolmaydi. Qator bo‘lmasa — bitta
+ * tovarli lid: `sale_price × quantity`. Offer kesimida butun buyurtma lidning offeriga (lidni olib kelgan mahsulot)
+ * yoziladi — yetkazilganlar soni ham shu offerda [taklif]. S1/S3 sinov hisoboti ham shu qoidadan (`variant-report`).
+ */
+export const LEAD_ITEMS_JOIN = `
+      LEFT JOIN LATERAL (SELECT sum(i.sale_price * i.quantity) AS goods
+                           FROM lead.lead_item i WHERE i.lead_id = l.id) li ON true`;
+export const LEAD_GOODS = 'COALESCE(li.goods, l.sale_price * l.quantity)';
+
 /** Toshkent kuni (kun kesimi kaliti). */
 const tashkentDay = (ts: string) =>
   `to_char((${ts} AT TIME ZONE 'Asia/Tashkent')::date, 'YYYY-MM-DD')`;
@@ -213,8 +225,8 @@ export class PlatformStatsService {
     for (const ts of events)
       for (const row of (await this.db.query(
         `SELECT ${key(`l.${ts}`, 'l.affiliate_id', 'l.product_id')} AS key, count(*)::int AS n,
-                COALESCE(sum(l.sale_price * l.quantity), 0)::text AS goods
-           FROM lead.lead l
+                ${ts === 'delivered_at' ? `COALESCE(sum(${LEAD_GOODS}), 0)::text` : `'0'`} AS goods
+           FROM lead.lead l${ts === 'delivered_at' ? LEAD_ITEMS_JOIN : ''}
           WHERE l.is_deleted = false AND l.${ts} >= $1 AND l.${ts} < $2${only('l.affiliate_id', 3)}
           GROUP BY 1`,
         params(...range),

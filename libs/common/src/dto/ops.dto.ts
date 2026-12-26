@@ -25,6 +25,16 @@ export interface RateLimitHealth {
   store: 'redis' | 'memory';
 }
 
+/** BE-74 (T8 «Pul»): oxirgi kechki balans tekshiruvi. */
+export interface BalanceCheckHealth {
+  /** Farq 0 mi; hali bir marta ham o‘tmagan — null. */
+  ok: boolean | null;
+  /** Farqlar moduli yig‘indisi, so‘m. */
+  diffAbsTotal: number;
+  /** Tekshiruv vaqti; hali o‘tmagan — null. */
+  checkedAt: string | null;
+}
+
 export class OpsHealthDto {
   @ApiProperty({
     example: 2,
@@ -56,4 +66,16 @@ export class OpsHealthDto {
       'BE-36: lead-service dagi lid API kaliti chegarasi; null — servis javob bermadi',
   })
   leadRateLimit: RateLimitHealth | null;
+
+  @ApiProperty({
+    example: {
+      ok: true,
+      diffAbsTotal: 0,
+      checkedAt: '2026-12-22T22:00:04.000Z',
+    },
+    nullable: true,
+    description:
+      'BE-74: oxirgi kechki balans tekshiruvi; null — servis javob bermadi',
+  })
+  balanceCheck: BalanceCheckHealth | null;
 }

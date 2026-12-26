@@ -19,7 +19,7 @@ import {
 } from '@app/common';
 import { Product } from './entities/product.entity';
 import { ProductVariant } from './entities/product-variant.entity';
-import { markStatusChanged, ProductService } from './product.service';
+import { markStatusChanged } from './product.service';
 
 /** Gateway catalog ni 10 s kutadi — ichki ikki so‘rov undan qisqa bo‘lsin. */
 const RPC_TIMEOUT_MS = 4_000;
@@ -27,7 +27,7 @@ const ID = /^[1-9]\d{0,18}$/;
 
 /**
  * BE-25 (FE-25): admin mahsulotni arxivlaydi. Karta, narx qarorlari va audit saqlanadi; ro‘yxatda «Arxiv»
- * (`status=ARCHIVED`), offer sotuvdan tushadi (`isWithdrawn`), qidiruvdan olinadi.
+ * (`status=ARCHIVED`), offer sotuvdan tushadi (`isWithdrawn`), sayt qidiruvi (katalog) uni ko‘rsatmaydi.
  *
  * Arxivlanmaydi (dizayn p-a2 4.4 «qoldig‘i yoki ochiq buyurtmasi bor mahsulot arxivlanmaydi»; qoidalar [taklif]):
  * - sotuvdagi (to‘xtatilmagan ACTIVE) mahsulot — avval to‘xtatiladi;
@@ -42,7 +42,6 @@ export class ProductArchiveService {
     private readonly products: Repository<Product>,
     @InjectRepository(ProductVariant)
     private readonly variants: Repository<ProductVariant>,
-    private readonly productService: ProductService,
     @Inject(RmqClient.INVENTORY) private readonly inventory: ClientProxy,
     @Inject(RmqClient.CHECKOUT) private readonly checkout: ClientProxy,
   ) {}
@@ -94,7 +93,7 @@ export class ProductArchiveService {
         `Ochiq buyurtmasi bor (${orders} ta) — arxivlab bo‘lmaydi`,
       );
 
-    const saved = await this.products.manager.transaction(async (m) => {
+    await this.products.manager.transaction(async (m) => {
       const repo = m.getRepository(Product);
       const locked = await repo.findOne({
         where: { id, isDeleted: false },
@@ -105,9 +104,8 @@ export class ProductArchiveService {
       this.assertArchivable(locked);
       locked.status = ProductStatus.ARCHIVED;
       markStatusChanged(locked, actorId);
-      return repo.save(locked);
+      await repo.save(locked);
     });
-    await this.productService.publishRemoved(saved);
     return this.load(id);
   }
 

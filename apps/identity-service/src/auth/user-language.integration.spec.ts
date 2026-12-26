@@ -97,7 +97,7 @@ describeWithPostgres('BE-90 profil tili (PostgreSQL)', () => {
       ds,
       { emit: () => of(undefined) } as never,
     );
-    access = new AdminUserAccessService(ds, jwt);
+    access = new AdminUserAccessService(ds);
 
     await user('Rahbar', Role.SUPERADMIN);
     await user('Admin', Role.ADMIN);
@@ -129,6 +129,9 @@ describeWithPostgres('BE-90 profil tili (PostgreSQL)', () => {
         name: 'Operator Dilnoza',
         role: Role.OPERATOR_LEAD,
         language: UserLanguage.UZ,
+        isActive: true,
+        isBlocked: false,
+        isDeleted: false,
       },
     ]);
   });

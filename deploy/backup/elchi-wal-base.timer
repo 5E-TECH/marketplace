@@ -1,0 +1,10 @@
+# BE-112: har 15 daqiqada QARAYDI, nusxani esa kerak bo'lsa oladi: 24 soatda bir marta yoki arxivda uzilish bo'lsa darhol
+[Unit]
+Description=Elchi Marketplace: bazaning asosiy nusxasi kerakmi
+
+[Timer]
+OnCalendar=*:2/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

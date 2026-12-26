@@ -1,7 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
-import { moneyFromDb, runAsLeader } from '@app/common';
+import {
+  BALANCE_CHECK_MISMATCH_EVENT,
+  BalanceCheckMismatchEvent,
+  moneyFromDb,
+  recordOutboxEvent,
+  runAsLeader,
+  tashkentDate,
+} from '@app/common';
 
 export interface BalanceCheckResult {
   ok: boolean;
@@ -32,6 +39,8 @@ export interface BalanceCheckResult {
  * - yetkazildi jurnalida COD dan boshqa qatorlar = sotuv summasi;
  * - yopilmagan Elchi o'tkazmalari ro'yxati.
  * Vaqt [taklif]: har kuni 03:00 Toshkent (DZ-07 da vaqt yo'q).
+ * BE-74 (T8 «Pul»): farq bo'lsa — moliya va superadminga xabar (outbox → notification-service); navbatchiga
+ * `scripts/health-monitor.mjs` (`GET /health/ops` dagi `balanceCheck`).
  */
 @Injectable()
 export class BalanceCheckService {
@@ -126,16 +135,35 @@ export class BalanceCheckService {
         };
       },
     );
-    await this.dataSource.query(
-      `INSERT INTO finance.balance_check (started_at, finished_at, ok, diff_abs_total, details)
-       VALUES ($1, now(), $2, $3, $4::jsonb)`,
-      [
-        startedAt,
-        result.ok,
-        result.diffAbsTotal,
-        JSON.stringify(result.details),
-      ],
-    );
+    // Natija va farq xabari bitta tranzaksiyada: farq yozilib, xabar yo'qolib qolmasin
+    await this.dataSource.transaction(async (m) => {
+      const [row] = (await m.query(
+        `INSERT INTO finance.balance_check (started_at, finished_at, ok, diff_abs_total, details)
+         VALUES ($1, now(), $2, $3, $4::jsonb) RETURNING id::text AS id`,
+        [
+          startedAt,
+          result.ok,
+          result.diffAbsTotal,
+          JSON.stringify(result.details),
+        ],
+      )) as Array<{ id: string }>;
+      if (result.ok) return;
+      const event: BalanceCheckMismatchEvent = {
+        eventId: `balance-check:${row.id}`,
+        checkId: row.id,
+        date: tashkentDate(new Date(startedAt)),
+        diffAbsTotal: result.diffAbsTotal,
+        accountCount: result.details.accounts.length,
+        unbalancedJournalCount: result.details.unbalancedJournals.length,
+        grossMismatchCount: result.details.grossMismatch.length,
+      };
+      await recordOutboxEvent(m, 'finance', {
+        aggregateType: 'balance_check',
+        aggregateId: row.id,
+        eventType: BALANCE_CHECK_MISMATCH_EVENT,
+        payload: event,
+      });
+    });
     if (!result.ok)
       this.logger.error(
         `Moliya balans tekshiruvi: farq ${result.diffAbsTotal} so‘m`,

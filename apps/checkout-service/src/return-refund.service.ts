@@ -9,7 +9,6 @@ import { ClientProxy } from '@nestjs/microservices';
 import { DataSource } from 'typeorm';
 import {
   CheckoutPaymentMethod,
-  FinanceRefundRequestedEvent,
   QUALITY_RETURN_REASONS,
   RefundPaymentDto,
   RefundPaymentResult,
@@ -67,9 +66,6 @@ export class ReturnRefundService {
     @Optional()
     @Inject(RmqClient.INVENTORY)
     private readonly inventory?: ClientProxy,
-    @Optional()
-    @Inject(RmqClient.FINANCE)
-    private readonly finance?: ClientProxy,
   ) {}
 
   async refund(input: {
@@ -80,7 +76,7 @@ export class ReturnRefundService {
     comment?: string | null;
   }): Promise<ReturnRequestDetailsDto> {
     assertReturnId(input.returnId);
-    if (!this.payment || !this.inventory || !this.finance) {
+    if (!this.payment || !this.inventory) {
       throw new BadRequestException('Refund servislaridan biri ulanmagan');
     }
     const key = `return-refund:${input.returnId}`;
@@ -92,7 +88,7 @@ export class ReturnRefundService {
         `SELECT r.id::text,r.status,r.reason,
                 r.requested_amount AS "requestedAmount",
                 r.sales_order_id::text AS "orderId",
-                r.sales_order_seller_id::text AS "sellerOrderId",
+                r.parcel_id::text AS "sellerOrderId",
                 r.shop_id::text AS "shopId",r.customer_id::text AS "customerId",
                 o.status AS "orderStatus",o.payment_method AS "paymentMethod",
                 o.payment_id::text AS "paymentId"
@@ -152,14 +148,7 @@ export class ReturnRefundService {
           } satisfies ReturnOrderItemsDto,
         );
       }
-      await sendRpc(this.finance!, { cmd: 'finance.refund' }, {
-        eventId: key,
-        sellerOrderId: target.sellerOrderId,
-        shopId: target.shopId,
-        occurredAt: new Date().toISOString(),
-        amount,
-        returnRequestId: target.id,
-      } satisfies FinanceRefundRequestedEvent);
+      // BE-70: eski moliya (seller_ledger) o‘chirildi — qaytarish moliyaga `finance.refund` yubormaydi
 
       await manager.query(
         `UPDATE checkout.return_request

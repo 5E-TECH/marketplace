@@ -40,7 +40,9 @@ export class CategoryController {
 
   /** BE-87: ommaviy xabar segmenti — kategoriya (va ichki kategoriyalari) mahsulotlari. */
   @MessagePattern({ cmd: SELLER_SEGMENT_RPC.CATEGORY_PRODUCTS })
-  segmentProducts(@Payload() data: { categoryId: string }) {
+  segmentProducts(
+    @Payload() data: { categoryId: string; includeDeleted?: boolean },
+  ) {
     return this.categories.segmentProductIds(data);
   }
 }

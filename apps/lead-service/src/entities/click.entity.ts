@@ -65,6 +65,14 @@ export class Click {
   @Column({ type: 'varchar', length: 255, nullable: true })
   fbc: string | null;
 
+  /** BE-111: TikTok reklama havolasidagi klik ID si. */
+  @Column({ type: 'varchar', length: 1024, nullable: true })
+  ttclid: string | null;
+
+  /** BE-111: TikTok `_ttp` cookie. */
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  ttp: string | null;
+
   @Column({ type: 'inet', nullable: true })
   ip: string | null;
 

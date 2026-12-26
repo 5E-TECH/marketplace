@@ -63,11 +63,8 @@ export class PostbackDelivery extends DeliveryRow {
   lastError: string | null;
 }
 
-@Entity('capi_delivery')
-@Index('uq_lead_capi_delivery_lead_event', ['leadId', 'event'], {
-  unique: true,
-})
-export class CapiDelivery extends DeliveryRow {
+/** Reklama tarmog‘iga server hodisasi navbati (Meta CAPI — BE-31, TikTok Events API — BE-111): lid + hodisa unikal. */
+export abstract class ServerEventDeliveryRow extends DeliveryRow {
   @Column({ name: 'lead_id', type: 'bigint' })
   leadId: string;
 
@@ -79,7 +76,13 @@ export class CapiDelivery extends DeliveryRow {
   @Column({ type: 'bigint', nullable: true })
   value: string | null;
 
-  /** Meta xatosi yoki sabab — sotuvchi jurnalida (BE-31 TC3). */
+  /** Tarmoq xatosi yoki sabab — sotuvchi jurnalida (BE-31 TC3, BE-111 TC3). */
   @Column({ name: 'last_error', type: 'varchar', length: 500, nullable: true })
   lastError: string | null;
 }
+
+@Entity('capi_delivery')
+@Index('uq_lead_capi_delivery_lead_event', ['leadId', 'event'], {
+  unique: true,
+})
+export class CapiDelivery extends ServerEventDeliveryRow {}

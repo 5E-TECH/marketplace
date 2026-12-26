@@ -91,11 +91,6 @@ function parseJson(text: string): unknown {
   }
 }
 
-export interface ElchiTariffInput {
-  elchi_market_id: string;
-  where_deliver?: 'center' | 'address';
-}
-
 /**
  * Elchi `where_deliver` uchun faqat 'center' va 'address' ni biladi. Bizda bu
  * qiymat bazadan katta harfda ('ADDRESS') keladi, tashqi manbalardan esa
@@ -143,24 +138,6 @@ export class ElchiApiClient {
     return this.partnerApiKey;
   }
 
-  /** POST /partner/markets — sotuvchi uchun market provisioning (idempotent). */
-  async provisionMarket(body: {
-    external_seller_id: string;
-    name: string;
-    phone: string;
-    region_id?: string | null;
-    district_id?: string | null;
-    tariff_home?: number;
-    tariff_center?: number;
-  }): Promise<{ elchi_market_id: string }> {
-    const res = await this.request('POST', '/partner/markets', body);
-    const id = this.pluck(res, 'elchi_market_id');
-    if (!id) {
-      throw new Error('Elchi javobida elchi_market_id yo‘q');
-    }
-    return { elchi_market_id: String(id) };
-  }
-
   /** POST /partner/shipments — external_order_id Elchi tomonida idempotency kaliti. */
   async createShipment(
     body: CreateElchiShipmentInput,
@@ -175,7 +152,6 @@ export class ElchiApiClient {
     //   following values: center, address"
     // Normalizatsiya ataylab shu yerda — Elchi'ga chiqadigan yagona nuqta,
     // demak kelajakdagi chaqiruvchilar ham avtomatik himoyalanadi.
-    // `getTariff` allaqachon shu qoidaga amal qiladi.
     // Elchi gateway posilka yaratishni 65 s gacha kutadi
     // (Elchi-Backend `partner-gateway.controller.ts`, PARTNER_SHIPMENT_TIMEOUT_MS):
     // undan oldin uzib qayta yuborsak, Elchi takror kalitni saqlashga ulgurmay
@@ -337,27 +313,6 @@ export class ElchiApiClient {
         'district sato_code',
       ),
     }));
-  }
-
-  /** GET /partner/tariff — bitta yoki bir nechta posilka yetkazish narxi. */
-  async getTariff(input: ElchiTariffInput): Promise<{ amount: number }> {
-    const query = new URLSearchParams();
-    query.set('elchi_market_id', input.elchi_market_id);
-    query.set('where_deliver', input.where_deliver ?? 'address');
-    const res = await this.request('GET', `/partner/tariff?${query}`);
-    const raw =
-      this.pluck(res, 'amount') ??
-      this.pluck(res, 'market_tariff') ??
-      this.pluck(res, 'price') ??
-      this.pluck(res, 'tariff') ??
-      this.pluck(res, 'delivery_price');
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      throw new Error('Elchi javobida yaroqli tarif summasi yo‘q');
-    }
-    // Pul bizda butun so'mda (BE-01); Elchi "25000.00" ko'rinishida yuborishi
-    // mumkin, shuning uchun yaxlitlanadi.
-    return { amount: Math.round(parsed) };
   }
 
   private async request(

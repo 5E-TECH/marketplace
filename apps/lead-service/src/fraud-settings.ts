@@ -23,6 +23,8 @@ export interface FraudRules {
   qualityMinLeads: number;
   /** [taklif] Sifat davri 7 kun — dizayn E-Admin-Firibgarlik («7 kunda»). */
   qualityWindowDays: number;
+  /** BE-83: sotuvchi reytingida sotilish % kamida; 0 — chegara yo‘q (sukut, ega qarori 2026-12-22). */
+  qualityMinSalePercent: number;
   /** [taklif] Avtomatik tekshiruv oralig‘i: 1 soat (cron har soat, statistika ham soatbay — SOT-2). */
   checkIntervalHours: number;
   /** [taklif] «Sotuvchining o‘z raqami» oxirgi 24 soat lidlarini ko‘radi. */
@@ -104,6 +106,16 @@ export const FRAUD_SETTINGS: readonly FraudSettingDef[] = Object.freeze([
     max: 90,
     defaultValue: 7,
     field: 'qualityWindowDays',
+  },
+  // BE-83: sotilish % chegarasi — sukut 0 (bo‘sh): superadmin kiritmaguncha reytingga ta’sir qilmaydi
+  {
+    key: K.QUALITY_MIN_SALE_PERCENT,
+    group: G.QUALITY,
+    unit: U.PERCENT,
+    min: 0,
+    max: 100,
+    defaultValue: 0,
+    field: 'qualityMinSalePercent',
   },
   {
     key: K.CHECK_INTERVAL_HOURS,

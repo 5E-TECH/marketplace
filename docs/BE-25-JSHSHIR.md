@@ -30,8 +30,8 @@ maqom yo‘q — 400; ism boshqa — 409 `NAME_CHANGED`, maqom qayta tekshiruvga
 | `PUT /admin/finance/affiliates/:id/self-employed` | moliya, superadmin | Arizasiz qo‘lda (BE-23); ochiq ariza bo‘lsa 409 |
 
 Xatolar: `PINFL_INVALID`, `PROFILE_NAME_REQUIRED`, `DOCUMENT_NOT_FOUND`, `FILE_REQUIRED`, `FILE_TYPE_INVALID` 400;
-`FILE_TOO_LARGE` 413; `ALREADY_PENDING`, `ALREADY_VERIFIED`, `NAME_CHANGED` 409; kalit yo‘q — 503; superadmin «nomidan
-ko‘rish» rejimida — 403. Yuklash va yuborish — IP dan daqiqasiga 10 ta [taklif].
+`FILE_TOO_LARGE` 413; `ALREADY_PENDING`, `ALREADY_VERIFIED`, `NAME_CHANGED` 409; kalit yo‘q — 503.
+Yuklash va yuborish — IP dan daqiqasiga 10 ta [taklif].
 
 ## Shaxsiy ma’lumot
 

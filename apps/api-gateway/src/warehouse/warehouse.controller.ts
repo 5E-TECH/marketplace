@@ -66,7 +66,7 @@ export class WarehouseController {
   @ApiOperation({
     summary: 'Kunlik yig‘ish ro‘yxati',
     description:
-      '14:00 gacha (Toshkent) tasdiqlangan buyurtma — o‘sha kuni, keyin — ertasi kuni (OMB-4). Oldingi kunlardan qolganlar `overdue` bilan.',
+      'Istalgan soatda tasdiqlangan buyurtma darhol o‘sha kungi (Toshkent) ro‘yxatda — soat chegarasi yo‘q (OMB-4). Oldingi kunlardan qolganlar `overdue` bilan.',
   })
   @ApiOkResponse({
     description:

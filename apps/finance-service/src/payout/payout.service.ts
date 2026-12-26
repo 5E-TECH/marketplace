@@ -41,7 +41,11 @@ import {
   selfEmployedGate,
   validId,
 } from '../ledger/payout-gate';
-import { RequestRow, WithdrawalService } from '../ledger/withdrawal.service';
+import {
+  ownerOf,
+  RequestRow,
+  WithdrawalService,
+} from '../ledger/withdrawal.service';
 import {
   PayoutNotSentError,
   PayoutProvider,
@@ -270,7 +274,7 @@ export class PayoutService {
     const ready = (await this.db.query(
       `SELECT r.id::text FROM finance.withdrawal_request r
          JOIN finance.payout_card c ON c.affiliate_id = r.affiliate_id AND c.status = 'ACTIVE'
-        WHERE r.status = 'APPROVED'
+        WHERE r.status = 'APPROVED' AND r.owner_type = 'AFFILIATE' -- BE-81: operatorga moliya qo‘lda o‘tkazadi
           AND (r.payout_checked_at IS NULL OR r.payout_checked_at < now() - ${RETRY_SKIPPED})
         ORDER BY r.approved_at, r.id LIMIT ${BATCH}`,
     )) as Array<{ id: string }>;
@@ -319,7 +323,7 @@ export class PayoutService {
       if (!(await selfEmployedGate(m, row.affiliateId)))
         return skip('maqom tasdiqlanmagan');
       if (
-        (await this.withdrawals.spendable(m, row.affiliateId, id)) <
+        (await this.withdrawals.spendable(m, ownerOf(row), id)) <
         moneyFromDb(row.amount)
       )
         return skip('mavjud balans yetmaydi — moliya qaror qiladi');

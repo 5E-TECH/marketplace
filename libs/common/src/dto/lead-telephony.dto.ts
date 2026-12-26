@@ -18,6 +18,7 @@ import {
 } from 'class-validator';
 import { Role } from '../enums';
 import { IsLeadBigintId } from './lead.dto';
+import { CallRecordingRetentionDto } from './call-recording-retention.dto';
 import { CallRecordingState } from './lead-attempt-call.dto';
 import { LeadOutcome } from './lead-operator.dto';
 
@@ -96,6 +97,10 @@ export enum CallErrorCode {
   CALL_OUTCOME_MISMATCH = 'CALL_OUTCOME_MISMATCH',
   /** Yozuv yo‘q yoki hali tayyor emas — 404. */
   RECORDING_NOT_READY = 'RECORDING_NOT_READY',
+  /** BE-52: saqlash muddati tugagan, yozuv o‘chirilgan — 404. */
+  RECORDING_EXPIRED = 'RECORDING_EXPIRED',
+  /** BE-52: nizo belgisi yo‘q — 409. */
+  CALL_DISPUTE_MISSING = 'CALL_DISPUTE_MISSING',
 }
 
 /** Ichki RPC nomlari (gateway → lead). */
@@ -106,6 +111,12 @@ export const CALL_RPC = {
   LIST: 'lead.call.list',
   RECORDING_ACCESS: 'lead.call.recording-access',
   RECORDING_REF: 'lead.call.recording-ref',
+  /** BE-52: tinglash manbai — o‘z shifrlangan nusxasi yoki provayder kaliti. */
+  RECORDING_SOURCE: 'lead.call.recording-source',
+  DISPUTE_SET: 'lead.call.dispute-set',
+  DISPUTE_CLEAR: 'lead.call.dispute-clear',
+  RETENTION_GET: 'lead.call.retention-get',
+  RETENTION_SET: 'lead.call.retention-set',
   PHONE_GET: 'lead.operator-phone.get',
   PHONE_SET: 'lead.operator-phone.set',
   PHONE_DELETE: 'lead.operator-phone.delete',
@@ -291,7 +302,7 @@ export class LeadCallDto {
     enum: CallRecordingState,
     example: CallRecordingState.READY,
     description:
-      'NONE — suhbat bo‘lmagan; LIVE — suhbat ketmoqda; PENDING — yozuv kutilmoqda; MISSING — yozuvsiz, hisobotda xato (TEL-3)',
+      'NONE — suhbat bo‘lmagan; LIVE — suhbat ketmoqda; PENDING — yozuv kutilmoqda; MISSING — yozuvsiz, hisobotda xato (TEL-3); EXPIRED — saqlash muddati tugagan (TEL-6)',
   })
   recording: CallRecordingState;
   @ApiProperty({
@@ -301,6 +312,11 @@ export class LeadCallDto {
     description: 'Natija kiritilgan urinish; hali natijasiz — null',
   })
   attemptId: string | null;
+  @ApiProperty({
+    type: CallRecordingRetentionDto,
+    description: 'BE-52 (TEL-6): yozuv muddati, nizo belgisi va o‘z nusxasi',
+  })
+  retention: CallRecordingRetentionDto;
 }
 
 const emptyToUndefined = ({ value }: { value: unknown }) =>

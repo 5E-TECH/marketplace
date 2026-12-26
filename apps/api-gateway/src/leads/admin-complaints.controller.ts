@@ -41,6 +41,7 @@ import {
   CurrentUser,
   JwtUser,
   LEAD_COMPLAINT_RPC,
+  OperatorReleaseReason,
   RmqClient,
   Role,
   Roles,
@@ -48,6 +49,7 @@ import {
 } from '@app/common';
 import { writeAudit } from '../admin/audit-write';
 import { deleteCreative } from '../admin/creative-delete';
+import { releaseClosedAccount } from '../admin/release-role-changed';
 import { ParseLeadIdPipe } from './lead-id.pipe';
 
 /**
@@ -109,9 +111,12 @@ export class AdminComplaintsController {
 
   @Get()
   @ApiOperation({
-    summary: 'Shikoyatlar ro‘yxati: holat, sotuvchi va sana bo‘yicha',
+    summary:
+      'Shikoyatlar ro‘yxati: holat, sotuvchi, tasdiqlangani va sana bo‘yicha',
     description:
-      'Yangi birinchi. Har qatorda sotuvchi, sahifa (oqim), kreativ va choralar; mijoz raqami niqoblangan (****4567).',
+      'Yangi birinchi. Har qatorda sotuvchi, sahifa (oqim), kreativ va choralar; mijoz raqami niqoblangan (****4567). ' +
+      'Sayt formasidan kelgani (`SITE_FORM`, BE-137) lidsiz yoki sotuvchisiz bo‘lishi mumkin — `leadId`, `affiliateId`, ' +
+      '`productId`, `createdBy` null; `verified: false` — kim yuborgani tasdiqlanmagan.',
   })
   @ApiOkResponse({ type: ComplaintPageDto })
   list(@Query() query: ComplaintQueryDto): Promise<ComplaintPageDto> {
@@ -162,7 +167,8 @@ export class AdminComplaintsController {
   @ApiOkResponse({ type: ComplaintDto })
   @ApiBadRequestResponse({
     description:
-      'Izoh yo‘q; COMPLAINT_MEASURE_NOT_APPLICABLE — kreativsiz shikoyatda «Kreativni o‘chirish»',
+      'Izoh yo‘q; COMPLAINT_MEASURE_NOT_APPLICABLE — kreativsiz shikoyatda «Kreativni o‘chirish» yoki sotuvchisiz ' +
+      'shikoyatda istalgan chora (BE-137)',
   })
   @ApiNotFoundResponse({ description: 'Shikoyat topilmadi' })
   @ApiConflictResponse({
@@ -204,13 +210,19 @@ export class AdminComplaintsController {
         fraudIncidentId: result.fraudIncidentId,
       },
     });
-    if (measures.includes(ComplaintMeasure.BLOCK_AFFILIATE)) {
+    // BE-137: sotuvchisiz shikoyatda bu chorani lead-service 400 bilan rad etadi
+    if (
+      measures.includes(ComplaintMeasure.BLOCK_AFFILIATE) &&
+      result.affiliateId
+    ) {
+      let blockedRole: Role | undefined;
       try {
-        await sendRpc(
+        const user = await sendRpc<{ role?: Role }>(
           this.identity,
           { cmd: 'identity.user.set-blocked' },
           { actorId, userId: result.affiliateId, blocked: true },
         );
+        blockedRole = user.role;
       } catch {
         throw new BadGatewayException(
           'Shikoyat yopildi, sahifalar to‘xtatildi va chora tarixga yozildi, lekin akkaunt bloklanmadi — «Foydalanuvchilar» bo‘limida bloklang',
@@ -224,6 +236,12 @@ export class AdminComplaintsController {
         ip,
         meta: { reason, complaintId: id },
       });
+      // sahifalari bor eski sotuvchi endi lid bilan ishlaydigan xodim bo‘lishi mumkin
+      await releaseClosedAccount(
+        this.lead,
+        { userId: result.affiliateId, role: blockedRole, actorId },
+        OperatorReleaseReason.ACCOUNT_BLOCKED,
+      );
     }
     return result;
   }
@@ -249,7 +267,7 @@ export class AdminComplaintsController {
         message: 'Shikoyat allaqachon yopilgan',
         errorCode: ComplaintErrorCode.COMPLAINT_STATUS_CONFLICT,
       });
-    if (!current.creativeId)
+    if (!current.creativeId || !current.productId)
       throw new BadRequestException({
         message: 'Shikoyatda kreativ yo‘q — «Kreativni o‘chirish» mumkin emas',
         errorCode: ComplaintErrorCode.COMPLAINT_MEASURE_NOT_APPLICABLE,

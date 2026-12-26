@@ -109,7 +109,7 @@ describeWithPostgres(
       }).initialize();
       query = new OperatorTeamQueryService(ds);
       teams = new OperatorTeamService(ds, query);
-      access = new AdminUserAccessService(ds, jwt);
+      access = new AdminUserAccessService(ds);
       adminTeam = new AdminTeamService(ds);
       auth = new AuthService(
         ds.getRepository(User),

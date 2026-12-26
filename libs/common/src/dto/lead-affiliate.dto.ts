@@ -348,6 +348,24 @@ export class UpdateAffiliateStreamBodyDto {
   @IsString()
   @MaxLength(512)
   capiToken: string;
+
+  @ApiPropertyOptional({
+    description:
+      'TikTok Events API access tokeni (BE-111): faqat yoziladi, javobda qaytmaydi; bo‘sh satr — o‘chirish. ' +
+      'Chetdagi bo‘shliqlar olinadi',
+  })
+  // Faqat bo‘shliqdan iborat qiymat bo‘sh satrga aylanmaydi (400): adashib saqlangan token o‘chib ketmasin
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || value : value,
+  )
+  @IsString()
+  @MaxLength(512)
+  // Token HTTP sarlavhasida ketadi; `"` va `\` JSON da boshqacha yoziladi — jurnalda yashirilmay qolardi
+  @Matches(/^[\x21\x23-\x5b\x5d-\x7e]*$/, {
+    message:
+      'tiktokToken lotin harflari, raqam va belgilardan iborat bo‘ladi (bo‘shliq, " va \\ siz)',
+  })
+  tiktokToken: string;
 }
 
 export class UpdateAffiliateStreamDto extends PartialType(
@@ -425,6 +443,20 @@ export class AffiliateStreamDto {
   })
   capiTokenSetAt: string | null;
 
+  @ApiProperty({
+    example: false,
+    description: 'TikTok Events API tokeni saqlanganmi (BE-111)',
+  })
+  hasTiktokToken: boolean;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'TikTok tokeni saqlangan vaqt (BE-111). Bo‘sh — token yo‘q',
+  })
+  tiktokTokenSetAt: string | null;
+
   @ApiProperty({ example: 1240 }) clicks: number;
   @ApiProperty({ example: 37 }) leads: number;
   @ApiProperty({
@@ -480,6 +512,15 @@ export class AffiliateStatsRowDto {
   @ApiProperty({ example: 410 }) clicks: number;
   @ApiProperty({ example: 14 }) leads: number;
   @ApiProperty({ example: 12 }) validLeads: number;
+
+  // server javobida doim bor; sxemada ixtiyoriy — frontend tiplari buzilmasin (BE-141)
+  @ApiPropertyOptional({
+    example: 1,
+    description:
+      'BE-141 «Takror»: mijoz shu tovarni boshqa sotuvchi sahifasidan tanlagan lidlar — `leads` ichida, `validLeads` da yo‘q',
+  })
+  repeatLeads: number;
+
   @ApiProperty({ example: 6 }) confirmed: number;
   @ApiProperty({ example: 4 }) delivered: number;
   @ApiProperty({ example: 1 }) refused: number;
@@ -550,6 +591,14 @@ export class AffiliateLeadRowDto {
 
   @ApiProperty({ enum: LeadStatus, example: LeadStatus.CONFIRMED })
   status: LeadStatus;
+
+  // server javobida doim bor; sxemada ixtiyoriy — frontend tiplari buzilmasin (BE-141)
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'BE-141 «Takror»: mijoz boshqa sahifadagi arizasini tanlagan, lid `MERGED` — haq yozilmaydi',
+  })
+  repeat: boolean;
 
   @ApiProperty({
     example: null,

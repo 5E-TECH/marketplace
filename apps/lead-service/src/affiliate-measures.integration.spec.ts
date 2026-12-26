@@ -264,6 +264,7 @@ describeWithPostgres('BE-66 sotuvchi choralari (PostgreSQL)', () => {
       minLeads: 50,
       validPercent: 60,
       confirmPercent: 25,
+      salePercent: null, // BE-83: sotilish % chegarasi bo‘sh
     });
     expect(sanction).toEqual({
       kind: AdminSellerSanctionKind.WARNING,

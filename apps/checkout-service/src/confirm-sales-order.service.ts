@@ -124,7 +124,7 @@ export class ConfirmSalesOrderService {
       const sellers = (await manager.query(
         `SELECT id::text, shop_id::text, subtotal::text, delivery_fee::text,
                 elchi_shipment_id::text
-         FROM checkout.sales_order_seller
+         FROM checkout.parcel
          WHERE sales_order_id=$1 ORDER BY id`,
         [orderId],
       )) as SellerOrderRow[];
@@ -167,7 +167,7 @@ export class ConfirmSalesOrderService {
         const items = (await manager.query(
           `SELECT product_id::text, product_name, quantity
            FROM checkout.sales_order_item
-           WHERE sales_order_seller_id=$1 ORDER BY id`,
+           WHERE parcel_id=$1 ORDER BY id`,
           [seller.id],
         )) as Array<{
           product_id: string;
@@ -207,7 +207,7 @@ export class ConfirmSalesOrderService {
         // yuborardi va prodda yorliqlar "QR tokeni mavjud emas" (409) berardi
         // — C1.45. Tarix yozuvi ham qo'lda yaratish yo'li bilan bir xil.
         await manager.query(
-          `UPDATE checkout.sales_order_seller
+          `UPDATE checkout.parcel
            SET elchi_shipment_id=$1, tracking_url=$2, qr_code_token=$3,
                elchi_to_be_paid=$4, status='SHIPMENT_CREATED', updated_at=now()
            WHERE id=$5`,
@@ -220,7 +220,7 @@ export class ConfirmSalesOrderService {
           ],
         );
         await manager.query(
-          `INSERT INTO checkout.sales_order_seller_history(sales_order_seller_id,status,comment)
+          `INSERT INTO checkout.parcel_history(parcel_id,status,comment)
            VALUES($1,'SHIPMENT_CREATED','Yetkazib berish yaratildi')`,
           [seller.id],
         );

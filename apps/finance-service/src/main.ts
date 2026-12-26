@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { RmqQueue, rmqServer } from '@app/common';
+import { appLogger, RmqQueue, rmqServer } from '@app/common';
 import { FinanceModule } from './finance.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(FinanceModule);
+  const app = await NestFactory.create(FinanceModule, {
+    logger: appLogger('finance-service'), // BE-73
+  });
   const config = app.get(ConfigService);
   app.connectMicroservice(
     rmqServer([config.getOrThrow<string>('RABBITMQ_URL')], RmqQueue.FINANCE),

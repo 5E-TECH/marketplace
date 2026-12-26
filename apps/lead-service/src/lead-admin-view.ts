@@ -90,14 +90,20 @@ export function fullTime(at: Date): string {
 
 /** Yopilgan lid ostidagi sabab (dizayn admin-lidlar). */
 export function closedNote(
-  lead: Pick<Lead, 'status' | 'rejectReason' | 'mergedIntoId' | 'attempts'>,
+  lead: Pick<
+    Lead,
+    'status' | 'rejectReason' | 'mergedIntoId' | 'attempts' | 'closedAsRepeat'
+  >,
   statusAt: Date,
 ): string | null {
   switch (lead.status) {
     case LeadStatus.REJECTED:
       return lead.rejectReason ? REJECT_LABELS[lead.rejectReason] : null;
     case LeadStatus.MERGED:
-      return lead.mergedIntoId ? `→ L-${lead.mergedIntoId} · asosiy lid` : null;
+      if (!lead.mergedIntoId) return null;
+      return lead.closedAsRepeat // BE-141
+        ? `→ L-${lead.mergedIntoId} · Takror: mijoz boshqa sahifani tanladi`
+        : `→ L-${lead.mergedIntoId} · asosiy lid`;
     case LeadStatus.NO_CONTACT:
       return `${lead.attempts} urinish · ${shortTime(statusAt)}`;
     default:

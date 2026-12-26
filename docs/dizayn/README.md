@@ -30,4 +30,4 @@ Bu papkaga narx formulalari, xarajat yoki marja raqamlari va investor ma’lumot
 
 ## Eski hujjat bilan farq
 
-[`../DESIGN_TZ.md`](../DESIGN_TZ.md) 2026-07 dagi qoralama: u eski sotuvchi kabineti uchun yozilgan va asosiy rangi `#7C3AED`. E qoidalari esa binafsha rangni taqiqlaydi, shuning uchun yangi ekranlarni shu papkadagi qoidalar bo‘yicha chizing.
+[`../archive/DESIGN_TZ.md`](../archive/DESIGN_TZ.md) 2026-07 dagi qoralama: u eski sotuvchi kabineti uchun yozilgan va asosiy rangi `#7C3AED`. E qoidalari esa binafsha rangni taqiqlaydi, shuning uchun yangi ekranlarni shu papkadagi qoidalar bo‘yicha chizing.
