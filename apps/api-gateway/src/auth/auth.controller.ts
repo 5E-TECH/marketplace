@@ -52,10 +52,12 @@ import {
   ChangePasswordDto,
   CurrentUserDto,
   LoginMethodsDto,
+  OPERATOR_APPLICATION_RPC,
   OtpPurpose,
   OtpSendResultDto,
   PHONE_CHANGE_MESSAGES,
   RegisterAffiliateDto,
+  RegisterOperatorDto,
   RegisterWholesalerDto,
   SendOtpDto,
   VerifyOtpDto,
@@ -73,7 +75,6 @@ import {
   RegisterDto,
   RmqClient,
   Role,
-  Roles,
   UpdateProfileDto,
   VerifyPhoneDto,
   rawResponse,
@@ -451,6 +452,51 @@ export class AuthController {
     });
   }
 
+  /** BE-80: uydan ishlaydigan (YaTT) operator — hisob tasdiqlanmagan holda ochiladi. */
+  @Public()
+  @IgnoreAuthCookie()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('register/operator')
+  @ApiOperation({
+    summary:
+      'YaTT operator ro‘yxati: SMS tasdig‘idan keyin operator ofertasi va rozilik versiyasi bilan',
+    description:
+      'Sessiya darhol ochiladi, lekin faqat ariza uchun: YaTT ma’lumoti `POST /operator/application` bilan yuboriladi, admin ' +
+      'tasdiqlamaguncha boshqa yo‘llar 403 `OPERATOR_NOT_APPROVED`. Keyingi kirish — SMS kod bilan (`LOGIN`).',
+  })
+  @ApiCreatedResponse({ schema: { example: { accessToken: null } } })
+  @ApiBadRequestResponse({
+    description:
+      'OFFER_NOT_ACCEPTED — oferta yoki rozilikning joriy versiyasi qabul qilinmagan',
+    type: AuthErrorResponseDto,
+  })
+  @ApiConflictResponse({
+    description:
+      'PHONE_ALREADY_REGISTERED; OFFER_NOT_ACCEPTED — operator ofertasi hali e’lon qilinmagan; SMS_LOGIN_DISABLED — SMS kod ' +
+      'vaqtincha o‘chiq (BE-140)',
+    type: AuthErrorResponseDto,
+  })
+  @ApiResponse({
+    status: 410,
+    description: 'REGISTRATION_EXPIRED — telefonni qayta tasdiqlang',
+  })
+  async registerOperator(
+    @Body() dto: RegisterOperatorDto,
+    @Ip() ip: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await sendRpc<{ accessToken: string; refreshToken: string }>(
+      this.identity,
+      { cmd: OPERATOR_APPLICATION_RPC.REGISTER },
+      { dto, ip: ip ?? null, client: AuthController.clientOf(request) },
+    );
+    this.setAuthCookies(request, response, result);
+    return rawResponse({
+      accessToken: this.tokensInBody ? result.accessToken : null,
+    });
+  }
+
   @Public()
   @IgnoreAuthCookie()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -517,22 +563,22 @@ export class AuthController {
   }
 
   /**
-   * BE-140: sotuvchi va optovik parolini almashtiradi (vaqtinchalik parolni — majburiy). Hamma qurilmadagi sessiyalar
-   * yopiladi, shu qurilmaga yangisi beriladi — qayta kirish shart emas.
+   * BE-140: har kim o‘z parolini hozirgi parol bilan almashtiradi (vaqtinchalik parolni — majburiy) — hamma rol uchun
+   * yagona yo‘l. Hamma qurilmadagi sessiyalar yopiladi, shu qurilmaga yangisi beriladi — qayta kirish shart emas.
    */
   @ApiBearerAuth()
-  @Roles(Role.AFFILIATE, Role.WHOLESALER)
   @AllowAccountGate(
     AccountGate.PASSWORD_CHANGE_REQUIRED,
     AccountGate.OFFER_NOT_ACCEPTED,
+    AccountGate.OPERATOR_NOT_APPROVED,
   )
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('password/change')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Parolni almashtirish (sotuvchi, optovik; SMS kod o‘chiq rejimda) — boshqa sessiyalar yopiladi, bu qurilma ' +
-      'yangi token oladi',
+      'Parolni almashtirish (xodim — doim; sotuvchi, optovik va YaTT operator — SMS kod o‘chiq rejimda) — boshqa ' +
+      'sessiyalar yopiladi, bu qurilma yangi token oladi',
   })
   @ApiOkResponse({
     description:
@@ -547,7 +593,7 @@ export class AuthController {
   })
   @ApiConflictResponse({
     description:
-      'SMS_LOGIN_ENABLED — SMS kod yoqiq, parol ishlatilmaydi; CONFLICT — parol shu orada o‘zgargan (qayta kiring)',
+      'SMS_LOGIN_ENABLED — SMS kod yoqiq, sotuvchi, optovik va YaTT operatorda parol ishlatilmaydi; CONFLICT — parol shu orada o‘zgargan (qayta kiring)',
     type: AuthErrorResponseDto,
   })
   @ApiResponse({
@@ -564,7 +610,12 @@ export class AuthController {
     const result = await sendRpc<{ accessToken: string; refreshToken: string }>(
       this.identity,
       { cmd: ACCOUNT_RPC.PASSWORD_CHANGE },
-      { ...dto, userId: user.sub, client: AuthController.clientOf(request) },
+      {
+        ...dto,
+        userId: user.sub,
+        mfa: user.mfa === true,
+        client: AuthController.clientOf(request),
+      },
     );
     this.setAuthCookies(request, response, result);
     return rawResponse(
@@ -819,6 +870,7 @@ export class AuthController {
   @AllowAccountGate(
     AccountGate.PASSWORD_CHANGE_REQUIRED,
     AccountGate.OFFER_NOT_ACCEPTED,
+    AccountGate.OPERATOR_NOT_APPROVED,
   )
   @Get('me')
   @ApiOperation({ summary: 'Joriy foydalanuvchini olish' })
@@ -830,9 +882,12 @@ export class AuthController {
   @ApiBearerAuth()
   @Patch('profile')
   @ApiOperation({
-    summary: 'Joriy foydalanuvchi o‘z profili yoki parolini yangilashi',
+    summary:
+      'Joriy foydalanuvchi o‘z profilini yangilashi (parol — `POST /auth/password/change`)',
     description:
-      'BE-90 (OPR-10): `language` (uz | ru) — operator keyingi lid kartasida shu tildagi offer skriptini oladi',
+      'Xodim kirish raqamini (`phone`) almashtirsa — `currentPassword` shart; hozirgi raqam qaytarib yuborilsa parol ' +
+      'so‘ralmaydi. Sessiyalar yopilmaydi, token o‘zgarmaydi. BE-90 (OPR-10): `language` (uz | ru) — operator keyingi ' +
+      'lid kartasida shu tildagi offer skriptini oladi',
   })
   @ApiOkResponse({
     description: 'Yangilangan profil (parol xeshi qaytmaydi)',
@@ -841,16 +896,39 @@ export class AuthController {
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
     description:
-      'Maydon noto‘g‘ri; SMS kod o‘chiq rejimda sotuvchi yoki optovik `password` yuborsa — `details[password]`, ' +
-      'parol `POST /auth/password/change` bilan (BE-140)',
+      'Maydon noto‘g‘ri; `password` yuborilsa (har qanday rol) — `details[password]`, hech narsa saqlanmaydi: parol ' +
+      'faqat `POST /auth/password/change` bilan, hozirgi parol so‘raladi (BE-140). Xodim boshqa `phone` yuborsa-yu ' +
+      '`currentPassword` yo‘q yoki noto‘g‘ri bo‘lsa — `details[currentPassword]`, hech narsa saqlanmaydi',
+  })
+  @ApiUnauthorizedResponse({
+    description:
+      'Token yaroqsiz; boshqa `phone` — ADMIN_2FA yoqiq, sessiya esa 2FA siz ochilgan («2FA kerak — qayta kiring»)',
+    type: AuthErrorResponseDto,
   })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
     description:
       'Optovik (WHOLESALER) `phone` yuborsa — kirish raqami faqat ' +
-      '`POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi',
+      '`POST /wholesaler/profile/phone-change` (SMS kod) bilan almashtiriladi; sotuvchi yoki YaTT operator hozirgisidan ' +
+      'boshqa `phone` yuborsa — raqam hozircha almashtirilmaydi, administratorga murojaat',
   })
-  updateProfile(@CurrentUser() user: JwtUser, @Body() dto: UpdateProfileDto) {
+  @ApiConflictResponse({
+    description:
+      'CONFLICT — raqam band; yoki raqam, parol, rol shu orada o‘zgargan (sahifani yangilab, qayta urining). ' +
+      'SMS_LOGIN_DISABLED — SMS kod o‘chiq rejimda sotuvchi yoki YaTT operator boshqa `phone` yuborsa (BE-140)',
+    type: AuthErrorResponseDto,
+  })
+  @ApiResponse({
+    status: HttpStatus.TOO_MANY_REQUESTS,
+    description:
+      'RATE_LIMITED — ketma-ket 10 noto‘g‘ri hozirgi parol → 15 daqiqa (`retryAfterSeconds`); hisob ' +
+      '`POST /auth/password/change` bilan umumiy',
+  })
+  updateProfile(
+    @CurrentUser() user: JwtUser,
+    @Body() dto: UpdateProfileDto,
+    @Ip() ip?: string,
+  ) {
     // BE-25 13-tur: optovik kirish raqamini faqat `POST /wholesaler/profile/phone-change` (yangi raqamga SMS kod) bilan
     // almashtiradi — bu yerda kodsiz almashtirilsa, o‘g‘irlangan sessiya bank hisobini ham o‘zgartira olardi
     if (user.role === Role.WHOLESALER && dto.phone !== undefined)
@@ -858,7 +936,7 @@ export class AuthController {
     return sendRpc(
       this.identity,
       { cmd: 'auth.profile.update' },
-      { userId: user.sub, dto },
+      { userId: user.sub, dto, mfa: user.mfa === true, ip: ip ?? null },
     );
   }
 

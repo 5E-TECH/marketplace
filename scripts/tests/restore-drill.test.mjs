@@ -146,7 +146,17 @@ test('TC2: baza va fayllar tiklanadi, readiness, namuna tekshiriladi → hisobot
   );
 
   const calls = (await s.calls()).split('\n');
-  assert.ok(calls.some((line) => / up -d --no-build$/.test(line)));
+  // nusxada superadmin bor: seeder mashqnikini yaratishi uchun rol tiklangandan keyin, servislardan oldin tushiriladi
+  const order = [
+    / pg_restore /,
+    /-p elchi-mashq .* psql .*UPDATE identity\.users SET role = 'ADMIN' WHERE role = 'SUPERADMIN'$/,
+    / up -d --no-build$/,
+  ].map((pattern) => calls.findIndex((line) => pattern.test(line)));
+  assert.ok(!order.includes(-1), order.join());
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  );
   assert.match(calls.filter((line) => / down /.test(line)).at(-1), /--volumes/);
   assert.ok(
     calls.every((line) => !/ up /.test(line) || /-p elchi-mashq/.test(line)),

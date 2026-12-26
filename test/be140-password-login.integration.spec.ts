@@ -21,6 +21,7 @@ import {
   RmqClient,
   Role,
   RolesGuard,
+  STAFF_ROLES,
   TransformInterceptor,
 } from '@app/common';
 import { AdminUserAccountsController } from '../apps/api-gateway/src/admin/admin-user-accounts.controller';
@@ -1096,23 +1097,6 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
           })
         ).status,
       ).toBe(200);
-      // xodim uchun yo‘l yopiq, xodim paroli avvalgidek profilda
-      const staff = await addStaff(Role.WAREHOUSE);
-      const staffToken = await tokenOf(staff.phone, STAFF_PASSWORD);
-      expect(
-        (await change(staffToken, STAFF_PASSWORD, NEW_PASSWORD)).status,
-      ).toBe(403);
-      expect(
-        (
-          await call('PATCH', '/auth/profile', {
-            token: staffToken,
-            body: { password: 'xodim-yangi' },
-          })
-        ).status,
-      ).toBe(200);
-      expect((await login(staff.phone, 'xodim-yangi')).body).toEqual({
-        accessToken: expect.any(String),
-      });
       expect(id).toBeTruthy();
     });
 
@@ -1382,7 +1366,576 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
     );
   });
 
-  it('vaqtinchalik parol hech qayerda ochiq yozilmagan: jurnal, audit, outbox, foydalanuvchi qatori', async () => {
+  describe('sotuvchi kirish raqami — PATCH /auth/profile', () => {
+    const patch = (token: string, body: object) =>
+      call('PATCH', '/auth/profile', { token, body });
+
+    it('SMS yoqiq: o‘g‘irlangan sessiya raqamni o‘ziniki bilan almashtirib hisobni egallay olmaydi — 403, egasi SMS bilan kiraveradi', async () => {
+      smsLogin('on');
+      const phone = freshPhone();
+      const stolen = await registerBySms(phone);
+      const thief = freshPhone();
+      const answer = await patch(stolen, { phone: thief, name: 'Begona' });
+      expect(answer.status).toBe(403);
+      expect(answer.body.message).toMatch(/administrator/);
+      // hech narsa saqlanmagan: begona raqamga SMS kod bilan kirib bo‘lmaydi, egasi kiradi
+      expect(
+        (await call('GET', '/auth/me', { token: stolen })).body.data,
+      ).toMatchObject({ phone, name: expect.not.stringContaining('Begona') });
+      const sent = sms.length;
+      expect(
+        code(
+          await call('POST', '/auth/otp/send', {
+            body: { phone: thief, purpose: 'LOGIN' },
+          }),
+        ),
+      ).toEqual([404, 'ACCOUNT_NOT_FOUND']);
+      expect(sms).toHaveLength(sent);
+      expect((await loginBySms(phone)).status).toBe(200);
+    });
+
+    it('SMS o‘chiq: 409 SMS_LOGIN_DISABLED (optovik raqami kabi), egasi eski raqam va parol bilan kiraveradi', async () => {
+      const phone = freshPhone();
+      const { temporaryPassword } = (
+        await open({ role: 'AFFILIATE', phone, name: 'S' })
+      ).body.data;
+      const token = (
+        await change(
+          await tokenOf(phone, temporaryPassword),
+          temporaryPassword,
+          NEW_PASSWORD,
+        )
+      ).body.accessToken;
+      await acceptOffer(token);
+      const answer = await patch(token, { phone: freshPhone() });
+      expect(code(answer)).toEqual([409, 'SMS_LOGIN_DISABLED']);
+      expect(answer.body.message).toMatch(/administrator/);
+      expect((await login(phone, NEW_PASSWORD)).status).toBe(201);
+    });
+
+    it.each(['on', 'off'] as const)(
+      'SMS_LOGIN=%s: o‘sha raqam bilan ism, avatar va til — saqlanadi',
+      async (mode) => {
+        smsLogin('on');
+        const phone = freshPhone();
+        const token = await registerBySms(phone);
+        smsLogin(mode);
+        const same = {
+          phone,
+          name: 'Yangi ism',
+          avatarUrl: 'https://cdn.example.com/a.jpg',
+          language: 'ru',
+        };
+        expect(await patch(token, same)).toMatchObject({
+          status: 200,
+          body: { data: same },
+        });
+      },
+    );
+  });
+
+  describe('parol faqat hozirgi parol bilan almashadi: PATCH /auth/profile yopiq, POST /auth/password/change — hamma rolga', () => {
+    const FOREIGN = 'Begona-Parol-2026';
+    const STAFF = STAFF_ROLES;
+    const refreshOf = (answer: Answer) =>
+      decodeURIComponent(
+        /refreshToken=([^;]+)/.exec(
+          answer.headers.getSetCookie().join('\n'),
+        )![1],
+      );
+    const refresh = (refreshToken: string) =>
+      call('POST', '/auth/refresh', { body: { refreshToken } });
+    /** O‘g‘irlangan sessiya parol qo‘ymoqchi: 400 `details[password]`, so‘rovdagi boshqa maydon ham saqlanmaydi. */
+    const expectClosed = async (token: string) => {
+      const before = (await call('GET', '/auth/me', { token })).body.data;
+      const answer = await call('PATCH', '/auth/profile', {
+        token,
+        body: { password: FOREIGN, name: 'Begona' },
+      });
+      expect(answer).toMatchObject({
+        status: 400,
+        body: { errorCode: 'VALIDATION_ERROR' },
+      });
+      expect(answer.body.details).toEqual([
+        { field: 'password', error: answer.body.message },
+      ]);
+      expect(answer.body.message).toMatch(/POST \/auth\/password\/change/);
+      expect((await call('GET', '/auth/me', { token })).body.data).toEqual(
+        before,
+      );
+    };
+
+    afterEach(() => delete settings.ADMIN_2FA);
+
+    it.each((['on', 'off'] as const).flatMap((m) => STAFF.map((r) => [m, r])))(
+      'SMS_LOGIN=%s, %s: o‘g‘irlangan sessiya parol qo‘ya olmaydi — egasining paroli va sessiyasi joyida',
+      async (mode, role) => {
+        smsLogin(mode as 'on' | 'off');
+        const staff = await addStaff(role as Role);
+        const own = await login(staff.phone, STAFF_PASSWORD);
+        await expectClosed(await tokenOf(staff.phone, STAFF_PASSWORD));
+        expect((await login(staff.phone, FOREIGN)).status).toBe(401);
+        expect((await login(staff.phone, STAFF_PASSWORD)).status).toBe(201);
+        expect((await refresh(refreshOf(own))).status).toBe(200);
+      },
+    );
+
+    it('SMS yoqiq, sotuvchi: o‘g‘irlangan sessiya parol qo‘ya olmaydi — egasi SMS bilan qayta kirgach ham begona parol yo‘q', async () => {
+      smsLogin('on');
+      const phone = freshPhone();
+      await expectClosed(await registerBySms(phone));
+      expect((await loginBySms(phone)).status).toBe(200);
+      for (const mode of ['on', 'off'] as const) {
+        smsLogin(mode);
+        expect((await login(phone, FOREIGN)).status).toBe(401);
+      }
+    });
+
+    it('SMS yoqiq, optovik: o‘g‘irlangan sessiya parol qo‘ya olmaydi', async () => {
+      smsLogin('on');
+      const phone = freshPhone();
+      await call(
+        'POST',
+        `/admin/wholesalers/${await addWholesaler(`Parol ${next} MChJ`)}/owner`,
+        { token: admin, body: { phone, name: 'Optovik' } },
+      );
+      await expectClosed((await loginBySms(phone)).body.accessToken);
+      expect((await loginBySms(phone)).status).toBe(200);
+      expect((await login(phone, FOREIGN)).status).toBe(401);
+    });
+
+    it('SMS o‘chiq, paroli yo‘q (SMS bilan ro‘yxatdan o‘tgan) sotuvchi: sessiyaning o‘zi bilan parol qo‘yib bo‘lmaydi — ikkala yo‘l 400', async () => {
+      smsLogin('on');
+      const phone = freshPhone();
+      const token = await registerBySms(phone);
+      smsLogin('off');
+      await expectClosed(token);
+      for (const guess of [FOREIGN, ' '])
+        expect(await change(token, guess, NEW_PASSWORD)).toMatchObject({
+          status: 400,
+          body: { details: [{ field: 'currentPassword' }] },
+        });
+      expect((await login(phone, NEW_PASSWORD)).status).toBe(401);
+    });
+
+    it('bo‘sh `password` (forma maydoni to‘ldirilmagan) — avvalgidek e’tiborsiz, qolgan maydonlar saqlanadi', async () => {
+      const staff = await addStaff(Role.FINANCE);
+      expect(
+        await call('PATCH', '/auth/profile', {
+          token: await tokenOf(staff.phone, STAFF_PASSWORD),
+          body: { password: '', name: 'Yangi ism' },
+        }),
+      ).toMatchObject({ status: 200, body: { data: { name: 'Yangi ism' } } });
+      expect((await login(staff.phone, STAFF_PASSWORD)).status).toBe(201);
+    });
+
+    it.each((['on', 'off'] as const).flatMap((m) => STAFF.map((r) => [m, r])))(
+      'SMS_LOGIN=%s, %s: hozirgi parol bilan almashtiradi — boshqa qurilmalar chiqadi, bu qurilma ishlayveradi, auditda bor',
+      async (mode, role) => {
+        smsLogin(mode as 'on' | 'off');
+        const staff = await addStaff(role as Role);
+        const other = await login(staff.phone, STAFF_PASSWORD);
+        const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+        const changed = await change(token, STAFF_PASSWORD, NEW_PASSWORD);
+        expect(changed).toMatchObject({
+          status: 200,
+          body: { accessToken: expect.any(String) },
+        });
+        for (const dead of [token, other.body.accessToken])
+          expect((await call('GET', '/auth/me', { token: dead })).status).toBe(
+            401,
+          );
+        expect((await refresh(refreshOf(other))).status).toBe(401);
+        expect(
+          (
+            await call('GET', '/auth/me', {
+              token: changed.body.accessToken,
+            })
+          ).body.data,
+        ).toMatchObject({ id: staff.id, mustChangePassword: false });
+        expect((await refresh(refreshOf(changed))).status).toBe(200);
+        expect((await login(staff.phone, STAFF_PASSWORD)).status).toBe(401);
+        expect((await login(staff.phone, NEW_PASSWORD)).body).toEqual({
+          accessToken: expect.any(String),
+        });
+        expect(await audits('user.password.change', staff.id)).toEqual([
+          {
+            actorId: staff.id,
+            meta: expect.objectContaining({
+              temporary: false,
+              sessionsRevoked: 2,
+            }),
+          },
+        ]);
+        // rol keyin o‘zgarsa ham «SMS o‘chiq paytda berilgan parol» emas — avvalgi profil yo‘lidagi kabi
+        expect(
+          await row(
+            'SELECT must_change_password AS must, sms_off_password_at AS at FROM identity.users WHERE id = $1',
+            [staff.id],
+          ),
+        ).toEqual({ must: false, at: null });
+      },
+    );
+
+    it.each(['on', 'off'] as const)(
+      'SMS_LOGIN=%s: xodim hozirgi parolni noto‘g‘ri yozsa — 400, 10 xatodan keyin 429 (to‘g‘risiga ham); parol va kirish joyida',
+      async (mode) => {
+        smsLogin(mode);
+        const staff = await addStaff(Role.ADMIN);
+        const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+        for (const [current, wanted, field] of [
+          [STAFF_PASSWORD, STAFF_PASSWORD, 'newPassword'],
+          ...Array.from({ length: 10 }, (_, i) => [
+            `Taxmin-${i}`,
+            FOREIGN,
+            'currentPassword',
+          ]),
+        ])
+          expect(await change(token, current, wanted)).toMatchObject({
+            status: 400,
+            body: { details: [{ field }] },
+          });
+        const blocked = await change(token, STAFF_PASSWORD, FOREIGN);
+        expect(code(blocked)).toEqual([429, 'RATE_LIMITED']);
+        expect(blocked.body.retryAfterSeconds).toBeGreaterThan(800);
+        expect((await login(staff.phone, FOREIGN)).status).toBe(401);
+        expect((await login(staff.phone, STAFF_PASSWORD)).status).toBe(201);
+      },
+    );
+
+    it('poyga: parol almashishi bilan admin tiklashi ustma-ust tushsa, almashtirgan qurilma tiklashdan omon qolmaydi', async () => {
+      const staff = await addStaff(Role.WAREHOUSE);
+      const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+      const ds = sources.identity;
+      const transaction = ds.transaction.bind(ds) as (
+        run: unknown,
+      ) => Promise<unknown>;
+      // admin tiklashi — aynan yangi parol yozilgach, yangi sessiya ochilishidan oldin
+      const spy = jest.spyOn(ds, 'transaction').mockImplementationOnce((async (
+        run: unknown,
+      ) => {
+        const result = await transaction(run);
+        expect((await reset(staff.id)).status).toBe(200);
+        return result;
+      }) as never);
+      const changed = await change(token, STAFF_PASSWORD, NEW_PASSWORD);
+      spy.mockRestore();
+      expect(
+        (await call('GET', '/auth/me', { token: changed.body.accessToken }))
+          .status,
+      ).toBe(401);
+      expect((await refresh(refreshOf(changed))).status).toBe(401);
+    });
+
+    it('2FA yoqiq: 2FA bilan ochilgan sessiya parol almashgach ham 2FA li qoladi; 2FA siz sessiya parol almashtirib uzaytirilmaydi — 401', async () => {
+      const sessionOf = async (mfa: boolean) => {
+        const staff = await addStaff(Role.ADMIN);
+        return {
+          ...staff,
+          token: jwt.sign({
+            sub: staff.id,
+            role: Role.ADMIN,
+            authVersion: 1,
+            ...(mfa ? { mfa } : {}),
+          }),
+        };
+      };
+      settings.ADMIN_2FA = 'on';
+      const passed = await sessionOf(true);
+      const changed = await change(passed.token, STAFF_PASSWORD, NEW_PASSWORD);
+      expect(changed.status).toBe(200);
+      expect((await refresh(refreshOf(changed))).status).toBe(200);
+      // yangi parol 2FA ni chetlab o‘tmaydi: kirishda sessiya emas, 2FA bosqichi
+      expect((await login(passed.phone, NEW_PASSWORD)).body).toMatchObject({
+        challengeToken: expect.any(String),
+      });
+
+      // bayroqdan oldin ochilgan sessiya: refresh kabi 401, parol joyida
+      const old = await sessionOf(false);
+      const refused = await change(old.token, STAFF_PASSWORD, NEW_PASSWORD);
+      expect(refused).toMatchObject({
+        status: 401,
+        body: { message: '2FA kerak — qayta kiring' },
+      });
+      expect(refused.headers.getSetCookie()).toEqual([]);
+      delete settings.ADMIN_2FA;
+      expect((await login(old.phone, STAFF_PASSWORD)).status).toBe(201);
+    });
+  });
+
+  describe('xodim kirish raqami — PATCH /auth/profile: faqat hozirgi parol bilan', () => {
+    const FOREIGN = 'Begona-Parol-2026';
+    const patch = (token: string, body: object) =>
+      call('PATCH', '/auth/profile', { token, body });
+    const profile = async (id: string) =>
+      row('SELECT name, phone FROM identity.users WHERE id = $1', [id]);
+    const needsPassword = {
+      status: 400,
+      body: {
+        errorCode: 'VALIDATION_ERROR',
+        details: [{ field: 'currentPassword' }],
+      },
+    };
+
+    afterEach(() => delete settings.ADMIN_2FA);
+
+    it.each(
+      (['on', 'off'] as const).flatMap((m) =>
+        STAFF_ROLES.map((r) => [m, r] as const),
+      ),
+    )(
+      'SMS_LOGIN=%s, %s: o‘g‘irlangan sessiya raqamni o‘ziniki qilib, forgot-password bilan hisobni egallay olmaydi',
+      async (mode, role) => {
+        smsLogin(mode);
+        const staff = await addStaff(role);
+        const stolen = await tokenOf(staff.phone, STAFF_PASSWORD);
+        const thief = freshPhone();
+        const patched = await patch(stolen, { phone: thief, name: 'Begona' });
+        await call('POST', '/auth/forgot-password', { body: { phone: thief } });
+        const sent = sms.find((m) => m.phone === thief);
+        if (sent)
+          await call('POST', '/auth/reset-password', {
+            body: { phone: thief, code: sent.code, newPassword: FOREIGN },
+          });
+        expect({
+          patched: patched.status,
+          codeToThief: !!sent,
+          thiefLogin: (await login(thief, FOREIGN)).status,
+          ownerLogin: (await login(staff.phone, STAFF_PASSWORD)).status,
+          saved: await profile(staff.id),
+        }).toEqual({
+          patched: 400,
+          codeToThief: false,
+          thiefLogin: 401,
+          ownerLogin: 201,
+          saved: { name: role, phone: staff.phone },
+        });
+        expect(patched).toMatchObject(needsPassword);
+      },
+    );
+
+    it.each(['on', 'off'] as const)(
+      'SMS_LOGIN=%s: hozirgi parol bilan almashadi — yangi raqam va o‘sha parol bilan kiradi, sessiyalar ochiq qoladi, auditda raqamning oxiri',
+      async (mode) => {
+        smsLogin(mode);
+        const staff = await addStaff(Role.FINANCE);
+        const other = await tokenOf(staff.phone, STAFF_PASSWORD);
+        const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+        const phone = freshPhone();
+        const answer = await patch(token, {
+          phone,
+          name: 'Yangi ism',
+          currentPassword: STAFF_PASSWORD,
+        });
+        expect(answer).toMatchObject({
+          status: 200,
+          body: { data: { id: staff.id, phone, name: 'Yangi ism' } },
+        });
+        expect(JSON.stringify(answer.body)).not.toMatch(
+          /currentPassword|passwordHash/,
+        );
+        expect((await login(phone, STAFF_PASSWORD)).status).toBe(201);
+        expect((await login(staff.phone, STAFF_PASSWORD)).status).toBe(401);
+        for (const open of [token, other])
+          expect((await call('GET', '/auth/me', { token: open })).status).toBe(
+            200,
+          );
+        expect(await audits('user.phone.change', staff.id)).toEqual([
+          {
+            actorId: staff.id,
+            meta: {
+              phoneLast4: phone.slice(-4),
+              previousPhoneLast4: staff.phone.slice(-4),
+              ip: expect.any(String),
+            },
+          },
+        ]);
+      },
+    );
+
+    it('butun forma hozirgi raqam bilan yuborilsa — parolsiz 200; `currentPassword` bo‘sh yoki ortiqcha bo‘lsa ham (tekshirilmaydi)', async () => {
+      const staff = await addStaff(Role.WAREHOUSE);
+      const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+      for (const [i, extra] of [
+        {},
+        { currentPassword: '' },
+        { currentPassword: null },
+        { currentPassword: 'Notogri-parol' },
+      ].entries())
+        expect(
+          await patch(token, {
+            phone: staff.phone,
+            name: `Ism ${i}`,
+            language: 'ru',
+            ...extra,
+          }),
+        ).toMatchObject({
+          status: 200,
+          body: { data: { phone: staff.phone, name: `Ism ${i}` } },
+        });
+      expect(await audits('user.phone.change', staff.id)).toEqual([]);
+      expect(
+        await row('SELECT 1 FROM identity.otp_state WHERE phone = $1', [
+          staff.id,
+        ]),
+      ).toBeUndefined();
+    });
+
+    it.each(['on', 'off'] as const)(
+      'SMS_LOGIN=%s: noto‘g‘ri parol — 400, hech narsa saqlanmaydi; urinishlar parol almashtirish bilan umumiy: jami 10 xato → 429, admin tiklasa ochiladi',
+      async (mode) => {
+        smsLogin(mode);
+        const staff = await addStaff(Role.OPERATOR_LEAD);
+        const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+        const phone = freshPhone();
+        const move = (currentPassword?: string) =>
+          patch(token, { phone, name: 'Begona', currentPassword });
+        // parolsiz so‘rov — taxmin emas, sanalmaydi
+        for (let i = 0; i < 3; i++)
+          expect(await move()).toMatchObject(needsPassword);
+        for (let i = 0; i < 5; i++) {
+          expect(await move(`Taxmin-${i}`)).toMatchObject(needsPassword);
+          expect(
+            await change(token, `Taxmin-${i}`, NEW_PASSWORD),
+          ).toMatchObject(needsPassword);
+        }
+        for (const answer of [
+          await move(STAFF_PASSWORD),
+          await change(token, STAFF_PASSWORD, NEW_PASSWORD),
+        ]) {
+          expect(code(answer)).toEqual([429, 'RATE_LIMITED']);
+          expect(answer.body.retryAfterSeconds).toBeGreaterThan(800);
+        }
+        expect(await profile(staff.id)).toEqual({
+          name: Role.OPERATOR_LEAD,
+          phone: staff.phone,
+        });
+        // blokda ham raqamsiz profil saqlanadi
+        expect((await patch(token, { name: 'Egasi' })).status).toBe(200);
+        const renewed = (await reset(staff.id)).body.data.temporaryPassword;
+        expect(
+          await patch(await tokenOf(staff.phone, renewed), {
+            phone,
+            currentPassword: renewed,
+          }),
+        ).toMatchObject({ status: 200, body: { data: { phone } } });
+      },
+    );
+
+    it('band raqam: parolsiz — 400 (raqam ro‘yxatdaligi bilinmaydi), parol bilan — 409; hech narsa saqlanmaydi', async () => {
+      const taken = (await addStaff(Role.ADMIN)).phone;
+      const staff = await addStaff(Role.WAREHOUSE);
+      const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+      const body = { phone: taken, name: 'Begona' };
+      expect(await patch(token, body)).toMatchObject(needsPassword);
+      expect(
+        code(await patch(token, { ...body, currentPassword: STAFF_PASSWORD })),
+      ).toEqual([409, 'CONFLICT']);
+      expect(await profile(staff.id)).toEqual({
+        name: Role.WAREHOUSE,
+        phone: staff.phone,
+      });
+      expect(await audits('user.phone.change', staff.id)).toEqual([]);
+    });
+
+    /** `between` — parol tekshirilgach, foydalanuvchi qatori qulflanishidan oldin. */
+    const patchWith = async (
+      between: () => Promise<unknown>,
+      token: string,
+      body: object,
+    ) => {
+      const ds = sources.identity;
+      const transaction = ds.transaction.bind(ds) as (
+        run: unknown,
+      ) => Promise<unknown>;
+      const spy = jest.spyOn(ds, 'transaction').mockImplementationOnce((async (
+        run: unknown,
+      ) => {
+        await between();
+        return transaction(run);
+      }) as never);
+      const answer = await patch(token, body);
+      spy.mockRestore();
+      return answer;
+    };
+
+    it.each([
+      ['admin parolni tikladi', (id: string) => reset(id)],
+      [
+        'rol almashdi',
+        (id: string) =>
+          call('PATCH', `/admin/users/${id}/role`, {
+            token: superadmin,
+            body: { role: 'AFFILIATE' },
+          }),
+      ],
+    ] as const)(
+      'poyga: shu orada %s — 409, raqam almashmaydi',
+      async (_, between) => {
+        const staff = await addStaff(Role.WAREHOUSE);
+        const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+        expect(
+          code(
+            await patchWith(
+              async () =>
+                expect((await between(staff.id)).status).toBeLessThan(300),
+              token,
+              { phone: freshPhone(), currentPassword: STAFF_PASSWORD },
+            ),
+          ),
+        ).toEqual([409, 'CONFLICT']);
+        expect((await profile(staff.id)).phone).toBe(staff.phone);
+      },
+    );
+
+    it('poyga: raqam shu orada almashgan bo‘lsa, eski raqamli forma uni parolsiz qaytarib qo‘ymaydi — 409', async () => {
+      const staff = await addStaff(Role.WAREHOUSE);
+      const token = await tokenOf(staff.phone, STAFF_PASSWORD);
+      const phone = freshPhone();
+      expect(
+        code(
+          await patchWith(
+            async () =>
+              expect(
+                (await patch(token, { phone, currentPassword: STAFF_PASSWORD }))
+                  .status,
+              ).toBe(200),
+            token,
+            { phone: staff.phone, name: 'Eski forma' },
+          ),
+        ),
+      ).toEqual([409, 'CONFLICT']);
+      expect(await profile(staff.id)).toEqual({ name: Role.WAREHOUSE, phone });
+    });
+
+    it('2FA yoqiq: 2FA siz ochilgan sessiya raqamni parol bilan ham almashtira olmaydi — 401; 2FA dan o‘tgani almashtiradi', async () => {
+      settings.ADMIN_2FA = 'on';
+      const staff = await addStaff(Role.SUPERADMIN);
+      const sessionOf = (extra: object) =>
+        jwt.sign({
+          sub: staff.id,
+          role: Role.SUPERADMIN,
+          authVersion: 1,
+          ...extra,
+        });
+      const body = { phone: freshPhone(), currentPassword: STAFF_PASSWORD };
+      expect(await patch(sessionOf({}), body)).toMatchObject({
+        status: 401,
+        body: { message: '2FA kerak — qayta kiring' },
+      });
+      expect((await profile(staff.id)).phone).toBe(staff.phone);
+      expect(
+        (await patch(sessionOf({}), { phone: staff.phone, name: 'Ism' }))
+          .status,
+      ).toBe(200);
+      expect(await patch(sessionOf({ mfa: true }), body)).toMatchObject({
+        status: 200,
+        body: { data: { phone: body.phone } },
+      });
+    });
+  });
+
+  it('parol hech qayerda ochiq yozilmagan (vaqtinchalik, yangi va `currentPassword`): jurnal, audit, outbox, foydalanuvchi qatori', async () => {
     expect(issued.length).toBeGreaterThan(10);
     const stored = JSON.stringify(
       await Promise.all(
@@ -1400,7 +1953,7 @@ describeWithPostgres('BE-140 parol bilan kirish (PostgreSQL)', () => {
       ),
     );
     const logs = written.join('');
-    for (const secret of [...issued, NEW_PASSWORD]) {
+    for (const secret of [...issued, NEW_PASSWORD, STAFF_PASSWORD, 'Taxmin-']) {
       expect(stored).not.toContain(secret);
       expect(logs).not.toContain(secret);
     }

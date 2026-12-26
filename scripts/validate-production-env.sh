@@ -91,6 +91,12 @@ for rule in $optional_secrets; do
     not_set="$not_set $key"
   fi
 done
+# Sir emas, lekin bo'sh qator bilan ham servislar ko'tarilmaydi (Joi). Birinchi superadmindan keyin ikkala SEED_ADMIN_*
+# qatori o'chiriladi — biri bo'sh qoldirilsa, deploydan oldin bilinsin (docs/BE-40-ISHGA-TUSHIRISH.md, 7-bo'lim)
+if [ -z "$(env_value SEED_ADMIN_PHONE)" ] && grep -q '^SEED_ADMIN_PHONE=' "$env_file"; then
+  printf 'SEED_ADMIN_PHONE bo‘sh: qatorni butunlay o‘chiring (docs/BE-40-ISHGA-TUSHIRISH.md)\n' >&2
+  exit 1
+fi
 # namuna qiymat sirning o'rtasida ham bo'lishi mumkin (RABBITMQ_URL dagi parol), `.env.example` niki esa `change_me…`
 for key in $required $(printf '%s' "$optional_secrets" | sed 's/:[^ ]*//g') SELF_EMPLOYED_SECRET_KEY; do
   case "$(env_value "$key")" in

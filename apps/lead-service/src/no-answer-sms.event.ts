@@ -7,6 +7,7 @@ import {
   OutboxEvent,
 } from '@app/common';
 import { Lead, LeadAttempt } from './entities';
+import { groupLeadIds } from './lead-links';
 
 /** Aloqa bo‘lmagan (muvaffaqiyatsiz) urinishlar: 1-qoida zinapoyasi va 13-qoida SMS i (TZ 5-bo‘lim; BE-49 qarori). */
 export const MISSED_OUTCOMES: readonly LeadOutcome[] = Object.freeze([
@@ -24,6 +25,7 @@ export const NO_ANSWER_SMS_ATTEMPT = 2;
  * `attempts` nolga tushirilgandan keyingilari (BE-18 qaytishi) yangi SMS bermaydi; bir lidga bitta SMS.
  * Yuborilmaydi: sozlama o‘chiq (sukut), sayt SMS tasdig‘idagi lid (`confirm_mode = SMS`), tekshiruvdagi lid
  * (`review_reason`) va boshqa lidga qo‘shilgan dublikat [taklif]. Hodisa yozilgan bo‘lsa — true.
+ * BE-141: bog‘langan lidlarning urinishlari birga sanaladi — bitta mijozga bitta SMS.
  */
 export async function enqueueNoAnswerSms(
   manager: EntityManager,
@@ -38,7 +40,10 @@ export async function enqueueNoAnswerSms(
   )
     return false;
   const missed = await manager.getRepository(LeadAttempt).count({
-    where: { leadId: lead.id, outcome: In([...MISSED_OUTCOMES]) },
+    where: {
+      leadId: In(await groupLeadIds(manager, lead)),
+      outcome: In([...MISSED_OUTCOMES]),
+    },
   });
   if (missed !== NO_ANSWER_SMS_ATTEMPT) return false;
   const payload: LeadNoAnswerSmsEvent = {

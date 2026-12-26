@@ -92,7 +92,7 @@ describe('BE-55: bloklash sababi va jamoa (mavjud xodim yo‘llari)', () => {
       teamId: '3',
     })) as CreateAdminTeamMemberDto;
     expect(createDto.teamId).toBe('3');
-    await new AdminTeamController({ send } as never).create(
+    await new AdminTeamController({ send } as never, { send } as never).create(
       actor,
       createDto,
       '1.2.3.4',

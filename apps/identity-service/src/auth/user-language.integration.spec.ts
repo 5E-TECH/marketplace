@@ -129,6 +129,9 @@ describeWithPostgres('BE-90 profil tili (PostgreSQL)', () => {
         name: 'Operator Dilnoza',
         role: Role.OPERATOR_LEAD,
         language: UserLanguage.UZ,
+        isActive: true,
+        isBlocked: false,
+        isDeleted: false,
       },
     ]);
   });

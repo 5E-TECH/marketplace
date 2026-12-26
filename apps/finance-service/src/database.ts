@@ -33,6 +33,8 @@ import { Be104TurnoverTax1800000104000 } from './migrations/1800000104000-be104-
 import { Be118StorageFee1800000118000 } from './migrations/1800000118000-be118-storage-fee';
 // BE-120: optovikka erta to‘lov — so‘rovlar, akt ustuni, ledger turlari
 import { Be120EarlyPayment1800000120000 } from './migrations/1800000120000-be120-early-payment';
+// BE-81: YaTT operator haqi — OPERATOR hisobi, haq qarori, pul yechishda egasi turi
+import { Be81OperatorFee1800000140081 } from './migrations/1800000140081-be81-operator-fee';
 
 /**
  * finance-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`finance.module.ts`) va migratsiya CLI
@@ -78,5 +80,7 @@ export const FINANCE_DB: DatabaseDefinition = {
     Be118StorageFee1800000118000,
     // BE-120
     Be120EarlyPayment1800000120000,
+    // BE-81
+    Be81OperatorFee1800000140081,
   ],
 };

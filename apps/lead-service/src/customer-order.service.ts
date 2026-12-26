@@ -122,8 +122,8 @@ export class CustomerOrderService {
         throw !contact && isAddressError(error) ? contactRequired() : error;
       });
     const root = await this.root(phone, created.leadId);
-    // 10-qoida: 3 kun ichida rad etilgan arizani faqat admin qayta ochadi — operator qo‘ng‘iroq qilmaydi, «qabul
-    // qilindi» deyilmaydi. Mijoz yana so‘ragani asosiy ariza tarixida qoladi.
+    // 10-qoida spam to‘sig‘i (BE-141): 24 soatda 3 marta rad etilgan — ariza oxirgisiga qo‘shildi, operator qo‘ng‘iroq
+    // qilmaydi, «qabul qilindi» deyilmaydi. Mijoz yana so‘ragani asosiy ariza tarixida qoladi.
     if (root?.status === LeadStatus.REJECTED)
       throw new ConflictException({
         message:

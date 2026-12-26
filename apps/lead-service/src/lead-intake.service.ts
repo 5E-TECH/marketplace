@@ -14,7 +14,6 @@ import {
   In,
   IsNull,
   MoreThanOrEqual,
-  Not,
   Repository,
 } from 'typeorm';
 import {
@@ -50,16 +49,23 @@ import {
 } from './lead-address.service';
 import {
   afterOrderNote,
+  afterRejectionNote,
   contactDeadline,
   duplicateDecision,
+  DuplicateDecision,
   duplicateWindowStart,
   FinishedOrderLink,
   isHoneypotFilled,
   leadDeviceId,
   phoneOperatorAllowed,
   rateReviewNote,
+  rejectedRepeatNote,
+  RejectionLink,
   repeatLeadNote,
 } from './lead-rules';
+import { REJECT_LABELS } from './lead-admin-view';
+// BE-141 (9-qoida): boshqa sotuvchining lidi bilan bog‘lash
+import { linkOtherSellers, lockLeadKey } from './lead-links';
 import { countRecentLeads } from './lead-rate';
 import { recordOrderReasked } from './order-reasked';
 import { CaptchaGateService } from './captcha/captcha-gate.service';
@@ -94,12 +100,13 @@ interface LeadForm {
   deviceId?: string | null;
 }
 
-/** Advisory lock kalit makonlari (ikki argumentli shakl: IP va raqam kalitlari to‘qnashmaydi). */
+/** Advisory lock kalit makonlari (ikki argumentli shakl: IP va raqam kalitlari to‘qnashmaydi); raqam — `lead-links.ts`. */
 /** BE-34: sayt buyurtmasi ham shu IP qulfi bilan (bir IP dan sahifa va sayt arizalari birga sanaladi). */
 export const LOCK_SPACE_IP = 2101;
-export const LOCK_SPACE_LEAD = 2102;
 /** BE-53: bir qurilmadan parallel arizalar ham hisobga tushadi (sahifa va sayt — bitta qulf). */
 export const LOCK_SPACE_DEVICE = 2105;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Yashirin maydon to‘ldirilganda qaytadi: lid yozilmagan, sahifa piksel yubormaydi. */
 export const HONEYPOT_LEAD_ID = '0';
@@ -333,7 +340,11 @@ export class LeadIntakeService {
       where: { apiKeyId, idempotencyKey: key },
     });
     return lead
-      ? { leadId: lead.id, duplicate: lead.status === LeadStatus.MERGED }
+      ? {
+          leadId: lead.id,
+          // BE-141: «Takror» bilan yopilgani — arizaning o‘zi yangi lid edi; takror so‘rov avvalgi javobni oladi
+          duplicate: lead.status === LeadStatus.MERGED && !lead.closedAsRepeat,
+        }
       : null;
   }
 
@@ -383,10 +394,10 @@ export class LeadIntakeService {
         deviceId,
       ]);
     // Raqam + mahsulot: ikki marta bosilgan forma ikkita yangi lid ochmaydi.
-    await manager.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
-      LOCK_SPACE_LEAD,
-      `${dto.phone}:${stream.productId}`,
-    ]);
+    await lockLeadKey(manager, {
+      phoneE164: dto.phone,
+      productId: stream.productId,
+    });
 
     const click = dto.clickId
       ? await manager
@@ -394,25 +405,15 @@ export class LeadIntakeService {
           .findOne({ where: { id: dto.clickId, streamId: stream.id } })
       : null;
 
-    const previous = await this.previousLead(
+    const decision = await this.decide(
       manager,
-      dto.phone,
-      stream.productId,
-      now,
-    );
-    const decision = duplicateDecision(
-      previous && {
-        id: previous.id,
-        status: previous.status,
-        rejectedAt:
-          previous.status === LeadStatus.REJECTED
-            ? await this.rejectedAt(manager, previous)
-            : null,
-        orderId: previous.orderId,
-        orderStatus: previous.orderStatus,
+      {
+        phoneE164: dto.phone,
+        productId: stream.productId,
+        affiliateId: stream.affiliateId,
       },
       now,
-      { finishedOrderNewLead: ctx.finishedOrderNewLead },
+      ctx.finishedOrderNewLead,
     );
 
     const fraudRules = await this.fraudRules(now);
@@ -486,6 +487,13 @@ export class LeadIntakeService {
       // BE-50: avvalgi lid buyurtmasi yakunlangan — ikkala lid tarixida havola
       if (decision.afterOrder)
         await this.linkAfterOrder(manager, resultLead, [decision.afterOrder]);
+      // BE-141 (10-qoida): avvalgi lid rad etilgan — darhol yangi lid, ikkala lid tarixida havola
+      if (decision.afterRejection)
+        await this.linkAfterRejection(
+          manager,
+          resultLead,
+          decision.afterRejection,
+        );
       // SOT-5: «lid» hodisasi; tekshiruvga tushgan ariza ko‘rib chiqilmaguncha yuborilmaydi [taklif]
       if (!heldForReview) {
         await this.postback?.enqueue(
@@ -556,6 +564,9 @@ export class LeadIntakeService {
       resultLead = merged;
       target = root;
     }
+    // BE-141 (9-qoida): boshqa sotuvchining lidi bilan bog‘lash — bitta operatorga birga beriladi
+    if (decision.kind !== 'MERGE')
+      await this.linkOthers(manager, target, now, ctx.contactDays);
 
     // BE-35: firibgarlik markazida hodisa «Spam lid» va «Lidlar tekshiruvga olindi»; ikkala qoida oshsa — ikkala hodisa
     if (heldForReview && review.ip)
@@ -625,6 +636,53 @@ export class LeadIntakeService {
     );
   }
 
+  /** BE-141 (10-qoida): rad etilgan lid va undan keyin darhol ochilgan yangi lid orasidagi havola — ikkala lid tarixida. */
+  async linkAfterRejection(
+    manager: EntityManager,
+    lead: Lead,
+    link: RejectionLink,
+  ): Promise<void> {
+    const history = manager.getRepository(LeadHistory);
+    await history.save([
+      history.create({
+        leadId: lead.id,
+        fromStatus: lead.status,
+        toStatus: lead.status,
+        field: 'previous_lead',
+        newValue: { leadId: link.leadId, rejectReason: link.rejectReason },
+        note: afterRejectionNote(
+          link.leadId,
+          link.rejectReason && REJECT_LABELS[link.rejectReason],
+        ),
+      }),
+      history.create({
+        leadId: link.leadId,
+        fromStatus: LeadStatus.REJECTED,
+        toStatus: LeadStatus.REJECTED,
+        field: 'repeat_lead',
+        newValue: { leadId: lead.id, streamId: lead.streamId },
+        note: rejectedRepeatNote(lead.id),
+      }),
+    ]);
+  }
+
+  /**
+   * BE-141: navbatga tushgan lidni boshqa sotuvchilarning lidlari bilan bog‘lash (`linkOtherSellers`); ularniki yakunlangan
+   * buyurtma bo‘lsa — BE-50 havolasi. Sayt buyurtmasi ham ishlatadi.
+   */
+  async linkOthers(
+    manager: EntityManager,
+    lead: Lead,
+    now: Date,
+    contactDays: number,
+  ): Promise<void> {
+    const finished = await linkOtherSellers(manager, lead, {
+      now,
+      contactDays,
+    });
+    if (finished) await this.linkAfterOrder(manager, lead, [finished]);
+  }
+
   /** Qora ro‘yxat (7-bo‘lim: 2 marta rad). Ishga tushishdagi chora EQ-04 javobida; hozircha belgi lid tarixida. */
   /** Raqamning rad etilgan asosiy lidlari soni (qora ro‘yxat, 7-bo‘lim). BE-34: SMS tanlovi shu bilan o‘chadi. */
   rejectionsOf(manager: EntityManager, phone: string): Promise<number> {
@@ -656,19 +714,43 @@ export class LeadIntakeService {
   }
 
   /**
-   * 9-qoida oynasi oxirgi arizadan o‘lchanadi (dublikat qatorlar ham hisob): shu raqam va mahsulotdagi
-   * 30 kun ichidagi eng so‘nggi ariza → uning asosiy lidi. Faol asosiy lid (yangi, bron, qayta qo‘ng‘iroq)
-   * yoshidan qat’i nazar topiladi — bitta raqam+mahsulotga ikkita faol lid ochilmaydi (LID-4).
+   * 9 va 10-qoidalar qarori: shu raqam, mahsulot va shu sotuvchining avvalgi lidi bo‘yicha (BE-141). Sayt buyurtmasi ham
+   * ishlatadi (`affiliateId` — null: sayt — o‘zi alohida «sotuvchi»).
    */
-  /** BE-34: sayt buyurtmasi ham ishlatadi. */
-  async previousLead(
+  async decide(
     manager: EntityManager,
-    phone: string,
-    productId: string,
+    key: Pick<Lead, 'phoneE164' | 'productId' | 'affiliateId'>,
+    now: Date,
+    finishedOrderNewLead: boolean,
+  ): Promise<DuplicateDecision> {
+    const previous = await this.previousLead(manager, key, now);
+    return duplicateDecision(previous, {
+      finishedOrderNewLead,
+      rejectedToday:
+        previous?.status === LeadStatus.REJECTED
+          ? await this.rejectedToday(manager, key, now)
+          : 0,
+    });
+  }
+
+  /**
+   * Shu sotuvchining shu raqam va mahsulotdagi asosiy lidi. 9-qoida oynasi oxirgi arizadan o‘lchanadi (dublikat qatorlar
+   * ham hisob): 30 kun ichidagi eng so‘nggi ariza → uning asosiy lidi. Faol asosiy lid (yangi, bron, qayta qo‘ng‘iroq)
+   * yoshidan qat’i nazar topiladi — bitta raqam, mahsulot va sotuvchiga ikkita faol lid ochilmaydi (LID-4).
+   * BE-141: «Takror» bilan yopilgan yoki (eski tartibda) boshqa sotuvchi lidiga qo‘shilgan ariza — o‘z lidi yo‘q.
+   */
+  private async previousLead(
+    manager: EntityManager,
+    key: Pick<Lead, 'phoneE164' | 'productId' | 'affiliateId'>,
     now: Date,
   ): Promise<Lead | null> {
     const leads = manager.getRepository(Lead);
-    const base = { phoneE164: phone, productId, isDeleted: false };
+    const base = {
+      phoneE164: key.phoneE164,
+      productId: key.productId,
+      affiliateId: key.affiliateId ?? IsNull(),
+      isDeleted: false,
+    };
     const active = await leads.findOne({
       where: {
         ...base,
@@ -678,29 +760,38 @@ export class LeadIntakeService {
       order: { createdAt: 'DESC', id: 'DESC' },
     });
     if (active) return active;
-    const latest = await leads.findOne({
+    let root = await leads.findOne({
       where: { ...base, createdAt: MoreThanOrEqual(duplicateWindowStart(now)) },
       order: { createdAt: 'DESC', id: 'DESC' },
     });
-    if (!latest) return null;
-    return latest.mergedIntoId
-      ? leads.findOne({ where: { id: latest.mergedIntoId } })
-      : latest;
+    // operator «Takror» deb belgilagan lidga avvalroq dublikat qo‘shilgan bo‘lishi mumkin — zanjir oxirigacha
+    for (let depth = 0; root?.mergedIntoId && depth < 20; depth++)
+      root = root.closedAsRepeat
+        ? null
+        : await leads.findOne({ where: { id: root.mergedIntoId } });
+    return root &&
+      root.status !== LeadStatus.MERGED &&
+      root.affiliateId === key.affiliateId
+      ? root
+      : null;
   }
 
-  /** Rad etilgan vaqt: faqat haqiqiy o‘tish (izoh va belgi qatorlari emas) — 10-qoidaning 3 kuni siljimaydi. */
-  /** BE-34: sayt buyurtmasi ham ishlatadi. */
-  async rejectedAt(manager: EntityManager, lead: Lead): Promise<Date> {
-    const row = await manager.getRepository(LeadHistory).findOne({
+  /** Oxirgi 24 soatda ochilib rad etilgan lidlar soni (10-qoida spam to‘sig‘i, `rejectedDailyMax`). */
+  private rejectedToday(
+    manager: EntityManager,
+    key: Pick<Lead, 'phoneE164' | 'productId' | 'affiliateId'>,
+    now: Date,
+  ): Promise<number> {
+    return manager.getRepository(Lead).count({
       where: {
-        leadId: lead.id,
-        toStatus: LeadStatus.REJECTED,
-        fromStatus: Not(LeadStatus.REJECTED),
-        field: IsNull(),
+        phoneE164: key.phoneE164,
+        productId: key.productId,
+        affiliateId: key.affiliateId ?? IsNull(),
+        status: LeadStatus.REJECTED,
+        isDeleted: false,
+        createdAt: MoreThanOrEqual(new Date(now.getTime() - DAY_MS)),
       },
-      order: { createdAt: 'DESC', id: 'DESC' },
     });
-    return row?.createdAt ?? lead.updatedAt;
   }
 
   private operatorCodes(): string[] {

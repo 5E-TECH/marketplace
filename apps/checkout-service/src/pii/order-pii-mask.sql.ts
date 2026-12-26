@@ -71,6 +71,14 @@ const TEXTS: ReadonlyArray<
     ['comment'],
     'parcel_id IN (SELECT id FROM checkout.parcel WHERE sales_order_id = ANY($1::bigint[]))',
   ],
+  // BE-25 (FE-18): qabul aktidagi kuryer izohi — akt ko‘p buyurtmali, hammasi niqoblangandan keyin
+  [
+    'return_receipt',
+    ['courier_note'],
+    `id IN (SELECT l.receipt_id FROM checkout.return_receipt_line l WHERE l.order_id = ANY($1::bigint[]))
+            AND NOT EXISTS (SELECT 1 FROM checkout.return_receipt_line l JOIN checkout.sales_order o ON o.id = l.order_id
+                             WHERE l.receipt_id = return_receipt.id AND o.pii_masked_at IS NULL)`,
+  ],
 ];
 
 const COPIES_SQL: readonly string[] = [

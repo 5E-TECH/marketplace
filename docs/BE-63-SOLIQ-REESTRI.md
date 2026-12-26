@@ -29,7 +29,8 @@ sotuvchining ma’lumotnomasini olib bo‘lmaydi (TC6).
   qator). Tartib: F.I.Sh., keyin sotuvchi ID.
 - **Ustunlar** (CSV va XLSX): №, Sotuvchi ID, F.I.Sh., JShShIR, To‘lovlar soni, To‘langan summa (so‘m), Ushlangan soliq
   1% (so‘m), Kartaga o‘tkazilgan (so‘m), To‘lov sanalari (`dd.mm.yyyy`, vergul bilan); oxirida «Jami».
-  «To‘langan summa» — brutto (so‘ralgan, soliqdan oldin), kartaga o‘tgani alohida ustunda [taklif].
+  BE-81: oxirida «Kim» va «STIR (YaTT)» — soliq ushlangan YaTT operator alohida qator, JShShIR o‘rniga STIR
+  ([BE-81](BE-81-YATT-OPERATOR-HAQI.md)). «To‘langan summa» — brutto (so‘ralgan, soliqdan oldin), kartaga o‘tgani alohida ustunda [taklif].
 - **Ledger solishtiruvi** (qabul mezoni 1; TC3, TC5) — reestr bilan bitta REPEATABLE READ snapshotda:
   `taxEntriesSum` — TAX hisobidagi shu oy jurnallarining HAMMA yozuvlari (qator turi va holatidan qat’i nazar),
   `withdrawnSum` — o‘sha jurnallarda sotuvchi hisobidan yechilgan summa.

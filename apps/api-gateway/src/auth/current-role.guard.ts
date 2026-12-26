@@ -43,6 +43,10 @@ const GATE_ERRORS: Record<AccountGate, [string, ErrorCode]> = {
     'Avval sotuvchi ofertasi va rozilikni qabul qiling',
     ErrorCode.OFFER_NOT_ACCEPTED,
   ],
+  [AccountGate.OPERATOR_NOT_APPROVED]: [
+    'Arizangiz hali tasdiqlanmagan — ish joyi admin tasdig‘idan keyin ochiladi',
+    ErrorCode.OPERATOR_NOT_APPROVED,
+  ],
 };
 
 /**
@@ -51,7 +55,8 @@ const GATE_ERRORS: Record<AccountGate, [string, ErrorCode]> = {
  * BE-05: `@Roles` bo‘lmagan yopiq yo‘llarda ham (profil, sessiyalar, bildirishnomalar, murojaatlar) — bloklangan
  * foydalanuvchi ular orqali ham ishlay olmaydi. `@Public` yo‘llarda token ixtiyoriy, tekshirilmaydi.
  * BE-78 (DZ-11): so‘rov telefon yoki planshetdan bo‘lsa (`isRemoteClient`) — ruxsatsiz operator 403.
- * BE-140: hisobda qadam qolgan (vaqtinchalik parol, oferta) — `@AllowAccountGate` belgisiz yo‘llar 403.
+ * BE-140: hisobda qadam qolgan (vaqtinchalik parol, oferta; BE-80 — YaTT operator arizasi) — `@AllowAccountGate`
+ * belgisiz yo‘llar 403.
  */
 @Injectable()
 export class CurrentRoleGuard implements CanActivate {

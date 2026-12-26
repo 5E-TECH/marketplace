@@ -14,6 +14,7 @@ import { Role } from '../enums';
 import { SupervisorTeamRefDto } from './operator-team.dto';
 import { AdminUserBlockInfoDto } from './admin-user-security.dto';
 import { UserLanguage } from './user-names.dto';
+import { OperatorEmployment } from './operator-application.dto';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const PHONE_MSG = { message: "phone +998XXXXXXXXX formatida bo'lishi kerak" };
@@ -104,10 +105,26 @@ export class UpdateProfileDto {
   @MaxLength(255)
   name?: string;
 
-  @ApiPropertyOptional({ example: '+998901234567' })
+  @ApiPropertyOptional({
+    example: '+998901234567',
+    description:
+      'Kirish raqami. Hozirgisidan boshqa bo‘lsa — `currentPassword` shart (xodim); hozirgisi bilan bir xil — ' +
+      'o‘zgarish emas, parol so‘ralmaydi',
+  })
   @IsOptional()
   @Matches(PHONE_REGEX, PHONE_MSG)
   phone?: string;
+
+  @ApiPropertyOptional({
+    example: 'Xodim-Parol-2026',
+    maxLength: 255,
+    description:
+      'Hozirgi parol — faqat `phone` hozirgisidan boshqa bo‘lsa kerak; qolgan hollarda e’tiborsiz (tekshirilmaydi)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  currentPassword?: string;
 
   @ApiPropertyOptional({ example: 'https://cdn.example.com/avatar.jpg' })
   @IsOptional()
@@ -115,7 +132,15 @@ export class UpdateProfileDto {
   @MaxLength(500)
   avatarUrl?: string;
 
-  @ApiPropertyOptional({ example: '1234', minLength: 4 })
+  // Yopiq, lekin DTO da qoldi: eski frontend «property password should not exist» emas, aniq xabar oladi
+  @ApiPropertyOptional({
+    example: '1234',
+    minLength: 4,
+    deprecated: true,
+    description:
+      'Yopiq: yuborilsa — 400 `details[password]`, parol faqat `POST /auth/password/change` bilan (hozirgi parol kerak). ' +
+      'Bo‘sh qiymat e’tiborsiz',
+  })
   @Transform(({ value }) =>
     typeof value === 'string' && value.trim() === '' ? undefined : value,
   )
@@ -211,6 +236,15 @@ export class AdminUserDto extends AuthUserDto {
       'yo‘llar 403 `PASSWORD_CHANGE_REQUIRED`. SMS kod yoqiq rejimda doim false',
   })
   mustChangePassword: boolean;
+  @ApiProperty({
+    enum: OperatorEmployment,
+    example: null,
+    nullable: true,
+    description:
+      'BE-80: faqat OPERATOR_LEAD da (boshqa rolda null). `FREELANCE` — YaTT operator; `isActive: false` bo‘lsa arizasi ' +
+      'tasdiqlanmagan — `/operator/application` dan boshqa yo‘llar 403 `OPERATOR_NOT_APPROVED`',
+  })
+  employment: OperatorEmployment | null;
   @ApiPropertyOptional({
     type: () => SupervisorTeamRefDto,
     nullable: true,

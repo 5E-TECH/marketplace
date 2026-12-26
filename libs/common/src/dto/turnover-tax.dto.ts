@@ -75,9 +75,15 @@ export class TurnoverTaxExcludedDto {
   @ApiProperty({
     example: 1200000,
     description:
-      'Qo‘ng‘iroq markazi haqi (`CALL_CENTER` hisobi, shu oy, qaytarishlar ayirilgan) — platforma ulushi emas',
+      'Qo‘ng‘iroq markazi haqi (narxdagi qator, shu oy, qaytarishlar ayirilgan) — platforma ulushi emas',
   })
   callCenter!: number;
+  @ApiProperty({
+    example: 300000,
+    description:
+      'BE-81: shundan YaTT operatorlarga yozilgan haq (`OPERATOR` hisobi)',
+  })
+  operatorFee!: number;
 }
 
 export class TurnoverTaxLateEntriesDto {

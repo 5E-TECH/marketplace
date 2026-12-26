@@ -6,6 +6,8 @@ import {
   CREATIVE_RPC,
   CreativeType,
   INBOUND_DISPUTE_RPC,
+  OPERATOR_APPLICATION_RPC,
+  RETURN_INSPECTION_RPC,
   RETURN_PHOTO_RPC,
   RpcHttpExceptionFilter,
   UploadFileCommand,
@@ -135,6 +137,19 @@ export class FileServiceController {
     return this.privateFiles.removeReturnPhoto(data);
   }
 
+  /** BE-25 (FE-18 §3.3): brak aktiga rasm (yopiq). */
+  @MessagePattern({ cmd: RETURN_INSPECTION_RPC.PHOTO_STORE })
+  storeReturnDefectPhoto(
+    @Payload() data: { orderId: string; base64: string; deadline: number },
+  ) {
+    return this.privateFiles.storeReturnDefectPhoto(data);
+  }
+
+  @MessagePattern({ cmd: RETURN_INSPECTION_RPC.PHOTO_REMOVE })
+  removeReturnDefectPhoto(@Payload() data: { objectKey: string }) {
+    return this.privateFiles.removeReturnDefectPhoto(data);
+  }
+
   /** BE-25 13-tur (FE-23 §6.5): qabul aktiga e’tiroz va javob fayllari (yopiq). */
   @MessagePattern({ cmd: INBOUND_DISPUTE_RPC.STORE_FILE })
   storeInboundDisputeFile(
@@ -171,6 +186,25 @@ export class FileServiceController {
   @MessagePattern({ cmd: WHOLESALER_RETURN_RPC.REMOVE_FILE })
   removeWholesalerReturnActFile(@Payload() data: { objectKey: string }) {
     return this.privateFiles.removeWholesalerReturnActFile(data);
+  }
+
+  /** BE-80: YaTT operator guvohnomasi (yopiq). */
+  @MessagePattern({ cmd: OPERATOR_APPLICATION_RPC.STORE_FILE })
+  storeOperatorDocument(
+    @Payload()
+    data: {
+      operatorId: string;
+      fileName: string;
+      base64: string;
+      deadline: number;
+    },
+  ) {
+    return this.privateFiles.storeOperatorDocument(data);
+  }
+
+  @MessagePattern({ cmd: OPERATOR_APPLICATION_RPC.REMOVE_FILE })
+  removeOperatorDocument(@Payload() data: { objectKey: string }) {
+    return this.privateFiles.removeOperatorDocument(data);
   }
 
   @MessagePattern({ cmd: AFFILIATE_DOCUMENT_RPC.REMOVE })

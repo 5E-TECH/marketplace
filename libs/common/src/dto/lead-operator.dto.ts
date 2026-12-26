@@ -14,6 +14,7 @@ import {
 } from 'class-validator';
 import { CheckoutDeliveryDestination } from './cart.dto';
 import { LeadAttemptCallDto } from './lead-attempt-call.dto';
+import { Role } from '../enums';
 import { DeliveryDisplayMode } from '../pricing/price-calculator';
 import {
   IsLeadBigintId,
@@ -30,6 +31,16 @@ import { OperatorBonusCancellationDto } from './operator-bonus.dto';
 // Real kod: BE-13 (navbat, natija), BE-38 (manzil), BE-42 (ro‘yxat, mijoz tarixi), BE-28 (statistika).
 // Rollar (BE-05): operator ish joyi — OPERATOR_LEAD va SUPERVISOR; navbat xulosasi — SUPERVISOR va admin.
 // S1/S3 varianti hech bir javobda yo‘q (sinov-s1-s3.md «Ko‘r sinov»).
+
+/**
+ * «Keyingi lid» ola oladigan va o‘z lidlari bilan ishlay oladigan rollar (TZ 3; superadmin — hamma amal). Bitta qoida:
+ * gateway `operator/leads` yo‘llari ham, nazoratchi o‘tkazadigan operator tekshiruvi ham shu ro‘yxatdan.
+ */
+export const LEAD_WORK_ROLES: readonly Role[] = [
+  Role.OPERATOR_LEAD,
+  Role.SUPERVISOR,
+  Role.SUPERADMIN,
+];
 
 /** Operator natijasi (OPR-3, TZ 5-bo‘lim). Nomlar [taklif]. */
 export enum LeadOutcome {
@@ -83,8 +94,13 @@ export enum LeadErrorCode {
   SITE_CONFIRM_EXPIRED = 'SITE_CONFIRM_EXPIRED',
   /** Qayta ochish faqat «Rad etildi» lidga — 409 (BE-35). */
   LEAD_NOT_REJECTED = 'LEAD_NOT_REJECTED',
-  /** Shu raqam va mahsulotda faol lid bor — ikkinchisi ochilmaydi (LID-4) — 409 (BE-35). */
+  /** Shu raqam, mahsulot va sotuvchida faol lid bor — ikkinchisi ochilmaydi (LID-4, BE-141) — 409 (BE-35). */
   ACTIVE_LEAD_EXISTS = 'ACTIVE_LEAD_EXISTS',
+  /**
+   * POST /operator/leads/:id/result: mijoz bog‘langan boshqa arizasini tasdiqlagan, bu lid «Takror» bilan yopilgan — 409,
+   * `confirmedLeadId` bilan (BE-141, FE-108).
+   */
+  LINKED_LEAD_CONFIRMED = 'LINKED_LEAD_CONFIRMED',
   /** Bo‘shatish: lid hech kimning bronida emas — 409 (BE-25, FE-26). */
   LEAD_NOT_BOOKED = 'LEAD_NOT_BOOKED',
   /** Bo‘shatish: operator hozir mijoz bilan gaplashmoqda — 409 (BE-25, FE-26). */
@@ -349,6 +365,39 @@ export class LeadPreviousDto {
   rejectReason: LeadRejectReason | null;
 }
 
+/** BE-141 (FE-108): shu raqam va mahsulotga boshqa sotuvchi sahifasidan kelgan bog‘langan ariza (operator kartasida). */
+export class LeadLinkedDto {
+  @ApiProperty({ example: '7001' }) id: string;
+  @ApiProperty({
+    example: '2026-12-24T09:20:00.000Z',
+    description: 'Ariza vaqti',
+  })
+  createdAt: Date;
+
+  @ApiProperty({
+    enum: LeadStatus,
+    example: LeadStatus.BOOKED,
+    description: 'Hozirgi holati; MERGED — «Takror» bilan yopilgan',
+  })
+  status: LeadStatus;
+
+  @ApiProperty({
+    example: 'mn2TGd',
+    nullable: true,
+    type: String,
+    description: 'Sotuvchi sahifasi kodi; sayt va sahifasiz lidda — null',
+  })
+  streamCode: string | null;
+
+  @ApiProperty({ example: 'Simsiz quloqchin' }) productName: string;
+  @ApiProperty({ example: 1 }) quantity: number;
+  @ApiProperty({
+    example: 262000,
+    description: 'Shu sahifadagi narx (dona), so‘m',
+  })
+  salePrice: number;
+}
+
 /** Lid kartasi: operator (BE-13) va admin/nazoratchi (BE-42) uchun bitta shakl. */
 /** BE-34: saytdan ko‘p tovarli lidning bitta qatori (operator hamma tovarni bitta jami bilan ko‘radi — FE-29). */
 export class LeadCardItemDto {
@@ -505,6 +554,25 @@ export class LeadCardDto {
   @ApiProperty({ type: [LeadAttemptDto] }) attempts: LeadAttemptDto[];
   @ApiProperty({ type: [LeadHistoryEntryDto] }) history: LeadHistoryEntryDto[];
   @ApiProperty({ type: [LeadPreviousDto] }) previousLeads: LeadPreviousDto[];
+
+  // BE-141 maydonlari server javobida doim bor; sxemada ixtiyoriy — FE-108 tiplari shunday (eski server bermaydi)
+  @ApiPropertyOptional({
+    example: 'rtBcsZ',
+    nullable: true,
+    type: String,
+    description:
+      'BE-141: lid kelgan sotuvchi sahifasi kodi; sayt savati va sahifasiz lidda — null',
+  })
+  streamCode: string | null;
+
+  @ApiPropertyOptional({
+    type: [LeadLinkedDto],
+    description:
+      'BE-141 (9-qoida): shu mijozning shu tovarga boshqa sahifalardan bog‘langan arizalari, vaqt bo‘yicha (shu lidsiz); ' +
+      'yopilganlari ham. Rad etilgani `previousLeads` da (sababi bilan), tekshiruvdagisi chiqmaydi. Bog‘lanmagan — []',
+  })
+  linkedLeads: LeadLinkedDto[];
+
   @ApiProperty({ example: '2027-01-14T09:32:00.000Z' }) createdAt: Date;
 }
 
@@ -590,7 +658,8 @@ export class SubmitLeadResultDto {
 
   @ApiPropertyOptional({
     example: '6550',
-    description: 'DUPLICATE: avvalgi lid ID si',
+    description:
+      'DUPLICATE («Takror»): asosiy lid ID si — shu raqam va mahsulotdagi boshqa lid, boshqa sotuvchining bog‘langan lidi ham (BE-141)',
   })
   @IsOptional()
   @IsLeadBigintId('duplicateOfLeadId')
@@ -615,6 +684,14 @@ export class LeadResultAcceptedDto {
 
   @ApiProperty({ example: null, nullable: true, type: String })
   nextAttemptAt: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['7002'],
+    description:
+      'BE-141: tasdiqda server «Takror» bilan yopgan bog‘langan lidlar (haq yozilmaydi); yo‘q bo‘lsa — []',
+  })
+  closedAsDuplicate: string[];
 }
 
 /** PATCH /operator/leads/:id/address — manzilni tasdiqlash yoki tuzatish (OPR-4, BE-38). */
@@ -676,6 +753,14 @@ export class OperatorStateDto {
       'BE-15: «Qo‘ng‘iroq» tugmasi ishlaydi — telefoniya ulangan va operatorga telefon biriktirilgan. false — natija qo‘lda',
   })
   callEnabled: boolean;
+
+  @ApiProperty({
+    example: false,
+    description:
+      'BE-139: telefoniyasiz vaqtincha rejim yoqilgan (`OPERATOR_PHONE_REVEAL`, telefoniya ulanmagan) — operator mijozga o‘z ' +
+      'telefonidan qo‘ng‘iroq qiladi. Faqat rejim belgisi, operatorga bog‘liq emas: raqam lid kartasida (`phone`), o‘z shartlari bilan',
+  })
+  phoneReveal: boolean;
 }
 
 /** Operator hozir nima qilmoqda (BE-25, FE-26 o‘tkazish oynasi): telefoniya holatidan. */
@@ -742,7 +827,12 @@ export class OperatorQueueSummaryDto {
   @ApiProperty({ example: 37 }) newLeads: number;
   @ApiProperty({ example: 5 }) dueCallbacks: number;
   @ApiProperty({ example: 8 }) booked: number;
-  @ApiProperty({ type: [OperatorQueueOperatorDto] })
+  @ApiProperty({
+    type: [OperatorQueueOperatorDto],
+    description:
+      'Lid o‘tkazsa bo‘ladigan xodimlar: roli lid bilan ishlaydi (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN), hisobi faol. ' +
+      'Tanaffusdagi va oflayn ham kiradi; sobiq operatorlar — yo‘q (identity javob bermasa — hamma, ismi `#ID`)',
+  })
   operators: OperatorQueueOperatorDto[];
 }
 

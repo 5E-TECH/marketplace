@@ -87,7 +87,7 @@ export class AdminTaxWithholdingController {
       'Reestr fayli (CSV yoki XLSX) — to‘liq JShShIR bilan; har yuklash auditda',
     description:
       'Ustunlar: №, sotuvchi ID, F.I.Sh., JShShIR, to‘lovlar soni, to‘langan summa, ushlangan 1%, kartaga o‘tkazilgan, ' +
-      'to‘lov sanalari; oxirida «Jami». CSV — UTF-8 BOM, «;». Audit (`tax-withholding.export`) yozilmasa — 503.',
+      'to‘lov sanalari, kim (sotuvchi yoki YaTT operator — BE-81), YaTT STIR i; oxirida «Jami». CSV — UTF-8 BOM, «;». Audit (`tax-withholding.export`) yozilmasa — 503.',
   })
   @ApiProduces('text/csv', XLSX_CONTENT_TYPE)
   @ApiOkResponse({
@@ -125,6 +125,7 @@ export class AdminTaxWithholdingController {
           format,
           rows: data.rows.length,
           sellers: data.totals.sellers,
+          operators: data.totals.operators,
           payments: data.totals.payments,
           gross: data.totals.gross,
           tax: data.totals.tax,

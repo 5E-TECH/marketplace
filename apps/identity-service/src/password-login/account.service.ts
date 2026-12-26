@@ -25,29 +25,24 @@ import {
   isAllowedOperatorPhone,
   PHONE_OPERATOR_INVALID_MESSAGE,
 } from '../affiliate-auth/phone-operator';
-import { AuthResult, AuthService } from '../auth/auth.service';
+import { AuthResult, AuthService, fieldError } from '../auth/auth.service';
 import { User } from '../entities/user.entity';
 import {
   AFFILIATE_DOCUMENTS,
   publishedAffiliateDocuments,
 } from './account-gate';
 import { neverActivated } from './never-activated';
-import {
-  clearPasswordAttempts,
-  PASSWORD_ATTEMPT,
-  passwordAttemptsBlocked,
-  reservePasswordAttempt,
-} from './password-attempts';
+import { clearPasswordAttempts } from './password-attempts';
 import { replacePassword } from './replace-password';
 import {
   assertSmsLoginDisabled,
-  SMS_LOGIN_ROLES,
+  signsInBySms,
   smsLoginEnabled,
 } from './sms-login';
+import { maySignIn } from '../operator-application/freelance-operator'; // BE-80
 import {
   hashPassword,
   PASSWORD_MAX_BYTES,
-  passwordMatches,
   temporaryPassword,
 } from './temporary-password';
 
@@ -58,12 +53,11 @@ const phoneTaken = (message: string) =>
     ErrorCode.PHONE_ALREADY_REGISTERED,
     HttpStatus.CONFLICT,
   );
-const fieldError = (field: string, message: string) =>
-  new BadRequestException({ message, details: [{ field, error: message }] });
 
 /**
  * BE-140 (ega qarori 2026-12-23): SMS o‘chiq rejimda (`SMS_LOGIN=off`) superadmin sotuvchi va optovik hisobini ochadi,
- * ular vaqtinchalik parol bilan kirib, uni almashtiradi. SMS yoqiq rejimda hamma amal 409 `SMS_LOGIN_ENABLED`.
+ * ular vaqtinchalik parol bilan kirib, uni almashtiradi. SMS yoqiq rejimda bu amallar 409 `SMS_LOGIN_ENABLED`; xodim
+ * parolini ikkala rejimda almashtiradi.
  *
  * Vaqtinchalik parol faqat javobda (bir marta): bazada xeshi, auditga ham, logga ham yozilmaydi. Takror so‘rov yangi
  * parol bermaydi (409) — yo‘qolgan bo‘lsa admin parolni tiklaydi.
@@ -145,7 +139,7 @@ export class AccountService {
         input.role === Role.AFFILIATE
           ? await this.newAffiliate(m, input, passwordHash)
           : await this.openWholesaler(m, input.userId, passwordHash);
-      await clearPasswordAttempts(m, user.phone);
+      await clearPasswordAttempts(m, [user.phone, String(user.id)]);
       await this.audit(m, input.actorId, 'user.account.open', user.id, {
         role: user.role,
         phoneLast4: user.phone.slice(-4),
@@ -167,24 +161,22 @@ export class AccountService {
   }
 
   /**
-   * Sotuvchi yoki optovik parolini o‘zi almashtiradi (birinchi kirishda — majburiy): hozirgi parol tekshiriladi, hamma
-   * sessiya yopiladi va shu qurilmaga yangisi ochiladi. Noto‘g‘ri hozirgi parol — 400 (401 emas: frontend uni sessiya
-   * tugagan deb o‘ylardi), ketma-ket 10 xato — 429.
+   * Foydalanuvchi parolini o‘zi almashtiradi — hamma rol uchun yagona yo‘l (vaqtinchalik parolni birinchi kirishda —
+   * majburiy): hozirgi parol tekshiriladi, hamma sessiya yopiladi va shu qurilmaga yangisi ochiladi (2FA dan o‘tgani —
+   * `mfa` — saqlanadi). Noto‘g‘ri hozirgi parol — 400, ketma-ket 10 xato — 429 (`AuthService.confirmPassword`). Xodim —
+   * ikkala rejimda; SMS kod bilan kiradigan rollar — faqat SMS o‘chiq rejimda (409).
    */
   async changePassword(input: ChangePasswordInput): Promise<AuthResult> {
-    assertSmsLoginDisabled(this.config);
     const users = this.dataSource.getRepository(User);
     const user = isLeadBigintId(String(input?.userId ?? ''))
       ? await users.findOne({
           where: { id: String(input.userId), isDeleted: false },
         })
       : null;
-    if (!user || user.isBlocked || !user.isActive)
+    if (!user || user.isBlocked || !maySignIn(user))
       throw new ForbiddenException('Hisob faol emas');
-    if (!SMS_LOGIN_ROLES.has(user.role))
-      throw new ForbiddenException(
-        'Xodim parolini «Mening profilim»da almashtiradi',
-      );
+    if (signsInBySms(user)) assertSmsLoginDisabled(this.config);
+    this.auth.assertTwoFactorPassed(user, input.mfa);
     const current = String(input.currentPassword ?? '');
     const next = String(input.newPassword ?? '');
     if (next.length < 8 || Buffer.byteLength(next) > PASSWORD_MAX_BYTES)
@@ -192,24 +184,14 @@ export class AccountService {
         'newPassword',
         `Yangi parol kamida 8 belgi, ${PASSWORD_MAX_BYTES} baytdan oshmasin`,
       );
-    const wait = await reservePasswordAttempt(
-      this.dataSource,
-      user.phone,
-      PASSWORD_ATTEMPT.CHANGE,
-    );
-    if (wait) throw passwordAttemptsBlocked(wait);
-    if (!(await passwordMatches(current, user.passwordHash)))
-      throw fieldError('currentPassword', 'Hozirgi parol noto‘g‘ri');
-    await clearPasswordAttempts(this.dataSource, user.phone, [
-      PASSWORD_ATTEMPT.CHANGE,
-    ]);
+    await this.auth.confirmPassword(user, current);
     if (next === current)
       throw fieldError(
         'newPassword',
         'Yangi parol hozirgisidan boshqa bo‘lsin',
       );
     const passwordHash = await hashPassword(next);
-    await this.dataSource.transaction(async (m) => {
+    const changed = await this.dataSource.transaction(async (m) => {
       const fresh = await this.locked(m, user.id);
       // tekshiruvdan beri admin parolni tiklagan yoki hisobni bloklagan — eski parol bilan ustidan yozilmaydi
       if (!fresh || fresh.isBlocked || fresh.passwordHash !== user.passwordHash)
@@ -217,21 +199,28 @@ export class AccountService {
           'Parol yoki hisob holati shu orada o‘zgardi — qayta kiring',
         );
       const temporary = fresh.mustChangePassword;
-      const sessionsRevoked = await replacePassword(m, fresh.id, {
+      const fields = {
         passwordHash,
         mustChangePassword: false,
-        smsOffPasswordAt: new Date(),
-      });
+        // xodim paroli rejimga bog‘liq emas
+        smsOffPasswordAt: signsInBySms(fresh) ? new Date() : null,
+      };
+      const sessionsRevoked = await replacePassword(m, fresh.id, fields);
       await this.audit(m, user.id, 'user.password.change', user.id, {
         temporary,
         sessionsRevoked,
         ip: input.client?.ip ?? null,
       });
+      // sessiya aynan shu o‘zgarish versiyasi bilan ochiladi (qayta o‘qilmaydi): shu orada admin parolni tiklasa yoki
+      // bloklasa, uning `authVersion`+1 i bu sessiyani ham yopadi
+      return Object.assign(fresh, fields, {
+        authVersion: (fresh.authVersion ?? 1) + 1,
+      });
     });
-    return this.auth.buildAuthResult(
-      await users.findOneByOrFail({ id: user.id }),
-      { client: input.client },
-    );
+    return this.auth.buildAuthResult(changed, {
+      client: input.client,
+      mfa: input.mfa === true,
+    });
   }
 
   // ------------------------------------------------------------------

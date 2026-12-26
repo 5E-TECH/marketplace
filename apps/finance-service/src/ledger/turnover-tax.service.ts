@@ -263,7 +263,13 @@ export class TurnoverTaxService {
         tax,
         excluded: {
           refusalFee,
-          callCenter: sum(callCenter, (e) => e.amount),
+          // BE-81: YaTT operator haqi shu qatordan ajralgan — qator to‘liq ko‘rsatiladi, operator ulushi alohida
+          callCenter: sum(
+            callCenter.filter((e) => !isOperatorFee(e)),
+            (e) => e.amount,
+          ),
+          operatorFee:
+            0 - sum(callCenter.filter(isOperatorFee), (e) => e.amount),
         },
         lateEntries: {
           count: sum(late, (e) => e.lateCount),
@@ -456,6 +462,9 @@ function check(
   const diff = Math.abs(report - ledger);
   return { report, ledger, diff, ok: diff === 0 && accountOk };
 }
+
+const isOperatorFee = (e: Entry): boolean =>
+  (e.lineKind as LedgerLineKind) === LedgerLineKind.OPERATOR_FEE;
 
 function sum<T>(items: T[], pick: (item: T) => number): number {
   return items.reduce((s, i) => s + pick(i), 0);

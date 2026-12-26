@@ -86,6 +86,9 @@ describePostgres('BE-27 moliya sozlamalari (PostgreSQL)', () => {
       ['storage_fee_per_unit_day', undefined],
       ['early_payment_fee_percent', undefined],
       ['early_payment_limit', undefined],
+      // BE-81: migratsiyasi bu ro‘yxatda yo‘q (soliq seedi — operator-fee testida)
+      ['operator_order_fee', undefined],
+      ['operator_withdrawal_tax_percent', undefined],
     ]);
     expect(list[0].scheduled).toEqual([]);
   });

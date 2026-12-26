@@ -2,6 +2,7 @@ import type { DataSource } from 'typeorm';
 import { AccountGate, LegalDocumentType, Role } from '@app/common';
 import type { User } from '../entities/user.entity';
 import { passwordChangeRequired } from './sms-login';
+import { awaitingApproval } from '../operator-application/freelance-operator';
 
 /** Sotuvchi ishlashi uchun qabul qilishi shart hujjatlar (BE-06 ro‘yxati bilan bir xil). */
 export const AFFILIATE_DOCUMENTS = [
@@ -33,14 +34,25 @@ export async function publishedAffiliateDocuments(
  * Oferta — faqat sotuvchi: SMS o‘chiq rejimda yoki hisobini admin ochgan bo‘lsa (rejim qayta yoqilgach ham). SMS bilan
  * o‘zi ro‘yxatdan o‘tgan sotuvchi ofertani ro‘yxatda qabul qilgan. Bir marta qabul qilgan sotuvchini yangi versiya
  * to‘xtatmaydi — BE-06 dagi `pendingAgreements` banneri.
+ *
+ * BE-80: YaTT operator — arizasi tasdiqlanmaguncha faqat ariza sahifasi (rejimdan qat’i nazar).
  */
 export async function pendingAccountGate(
   db: Queryable,
-  user: Pick<User, 'id' | 'role' | 'mustChangePassword' | 'accountOpenedAt'>,
+  user: Pick<
+    User,
+    | 'id'
+    | 'role'
+    | 'mustChangePassword'
+    | 'accountOpenedAt'
+    | 'employment'
+    | 'isActive'
+  >,
   smsLogin: boolean,
 ): Promise<AccountGate | null> {
   if (passwordChangeRequired(user, smsLogin))
     return AccountGate.PASSWORD_CHANGE_REQUIRED;
+  if (awaitingApproval(user)) return AccountGate.OPERATOR_NOT_APPROVED;
   if (user.role !== Role.AFFILIATE || (smsLogin && !user.accountOpenedAt))
     return null;
   const accepted = (await db.query(

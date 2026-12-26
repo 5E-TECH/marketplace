@@ -26,6 +26,8 @@ import { SalesOrderItemProductIndex1800000000500 } from './migrations/1800000000
 import { ProblemOrders1800000009600 } from './migrations/1800000009600-problem-orders';
 // BE-70: eski do‘kon nomlari (ko‘rinish, tarix jadvali, ustunlar)
 import { DropLegacySellerOrder1800000011700 } from './migrations/1800000011700-drop-legacy-seller-order';
+// BE-25 (FE-18): qaytganlarni qabul akti
+import { ReturnReceipt1800000011710 } from './migrations/1800000011710-return-receipt';
 import { ElchiForecast1800000010100 } from './migrations/1800000010100-elchi-forecast';
 // BE-60: ertangi sanali ochiq yig‘ish vazifalari bugunga
 import { Be60PickDateToday1800000060000 } from './migrations/1800000060000-be60-pick-date-today';
@@ -71,6 +73,7 @@ export const CHECKOUT_DB: DatabaseDefinition = {
     SalesOrderItemProductIndex1800000000500,
     ProblemOrders1800000009600,
     DropLegacySellerOrder1800000011700,
+    ReturnReceipt1800000011710, // BE-25 (FE-18)
     ElchiForecast1800000010100,
     Be60PickDateToday1800000060000, // BE-60
     Be95ParcelSplit1800000095100,

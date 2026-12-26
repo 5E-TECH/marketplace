@@ -91,6 +91,11 @@ function turnoverRows(r: TurnoverTaxReportDto): TurnoverRow[] {
       amount: r.excluded.callCenter,
       note: 'Alohida hisob (CALL_CENTER) — platforma ulushi emas',
     },
+    {
+      label: 'shundan YaTT operatorlarga haq',
+      amount: r.excluded.operatorFee,
+      note: 'Operatorlar hisobi (OPERATOR)',
+    },
   ];
 }
 

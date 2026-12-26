@@ -21,6 +21,7 @@ import {
   TaxWithholdingExportFormat,
   TaxWithholdingExportQueryDto,
   TaxWithholdingRegistryResult,
+  WithdrawalOwnerType,
 } from '@app/common';
 import { columnName } from '../exports/xlsx';
 import {
@@ -31,7 +32,11 @@ import {
   AffiliateIncomeStatementController,
   TAX_STATEMENT_ACTION,
 } from './affiliate-income-statement.controller';
-import { PINFL_UNREADABLE } from './tax-withholding-report';
+import {
+  PINFL_UNREADABLE,
+  registryDto,
+  registryTable,
+} from './tax-withholding-report';
 
 const KEY = 'k'.repeat(40);
 const PINFL = '31234567890123';
@@ -43,11 +48,13 @@ const registry = (): TaxWithholdingRegistryResult => ({
   month: '2026-12',
   rows: [
     {
+      ownerType: WithdrawalOwnerType.AFFILIATE,
       affiliateId: '42',
       applicationId: '7',
       fullName: 'Aliyev Vali',
       pinflSealed: sealPinfl(PINFL, KEY),
       pinflLast4: '0123',
+      tin: null,
       payments: 2,
       gross: 1_500_000,
       tax: 15_000,
@@ -56,11 +63,13 @@ const registry = (): TaxWithholdingRegistryResult => ({
       withdrawalIds: ['15', '19'],
     },
     {
+      ownerType: WithdrawalOwnerType.AFFILIATE,
       affiliateId: '43',
       applicationId: null,
       fullName: '=HYPERLINK("x")',
       pinflSealed: null,
       pinflLast4: null,
+      tin: null,
       payments: 1,
       gross: 100_000,
       tax: 1_000,
@@ -69,11 +78,13 @@ const registry = (): TaxWithholdingRegistryResult => ({
       withdrawalIds: ['21'],
     },
     {
+      ownerType: WithdrawalOwnerType.AFFILIATE,
       affiliateId: '44',
       applicationId: '9',
       fullName: 'Kalit Almashgan',
       pinflSealed: sealPinfl(PINFL, 'z'.repeat(40)),
       pinflLast4: '0123',
+      tin: null,
       payments: 1,
       gross: 50_000,
       tax: 500,
@@ -84,6 +95,7 @@ const registry = (): TaxWithholdingRegistryResult => ({
   ],
   totals: {
     sellers: 3,
+    operators: 0,
     payments: 4,
     gross: 1_650_000,
     tax: 16_500,
@@ -259,16 +271,16 @@ describe('BE-63 soliq reestri — gateway', () => {
         .trimEnd()
         .split('\r\n');
       expect(lines[0]).toBe(
-        '№;Sotuvchi ID;F.I.Sh.;JShShIR;To‘lovlar soni;To‘langan summa (so‘m);Ushlangan soliq 1% (so‘m);Kartaga o‘tkazilgan (so‘m);To‘lov sanalari',
+        '№;Sotuvchi ID;F.I.Sh.;JShShIR;To‘lovlar soni;To‘langan summa (so‘m);Ushlangan soliq 1% (so‘m);Kartaga o‘tkazilgan (so‘m);To‘lov sanalari;Kim;STIR (YaTT)',
       );
       expect(lines[1]).toBe(
-        `1;42;Aliyev Vali;${PINFL};2;1500000;15000;1485000;03.12.2026, 14.12.2026`,
+        `1;42;Aliyev Vali;${PINFL};2;1500000;15000;1485000;03.12.2026, 14.12.2026;Sotuvchi;`,
       );
       expect(lines[2]).toBe(
-        `2;43;"'=HYPERLINK(""x"")";;1;100000;1000;99000;20.12.2026`,
+        `2;43;"'=HYPERLINK(""x"")";;1;100000;1000;99000;20.12.2026;Sotuvchi;`,
       );
       expect(lines[3]).toContain(`;${PINFL_UNREADABLE};`);
-      expect(lines[4]).toBe('Jami;;;;4;1650000;16500;1633500;');
+      expect(lines[4]).toBe('Jami;;;;4;1650000;16500;1633500;;;');
       expect(file.getHeaders()).toMatchObject({
         type: 'text/csv; charset=utf-8',
         disposition: 'attachment; filename="soliq-reestri_2026-12.csv"',
@@ -294,6 +306,27 @@ describe('BE-63 soliq reestri — gateway', () => {
       );
       // auditda ochiq raqam yo‘q
       expect(JSON.stringify(identity.send.mock.calls)).not.toContain(PINFL);
+    });
+
+    it('BE-81: YaTT operator qatori — JShShIR o‘rniga STIR', () => {
+      const data = registry();
+      data.rows = [
+        {
+          ...data.rows[1],
+          ownerType: WithdrawalOwnerType.OPERATOR,
+          affiliateId: '71',
+          fullName: 'Jasur Tursunov',
+          tin: '305123456',
+        },
+      ];
+      const table = registryTable(data, KEY);
+      expect(table.rows[0].slice(1, 4)).toEqual(['71', 'Jasur Tursunov', '']);
+      expect(table.rows[0].slice(-2)).toEqual(['YaTT operator', '305123456']);
+      expect(registryDto(data).rows[0]).toMatchObject({
+        ownerType: 'OPERATOR',
+        tin: '305123456',
+        pinflMasked: null,
+      });
     });
 
     it('XLSX (default): to‘g‘ri ZIP, JShShIR matn, summalar son, «Jami» va ledger qatori', async () => {

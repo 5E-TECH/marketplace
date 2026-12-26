@@ -250,7 +250,7 @@ describePostgres('BE-125 yuridik hujjatlar (PostgreSQL)', () => {
     now = Date.parse('2027-03-01T00:00:00Z');
     await ds.query(`TRUNCATE finance.early_payment_approval, finance.early_payment, finance.storage_charge, finance.return_pending, finance.settlement_dispute, finance.wholesaler_settlement_item,
       finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request, finance.ledger_entry,
-      finance.journal, finance.remittance_item, finance.elchi_remittance, finance.balance_check,
+      finance.operator_fee, finance.journal, finance.remittance_item, finance.elchi_remittance, finance.balance_check,
       finance.processed_event, finance.event_failure, finance.fee_hold, finance.outbox_event, finance.text_setting,
       finance.order_fact`);
     await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);

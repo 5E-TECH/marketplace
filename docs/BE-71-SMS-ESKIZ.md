@@ -168,6 +168,8 @@ moderatsiyadan o‘tadi. Kabinetga shu shakldagi (oddiy belgilarga keltirilgan) 
 - `Elchi Market: buyurtma {summa} so'm ({tovar}), {tuman}. Tasdiqlash: {havola}` (`SITE_ORDER_CONFIRM_URL` yoqilsa)
 - `Elchi Market: Buyurtmangiz bo'yicha qo'ng'iroq qildik, lekin bog'lana olmadik. Tez orada yana qo'ng'iroq qilamiz.`
   (`no_answer_sms` yoqilsa)
+- `Operator haqingiz o'tkazildi: {summa} so'm.` va `Operator haqingiz o'tkazildi: {summa} so'm. So'rov {summa} so'm, 1% soliq {summa} so'm.`
+  (YaTT operator, BE-81)
 - Pul va hisob: `Pul kartangizga o'tkazildi: …`, `… so'm kartangizga o'tmadi. …`, `Elchi Market: … davri uchun … o'tkazildi`,
   `Elchi: kirish raqamingiz … almashtirildi. …`
 

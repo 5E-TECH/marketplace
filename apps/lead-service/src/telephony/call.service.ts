@@ -70,6 +70,8 @@ const PHONE_INDEX = 'uq_lead_operator_phone_value';
 const START_MAX_AGE_MS = 10_000;
 /** Tugamagan va tugatish so‘ralmagan qo‘ng‘iroq; bir kundan eskisi — hodisasi yo‘qolgan. */
 export const ACTIVE_CALL = `ended_at IS NULL AND hangup_requested_at IS NULL AND requested_at > now() - interval '1 day'`;
+/** BE-141: `lead_history.field` — bog‘langan lid natijasidan keyin bron uzaytirildi (`old_value.bookedUntil` — avvalgisi). */
+export const BOOKING_RENEWED = 'booking_renewed';
 const ACTIVE_CALL_OF = (alias: string) =>
   ACTIVE_CALL.replace(
     /\b(ended_at|hangup_requested_at|requested_at)\b/g,
@@ -222,9 +224,12 @@ export class CallService {
         )
           throw new NotFoundException('Lid topilmadi yoki bu operatorda emas');
         // lid boshqa operatorga o‘tgan bo‘lsa ham mijoz bilan suhbat ketayotganda ikkinchi qo‘ng‘iroq boshlanmaydi
+        // (BE-141: bog‘langan lidlar — bitta mijoz)
         const [busy] = (await manager.query(
-          `SELECT 1 FROM lead.call WHERE lead_id = $1 AND operator_id <> $2 AND ${ACTIVE_CALL} LIMIT 1`,
-          [leadId, operatorId],
+          `SELECT 1 FROM lead.call
+            WHERE (lead_id = $1 OR lead_id IN (SELECT id FROM lead.lead WHERE link_group_id = $3))
+              AND operator_id <> $2 AND ${ACTIVE_CALL} LIMIT 1`,
+          [leadId, operatorId, lead.linkGroupId],
         )) as unknown[];
         if (busy)
           throw new ConflictException({
@@ -478,7 +483,9 @@ export class CallService {
     operatorId: string,
   ): Promise<Call[]> {
     const since = lead.bookedUntil
-      ? await this.bookingStart(lead.bookedUntil)
+      ? await this.bookingStart(
+          await this.firstBookedUntil(manager, lead.id, lead.bookedUntil),
+        )
       : new Date(0);
     return manager
       .getRepository(Call)
@@ -491,6 +498,24 @@ export class CallService {
       .andWhere('c.attempt_id IS NULL AND c.requested_at >= :since', { since })
       .orderBy('c.id', 'DESC')
       .getMany();
+  }
+
+  /** BE-141: bron uzaytirilgan bo‘lsa — shu bronning birinchi muddati (boshlanishi shundan tiklanadi). */
+  private async firstBookedUntil(
+    manager: EntityManager,
+    leadId: string,
+    bookedUntil: Date,
+  ): Promise<Date> {
+    const [row] = (await manager.query(
+      `SELECT h.old_value->>'bookedUntil' AS until FROM lead.lead_history h
+        WHERE h.lead_id = $1 AND h.field = $2 AND h.id > COALESCE((
+          SELECT max(b.id) FROM lead.lead_history b
+           WHERE b.lead_id = $1 AND b.to_status = 'BOOKED'
+             AND (b.from_status IS DISTINCT FROM 'BOOKED' OR b.field = 'transfer')), 0)
+        ORDER BY h.id LIMIT 1`,
+      [leadId, BOOKING_RENEWED],
+    )) as Array<{ until: string | null }>;
+    return row?.until ? new Date(row.until) : bookedUntil;
   }
 
   /** Qo‘ng‘iroqlarni saqlangan urinishga bog‘laydi. */

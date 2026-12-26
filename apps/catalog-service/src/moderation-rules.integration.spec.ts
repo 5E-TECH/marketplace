@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 import {
   ModerationCheckCode,
   ModerationCheckScope,
+  ModerationRulePlace,
   ProductStatus,
 } from '@app/common';
 import { CATALOG_DB } from './database';
@@ -345,6 +346,66 @@ describeWithPostgres(
       });
     });
 
+    it('BE-25 (FE-45): «Nimalar kiradi» va qoida joylari; faqat PRODUCT li band tasdiqda majburiy', async () => {
+      const banned = await rules.createBanned(
+        {
+          name: 'Tamaki',
+          reason: 'Reklama qonuni',
+          sourceDocument: '18-modda',
+          scope: '  Sigaret, vape  ',
+        },
+        '7',
+      );
+      expect(banned).toMatchObject({ scope: 'Sigaret, vape', createdBy: '7' });
+      expect(
+        (await rules.updateBanned(banned.id, { scope: null }, '7')).scope,
+      ).toBeNull();
+
+      const creativeOnly = await rules.createCheck(
+        {
+          title: 'Kreativda chegirma yolg‘oni yo‘q',
+          scope: ModerationCheckScope.ALL,
+          places: [ModerationRulePlace.CREATIVE] as never,
+        },
+        '7',
+      );
+      expect(creativeOnly).toMatchObject({
+        places: [ModerationRulePlace.CREATIVE],
+        createdBy: '7',
+      });
+      const product = await rules.createCheck(
+        { title: 'Sharh to‘qilmagan', scope: ModerationCheckScope.ALL },
+        '7',
+      );
+      expect(product.places).toEqual([ModerationRulePlace.PRODUCT]);
+      await expect(
+        rules.createCheck(
+          {
+            title: 'x',
+            scope: ModerationCheckScope.ALL,
+            places: ['EMAIL'] as never,
+          },
+          '7',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const id = await newProduct();
+      // kreativ bandi talab qilinmaydi — faqat mahsulot bandi
+      const error = await reject400(products.adminApprove(id, '7', []));
+      expect(error.details).toEqual([
+        expect.objectContaining({ itemId: product.id }),
+      ]);
+      // joylar tahrirlanadi: mahsulot bandi endi faqat sahifada — tasdiq ochiladi
+      await rules.updateCheck(
+        product.id,
+        { places: [ModerationRulePlace.LANDING] as never },
+        '7',
+      );
+      await expect(products.adminApprove(id, '7', [])).resolves.toMatchObject({
+        status: ProductStatus.ACTIVE,
+      });
+    });
+
     it('tizim bandi: o‘chirilmaydi, doirasi o‘zgarmaydi; matni tahrirlanadi', async () => {
       const id = await notMedicineId();
       await expect(rules.deleteCheck(id)).rejects.toBeInstanceOf(
@@ -356,6 +417,17 @@ describeWithPostgres(
       const original = await ds
         .getRepository(ModerationCheckItem)
         .findOneByOrFail({ id });
+      // PRODUCT siz band BAD tasdig‘ida majburiy bo‘lmay qolardi
+      await expect(
+        rules.updateCheck(id, { places: [ModerationRulePlace.CREATIVE] }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        rules.updateCheck(id, {
+          places: [ModerationRulePlace.PRODUCT, ModerationRulePlace.LANDING],
+        }),
+      ).resolves.toMatchObject({
+        places: [ModerationRulePlace.PRODUCT, ModerationRulePlace.LANDING],
+      });
       await expect(
         rules.updateCheck(id, {
           title: 'Sahifada «Dori vositasi emas» yozuvi',

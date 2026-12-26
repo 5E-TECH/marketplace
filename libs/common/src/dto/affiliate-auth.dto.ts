@@ -29,6 +29,8 @@ export enum LegalDocumentType {
   PERSONAL_DATA_CONSENT = 'personal-data-consent',
   /** BE-30: optovik bilan elektron komissiya shartnomasi (OPT-1). */
   WHOLESALER_CONTRACT = 'wholesaler-contract',
+  /** BE-80: shtatdan tashqari (YaTT) operator ofertasi. */
+  OPERATOR_OFFER = 'operator-offer',
 }
 
 export const AFFILIATE_AUTH_RPC = {

@@ -9,6 +9,7 @@ import {
   TaxIncomeStatementResult,
   TaxWithholdingRegistryResult,
   TaxWithholdingRow,
+  WithdrawalOwnerType,
 } from '@app/common';
 import { validId } from './payout-gate';
 import { ReadQuery, readWithTimeout } from './remittance.service';
@@ -23,34 +24,37 @@ const TZ = `'Asia/Tashkent'`;
  * Kirmaydi: rad etilgan (REJECTED) va kartaga o‘tmagan (FAILED) so‘rov — ularda jurnal yo‘q; teskari yozilgan
  * (REVERSED holatidagi yoki ko‘zgusi bor) soliq yozuvi — «qaytgan to‘lov» [taklif: hozir bunday oqim yo‘q].
  *
- * $1 — oy boshi (timestamptz), $2 — keyingi oy boshi, $3 — sotuvchi (yoki NULL — hammasi).
+ * BE-81: YaTT operatordan ushlangani ham (stavka 1 bo‘lsa) — JShShIR o‘rniga so‘rovga muhrlangan ism va STIR; stavka 0
+ * bo‘lsa soliq yozuvi yo‘q, reestrga kirmaydi.
+ *
+ * $1 — oy boshi (timestamptz), $2 — keyingi oy boshi, $3 — sotuvchi (yoki NULL — hammasi, operatorlar ham).
  */
 const PAYMENTS = `
   WITH tax AS (SELECT id FROM finance.account WHERE type = 'TAX' AND owner_id = '')
-  SELECT r.id::text AS "withdrawalId", r.affiliate_id AS "affiliateId", j.gross_amount::text AS gross,
+  SELECT r.id::text AS "withdrawalId", r.owner_type AS "ownerType", r.affiliate_id AS "affiliateId", j.gross_amount::text AS gross,
          te.amount::text AS tax, r.net_amount::text AS net,
          to_char((j.occurred_at AT TIME ZONE ${TZ})::date, 'YYYY-MM-DD') AS "paidDate",
-         s.id::text AS "applicationId", s.full_name AS "fullName", s.pinfl_cipher AS "pinflSealed",
-         s.pinfl_last4 AS "pinflLast4"
+         s.id::text AS "applicationId", COALESCE(r.payee_name, s.full_name) AS "fullName",
+         s.pinfl_cipher AS "pinflSealed", s.pinfl_last4 AS "pinflLast4", r.payee_tin AS tin
     FROM finance.ledger_entry te
     JOIN finance.journal j ON j.id = te.journal_id AND j.kind = 'WITHDRAWAL_PAID'
     JOIN finance.withdrawal_request r ON j.reference_id = 'withdrawal:' || r.id AND r.status = 'PAID'
     LEFT JOIN LATERAL (
       SELECT a.id, a.full_name, a.pinfl_cipher, a.pinfl_last4 FROM finance.self_employed_application a
-       WHERE a.affiliate_id = r.affiliate_id AND a.verified_at IS NOT NULL
+       WHERE r.owner_type = 'AFFILIATE' AND a.affiliate_id = r.affiliate_id AND a.verified_at IS NOT NULL
        ORDER BY (a.verified_at <= j.occurred_at) DESC, a.verified_at DESC, a.id DESC LIMIT 1
     ) s ON true
    WHERE te.account_id = (SELECT id FROM tax) AND te.line_kind = 'WITHDRAWAL_TAX'
      AND te.created_at >= $1::timestamptz - interval '1 day' AND te.created_at < $2::timestamptz + interval '1 day'
      AND j.occurred_at >= $1::timestamptz AND j.occurred_at < $2::timestamptz
-     AND ($3::text IS NULL OR r.affiliate_id = $3)
+     AND ($3::text IS NULL OR (r.owner_type = 'AFFILIATE' AND r.affiliate_id = $3))
      AND te.state <> 'REVERSED'
      AND NOT EXISTS (SELECT 1 FROM finance.ledger_entry m WHERE m.reverses_entry_id = te.id)
    ORDER BY j.occurred_at, r.id`;
 
 /**
  * Ledger tomoni (reestrdan mustaqil): TAX hisobining shu oy jurnallaridagi HAMMA yozuvlari (qator turi va holatidan
- * qat’i nazar) va o‘sha jurnallarda sotuvchi hisobidan yechilgan summa. Reestr undan farq qilsa — `ok: false`.
+ * qat’i nazar) va o‘sha jurnallarda sotuvchi (operator) hisobidan yechilgan summa. Reestr undan farq qilsa — `ok: false`.
  */
 const LEDGER = `
   WITH tax AS (SELECT id FROM finance.account WHERE type = 'TAX' AND owner_id = ''),
@@ -64,7 +68,7 @@ const LEDGER = `
   SELECT (SELECT COALESCE(SUM(amount), 0) FROM e)::text AS "taxEntriesSum",
          (SELECT count(*) FROM e)::int AS "taxEntries",
          (SELECT COALESCE(-SUM(w.amount), 0) FROM finance.ledger_entry w
-            JOIN finance.account a ON a.id = w.account_id AND a.type = 'AFFILIATE'
+            JOIN finance.account a ON a.id = w.account_id AND a.type IN ('AFFILIATE', 'OPERATOR')
            WHERE w.journal_id IN (SELECT journal_id FROM e) AND w.line_kind = 'WITHDRAWAL')::text AS "withdrawnSum",
          (SELECT (hold_balance + available_balance)::text FROM finance.account WHERE id = (SELECT id FROM tax))
            AS "taxAccountBalance",
@@ -80,6 +84,7 @@ export const PAYER = `
 
 interface PaymentRow {
   withdrawalId: string;
+  ownerType: WithdrawalOwnerType;
   affiliateId: string;
   gross: string;
   tax: string;
@@ -89,6 +94,7 @@ interface PaymentRow {
   fullName: string | null;
   pinflSealed: string | null;
   pinflLast4: string | null;
+  tin: string | null;
 }
 
 /** `YYYY-MM` → Toshkent oyi chegaralari (ISO, UTC). */
@@ -149,13 +155,18 @@ export class TaxWithholdingService {
       Array<{ payerName: string | null; payerTin: string | null }>
     >(PAYER, [to]);
     const rows = groupRows(payments);
+    const owners = (type: WithdrawalOwnerType) =>
+      new Set(
+        rows.filter((r) => r.ownerType === type).map((r) => r.affiliateId),
+      ).size;
     const totals = {
-      sellers: new Set(rows.map((r) => r.affiliateId)).size,
+      sellers: owners(WithdrawalOwnerType.AFFILIATE),
+      operators: owners(WithdrawalOwnerType.OPERATOR),
       payments: sum(rows, 'payments'),
       gross: sum(rows, 'gross'),
       tax: sum(rows, 'tax'),
       net: sum(rows, 'net'),
-      withoutPinfl: rows.filter((r) => !r.pinflSealed).length,
+      withoutPinfl: rows.filter((r) => !r.pinflSealed && !r.tin).length,
     };
     const taxEntriesSum = moneyFromDb(ledger.taxEntriesSum);
     const withdrawnSum = moneyFromDb(ledger.withdrawnSum);
@@ -258,19 +269,21 @@ function sum<T, K extends keyof T>(items: T[], key: K): number {
   return items.reduce((s, i) => s + (i[key] as unknown as number), 0);
 }
 
-/** Har sotuvchi va JShShIR (ariza) bo‘yicha bitta qator; tartib — F.I.Sh., keyin sotuvchi ID (son). */
+/** Har sotuvchi va JShShIR (ariza) — operatorda STIR — bo‘yicha bitta qator; tartib — F.I.Sh., keyin ID (son). */
 export function groupRows(payments: PaymentRow[]): TaxWithholdingRow[] {
   const map = new Map<string, TaxWithholdingRow>();
   for (const p of payments) {
-    const key = `${p.affiliateId}|${p.applicationId ?? ''}`;
+    const key = `${p.ownerType}|${p.affiliateId}|${p.applicationId ?? p.tin ?? ''}`;
     let row = map.get(key);
     if (!row) {
       row = {
+        ownerType: p.ownerType,
         affiliateId: p.affiliateId,
         applicationId: p.applicationId,
         fullName: p.fullName?.trim() || null,
         pinflSealed: p.pinflSealed,
         pinflLast4: p.pinflLast4,
+        tin: p.tin,
         payments: 0,
         gross: 0,
         tax: 0,

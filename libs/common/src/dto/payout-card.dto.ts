@@ -9,7 +9,7 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { WithdrawalStatus } from './withdrawal.dto';
+import { WithdrawalOwnerType, WithdrawalStatus } from './withdrawal.dto';
 
 /**
  * BE-32 (TZ MOL-6, T02:85): sotuvchi kartasiga pul o‘tkazish. Karta provayder sahifasida kiritiladi — bizga faqat
@@ -168,10 +168,12 @@ export interface WithdrawalPaidEvent {
   /** BE-68: hodisa ID si (outbox) — qabul qiluvchi takrorni shu bo‘yicha tashlaydi; eski xabarda bo‘lmasligi mumkin. */
   eventId?: string;
   withdrawalId: string;
+  /** BE-81: `OPERATOR` — YaTT operator (`affiliateId` — uning ID si); yo‘q — sotuvchi. */
+  ownerType?: WithdrawalOwnerType;
   affiliateId: string;
   /** So‘ralgan summa, so‘m. */
   amount: number;
-  /** 1% soliq (BE-23), so‘m. */
+  /** Ushlangan soliq (BE-23; operatorda 0 bo‘lishi mumkin), so‘m. */
   tax: number;
   /** Kartaga o‘tgan summa, so‘m. */
   net: number;

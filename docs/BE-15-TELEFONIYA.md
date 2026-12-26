@@ -43,6 +43,11 @@ Lid kartasida yangi `phone` (E.164) maydoni, `phoneMasked` o‘zgarmaydi. `phone
 - Rejalashtirilgan qo‘ng‘iroq (`CALLBACK`) — bron emas: raqam lid «Keyingi lid» bilan qayta olinganda ochiladi.
 - Ro‘yxatlar, CSV eksport, buyurtma kartasi, sotuvchi va boshqa javoblar o‘zgarmagan.
 
+**Rejim belgisi:** `GET /operator/state` va `PUT /operator/state` javobida `phoneReveal: boolean` — sozlama yoqilgan va telefoniya
+ulanmagan (yuqoridagi shartning o‘zi). Operatorga, lidga va bronga bog‘liq emas, raqam ham, ruxsat ham bermaydi, auditga
+yozilmaydi. Telefon va planshetda «Keyingi lid» `callEnabled` yoki `phoneReveal` bo‘yicha ochiladi: bu rejimda `callEnabled`
+doim `false` (ma’nosi o‘zgarmagan — telefoniya ulangan va operatorga telefon biriktirilgan).
+
 **Audit:** har berilish — `lead.phone.reveal`, obyekt `Lead` + lid ID si, kim va qachon; `meta`: `role`, `operatorId` (bron egasi),
 `ip`. Raqamning o‘zi auditda ham, logda ham yo‘q. Ko‘rish: `GET /admin/audit?action=lead.phone.reveal`. Audit yozilmasa yoki
 jamoa olinmasa (identity 2 s ichida javob bermasa [taklif]) karta `phone: null` bilan ochiladi, sababi lead-service logida —

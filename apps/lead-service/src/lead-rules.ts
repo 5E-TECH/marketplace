@@ -1,6 +1,7 @@
 import {
   LEAD_DEVICE_ID_PATTERN,
   LeadOrderStatus,
+  LeadRejectReason,
   LeadReviewReason,
   LeadStatus,
 } from '@app/common';
@@ -8,13 +9,22 @@ import {
 /**
  * Lid qabul qilish qoidalari (BE-12). Har raqamning manbasi yonida. TZ 5-bo‘lim: «Raqamlar admin panelda
  * o‘zgartiriladi» — BE-48: `contactWindowDays` superadmin sozlamasidan (`contact_window_days`), bu yerda sukut.
- * 9 va 10-qoidalar «Taklif — tasdiqlash kerak» (EQ-04): javob kelsa faqat `duplicateDecision` o‘zgaradi.
+ * 9 va 10-qoidalar — ega qarori 2026-12-23 (BE-141): har sotuvchining arizasi o‘z lidi, rad etgan mijozning yangi
+ * arizasi darhol yangi lid. `duplicateDecision` faqat shu sotuvchining o‘z lidiga qaraydi; boshqa sotuvchi lidi bilan
+ * bog‘lash — `lead-links.ts`.
  */
 export const LEAD_RULES = {
-  /** 9-qoida: bir raqam va bir mahsulot, 30 kun ichida — yangi lid ochilmaydi. */
+  /**
+   * 9-qoida: bir raqam, bir mahsulot va bir sotuvchi, 30 kun ichida — yangi lid ochilmaydi. Boshqa sotuvchining
+   * tasdiqlangan lidi bilan bog‘lash oynasi ham shu (BE-141).
+   */
   duplicateWindowDays: 30,
-  /** 10-qoida: «Rad etildi» — 3 kundan keyingi yangi ariza yangi lid ochadi; 3 kun ichida faqat admin ochadi. */
-  rejectedReopenDays: 3,
+  /**
+   * 10-qoida (BE-141): «Rad etildi» dan keyingi ariza darhol yangi lid. Spam to‘sig‘i [taklif]: bir raqam, mahsulot va
+   * sotuvchiga 24 soatda shuncha lid rad etilgan bo‘lsa, keyingi ariza oxirgisiga qo‘shiladi — mijozga takror
+   * qo‘ng‘iroq qilinmaydi (admin qayta ocha oladi).
+   */
+  rejectedDailyMax: 3,
   /** 2-qoida: «Aloqa bo‘lmadi» — 6 urinish yoki 3 kun. */
   contactWindowDays: 3,
   /** BE-12 kartasi: bir IP dan 10 daqiqada 5 tadan ortiq → tekshiruvga. */
@@ -78,48 +88,64 @@ export interface FinishedOrderLink {
   orderStatus: LeadOrderStatus;
 }
 
+/** BE-141: yangi lid ochilishiga sabab bo‘lgan rad etilgan lid (lid tarixidagi havola). */
+export interface RejectionLink {
+  leadId: string;
+  rejectReason: LeadRejectReason | null;
+}
+
 export type DuplicateDecision =
   /** `afterOrder` — BE-50: avvalgi lid buyurtmasi yakunlangani uchun yangi lid (lid tarixida havola). */
-  | { kind: 'NEW'; afterOrder?: FinishedOrderLink }
-  /** Yangi ariza avvalgisiga qo‘shiladi (MERGED qator), lid birinchi sotuvchida qoladi. */
+  /** `afterRejection` — BE-141: avvalgi lid rad etilgani uchun darhol yangi lid (10-qoida; lid tarixida havola). */
+  | {
+      kind: 'NEW';
+      afterOrder?: FinishedOrderLink;
+      afterRejection?: RejectionLink;
+    }
+  /** Shu sotuvchining takror arizasi avvalgi lidiga qo‘shiladi (MERGED qator). */
   | { kind: 'MERGE'; rootId: string }
   /** Avvalgi lid qayta ochiladi va yangi ariza unga qo‘shiladi (10-qoida). */
   | { kind: 'REOPEN_AND_MERGE'; rootId: string };
 
-/** `duplicateDecision` uchun avvalgi lid: holati, rad vaqti (10-qoida) va buyurtmasi (BE-50). */
+/** `duplicateDecision` uchun shu sotuvchining avvalgi lidi: holati, buyurtmasi (BE-50) va rad sababi. */
 export interface PreviousLeadState {
   id: string;
   status: LeadStatus;
-  rejectedAt: Date | null;
   orderId?: string | null;
   orderStatus?: LeadOrderStatus | null;
+  rejectReason?: LeadRejectReason | null;
 }
 
 /**
- * `previous` — shu raqam va mahsulotdagi 30 kun ichidagi eng so‘nggi asosiy lid (birlashtirilmagan).
+ * `previous` — shu raqam, mahsulot va **shu sotuvchining** 30 kun ichidagi eng so‘nggi asosiy lidi (BE-141, 9-qoida:
+ * boshqa sotuvchining lidi bu yerga kelmaydi — ariza doim o‘z sotuvchisiga alohida lid).
  * - yo‘q → yangi lid;
- * - «Rad etildi»: 3 kun ichida — qo‘shiladi (qayta ochishni faqat admin qiladi), keyin — yangi lid yangi sotuvchiga (9, 10-qoidalar);
+ * - «Rad etildi» → darhol yangi lid (10-qoida, ega qarori 2026-12-23); 24 soatda `rejectedDailyMax` marta rad etilgan
+ *   bo‘lsa — qo‘shiladi (spam to‘sig‘i [taklif]);
  * - «Aloqa bo‘lmadi» → avtomatik qayta ochiladi (10-qoida);
- * - «Yaroqsiz» → qayta ochiladi [taklif: qoidalarda yo‘q; ariza yo‘qolmasligi uchun, EQ-04 da so‘raladi];
- * - «Tasdiqlangan», buyurtmasi yakunlangan (yetkazildi, rad etildi, bekor qilindi) → yangi lid yangi sotuvchiga
- *   (BE-50, EQ-04 [taklif]; `finishedOrderNewLead` o‘chiq bo‘lsa — qo‘shiladi);
+ * - «Yaroqsiz» → qayta ochiladi [taklif: qoidalarda yo‘q; ariza yo‘qolmasligi uchun];
+ * - «Tasdiqlangan», buyurtmasi yakunlangan (yetkazildi, rad etildi, bekor qilindi) → yangi lid (BE-50;
+ *   `finishedOrderNewLead` o‘chiq bo‘lsa — qo‘shiladi);
  * - qolgan holatlar (yangi, bron, qayta qo‘ng‘iroq, buyurtmasi ochiq tasdiqlangan) → qo‘shiladi (9-qoida).
  */
 export function duplicateDecision(
   previous: PreviousLeadState | null,
-  now: Date,
-  options: { finishedOrderNewLead: boolean } = {
+  options: { finishedOrderNewLead: boolean; rejectedToday?: number } = {
     finishedOrderNewLead: LEAD_RULES.finishedOrderNewLead,
   },
 ): DuplicateDecision {
   if (!previous) return { kind: 'NEW' };
   switch (previous.status) {
-    case LeadStatus.REJECTED: {
-      const at = previous.rejectedAt?.getTime() ?? 0;
-      return now.getTime() - at < LEAD_RULES.rejectedReopenDays * DAY_MS
+    case LeadStatus.REJECTED:
+      return (options.rejectedToday ?? 0) >= LEAD_RULES.rejectedDailyMax
         ? { kind: 'MERGE', rootId: previous.id }
-        : { kind: 'NEW' };
-    }
+        : {
+            kind: 'NEW',
+            afterRejection: {
+              leadId: previous.id,
+              rejectReason: previous.rejectReason ?? null,
+            },
+          };
     case LeadStatus.NO_CONTACT:
     case LeadStatus.INVALID:
       return { kind: 'REOPEN_AND_MERGE', rootId: previous.id };
@@ -152,6 +178,12 @@ export function repeatLeadNote(
 ): string {
   return `Mijoz yana ariza qoldirdi — yangi lid #${newLeadId} ochildi: buyurtma yakunlangan (${FINISHED_ORDER_LABELS[link.orderStatus]}), 9-qoida`;
 }
+
+/** BE-141 (10-qoida): rad etilgan liddan keyingi yangi lid va o‘sha lid tarixidagi izohlar. */
+export const afterRejectionNote = (leadId: string, reason: string | null) =>
+  `Avvalgi lid #${leadId} rad etilgan${reason ? ` («${reason}»)` : ''} — yangi ariza yangi lid (10-qoida)`;
+export const rejectedRepeatNote = (newLeadId: string) =>
+  `Mijoz yana ariza qoldirdi — yangi lid #${newLeadId} ochildi (10-qoida)`;
 
 export const duplicateWindowStart = (now: Date) =>
   new Date(now.getTime() - LEAD_RULES.duplicateWindowDays * DAY_MS);

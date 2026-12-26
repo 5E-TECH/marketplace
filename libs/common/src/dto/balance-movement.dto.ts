@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, Matches, Min } from 'class-validator';
 import { STREAM_CODE_PATTERN } from './admin-stream.dto';
+import { WithdrawalOwnerType } from './withdrawal.dto';
 
 /**
  * BE-25 / FE-07 §2 (docs/api-taklif/fe-07-sotuvchi-balans.md): sotuvchi «Balans harakatlari» — ledgerdagi sotuvchi
@@ -315,6 +316,8 @@ export interface BalanceFile {
 /** BE-124: moliya kvitansiyasi — fayl va audit uchun so‘rov ma’lumoti (summalar — pul yechish yozuvidan). */
 export interface AdminWithdrawalReceiptFile extends BalanceFile {
   withdrawalId: string;
+  /** BE-81: `OPERATOR` — YaTT operator so‘rovi (`affiliateId` — uning ID si). */
+  ownerType: WithdrawalOwnerType;
   affiliateId: string;
   amount: number;
   taxAmount: number;

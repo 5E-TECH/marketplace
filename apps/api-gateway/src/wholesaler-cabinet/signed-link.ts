@@ -5,13 +5,14 @@ import { SIGNED_LINK_TTL_SECONDS, SignedLinkDto } from '@app/common';
 
 /**
  * Imzolangan havola nimani ochadi: optovik hujjati, elektron shartnoma PDF i, qaytarish so‘rovi rasmi yoki qabul aktiga
- * e’tiroz fayli (BE-25 13-tur, FE-23 §6.5 — optovik va xodim tomoni ham).
+ * e’tiroz fayli (BE-25 13-tur, FE-23 §6.5 — optovik va xodim tomoni ham), YaTT operator guvohnomasi (BE-80, ariza ID si).
  */
 export type SignedTarget =
   | { t: 'doc'; id: string }
   | { t: 'contract'; w: string }
   | { t: 'return-photo'; id: string }
-  | { t: 'dispute-file'; id: string };
+  | { t: 'dispute-file'; id: string }
+  | { t: 'operator-doc'; id: string };
 
 export const SIGNED_FILES_PATH = 'signed-files';
 
@@ -62,7 +63,8 @@ export class SignedLinkService {
     if (
       (data.t === 'doc' ||
         data.t === 'return-photo' ||
-        data.t === 'dispute-file') &&
+        data.t === 'dispute-file' ||
+        data.t === 'operator-doc') &&
       typeof data.id === 'string' &&
       /^\d+$/.test(data.id)
     )

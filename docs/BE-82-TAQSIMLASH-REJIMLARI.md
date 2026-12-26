@@ -65,6 +65,9 @@ Navbat (`lead-queue.service.ts` → `pick`) ga faqat `WHERE` sharti qo‘shildi 
   mumkin (alohida karta).
 - Ikkala holda: FE da OWN tugmasi `ownModeEnabled` bo‘yicha ko‘rsatiladi/yashiriladi.
 
+BE-80 (2026-12-24): YaTT operator platforma operatori bo‘lib qo‘shiladi, `lead.seller_operator` ga yozilmaydi — ega qarori: sotuvchi o‘z
+operatorini hozircha ishlata olmaydi ([BE-80](BE-80-YATT-OPERATOR.md)).
+
 ## API (frontend uchun)
 
 Sotuvchi (`AFFILIATE`, ID tokendan):

@@ -29,6 +29,7 @@ import {
   LeadReviewDecisionDto,
   OperatorLeadListItemDto,
   ReleaseLeadDto,
+  REMOTE_ACCESS_RPC,
   ReopenLeadDto,
   Role,
   ROLES_KEY,
@@ -790,9 +791,9 @@ describe('Lid shartnomasi (BE-25)', () => {
         calls.push(pattern.cmd);
         return of({ id: '12', affiliateId: '42' });
       });
-      const identity = jest.fn((pattern: { cmd: string }) => {
+      const identity = jest.fn((pattern: { cmd: string }): unknown => {
         calls.push(pattern.cmd);
-        return of({});
+        return of({ id: '42', role: Role.AFFILIATE });
       });
       const ctrl = new AdminFraudController(
         { send: lead } as never,
@@ -812,6 +813,13 @@ describe('Lid shartnomasi (BE-25)', () => {
         { actorId: '7', userId: '42', blocked: true },
       );
       expect(calls).toEqual(['lead.fraud.decide', 'identity.user.set-blocked']);
+      // sahifalari bor eski sotuvchi endi operator bo‘lsa — bronlari ham navbatga
+      identity.mockReturnValueOnce(of({ id: '42', role: Role.OPERATOR_LEAD }));
+      await ctrl.decide('7', '12', block);
+      expect(lead).toHaveBeenLastCalledWith(
+        { cmd: REMOTE_ACCESS_RPC.RELEASE_OPERATOR },
+        { operatorId: '42', actorId: '7', reason: 'ACCOUNT_BLOCKED' },
+      );
       identity.mockImplementationOnce(() =>
         throwError(() => new Error('identity ishlamayapti')),
       );

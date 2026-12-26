@@ -45,7 +45,8 @@ kalit Dilshod va egada, serverlardan tashqarida saqlanadi. **Yopiq kalit yo‘qo
 
 **Oylik mashq** (`scripts/restore-drill.sh`, zaxira serverida): checksum → baza va hamma fayl tiklanadi → hamma servis
 ko‘tariladi → `readiness` 200 → test buyurtma va KYC fayli API orqali ochiladi → hisobot va kanalga xabar → hammasi
-o‘chiriladi. Mashq prodga ulanmaydi. Uning tarmog‘i **internetsiz** (`docker-compose.restore.yml`): tiklangan bazada navbatda
+o‘chiriladi. Mashq o‘z vaqtinchalik superadmini bilan kiradi: identity uni faqat bazada superadmin bo‘lmasa yaratadi, shuning
+uchun nusxadagi superadminlar roli tushiriladi (faqat shu nusxada). Mashq prodga ulanmaydi. Uning tarmog‘i **internetsiz** (`docker-compose.restore.yml`): tiklangan bazada navbatda
 turgan SMS, posilka va to‘lovlar haqiqiy, ular tashqariga ketmasligi shart.
 
 ## O‘rnatish (bir marta)

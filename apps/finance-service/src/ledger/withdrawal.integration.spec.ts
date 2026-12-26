@@ -26,6 +26,7 @@ import { CreateReturnPending1799193600000 } from '../migrations/1799193600000-cr
 import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create-order-fact';
 import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
 import { FinanceOutbox1800000006800 } from '../migrations/1800000006800-finance-outbox';
+import { Be81OperatorFee1800000140081 } from '../migrations/1800000140081-be81-operator-fee';
 import { BalanceCheckService } from './balance-check.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { LedgerService } from './ledger.service';
@@ -156,6 +157,7 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
         AddDeliveryRoundingLineKind1799452800000,
         // BE-68: «To‘landi» hodisasi outboxga
         FinanceOutbox1800000006800,
+        Be81OperatorFee1800000140081,
       ],
       migrationsRun: true,
       synchronize: false,
@@ -168,7 +170,7 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
 
   beforeEach(async () => {
     await ds.query(`TRUNCATE finance.settlement_dispute, finance.wholesaler_settlement_item, finance.wholesaler_settlement, finance.withdrawal_approval, finance.withdrawal_request, finance.affiliate_payout_profile, finance.self_employed_application,
-      finance.ledger_entry, finance.journal, finance.remittance_item, finance.elchi_remittance,
+      finance.ledger_entry, finance.operator_fee, finance.journal, finance.remittance_item, finance.elchi_remittance,
       finance.balance_check, finance.processed_event, finance.event_failure, finance.fee_hold, finance.outbox_event`);
     await ds.query(`DELETE FROM finance.account WHERE owner_id <> ''`);
     await ds.query(
@@ -575,6 +577,7 @@ describePostgres('BE-23 pul yechish (PostgreSQL)', () => {
           payload: {
             eventId: expect.stringMatching(/^[0-9a-f-]{36}$/),
             withdrawalId: id,
+            ownerType: 'AFFILIATE',
             affiliateId: '42',
             amount: 1_000_000,
             tax: 10_000,

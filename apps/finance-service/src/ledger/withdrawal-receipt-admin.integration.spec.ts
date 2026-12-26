@@ -20,6 +20,7 @@ import { CreateOrderFact1799280000000 } from '../migrations/1799280000000-create
 import { AddDeliveryRoundingLineKind1799452800000 } from '../migrations/1799452800000-add-delivery-rounding-line-kind';
 import { FinanceOutbox1800000006800 } from '../migrations/1800000006800-finance-outbox';
 import { BalanceMovements1800000010407 } from '../migrations/1800000010407-balance-movements';
+import { Be81OperatorFee1800000140081 } from '../migrations/1800000140081-be81-operator-fee';
 import { LedgerService } from './ledger.service';
 import { orderEvent } from './order-events.samples';
 import { SelfEmployedService } from './self-employed.service';
@@ -142,6 +143,7 @@ describePostgres('BE-124 moliya kvitansiyasi (integratsiya)', () => {
         AddDeliveryRoundingLineKind1799452800000,
         FinanceOutbox1800000006800,
         BalanceMovements1800000010407,
+        Be81OperatorFee1800000140081,
       ],
       migrationsRun: true,
       synchronize: false,

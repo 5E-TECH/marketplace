@@ -12,6 +12,7 @@ import {
   LeadSource,
   LeadStatus,
   OPERATOR_TEAM_RPC,
+  OperatorPhoneKind,
   OperatorWorkState,
   Role,
 } from '@app/common';
@@ -21,6 +22,7 @@ import {
   LeadAttempt,
   LeadHistory,
   OfferContent,
+  OperatorPhone,
   OperatorState,
   Stream,
 } from '../entities';
@@ -32,6 +34,7 @@ import { LeadQueueController } from '../lead-queue.controller';
 import { LeadQueueService } from '../lead-queue.service';
 import { LeadUpsellController } from '../lead-upsell.controller';
 import { LeadUpsellService } from '../lead-upsell.service';
+import { CallService } from './call.service';
 import { PhoneRevealService } from './phone-reveal.service';
 import { TelephonyProvider } from './telephony.provider';
 
@@ -127,7 +130,22 @@ describeWithPostgres('BE-139 operatorga to‘liq raqam (PostgreSQL)', () => {
     );
     return {
       queue: new LeadQueueController(
-        new LeadQueueService(db, address),
+        new LeadQueueService(
+          db,
+          address,
+          undefined,
+          undefined,
+          undefined,
+          new CallService(
+            db,
+            new TelephonyProvider(config),
+            config,
+            {} as never,
+          ),
+          undefined,
+          undefined,
+          phones,
+        ),
         cards,
         address,
         {} as never,
@@ -317,6 +335,51 @@ describeWithPostgres('BE-139 operatorga to‘liq raqam (PostgreSQL)', () => {
       );
       expect(audit).toEqual([]);
       expect(teamCalls).toBe(0);
+    },
+  );
+
+  it.each([
+    ['sozlama yo‘q', {}, false, false],
+    ['sozlama off', { OPERATOR_PHONE_REVEAL: 'off' }, false, false],
+    ['yoqilgan, telefoniya yo‘q', ON, true, false],
+    [
+      'yoqilgan, lekin telefoniya ulangan',
+      { ...ON, TELEPHONY_API_URL: 'https://pbx.example.com/api' },
+      false,
+      true,
+    ],
+  ])(
+    'FE-106: holatdagi `phoneReveal` — %s: o‘qishda ham, o‘zgartirishda ham bir xil, faqat rejim belgisi',
+    async (_name, env, phoneReveal, callEnabled) => {
+      await db.query('TRUNCATE lead.operator_state, lead.operator_phone');
+      // telefon biriktirilgan: `callEnabled` avvalgidek faqat telefoniya ulanganda true
+      await db.getRepository(OperatorPhone).save({
+        operatorId: '41',
+        kind: OperatorPhoneKind.EXTENSION,
+        value: '101',
+        updatedBy: '1',
+      });
+      await addLead();
+      const { queue } = rpc(env as Record<string, string>);
+      const mode = { phoneReveal, callEnabled };
+      const before = await queue.getState({ operatorId: '41' }); // holat hali tanlanmagan
+      expect(before).toMatchObject({
+        state: OperatorWorkState.OFFLINE,
+        ...mode,
+      });
+      const changed = await queue.state({
+        operatorId: '41',
+        state: OperatorWorkState.ONLINE,
+      });
+      expect(changed).toMatchObject({
+        state: OperatorWorkState.ONLINE,
+        activeBookings: 1,
+        ...mode,
+      });
+      expect(await queue.getState({ operatorId: '41' })).toEqual(changed);
+      // raqam ham, audit ham yo‘q
+      expect(JSON.stringify([before, changed])).not.toMatch(/4567/);
+      expect(audit).toEqual([]);
     },
   );
 

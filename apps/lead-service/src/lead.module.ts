@@ -33,6 +33,7 @@ import { LeadQueueController } from './lead-queue.controller';
 import { LeadUpsellController } from './lead-upsell.controller';
 import { LeadUpsellService } from './lead-upsell.service';
 import { OperatorBonusService } from './operator-bonus.service';
+import { OperatorBonusEmploymentService } from './operator-bonus-employment.service'; // BE-81
 import { LeadQueueScheduler } from './lead-queue.scheduler';
 import { LeadQueueService } from './lead-queue.service';
 import { OperatorReleaseController } from './operator-release.controller';
@@ -266,6 +267,7 @@ import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // 
     LeadCardService,
     LeadUpsellService,
     OperatorBonusService,
+    OperatorBonusEmploymentService, // BE-81
     OperatorWorkplaceService,
     LeadQueueScheduler,
     LeadOutboxRelayService,

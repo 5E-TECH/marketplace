@@ -6,6 +6,8 @@ export type AccountType =
   | 'CALL_CENTER'
   | 'WHOLESALER'
   | 'AFFILIATE'
+  // BE-81: YaTT operator haqi (egasi — operator)
+  | 'OPERATOR'
   | 'ELCHI'
   | 'TAX'
   | 'COD_CLEARING';
@@ -33,7 +35,9 @@ export type LineKind =
   | 'STORAGE_FEE'
   // BE-120 erta to‘lov: WHOLESALER −so‘ralgan, COD_CLEARING +o‘tkazilgani, PLATFORM_SERVICE +foiz
   | 'EARLY_PAYMENT'
-  | 'EARLY_PAYMENT_FEE';
+  | 'EARLY_PAYMENT_FEE'
+  // BE-81 YaTT operator haqi: CALL_CENTER −haq, OPERATOR +haq
+  | 'OPERATOR_FEE';
 
 export interface SplitLine {
   account: AccountType;

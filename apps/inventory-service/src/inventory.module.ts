@@ -24,6 +24,8 @@ import { LotExpiryWarningService } from './lot-expiry-warning.service';
 import { LotReturnDecisionService } from './lot-return-decision.service';
 import { LotReturnRequestService } from './lot-return-request.service';
 import { ReturnInspectionService } from './return-inspection.service';
+import { ReturnReviewController } from './return-review.controller';
+import { ReturnReviewService } from './return-review.service';
 import { StaleLotsController } from './stale-lots.controller';
 import { StaleLotsService } from './stale-lots.service';
 import { StorageDayService } from './storage-day.service';
@@ -111,6 +113,8 @@ const entities = INVENTORY_DB.entities;
     StaleLotsController,
     // BE-59 (OMB-2): SKU va yacheyka skani, ko‘chirish, SKU yorlig‘i, yacheyka ma’lumotnomasi
     WarehouseSkuController,
+    // BE-25 (FE-18 §3.2–§3.4): saralanganlar, brak aktlari va brak rasmlari
+    ReturnReviewController,
   ],
   providers: [
     InboundService,
@@ -121,6 +125,7 @@ const entities = INVENTORY_DB.entities;
     // BE-118 (OMB-9): pullik saqlash uchun kunlik son — moliyaga (outbox)
     StorageDayService,
     ReturnInspectionService,
+    ReturnReviewService,
     WholesalerStockService,
     LotReturnRequestService,
     LotReturnDecisionService,

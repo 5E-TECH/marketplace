@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -22,6 +21,8 @@ import { assignStaffTeam } from '../operator-team/operator-team-assign';
 import { clearTeamLinks } from '../operator-team/operator-team-links';
 import { assertRemoteAllowed } from '../remote-access/remote-access.gate';
 import { pendingAccountGate } from '../password-login/account-gate';
+import { leaveFreelance } from '../operator-application/leave-freelance'; // BE-80
+import { assertSuperadminRemains } from '../team/last-superadmin';
 import {
   smsLoginEnabled,
   temporarySessionClosed,
@@ -74,22 +75,11 @@ export class AdminUserAccessService {
       }
 
       if (user.role === Role.SUPERADMIN && dto.role !== Role.SUPERADMIN) {
-        const count = await users.count({
-          where: {
-            role: Role.SUPERADMIN,
-            isActive: true,
-            isBlocked: false,
-            isDeleted: false,
-          },
-        });
-        if (count <= 1) {
-          throw new ConflictException(
-            'Oxirgi SUPERADMINni pasaytirib bo‘lmaydi',
-          );
-        }
+        await assertSuperadminRemains(manager, user.id, actorId);
       }
 
       const before = this.view(user);
+      await leaveFreelance(manager, user, actorId); // BE-80
       user.role = dto.role;
       // BE-78: rol almashsa masofaviy ruxsat qaytadan beriladi [taklif] — yangi rolga eski ruxsat o‘tmasin
       user.remoteAllowed = false;

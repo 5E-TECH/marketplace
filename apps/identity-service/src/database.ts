@@ -22,10 +22,12 @@ import { SessionDeviceLoginAttempt1800000010250 } from './migrations/18000000102
 import { UserRemoteAllowed1800000010780 } from './migrations/1800000010780-user-remote-allowed';
 import { Academy1800000010850 } from './migrations/1800000010850-academy';
 import { PasswordLogin1800000140000 } from './migrations/1800000140000-be140-password-login';
+import { YattOperator1800000140080 } from './migrations/1800000140080-be80-yatt-operator';
 import { User } from './entities/user.entity';
 import { AuthSession } from './entities/auth-session.entity';
 import { ActivityLog, OutboxEvent } from '@app/common';
 import { PlatformSettings } from './entities/platform-settings.entity';
+import { OperatorApplication } from './entities/operator-application.entity';
 
 /**
  * identity-service bazasi (BE-04): sxema, entity va migratsiyalar bitta joyda — modul (`identity.module.ts`) va migratsiya CLI
@@ -34,7 +36,14 @@ import { PlatformSettings } from './entities/platform-settings.entity';
 export const IDENTITY_DB: DatabaseDefinition = {
   schema: 'identity',
   // BE-68: OutboxEvent — SMS kod va raqam almashtirish hodisalari outbox orqali
-  entities: [User, AuthSession, ActivityLog, PlatformSettings, OutboxEvent],
+  entities: [
+    User,
+    AuthSession,
+    ActivityLog,
+    PlatformSettings,
+    OutboxEvent,
+    OperatorApplication, // BE-80
+  ],
   migrations: [
     CreateAuthSession1721908800000,
     CreateUsers1722776400000,
@@ -59,5 +68,6 @@ export const IDENTITY_DB: DatabaseDefinition = {
     UserRemoteAllowed1800000010780, // BE-78 (DZ-11)
     Academy1800000010850, // BE-85 (SOT-11)
     PasswordLogin1800000140000, // BE-140
+    YattOperator1800000140080, // BE-80
   ],
 };

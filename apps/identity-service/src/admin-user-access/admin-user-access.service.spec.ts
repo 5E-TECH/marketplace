@@ -74,15 +74,15 @@ describe('AdminUserAccessService (C6.5)', () => {
               user.isDeleted === where.isDeleted),
         ),
       ),
-      count: jest.fn(
-        async () =>
-          usersStore.filter(
-            (user) =>
-              user.role === Role.SUPERADMIN &&
-              user.isActive &&
-              !user.isBlocked &&
-              !user.isDeleted,
-          ).length,
+      // kira oladigan superadminlar (`assertSuperadminRemains`)
+      find: jest.fn(async () =>
+        usersStore.filter(
+          (user) =>
+            user.role === Role.SUPERADMIN &&
+            user.isActive &&
+            !user.isBlocked &&
+            !user.isDeleted,
+        ),
       ),
       save: jest.fn(async (user: User) => user),
     };

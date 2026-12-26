@@ -7,6 +7,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   utimes,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,7 +26,7 @@ printf '%s\\n' "$*" >> "$DOCKER_CALLS"
 case "$*" in
   *pg_dump*) printf 'test dump'; exit "\${DUMP_EXIT:-0}" ;;
   *pg_isready*) exit "\${READY_EXIT:-0}" ;;
-  *pg_restore*) exit "\${RESTORE_EXIT:-0}" ;;
+  *pg_restore*) echo 'COPY users, line 1: "+998901234567"' >&2; exit "\${RESTORE_EXIT:-0}" ;;
   *psql*) exit "\${SCHEMA_EXIT:-0}" ;;
 esac
 `,
@@ -72,16 +73,31 @@ test('failed dump is not published; successful backup has checksum and restores 
       calls,
       new RegExp(`SELECT count\\(\\*\\) FROM ${table.replace('.', '\\.')};`),
     );
+  // soket bo'yicha «tayyor» initdb paytidagi vaqtinchalik serverda ham chiqadi — faqat TCP
+  assert.match(calls, /pg_isready -h 127\.0\.0\.1 /);
   // -v: nomsiz volume (bazaning ochiq nusxasi) ham o'chadi
   assert.match(calls, /rm -fv marketplace-restore-test-/);
   assert.notEqual(
     spawnSync('sh', [restore], { env: { ...env, SCHEMA_EXIT: '1' } }).status,
     0,
   );
-  assert.notEqual(
-    spawnSync('sh', [restore], { env: { ...env, RESTORE_EXIT: '1' } }).status,
-    0,
+  // pg_restore xatosidagi baza qatori CI logiga chiqmaydi — nusxa yonidagi yopiq faylda; muvaffaqiyatda fayl yo'q
+  assert.equal((await readdir(env.BACKUP_DIR)).length, 2);
+  const failed = spawnSync('sh', [restore], {
+    encoding: 'utf8',
+    env: { ...env, RESTORE_EXIT: '4' },
+  });
+  assert.equal(failed.status, 4);
+  assert.doesNotMatch(failed.stdout + failed.stderr, /998901234567/);
+  const errors = (await readdir(env.BACKUP_DIR)).find((name) =>
+    /^elchi-marketplace-.*\.dump\.restore-error\.log$/.test(name),
   );
+  assert.ok(failed.stderr.includes(errors));
+  assert.match(
+    await readFile(join(env.BACKUP_DIR, errors), 'utf8'),
+    /998901234567/,
+  );
+  assert.equal((await stat(join(env.BACKUP_DIR, errors))).mode & 0o77, 0);
   assert.notEqual(
     spawnSync('sh', [restore], { env: { ...env, READY_EXIT: '1' } }).status,
     0,

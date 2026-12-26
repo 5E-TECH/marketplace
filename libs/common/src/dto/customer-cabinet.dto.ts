@@ -52,7 +52,7 @@ export const CUSTOMER_OTP_SEND_LIMITS: ReadonlyArray<{
   { windowSeconds: 86_400, max: 10 },
 ];
 
-/** 409: qayta buyurtma 3 kun ichida rad etilgan arizaga tushdi (10-qoida) — uni faqat admin qayta ochadi. */
+/** 409: shu tovar bo‘yicha arizalar 24 soatda 3 marta rad etilgan (10-qoida spam to‘sig‘i, BE-141) — qo‘ng‘iroq qilinmaydi. */
 export const CUSTOMER_REPEAT_REJECTED = 'ORDER_RECENTLY_REJECTED';
 
 const PHONE_MESSAGE = {

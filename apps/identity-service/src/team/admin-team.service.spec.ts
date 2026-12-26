@@ -52,22 +52,12 @@ describe('AdminTeamService (C6.1)', () => {
         }
         return found;
       }),
-      find: jest.fn(async () =>
+      find: jest.fn(async ({ where }) =>
         usersStore.filter(
           (user) =>
-            !user.isDeleted &&
+            matches(user, where) &&
             [Role.ADMIN, Role.SUPERADMIN].includes(user.role),
         ),
-      ),
-      count: jest.fn(
-        async () =>
-          usersStore.filter(
-            (user) =>
-              user.role === Role.SUPERADMIN &&
-              user.isActive &&
-              !user.isBlocked &&
-              !user.isDeleted,
-          ).length,
       ),
       create: jest.fn((value) => ({
         id: String(nextId++),
@@ -214,6 +204,7 @@ describe('AdminTeamService (C6.1)', () => {
     await expect(service.remove('1', '2', '5.6.7.8')).resolves.toEqual({
       id: '2',
       removed: true,
+      role: Role.ADMIN, // gateway uchun: lid bilan ishlagan bo‘lsa bronlari navbatga
     });
     expect(usersStore.find((user) => user.id === '2')).toMatchObject({
       isDeleted: true,

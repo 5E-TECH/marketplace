@@ -113,6 +113,7 @@ const emptyRow = (key: string): AffiliateStatsRowDto => ({
   clicks: 0,
   leads: 0,
   validLeads: 0,
+  repeatLeads: 0,
   confirmed: 0,
   delivered: 0,
   refused: 0,
@@ -205,17 +206,19 @@ export class LeadStatsService {
     ) =>
       (await this.db.query(
         `SELECT ${key('l', ts)} AS key, count(*)::int AS n,
-                count(*) FILTER (WHERE l.status <> ALL($5::text[]) AND l.review_reason IS NULL)::int AS valid
+                count(*) FILTER (WHERE l.status <> ALL($5::text[]) AND l.review_reason IS NULL)::int AS valid,
+                count(*) FILTER (WHERE l.closed_as_repeat)::int AS repeat
            FROM lead.lead l LEFT JOIN lead.stream s ON s.id = l.stream_id
           WHERE l.affiliate_id = $1 AND l.is_deleted = false
             AND l.${ts} >= $2 AND l.${ts} < $3
             AND ($4::bigint IS NULL OR l.stream_id = $4)
           GROUP BY 1`,
         [...params, NOT_VALID],
-      )) as Array<{ key: string; n: number; valid: number }>;
+      )) as Array<{ key: string; n: number; valid: number; repeat: number }>;
     for (const r of await byLead('created_at')) {
       row(r.key).leads = r.n;
       row(r.key).validLeads = r.valid;
+      row(r.key).repeatLeads = r.repeat; // BE-141
     }
     for (const r of await byLead('confirmed_at')) row(r.key).confirmed = r.n;
     for (const r of await byLead('delivered_at')) row(r.key).delivered = r.n;
@@ -263,6 +266,7 @@ export class LeadStatsService {
         'clicks',
         'leads',
         'validLeads',
+        'repeatLeads',
         'confirmed',
         'delivered',
         'refused',
@@ -344,7 +348,7 @@ export class LeadStatsService {
       `SELECT l.id::text AS id, l.created_at AS "createdAt", COALESCE(s.code, '') AS "streamCode",
               l.sub1, l.sub2, l.sub3, l.sub4, l.sub5, l.phone_e164 AS phone, l.status,
               l.order_status AS "orderStatus", l.expected_commission::text AS expected,
-              l.review_reason AS "reviewReason"
+              l.review_reason AS "reviewReason", l.closed_as_repeat AS repeat
          FROM lead.lead l LEFT JOIN lead.stream s ON s.id = l.stream_id
         WHERE ${where}
         ORDER BY l.created_at DESC, l.id DESC
@@ -364,6 +368,7 @@ export class LeadStatsService {
       orderStatus: string | null;
       expected: string | null;
       reviewReason: string | null;
+      repeat: boolean;
     }>;
 
     const confirmedIds = rows
@@ -404,6 +409,7 @@ export class LeadStatsService {
         // Tekshiruvdagi ariza: mijoz yashirin (LID-5 [taklif]); qolganida faqat oxirgi 4 raqam (SOT-4).
         phoneLast4: r.reviewReason ? '****' : `****${r.phone.slice(-4)}`,
         status: r.status,
+        repeat: r.repeat, // BE-141: qaysi sotuvchi tanlangani sotuvchiga aytilmaydi
         orderStatus: r.orderStatus,
         commission,
         commissionState,

@@ -69,6 +69,13 @@ export enum ErrorCode {
   SMS_LOGIN_DISABLED = 'SMS_LOGIN_DISABLED',
   SMS_LOGIN_ENABLED = 'SMS_LOGIN_ENABLED',
   PASSWORD_CHANGE_REQUIRED = 'PASSWORD_CHANGE_REQUIRED',
+  /**
+   * BE-80: YaTT operator tasdiqlanmagan — ariza sahifasidan boshqa yo‘llar yopiq (403); ariza allaqachon ko‘rib
+   * chiqilgan yoki yangisi bilan almashtirilgan (409); shu STIR bilan boshqa operator tasdiqlangan (409).
+   */
+  OPERATOR_NOT_APPROVED = 'OPERATOR_NOT_APPROVED',
+  APPLICATION_CLOSED = 'APPLICATION_CLOSED',
+  TIN_TAKEN = 'TIN_TAKEN',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
 }
 

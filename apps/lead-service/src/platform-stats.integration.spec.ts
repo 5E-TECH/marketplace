@@ -357,6 +357,76 @@ describeWithPostgres(
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('QA 2026-12-16: o‘rtacha chek — buyurtmaning to‘liq tovar jami (ko‘p tovarli sayt lidi, qo‘shimcha tovar)', async () => {
+      // 2026-12-10 — asosiy ma’lumotdan alohida kun (boshqa testlar davriga kirmaydi)
+      const AT = '2026-12-10';
+      const s44 = await mkStream('p44', '44', '503');
+      const item = (
+        lead: Lead,
+        position: number,
+        productId: string,
+        quantity: number,
+        price: number,
+        isUpsell = false,
+      ) =>
+        db.query(
+          `INSERT INTO lead.lead_item (lead_id, position, product_id, product_name, quantity, sale_price, is_upsell)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            lead.id,
+            position,
+            productId,
+            `#${productId}`,
+            quantity,
+            price,
+            isUpsell,
+          ],
+        );
+      const deliverAt = (lead: Lead) =>
+        db.query(
+          `UPDATE lead.lead SET status = 'CONFIRMED', confirmed_at = $2, confirmed_by = 41,
+                  delivered_at = $2 WHERE id = $1`,
+          [lead.id, `${AT}T09:00:00Z`],
+        );
+      // sayt savati: 1-qator lidda ham (503 × 1 = 100 000), 2-qator faqat lead_item da (504 × 2 × 50 000)
+      const site = await mkLead(s44, `${AT}T05:00:00Z`);
+      await db.query(
+        `UPDATE lead.lead SET sale_price = 100000, quantity = 1 WHERE id = $1`,
+        [site.id],
+      );
+      await item(site, 0, '503', 1, 100000);
+      await item(site, 1, '504', 2, 50000);
+      // qo‘shimcha tovar: 0-qator lid tovari (503 × 1 × 189 000) + upsell (505 × 1 × 30 000)
+      const upsell = await mkLead(s44, `${AT}T05:00:00Z`);
+      await item(upsell, 0, '503', 1, 189000);
+      await item(upsell, 1, '505', 1, 30000, true);
+      // bitta tovarli lid — lead_item qatori yo‘q
+      const single = await mkLead(s44, `${AT}T05:00:00Z`);
+      for (const lead of [site, upsell, single]) await deliverAt(lead);
+
+      // (200 000 + 219 000 + 189 000) / 3 = 202 666,67 → 202 667 (eski hisob: 159 333)
+      const day = await svc().platform({ from: AT, to: AT });
+      expect(day.totals).toMatchObject({ delivered: 3, averageCheck: 202667 });
+      const byAffiliate = await svc().platform({
+        from: AT,
+        to: AT,
+        groupBy: PlatformMetricsGroupBy.AFFILIATE,
+      });
+      expect(byAffiliate.rows.find((r) => r.key === '44')).toMatchObject({
+        delivered: 3,
+        averageCheck: 202667,
+      });
+      // offer kesimi: butun buyurtma lidning offeriga (503); 504 va 505 alohida qator emas [taklif]
+      const byOffer = await svc().platform({
+        from: AT,
+        to: AT,
+        groupBy: PlatformMetricsGroupBy.OFFER,
+      });
+      expect(
+        byOffer.rows.map((r) => [r.key, r.delivered, r.averageCheck]),
+      ).toEqual([['503', 3, 202667]]);
+    });
+
     it('daromad finance dan so‘raladi (kun, sotuvchi, offer); operator kesimida so‘ralmaydi', async () => {
       financeSend.mockClear();
       await svc().platform({

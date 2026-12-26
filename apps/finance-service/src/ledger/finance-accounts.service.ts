@@ -37,7 +37,7 @@ export const BALANCE_CHECK_STALE_MS = 26 * 3_600_000;
 /** Javobdagi farqi bor hisoblar ro‘yxati chegarasi (soni `accountDiffCount` da to‘liq). */
 export const ACCOUNT_DIFFS_LIMIT = 100;
 export const OWNER_TYPE_REQUIRED =
-  'ownerId faqat WHOLESALER yoki AFFILIATE bilan';
+  'ownerId faqat WHOLESALER, AFFILIATE yoki OPERATOR bilan';
 
 export interface AccountsPaging {
   page: number;
@@ -293,7 +293,7 @@ type EntryRow = {
 /**
  * BE-62: moliya hisoblari (BE-22 ledger) — faqat o‘qish.
  * - `overview` — har tur bo‘yicha jami (kesh), REVERSED (ko‘zgu yozuvlardan), lid haqi ushlanganlari, oxirgi kechki
- *   tekshiruv va (WHOLESALER/AFFILIATE) egalar sahifasi;
+ *   tekshiruv va (WHOLESALER/AFFILIATE/OPERATOR) egalar sahifasi;
  * - `entries` — bitta hisob yozuvlari va jonli MOL-1 tekshiruvi (butun hisob, o‘sha snapshotda).
  * Har so‘rov — bitta REPEATABLE READ snapshot va bitta muddat (`readWithTimeout`, 8 s): kesh va yozuvlar bir
  * tranzaksiyada o‘zgaradi, shuning uchun bitta snapshot doim mos juftlikni ko‘radi. Kirish tranzaksiyadan oldin

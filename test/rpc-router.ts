@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import { RmqRecord } from '@nestjs/microservices';
 import { PATTERN_METADATA } from '@nestjs/microservices/constants';
 import { defer, from, lastValueFrom, Observable } from 'rxjs';
 import { RpcHttpExceptionFilter } from '@app/common';
@@ -37,7 +38,9 @@ export class RpcRouter {
     return this;
   }
 
-  send(pattern: { cmd: string }, data: unknown): Observable<unknown> {
+  send(pattern: { cmd: string }, payload: unknown): Observable<unknown> {
+    // RMQ klienti yozuvdan (`RmqRecordBuilder`) faqat `data` ni yuboradi
+    const data = payload instanceof RmqRecord ? payload.data : payload;
     return defer(() =>
       from(
         (async () => {

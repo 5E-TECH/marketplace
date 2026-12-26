@@ -6,7 +6,13 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { of } from 'rxjs';
-import { Role } from '@app/common';
+import {
+  ErrorCode,
+  OperatorEmployment,
+  PHONE_CHANGE_MESSAGES,
+  Role,
+} from '@app/common';
+import { PHONE_CODE_SMS_OFF_MESSAGE } from '../account-change/account-change.service';
 import { AuthSession } from '../entities/auth-session.entity';
 import { AuthResult, AuthService } from './auth.service';
 
@@ -18,6 +24,7 @@ describe('AuthService (C0.4)', () => {
   let managerQuery: jest.Mock;
   let transaction: jest.Mock;
   let notificationEmit: jest.Mock;
+  let smsLogin: string | undefined;
   const jwt = new JwtService({ secret: 'test-access-secret' });
   const config = {
     get: (key: string, def?: unknown) =>
@@ -26,11 +33,13 @@ describe('AuthService (C0.4)', () => {
           JWT_EXPIRES_IN: '1h',
           JWT_REFRESH_SECRET: 'test-refresh-secret',
           JWT_REFRESH_EXPIRES_IN: '7d',
+          SMS_LOGIN: smsLogin,
         }) as Record<string, unknown>
       )[key] ?? def,
   } as any;
 
   beforeEach(() => {
+    smsLogin = undefined;
     const store: any[] = [];
     saveSpy = jest.fn(async (u: any) => {
       if (!store.includes(u)) store.push(u);
@@ -98,23 +107,26 @@ describe('AuthService (C0.4)', () => {
       sessions as any,
       jwt,
       config,
-      { transaction } as any,
+      // `query` — parol urinishi band qilindi (`reservePasswordAttempt`)
+      { transaction, query: jest.fn(async () => [{}]) } as any,
       { emit: notificationEmit } as any,
     );
   });
 
   it('BE-25: ismlar ID bo‘yicha — takroriy va noto‘g‘ri ID tashlanadi, telefon chiqmaydi', async () => {
+    const on = { isActive: true, isBlocked: false, isDeleted: false };
+    const off = { isActive: false, isBlocked: true, isDeleted: true };
     const find = jest.fn(async () => [
-      { id: '3', name: ' Nodira K. ', role: Role.ADMIN, language: 'uz' },
-      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru' },
+      { id: '3', name: ' Nodira K. ', role: Role.ADMIN, language: 'uz', ...on },
+      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru', ...off },
     ]);
     (service as any).users.find = find;
-    // BE-90: profil tili ham (lid kartasidagi skript tili)
+    // BE-90: profil tili ham (lid kartasidagi skript tili); hisob holati — o‘tkazish ro‘yxati uchun
     await expect(
       service.userNames(['3', '3', '5', 'x', '0', '99999999999999999999']),
     ).resolves.toEqual([
-      { id: '3', name: 'Nodira K.', role: Role.ADMIN, language: 'uz' },
-      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru' },
+      { id: '3', name: 'Nodira K.', role: Role.ADMIN, language: 'uz', ...on },
+      { id: '5', name: null, role: Role.WAREHOUSE, language: 'ru', ...off },
     ]);
     const [options] = find.mock.calls[0] as unknown as [
       { where: { id: { value: string[] } }; select: Record<string, boolean> },
@@ -125,6 +137,9 @@ describe('AuthService (C0.4)', () => {
       name: true,
       role: true,
       language: true,
+      isActive: true,
+      isBlocked: true,
+      isDeleted: true,
     });
     await expect(service.userNames([])).resolves.toEqual([]);
     expect(find).toHaveBeenCalledTimes(1);
@@ -176,34 +191,40 @@ describe('AuthService (C0.4)', () => {
     expect(saveSpy).not.toHaveBeenCalled();
   });
 
-  it('admin profil parolini eski parolsiz yangilaydi va sessiyalarni bekor qiladi', async () => {
-    const registered = await service.register({
-      name: 'Admin',
-      phone: '+998901112233',
-      password: 'OldSecret123',
-      role: Role.AFFILIATE,
-    });
-    expect(sessionStore[0].revokedAt).toBeNull();
-
-    const updated = await service.updateProfile(registered.user.id, {
-      password: 'NewSecret123',
-    });
-
-    expect((updated as any).passwordHash).toBeUndefined();
-    expect(sessionStore[0].revokedAt).toBeInstanceOf(Date);
-    await expect(
-      service.login({
-        phone: '+998901112233',
-        password: 'NewSecret123',
-      }),
-    ).resolves.toBeDefined();
-    await expect(
-      service.login({
+  it.each(
+    Object.values(Role).flatMap(
+      (r) =>
+        [
+          [r, 'on'],
+          [r, 'off'],
+        ] as const,
+    ),
+  )(
+    '%s, SMS_LOGIN=%s: profil orqali parol almashmaydi — 400, hech narsa saqlanmaydi, sessiya ochiq qoladi',
+    async (role, mode) => {
+      const { user } = await service.register({
+        name: 'Eski',
         phone: '+998901112233',
         password: 'OldSecret123',
-      }),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-  });
+      });
+      const row = await (service as any).users.findOne({
+        where: { id: user.id },
+      });
+      const { passwordHash } = Object.assign(row, { role });
+      smsLogin = mode;
+      saveSpy.mockClear();
+      const error = await service
+        .updateProfile(user.id, { password: 'NewSecret123', name: 'Begona' })
+        .catch((e) => e);
+      expect(error.getStatus()).toBe(400);
+      expect(error.getResponse().details).toEqual([
+        { field: 'password', error: error.message },
+      ]);
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(row).toMatchObject({ passwordHash, name: 'Eski' });
+      expect(sessionStore[0].revokedAt).toBeNull();
+    },
+  );
 
   it('BE-25 13-tur: optovik PATCH /auth/profile bilan kirish raqamini o‘zgartira olmaydi — 403, saqlanmaydi; ism — mumkin', async () => {
     const users = (service as any).users;
@@ -233,6 +254,114 @@ describe('AuthService (C0.4)', () => {
         name: 'Yangi',
       }),
     ).resolves.toMatchObject({ phone: '+998901112244', name: 'Yangi' });
+  });
+
+  describe('PATCH /auth/profile: SMS bilan kiradigan rol kirish raqamini tasdiqsiz almashtira olmaydi', () => {
+    const seller = { role: Role.AFFILIATE };
+    const freelancer = {
+      role: Role.OPERATOR_LEAD,
+      employment: OperatorEmployment.FREELANCE,
+    };
+    const staff = {
+      role: Role.OPERATOR_LEAD,
+      employment: OperatorEmployment.STAFF,
+    };
+    const PHONE = '+998901112255';
+    const add = async (fields: object) => {
+      const users = (service as any).users;
+      const user = await users.save(
+        users.create({ name: 'Eski', phone: PHONE, isActive: true, ...fields }),
+      );
+      saveSpy.mockClear();
+      return user;
+    };
+    const errorOf = (promise: Promise<unknown>) =>
+      promise.then(
+        () => null,
+        (e) => [e.getStatus(), e.errorCode, e.message],
+      );
+
+    it.each([
+      ['sotuvchi', seller],
+      ['YaTT operator', freelancer],
+    ])(
+      '%s: yangi raqam — 403, SMS o‘chiq rejimda 409; hech narsa saqlanmaydi; o‘sha raqam bilan ism — mumkin',
+      async (_, fields) => {
+        const user = await add(fields);
+        const change = { phone: '+998935554433', name: 'Begona' };
+        expect(await errorOf(service.updateProfile(user.id, change))).toEqual([
+          403,
+          undefined,
+          PHONE_CHANGE_MESSAGES.CLOSED,
+        ]);
+        smsLogin = 'off';
+        expect(await errorOf(service.updateProfile(user.id, change))).toEqual([
+          409,
+          ErrorCode.SMS_LOGIN_DISABLED,
+          PHONE_CODE_SMS_OFF_MESSAGE,
+        ]);
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(user).toMatchObject({ phone: PHONE, name: 'Eski' });
+        await expect(
+          service.updateProfile(user.id, { phone: PHONE, name: 'Yangi' }),
+        ).resolves.toMatchObject({ phone: PHONE, name: 'Yangi' });
+      },
+    );
+
+    it.each([
+      ['shtatdagi operator', staff],
+      ['admin', { role: Role.ADMIN }],
+    ])(
+      '%s (xodim): hozirgi parolsiz yoki noto‘g‘risi bilan — 400, hech narsa saqlanmaydi; to‘g‘risi bilan almashtiradi',
+      async (_, fields) => {
+        const user = await add({
+          ...fields,
+          passwordHash: await bcrypt.hash('Xodim-Parol-1', 4),
+        });
+        const change = { phone: '+998935554433', name: 'Yangi' };
+        for (const currentPassword of [undefined, '', 'Notogri-parol']) {
+          const error = await service
+            .updateProfile(user.id, { ...change, currentPassword })
+            .catch((e) => e);
+          expect(error.getStatus()).toBe(400);
+          expect(error.getResponse().details).toEqual([
+            { field: 'currentPassword', error: error.message },
+          ]);
+        }
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(user).toMatchObject({ phone: PHONE, name: 'Eski' });
+        await expect(
+          service.updateProfile(user.id, {
+            ...change,
+            currentPassword: 'Xodim-Parol-1',
+          }),
+        ).resolves.toMatchObject(change);
+      },
+    );
+
+    it.each([
+      ['bloklangan', { isBlocked: true }],
+      ['faol emas', { isActive: false }],
+    ])(
+      '%s xodim (gateway tekshiruvidan keyin): to‘g‘ri parol bilan ham — 403, hech narsa saqlanmaydi',
+      async (_, state) => {
+        const user = await add({
+          role: Role.WAREHOUSE,
+          passwordHash: await bcrypt.hash('Xodim-Parol-1', 4),
+          ...state,
+        });
+        expect(
+          await errorOf(
+            service.updateProfile(user.id, {
+              phone: '+998935554433',
+              currentPassword: 'Xodim-Parol-1',
+            }),
+          ),
+        ).toEqual([403, undefined, 'Hisob faol emas']);
+        expect(saveSpy).not.toHaveBeenCalled();
+        expect(user.phone).toBe(PHONE);
+      },
+    );
   });
 
   it('TC4: dublikat telefon -> 409', async () => {

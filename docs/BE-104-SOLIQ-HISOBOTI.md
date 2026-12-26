@@ -47,7 +47,8 @@ buyurtmalari soni. Bunday buyurtma ikkala tomonda ham yo‘q, shuning uchun `dif
   sayt sotuvida platformada qolgan sotuvchi haqi va ustamasi, yetkazish yaxlitlash qoldig‘i, optovikdan olingan saqlash
   haqi (BE-118) va erta to‘lov foizi (BE-120).
 - **Kirmaydi, alohida ko‘rsatiladi** (`excluded`): rad etilgan posilka uchun Elchi’ga to‘lov (xarajat — bazani
-  kamaytirmaydi) va qo‘ng‘iroq markazi haqi (`CALL_CENTER` — alohida hisob).
+  kamaytirmaydi) va qo‘ng‘iroq markazi haqi (`CALL_CENTER` — alohida hisob; shundan YaTT operatorlarga yozilgani
+  alohida qatorda, [BE-81](BE-81-YATT-OPERATOR-HAQI.md)).
 - **Tan olish vaqti — «Yetkazildi» holati yozilgan kun** (`journal.occurred_at`, Toshkent), Elchi o‘tkazmasini kutmaydi.
   Ledger ham platforma ulushini shu paytda yozadi va BE-46 `platformShare` shunday sanaydi. Bu checkout holatni yozgan
   payt: posilka 31-dekabr 23:55 da topshirilib, Elchi xabari 00:10 da kelsa — yanvarga tushadi.

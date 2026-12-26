@@ -339,6 +339,7 @@ describePostgres('BE-32 kartaga to‘lov (PostgreSQL)', () => {
           pattern: 'finance.withdrawal.paid',
           payload: {
             withdrawalId: id,
+            ownerType: 'AFFILIATE',
             affiliateId: '42',
             amount: 1_000_000,
             tax: 10_000,

@@ -358,7 +358,10 @@ export class LeadOrderStatusService {
               o.district_soato AS "districtSoato", o.delivery_address AS "addressLine",
               o.where_deliver AS "whereDeliver", o.delivery_mode AS "deliveryMode",
               o.delivery_shown::text AS "deliveryShown", o.delivery_cost::text AS "deliveryCost",
-              o.cod_amount::text AS "codAmount"
+              o.cod_amount::text AS "codAmount", o.confirmed_by::text AS "confirmedBy",
+              -- BE-81: lid tasdiqlangan payt (lead.confirmed); so‘rov nusxasi yo‘q bo‘lsa — buyurtma yaratilgan payt
+              COALESCE((SELECT r.payload->>'confirmedAt' FROM checkout.lead_order_request r WHERE r.order_id = o.id),
+                       to_char(o.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "confirmedAt"
          FROM checkout.sales_order o WHERE o.id = $1`,
       [orderId],
     )) as Array<Record<string, string | null>>;
@@ -435,6 +438,8 @@ export class LeadOrderStatusService {
         : null,
       ...(parcels ? { parcels } : {}),
       ...(repeat ? { repeat } : {}),
+      confirmedBy: order.confirmedBy ?? null,
+      confirmedAt: order.confirmedAt ?? null,
       occurredAt: new Date().toISOString(),
     };
   }

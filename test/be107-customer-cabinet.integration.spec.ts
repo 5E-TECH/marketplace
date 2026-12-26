@@ -1204,22 +1204,38 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
       expect((sms.payload as unknown as SiteConfirmSmsEvent).phone).toBe(PHONE);
     });
 
-    it('ochiq buyurtmasi bor tovar — yangi lid ochilmaydi (9-qoida): `merged`, id — asosiy ariza', async () => {
+    it('ochiq buyurtmasi bor tovar (9-qoida, BE-141): sotuvchi sahifasidan bo‘lsa — bog‘langan yangi sayt lidi, takror bosish — `merged`; saytdan bo‘lsa — yangi lid yo‘q', async () => {
       const lead = await landingLead();
       const token = await login(PHONE);
-      const { body } = await call(
-        'POST',
-        `/customer/orders/${lead.id}/repeat`,
-        { token, body: { confirmMode: 'CALL', consentVersion: '1.0' } },
+      const repeat = async (id: string) =>
+        (
+          await call('POST', `/customer/orders/${id}/repeat`, {
+            token,
+            body: { confirmMode: 'CALL', consentVersion: '1.0' },
+          })
+        ).body.data;
+      const first = await repeat(lead.id);
+      expect(first).toMatchObject({ confirmMode: 'CALL', merged: false });
+      expect(first.id).not.toBe(lead.id);
+      await expect(
+        leadDs.getRepository(Lead).findOneByOrFail({ id: first.id }),
+      ).resolves.toMatchObject({ affiliateId: null, linkGroupId: lead.id });
+      await expect(repeat(lead.id)).resolves.toEqual({
+        ...first,
+        merged: true,
+      });
+      // saytdan berilgan buyurtma ochiq — ariza o‘sha lidga qo‘shiladi
+      await leadDs.query(
+        `UPDATE lead.lead SET status = 'CONFIRMED', order_status = 'IN_TRANSIT' WHERE id = $1`,
+        [first.id],
       );
-      expect(body.data).toEqual({
-        id: lead.id,
-        confirmMode: 'CALL',
+      await expect(repeat(first.id)).resolves.toEqual({
+        ...first,
         merged: true,
       });
       expect(
         (await call('GET', '/customer/orders', { token })).body.data.total,
-      ).toBe(1);
+      ).toBe(2);
     });
 
     it('ko‘p tovarli buyurtmani bir vaqtda 3 marta bosish → bitta lid; tarkibi boshqa savat yangi lid ochadi', async () => {
@@ -1254,7 +1270,7 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
       expect(new Set([results[0].id, other.leadId, same.leadId]).size).toBe(3);
     });
 
-    it('yaqinda rad etilgan ariza (10-qoida) → 409 ORDER_RECENTLY_REJECTED, «qabul qilindi» emas; 3 kundan keyin — yangi lid', async () => {
+    it('rad etilgan ariza (10-qoida, BE-141) → darhol yangi lid; 24 soatda 3 marta rad etilgan bo‘lsa — 409 ORDER_RECENTLY_REJECTED, «qabul qilindi» emas', async () => {
       const lead = await landingLead({
         status: LeadStatus.REJECTED,
         rejectReason: LeadRejectReason.TOO_EXPENSIVE,
@@ -1265,22 +1281,34 @@ describeWithPostgres('BE-107 mijoz kabineti (PostgreSQL)', () => {
           token,
           body: { confirmMode: 'CALL', consentVersion: '1.0' },
         });
+      const ids = new Set([lead.id]);
+      for (let i = 0; i < 3; i++) {
+        const fresh = await repeat();
+        expect(fresh).toMatchObject({
+          status: 201,
+          body: { data: { merged: false } },
+        });
+        ids.add(fresh.body.data.id);
+        await leadDs.query(
+          `UPDATE lead.lead SET status = 'REJECTED', reject_reason = 'NOT_NEEDED' WHERE id = $1`,
+          [fresh.body.data.id],
+        );
+      }
+      expect(ids.size).toBe(4);
       await expect(repeat()).resolves.toMatchObject({
         status: 409,
         body: { errorCode: 'ORDER_RECENTLY_REJECTED' },
       });
       expect(
-        (await call('GET', '/customer/orders', { token })).body.data,
-      ).toMatchObject({ total: 1, items: [{ status: 'CANCELLED' }] });
+        (await call('GET', '/customer/orders', { token })).body.data.total,
+      ).toBe(4);
       await leadDs.query(
-        `UPDATE lead.lead SET created_at = created_at - interval '4 days', updated_at = now() - interval '4 days'`,
+        `UPDATE lead.lead SET created_at = created_at - interval '25 hours'`,
       );
-      const later = await repeat();
-      expect(later).toMatchObject({
+      await expect(repeat()).resolves.toMatchObject({
         status: 201,
         body: { data: { merged: false } },
       });
-      expect(later.body.data.id).not.toBe(lead.id);
     });
 
     it('eski manzil kodi geo ro‘yxatidan chiqqan: manzilsiz — 400 `contact`, yuborilgan manzilda — o‘z maydoni', async () => {

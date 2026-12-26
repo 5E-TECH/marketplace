@@ -69,7 +69,7 @@ export class VariantReportRowDto {
   @ApiProperty({
     example: 21320000,
     description:
-      'Qabul qilingan va qaytarilmagan posilkalardan tushgan pul, so‘m: lid narxi × miqdor',
+      'Qabul qilingan va qaytarilmagan posilkalardan tushgan pul, so‘m: buyurtmaning to‘liq tovar jami (yetkazishsiz)',
   })
   amount: number;
 

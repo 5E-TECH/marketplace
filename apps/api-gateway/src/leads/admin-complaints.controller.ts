@@ -41,6 +41,7 @@ import {
   CurrentUser,
   JwtUser,
   LEAD_COMPLAINT_RPC,
+  OperatorReleaseReason,
   RmqClient,
   Role,
   Roles,
@@ -48,6 +49,7 @@ import {
 } from '@app/common';
 import { writeAudit } from '../admin/audit-write';
 import { deleteCreative } from '../admin/creative-delete';
+import { releaseClosedAccount } from '../admin/release-role-changed';
 import { ParseLeadIdPipe } from './lead-id.pipe';
 
 /**
@@ -213,12 +215,14 @@ export class AdminComplaintsController {
       measures.includes(ComplaintMeasure.BLOCK_AFFILIATE) &&
       result.affiliateId
     ) {
+      let blockedRole: Role | undefined;
       try {
-        await sendRpc(
+        const user = await sendRpc<{ role?: Role }>(
           this.identity,
           { cmd: 'identity.user.set-blocked' },
           { actorId, userId: result.affiliateId, blocked: true },
         );
+        blockedRole = user.role;
       } catch {
         throw new BadGatewayException(
           'Shikoyat yopildi, sahifalar to‘xtatildi va chora tarixga yozildi, lekin akkaunt bloklanmadi — «Foydalanuvchilar» bo‘limida bloklang',
@@ -232,6 +236,12 @@ export class AdminComplaintsController {
         ip,
         meta: { reason, complaintId: id },
       });
+      // sahifalari bor eski sotuvchi endi lid bilan ishlaydigan xodim bo‘lishi mumkin
+      await releaseClosedAccount(
+        this.lead,
+        { userId: result.affiliateId, role: blockedRole, actorId },
+        OperatorReleaseReason.ACCOUNT_BLOCKED,
+      );
     }
     return result;
   }

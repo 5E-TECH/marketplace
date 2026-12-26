@@ -1,6 +1,7 @@
 import {
   LeadOrderStatus,
   OrderStatusChangedEvent,
+  WithdrawalOwnerType,
   WithdrawalPaidEvent,
 } from '@app/common';
 import {
@@ -99,6 +100,14 @@ export type { WithdrawalPaidEvent };
 
 /** xabar-pul: «Pul kartangizga o‘tkazildi: …» — karta (Uzcard *2208) BE-32 dan keyin. */
 export function withdrawalPaidText(e: WithdrawalPaidEvent): string {
+  // BE-81: YaTT operator — soliq ushlanmasligi mumkin (sozlama), pulni moliya qo‘lda o‘tkazadi
+  if (e.ownerType === WithdrawalOwnerType.OPERATOR)
+    return (
+      `Operator haqingiz o‘tkazildi: ${money(e.net)} so‘m.` +
+      (e.tax
+        ? ` So‘rov ${money(e.amount)} so‘m, 1% soliq ${money(e.tax)} so‘m.`
+        : '')
+    );
   return `Pul kartangizga o‘tkazildi: ${money(e.net)} so‘m. So‘rov ${money(e.amount)} so‘m, 1% soliq ${money(e.tax)} so‘m.`;
 }
 

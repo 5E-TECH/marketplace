@@ -508,6 +508,15 @@ describeWithPostgres('BE-18 liddan buyurtma (PostgreSQL)', () => {
       codAmount: 306_000,
       parcel: null,
     });
+    // BE-81: tasdiqlagan operator va lid tasdiqlangan payt (buyurtma yaratilgan payt emas)
+    const [request] = (await checkoutDs.query(
+      `SELECT payload->>'confirmedAt' AS at FROM checkout.lead_order_request WHERE order_id = $1`,
+      [order.id],
+    )) as Array<{ at: string }>;
+    expect(payload).toMatchObject({
+      confirmedBy: '41',
+      confirmedAt: request.at,
+    });
     // shartnoma: Elchi integratsiyasi (BE-20) shu hodisadan posilka yaratadi — tekshiruvidan o‘tadi
     const parcels = Object.create(ParcelService.prototype) as {
       invalidReason(event: OrderStatusChangedEvent): string | null;

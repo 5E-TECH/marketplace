@@ -126,7 +126,9 @@ sh scripts/staging/compose.sh run --rm --no-deps tools node scripts/staging/qa01
 - Bazada test optovik (shartnoma yoki STIR bo‘yicha) yo‘q, lekin foydalanuvchi, do‘kon, lid yoki buyurtma bor bo‘lsa —
   prod nusxasi tiklangan bo‘lishi mumkin: servislar ko‘tarilmaydi, ishlab turgan staging to‘xtatiladi, deploy qizil.
   Tozalash: `sh scripts/staging/compose.sh down -v`, keyin qayta deploy.
-- SUPERADMIN parolini panelda almashtirsangiz, `.env.staging` da ham almashtiring — seed shu parol bilan kiradi.
+- SUPERADMIN raqami yoki parolini panelda almashtirsangiz, `.env.staging` da ham almashtiring — seed shu hisob bilan kiradi.
+  Raqamni faqat env da almashtirish yangi superadmin ochmaydi (deploy «SUPERADMIN (SEED_ADMIN_PHONE)» da to‘xtaydi):
+  `AdminSeeder` faqat birinchisini yaratadi. Shu sabab stagingda qatorlar o‘chirilmaydi.
 - Xodimlar (operator, omborchi, moliya) seedda yo‘q: admin panelidan yaratiladi, `qa01-chain.mjs` o‘ziga operator yaratadi.
 
 ## 4. Provayderlar

@@ -156,8 +156,19 @@ export class AuthController {
   }
 
   @MessagePattern({ cmd: 'auth.profile.update' })
-  updateProfile(@Payload() data: { userId: string; dto: UpdateProfileDto }) {
-    return this.authService.updateProfile(String(data.userId), data.dto);
+  updateProfile(
+    @Payload()
+    data: {
+      userId: string;
+      dto: UpdateProfileDto;
+      mfa?: boolean;
+      ip?: string | null;
+    },
+  ) {
+    return this.authService.updateProfile(String(data.userId), data.dto, {
+      mfa: data.mfa,
+      ip: data.ip,
+    });
   }
 
   @MessagePattern({ cmd: 'identity.user.set-blocked' })

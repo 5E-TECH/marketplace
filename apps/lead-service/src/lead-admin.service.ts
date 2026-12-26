@@ -73,7 +73,8 @@ import {
 } from './lead-admin-view';
 import { FraudService } from './fraud.service';
 import { LeadCardService, maskPhone } from './lead-card.service';
-import { LOCK_SPACE_LEAD } from './lead-intake.service';
+// BE-141: bog‘langan lidlar (9-qoida) va «raqam + mahsulot» qulfi
+import { linkOtherSellers, lockLead, lockLeadKey } from './lead-links';
 import { contactDeadline } from './lead-rules';
 import { tashkentDayStart as dayStart } from './lead-schedule';
 import { PostbackService } from './postback.service';
@@ -474,43 +475,52 @@ export class LeadAdminService {
       });
     return this.leads.manager.transaction(async (m) => {
       const leads = m.getRepository(Lead);
-      const lead = await leads.findOne({
-        where: { id: leadId, isDeleted: false },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!lead) throw new NotFoundException('Lid topilmadi');
+      const locked = await lockLead(m, leadId);
+      if (!locked) throw new NotFoundException('Lid topilmadi');
+      const { lead } = locked;
       if (lead.status !== LeadStatus.BOOKED || lead.operatorId === null)
         throw new ConflictException({
           message: 'Lid hech kimning bronida emas',
           errorCode: LeadErrorCode.LEAD_NOT_BOOKED,
         });
-      if (await this.calls?.activeFor(lead.id, lead.operatorId, m))
-        throw new ConflictException({
-          message: 'Operator hozir mijoz bilan gaplashmoqda — suhbat tugasin',
-          errorCode: LeadErrorCode.LEAD_CALL_ACTIVE,
-        });
       const fromOperator = lead.operatorId;
-      if (lead.bookedFromCallback) lead.status = LeadStatus.CALLBACK;
-      else {
-        lead.status = lead.attempts > 0 ? LeadStatus.CALLBACK : LeadStatus.NEW;
-        lead.operatorId = null;
-      }
-      lead.bookedUntil = null;
-      lead.bookedFromCallback = false;
-      await leads.save(lead);
+      // BE-141: bog‘langan lidlar (bitta mijoz) birga bo‘shatiladi
+      const held = [
+        lead,
+        ...locked.linked.filter(
+          (row) =>
+            row.status === LeadStatus.BOOKED && row.operatorId === fromOperator,
+        ),
+      ];
+      for (const row of held)
+        if (await this.calls?.activeFor(row.id, fromOperator, m))
+          throw new ConflictException({
+            message: 'Operator hozir mijoz bilan gaplashmoqda — suhbat tugasin',
+            errorCode: LeadErrorCode.LEAD_CALL_ACTIVE,
+          });
       const history = m.getRepository(LeadHistory);
-      await history.save(
-        history.create({
-          leadId: lead.id,
-          fromStatus: LeadStatus.BOOKED,
-          toStatus: lead.status,
-          actorId,
-          field: 'release',
-          oldValue: { operatorId: fromOperator },
-          newValue: { operatorId: lead.operatorId, reason: why },
-          note: `Admin bronni bo‘shatdi: ${why}`,
-        }),
-      );
+      for (const row of held) {
+        if (row.bookedFromCallback) row.status = LeadStatus.CALLBACK;
+        else {
+          row.status = row.attempts > 0 ? LeadStatus.CALLBACK : LeadStatus.NEW;
+          row.operatorId = null;
+        }
+        row.bookedUntil = null;
+        row.bookedFromCallback = false;
+        await leads.save(row);
+        await history.save(
+          history.create({
+            leadId: row.id,
+            fromStatus: LeadStatus.BOOKED,
+            toStatus: row.status,
+            actorId,
+            field: 'release',
+            oldValue: { operatorId: fromOperator },
+            newValue: { operatorId: row.operatorId, reason: why },
+            note: `Admin bronni bo‘shatdi${row === lead ? '' : ` (bog‘langan lid #${lead.id} bilan birga)`}: ${why}`,
+          }),
+        );
+      }
       return { leadId: lead.id, status: lead.status };
     });
   }
@@ -571,7 +581,7 @@ export class LeadAdminService {
       });
       if (!head)
         return { leadId, result: LeadReviewResult.NOT_FOUND, status: null };
-      await this.lockIntake(m, head);
+      await lockLeadKey(m, head);
       const lead = await leads.findOneOrFail({
         where: { id: leadId },
         lock: { mode: 'pessimistic_write' },
@@ -638,6 +648,9 @@ export class LeadAdminService {
           note,
         }),
       );
+      // BE-141 (9-qoida): boshqa sotuvchining ochiq lidi bilan endi birga beriladi
+      if (decision === LeadReviewDecision.QUEUE)
+        await linkOtherSellers(m, lead, { now, contactDays });
       await this.fraud?.onReviewDecision(
         m,
         { ...lead, reviewReason: heldFor },
@@ -651,18 +664,10 @@ export class LeadAdminService {
     });
   }
 
-  /** Lid qabul qilish bilan bir xil qulf (raqam + mahsulot). */
-  private lockIntake(
-    m: EntityManager,
-    lead: Pick<Lead, 'phoneE164' | 'productId'>,
-  ): Promise<unknown> {
-    return m.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [
-      LOCK_SPACE_LEAD,
-      `${lead.phoneE164}:${lead.productId}`,
-    ]);
-  }
-
-  /** LID-4: shu raqam va mahsulotdagi boshqa faol lid; `queuedOnly` — tekshiruvdagisi hisobga olinmaydi. */
+  /**
+   * LID-4: shu raqam, mahsulot va shu sotuvchidagi boshqa faol lid (boshqa sotuvchiniki bilan bog‘lanadi — BE-141);
+   * `queuedOnly` — tekshiruvdagisi hisobga olinmaydi.
+   */
   private otherActive(
     m: EntityManager,
     lead: Lead,
@@ -673,6 +678,7 @@ export class LeadAdminService {
         id: Not(lead.id),
         phoneE164: lead.phoneE164,
         productId: lead.productId,
+        affiliateId: lead.affiliateId ?? IsNull(),
         status: In(ACTIVE_STATUSES),
         mergedIntoId: IsNull(),
         isDeleted: false,
@@ -928,11 +934,11 @@ export class LeadAdminService {
   }
 
   /**
-   * Admin «Rad etildi» lidni qayta ochadi (TZ 3-bo‘lim ruxsatlar jadvali: faqat admin; 5-bo‘lim 10-qoida: «3 kun
-   * ichida faqat admin ochadi»; BE-35 TC4). Sabab majburiy; lid tarixiga kim, qachon va sabab (11-qoida).
+   * Admin «Rad etildi» lidni qayta ochadi (TZ 3-bo‘lim ruxsatlar jadvali: faqat admin; BE-35 TC4). Mijozning o‘zi yana
+   * ariza qoldirsa — darhol yangi lid (10-qoida, BE-141). Sabab majburiy; lid tarixiga kim, qachon va sabab (11-qoida).
    * Lid navbatga yangi lid sifatida qaytadi: urinishlar 0 dan, yangi 3 kunlik aloqa oynasi (2-qoida) [taklif].
-   * Admin uchun 3 kunlik chegara yo‘q [taklif]. Shu raqam va mahsulotda faol lid bo‘lsa — 409 (LID-4: ikkita faol
-   * lid ochilmaydi). Qulf — lid qabul qilish bilan bir xil (raqam + mahsulot).
+   * Shu raqam, mahsulot va sotuvchida faol lid bo‘lsa — 409 (LID-4); boshqa sotuvchiniki bo‘lsa — bog‘lanadi (BE-141).
+   * Qulf — lid qabul qilish bilan bir xil (raqam + mahsulot).
    */
   async reopen(
     actorId: string,
@@ -954,7 +960,7 @@ export class LeadAdminService {
         where: { id: leadId, isDeleted: false },
       });
       if (!head) throw new NotFoundException('Lid topilmadi');
-      await this.lockIntake(m, head);
+      await lockLeadKey(m, head);
       const lead = await leads.findOne({
         where: { id: leadId, isDeleted: false },
         lock: { mode: 'pessimistic_write' },
@@ -974,7 +980,7 @@ export class LeadAdminService {
       const active = await this.otherActive(m, lead);
       if (active)
         throw new ConflictException({
-          message: `Shu raqam va mahsulotda faol lid bor (#${active.id})`,
+          message: `Shu raqam, mahsulot va sotuvchida faol lid bor (#${active.id})`,
           errorCode: LeadErrorCode.ACTIVE_LEAD_EXISTS,
         });
       const reject = lead.rejectReason;
@@ -1000,6 +1006,11 @@ export class LeadAdminService {
           note: `Admin qayta ochdi: ${why}`,
         }),
       );
+      // BE-141 (9-qoida): boshqa sotuvchining ochiq lidi bo‘lsa — bog‘lanadi
+      await linkOtherSellers(m, lead, {
+        now,
+        contactDays: rules.contactWindowDays,
+      });
       return { leadId: lead.id, status: lead.status };
     });
   }

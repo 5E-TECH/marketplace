@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -33,6 +34,13 @@ export enum ModerationCheckScope {
 export enum ModerationCheckCode {
   /** TZ 8: BAD mahsulotda «Dori vositasi emas» yozuvi — tasdiqda majburiy (BE-64 TC2). */
   NOT_MEDICINE = 'NOT_MEDICINE',
+}
+
+/** BE-25 (FE-45 §2): reklama qoidasi qayerda tekshiriladi — mahsulot tasdig‘i, kreativ, sotuvchi sahifasi. */
+export enum ModerationRulePlace {
+  PRODUCT = 'PRODUCT',
+  CREATIVE = 'CREATIVE',
+  LANDING = 'LANDING',
 }
 
 export const MODERATION_RULES_RPC = {
@@ -81,6 +89,17 @@ export class BannedItemDto {
     description: 'Manba hujjati (qonun, yurist xulosasi va h.k.)',
   })
   sourceDocument: string;
+
+  @ApiProperty({
+    example: 'Sigaret, vape va suyuqliklari',
+    nullable: true,
+    type: String,
+    description: 'BE-25 (FE-45): «Nimalar kiradi» (ixtiyoriy)',
+  })
+  scope: string | null;
+
+  @ApiProperty({ example: '7', nullable: true, type: String })
+  createdBy: string | null;
 
   @ApiProperty({
     example: '12',
@@ -146,6 +165,20 @@ export class CreateBannedItemDto {
   sourceDocument: string;
 
   @ApiPropertyOptional({
+    example: 'Sigaret, vape va suyuqliklari',
+    nullable: true,
+    type: String,
+    maxLength: 500,
+    description: 'BE-25 (FE-45): «Nimalar kiradi»',
+  })
+  @IsOptional()
+  @Transform(toTextOrNull)
+  @ValidateIf((_o, value) => value !== null)
+  @IsString()
+  @MaxLength(500)
+  scope?: string | null;
+
+  @ApiPropertyOptional({
     example: '12',
     nullable: true,
     type: String,
@@ -195,6 +228,18 @@ export class ModerationCheckItemDto {
   @ApiProperty({ example: 0, description: 'Tartib (kichigi oldin)' })
   sortOrder: number;
 
+  @ApiProperty({
+    enum: ModerationRulePlace,
+    isArray: true,
+    example: [ModerationRulePlace.PRODUCT],
+    description:
+      'BE-25 (FE-45): qayerda tekshiriladi; mahsulot tasdig‘ida faqat `PRODUCT` li bandlar majburiy',
+  })
+  places: ModerationRulePlace[];
+
+  @ApiProperty({ example: '7', nullable: true, type: String })
+  createdBy: string | null;
+
   @ApiProperty({ example: '2026-12-18T10:00:00.000Z' }) createdAt: Date;
   @ApiProperty({ example: '2026-12-18T10:00:00.000Z' }) updatedAt: Date;
 }
@@ -231,6 +276,20 @@ export class CreateModerationCheckItemDto {
   @Min(0)
   @Max(1000)
   sortOrder?: number;
+
+  @ApiPropertyOptional({
+    enum: ModerationRulePlace,
+    isArray: true,
+    example: [ModerationRulePlace.PRODUCT],
+    description: 'BE-25 (FE-45): berilmasa — `[PRODUCT]`',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1, { message: 'places kamida bitta joy' })
+  @ArrayMaxSize(3)
+  @ArrayUnique()
+  @IsEnum(ModerationRulePlace, { each: true })
+  places?: ModerationRulePlace[];
 }
 
 export class UpdateModerationCheckItemDto extends PartialType(
@@ -246,8 +305,9 @@ export class ApproveProductDto {
     type: [String],
     example: ['1', '2'],
     description:
-      'Belgilangan tekshiruv bandlari (`GET /admin/moderation/checklist`). Doirasi `ALL` bo‘lgan hamma band, BAD mahsulotda ' +
-      '`BAD` bandlari ham (jumladan «Dori vositasi emas») majburiy; mahsulotga taalluqli band bo‘lmasa — `[]`',
+      'Belgilangan tekshiruv bandlari (`GET /admin/moderation/checklist`). `places` ida `PRODUCT` bor bandlardan doirasi `ALL` ' +
+      'bo‘lgan hammasi, BAD mahsulotda `BAD` bandlari ham (jumladan «Dori vositasi emas») majburiy; mahsulotga taalluqli band ' +
+      'bo‘lmasa — `[]`',
   })
   @IsArray({
     message:

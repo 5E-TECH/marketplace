@@ -32,6 +32,7 @@ import {
   AuthErrorResponseDto,
   CurrentUser,
   JwtUser,
+  OperatorReleaseReason,
   Role,
   Roles,
   RmqClient,
@@ -41,6 +42,10 @@ import {
   UserLanguage,
 } from '@app/common';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
+import {
+  releaseClosedAccount,
+  releaseRoleChanged,
+} from './release-role-changed';
 
 /**
  * C1.29 — Admin foydalanuvchilar boshqaruvi. Global JwtAuthGuard + RolesGuard,
@@ -125,7 +130,11 @@ export class AdminUsersController {
   @Patch('admin/users/:id/role')
   @Roles(Role.SUPERADMIN)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Foydalanuvchi rolini o‘zgartirish' })
+  @ApiOperation({
+    summary: 'Foydalanuvchi rolini o‘zgartirish',
+    description:
+      'Yangi rol lid bilan ishlamasa (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN dan boshqa) bronlari navbatga qaytadi, holati «chiqdi».',
+  })
   @ApiOkResponse({
     description: 'Yangilangan foydalanuvchi (qisqa ko‘rinish)',
     schema: {
@@ -142,18 +151,25 @@ export class AdminUsersController {
       },
     },
   })
+  @ApiConflictResponse({ description: 'Oxirgi SUPERADMIN himoyalangan' })
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
-  updateRole(
+  async updateRole(
     @CurrentUser() admin: JwtUser,
     @Param('id', ParseLeadIdPipe) id: string,
     @Body() dto: UpdateUserRoleDto,
     @Ip() ip: string,
   ) {
-    return sendRpc(
+    const res = await sendRpc(
       this.identity,
       { cmd: 'identity.user.role.update' },
       { actorId: admin.sub, userId: id, dto, ip },
     );
+    await releaseRoleChanged(this.lead, {
+      userId: id,
+      role: dto.role,
+      actorId: admin.sub,
+    });
+    return res;
   }
 
   /**
@@ -200,7 +216,11 @@ export class AdminUsersController {
   @Post('admin/users/:id/block')
   @Roles(Role.ADMIN, Role.SUPERADMIN)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Foydalanuvchini bloklash (o‘zini → 409)' })
+  @ApiOperation({
+    summary: 'Foydalanuvchini bloklash (o‘zini → 409)',
+    description:
+      'Lid bilan ishlaydigan xodimning (OPERATOR_LEAD, SUPERVISOR, SUPERADMIN) bronlari navbatga qaytadi, holati «chiqdi».',
+  })
   @ApiBody({ type: AdminUserBlockDto, required: false })
   @ApiCreatedResponse({
     type: AdminUserDto,
@@ -208,7 +228,8 @@ export class AdminUsersController {
       'Bloklangan foydalanuvchi; sotuvchi bo‘lsa sahifalari to‘xtaydi',
   })
   @ApiConflictResponse({
-    description: 'O‘zini bloklash yoki foydalanuvchi topilmadi',
+    description:
+      'O‘zini bloklash, foydalanuvchi topilmadi yoki oxirgi SUPERADMIN himoyalangan',
   })
   @ApiForbiddenResponse({ type: AuthErrorResponseDto })
   async block(
@@ -218,7 +239,7 @@ export class AdminUsersController {
     // BE-55: ixtiyoriy sabab (FE-15) — auditda `meta.reason`, sotuvchi kartasining blok tarixida ko‘rinadi
     @Body() dto?: AdminUserBlockDto,
   ) {
-    const res = await sendRpc(
+    const res = await sendRpc<{ role?: Role }>(
       this.identity,
       { cmd: 'identity.user.set-blocked' },
       { actorId: admin.sub, userId: id, blocked: true },
@@ -228,6 +249,11 @@ export class AdminUsersController {
     await this.audit(admin.sub, 'user.block', 'User', id, ip, dto?.reason);
     // BE-27 (BE-11 TC11): bloklangan sotuvchining hamma sahifasi to‘xtaydi — lid qabul qilinmaydi
     await this.affiliateStreams(res, AffiliateStreamStatus.STOPPED);
+    await releaseClosedAccount(
+      this.lead,
+      { userId: id, role: res.role, actorId: admin.sub },
+      OperatorReleaseReason.ACCOUNT_BLOCKED,
+    );
     return res;
   }
 

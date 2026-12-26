@@ -805,8 +805,9 @@ compose up -d --no-build
 compose logs --tail 5 monitor
 ```
 
-Deploy tegni o‘zi **qo‘ymaydi**. Muvaffaqiyatli deploy oxirida `docker image prune -f` tegsiz eski image’ni o‘chiradi; deploy
-yarmida yiqilgan bo‘lsa, u odatda hali joyida. Hech qayerda yo‘q bo‘lsa — A yo‘l.
+Deploy tegni o‘zi **qo‘ymaydi**. Zaxira va tiklash sinovidan keyin `docker image prune -f` tegsiz eski image’ni o‘chiradi —
+undan keyin public smoke yiqilsa ham u yo‘q. Oldinroq yiqilgan deployda (readiness, zaxira) odatda hali joyida. Hech qayerda
+yo‘q bo‘lsa — A yo‘l.
 
 Shuning uchun **har deploydan oldin** teg qo‘yiladi. Yomon deploydan keyin bu buyruqni **ishlatmang** — u yaxshi image tegini
 yomoni bilan almashtiradi:

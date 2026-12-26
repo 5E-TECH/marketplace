@@ -96,6 +96,18 @@ export interface RemoteAccessState {
   changed?: boolean;
 }
 
+/**
+ * Bronlar nega qaytarildi: masofaviy ruxsat olindi (BE-78), YaTT operator tasdig‘i qaytarib olindi (BE-80), rol lid
+ * bilan ishlamaydigan rolga almashdi, hisob bloklandi yoki xodim jamoadan o‘chirildi.
+ */
+export enum OperatorReleaseReason {
+  REMOTE_REVOKED = 'REMOTE_REVOKED',
+  APPROVAL_REVOKED = 'APPROVAL_REVOKED',
+  ROLE_CHANGED = 'ROLE_CHANGED',
+  ACCOUNT_BLOCKED = 'ACCOUNT_BLOCKED',
+  ACCOUNT_DELETED = 'ACCOUNT_DELETED',
+}
+
 /** lead javobi (`REMOTE_ACCESS_RPC.RELEASE_OPERATOR`). */
 export interface OperatorReleaseResult {
   released: number;

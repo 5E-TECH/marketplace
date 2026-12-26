@@ -177,6 +177,7 @@ export class AdminFinanceDocumentsController {
         entityType: 'WithdrawalRequest',
         entityId: file.withdrawalId,
         meta: {
+          ownerType: file.ownerType,
           affiliateId: file.affiliateId,
           amount: file.amount,
           taxAmount: file.taxAmount,

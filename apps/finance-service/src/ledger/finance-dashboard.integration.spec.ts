@@ -198,7 +198,9 @@ describePostgres('BE-105: moliya paneli (PostgreSQL)', () => {
         technical: t.technical,
       })),
     );
-    expect(res.balances).toHaveLength(7);
+    // har hisob turi (BE-81 dan keyin OPERATOR ham) — BE-62 bilan bir xil ro‘yxat
+    expect(res.balances).toHaveLength(overview.types.length);
+    expect(res.balances.length).toBeGreaterThanOrEqual(7);
     const summary = await elchi.summary({ from: yesterday, to: today });
     expect(res.elchiAwaiting).toEqual({
       count: summary.awaiting.count,

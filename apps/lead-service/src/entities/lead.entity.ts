@@ -40,6 +40,9 @@ import {
 @Index('idx_lead_lead_confirmed_by', ['confirmedBy', 'confirmedAt'], {
   where: '"confirmed_by" IS NOT NULL',
 })
+@Index('idx_lead_lead_link_group', ['linkGroupId'], {
+  where: '"link_group_id" IS NOT NULL',
+})
 export class Lead extends BaseEntity {
   @Column({ type: 'varchar', length: 10 })
   source: LeadSource;
@@ -50,7 +53,7 @@ export class Lead extends BaseEntity {
   @Column({ name: 'click_id', type: 'bigint', nullable: true })
   clickId: string | null;
 
-  /** Birinchi arizaning sotuvchisi; keyin o‘zgarmaydi (SOT-3, 9-qoida). */
+  /** Arizani keltirgan sahifa sotuvchisi; keyin o‘zgarmaydi (SOT-3, 9-qoida). */
   @Column({ name: 'affiliate_id', type: 'bigint', nullable: true })
   affiliateId: string | null;
 
@@ -193,6 +196,20 @@ export class Lead extends BaseEntity {
 
   @Column({ name: 'merged_into_id', type: 'bigint', nullable: true })
   mergedIntoId: string | null;
+
+  /**
+   * BE-141 (9-qoida): bog‘langan arizalar guruhi — shu raqam va mahsulotga boshqa sotuvchidan kelgan lidlar (guruhdagi
+   * eng birinchi lid ID si). Bo‘sh — bog‘lanmagan. Faqat «raqam + mahsulot» qulfi ostida o‘zgaradi (`lead-links.ts`).
+   */
+  @Column({ name: 'link_group_id', type: 'bigint', nullable: true })
+  linkGroupId: string | null;
+
+  /**
+   * BE-141 «Takror»: mijoz boshqa sotuvchining arizasini tanladi — lid shu sabab `MERGED`. Shu sotuvchining takror
+   * arizasi (dublikat) va BE-141 dan oldingi `MERGED` qatorlarda — false.
+   */
+  @Column({ name: 'closed_as_repeat', type: 'boolean', default: false })
+  closedAsRepeat: boolean;
 
   @Column({ name: 'order_id', type: 'bigint', nullable: true })
   orderId: string | null;
