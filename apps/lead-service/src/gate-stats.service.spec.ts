@@ -60,7 +60,7 @@ describe('BE-123 darvozalar (TZ 10-bo‘lim)', () => {
       A_CONTRIBUTION: '>0',
       A_ACTIVE_AFFILIATES: '>=40',
       B_SALES_PER_DAY: '>=2500',
-      B_APPROVE_RATE: '>=74',
+      B_SALE_RATE: '>=74',
       B_FIRST_CALL: '<=5',
       B_REPEAT_PURCHASE: '>=10',
       B_OPERATING_PROFIT: '>0',
@@ -158,12 +158,12 @@ describe('BE-123 darvozalar (TZ 10-bo‘lim)', () => {
     expect(a.consecutiveWeeks).toBe(0);
   });
 
-  it('B: 2 500/kun, tasdiq 74%, 1-qo‘ng‘iroq 5 daq, takroriy 10% → 4 hafta, foyda NO_DATA (passed emas)', async () => {
+  it('B: 2 500/kun, sotilish 74%, 1-qo‘ng‘iroq 5 daq, takroriy 10% → 4 hafta, foyda NO_DATA (passed emas)', async () => {
     const { svc } = setup(
       Object.fromEntries(
         MONDAYS.map((m) => [
           m,
-          { delivered: 2500 * 7, approveRate: 74, saleRate: 80, firstCall: 5 },
+          { delivered: 2500 * 7, approveRate: 46, saleRate: 74, firstCall: 5 },
         ]),
       ),
       50,

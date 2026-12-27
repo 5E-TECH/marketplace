@@ -80,10 +80,11 @@ export const GATE_CRITERIA: readonly GateCriterion[] = Object.freeze([
     unit: 'sotuv/kun',
   },
   {
-    key: 'B_APPROVE_RATE',
+    // TZ 01:521 «Sotilish ≥ 74%» — sotilish foizi (QA 2026-12-26: avval xato bilan tasdiq foizi edi)
+    key: 'B_SALE_RATE',
     gate: 'B',
-    metric: 'approveRate',
-    title: 'Tasdiq foizi',
+    metric: 'saleRate',
+    title: 'Sotilish foizi',
     operator: '>=',
     threshold: 74,
     unit: '%',
