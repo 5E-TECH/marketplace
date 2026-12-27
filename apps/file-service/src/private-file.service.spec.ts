@@ -639,4 +639,59 @@ describe('BE-30 yopiq hujjatlar (file-service)', () => {
       expect(client.removeObject).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('BE-144: admin yuklagan mahsulot sertifikati', () => {
+    const make = () => {
+      const svc = new PrivateFileService(config as never);
+      const client = {
+        putObject: jest.fn(async () => undefined),
+        removeObject: jest.fn(async () => undefined),
+        statObject: jest.fn(),
+        getObject: jest.fn(),
+      };
+      (svc as unknown as { client: unknown }).client = client;
+      return { svc, client };
+    };
+    const pdf = Buffer.from('%PDF-1.4 sertifikat').toString('base64');
+    const input = (over: Record<string, unknown> = {}) => ({
+      wholesalerId: '5',
+      fileName: 'sertifikat.html',
+      base64: pdf,
+      deadline: Date.now() + 5_000,
+      ...over,
+    });
+
+    it('optovik yopiq papkasiga, tur baytlardan; boshqa tur, ID siz yoki kechikkan — saqlanmaydi; o‘chirish faqat shu papkadan', async () => {
+      const { svc, client } = make();
+      const file = await svc.storeProductCertificate(input());
+      expect(file).toMatchObject({
+        objectKey: expect.stringMatching(
+          /^private\/wholesaler\/5\/[0-9a-f-]{36}\.pdf$/,
+        ),
+        fileName: 'sertifikat.pdf',
+        contentType: 'application/pdf',
+      });
+      for (const [over, status] of [
+        [{ base64: Buffer.from('<html>').toString('base64') }, 400],
+        [{ wholesalerId: '5/../6' }, 400],
+        [{ deadline: Date.now() - 1 }, 503],
+      ] as const)
+        await expect(
+          svc.storeProductCertificate(input(over)),
+        ).rejects.toMatchObject({ status });
+      expect(client.putObject).toHaveBeenCalledTimes(1);
+      await expect(
+        svc.removeProductCertificate({ objectKey: file.objectKey }),
+      ).resolves.toEqual({ removed: true });
+      await expect(
+        svc.removeProductCertificate({
+          objectKey: file.objectKey.replace(
+            'private/wholesaler',
+            'private/affiliate',
+          ),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(client.removeObject).toHaveBeenCalledTimes(1);
+    });
+  });
 });

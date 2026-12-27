@@ -735,7 +735,7 @@ export class WholesalerCabinetService {
   ): Promise<WholesalerDocumentRecord[]> {
     const rows = (await this.dataSource.query(
       `SELECT ${DOCUMENT_COLUMNS} FROM catalog.wholesaler_document
-        WHERE shop_id = $1 ORDER BY id DESC`,
+        WHERE shop_id = $1 AND removed_at IS NULL ORDER BY id DESC`,
       [String(wholesalerId)],
     )) as DocumentRow[];
     return rows.map(documentRecord);

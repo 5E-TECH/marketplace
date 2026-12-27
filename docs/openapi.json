@@ -6526,11 +6526,11 @@
         ],
         "responses": {
           "200": {
-            "description": "BE-25 (FE-12 §1, FE-25 §9): `statusChangedBy`, `createdByName` — xodim ismi (identity javob bermasa — null)",
+            "description": "BE-25 (FE-12 §1, FE-25 §9): `statusChangedBy`, `createdByName` — xodim ismi (identity javob bermasa — null). BE-144: `certificate` — joriy sertifikat (10 daqiqalik havola) yoki null",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProductDto"
+                  "$ref": "#/components/schemas/ProductWithCertificateDto"
                 }
               }
             }
@@ -35474,6 +35474,151 @@
         ]
       }
     },
+    "/api/v1/admin/products/{id}/certificate": {
+      "post": {
+        "description": "multipart/form-data: `file` (PDF, JPG yoki PNG, 10 MB gacha; tur bosh baytlardan) va ixtiyoriy `note` (≤ 200, faqat auditga). Javob — mahsulot, ichida `certificate {name, url, uploadedAt}`; `url` — 10 daqiqalik imzolangan havola. Audit `product.certificate {fileName, note}`.",
+        "operationId": "AdminProductCertificateController_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductWithCertificateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "FILE_REQUIRED — fayl yo‘q; FILE_TYPE_INVALID, FILE_TOO_LARGE — `details[file]`; `note` 200 dan uzun",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Mahsulot topilmadi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mahsulotga sertifikat yuklash (yangi fayl eskisining o‘rniga)",
+        "tags": [
+          "admin-products"
+        ]
+      },
+      "delete": {
+        "description": "Javob — mahsulot (`certificate: null`). Sertifikat yo‘q bo‘lsa ham 200 (audit yozilmaydi). Fayl va yozuv tarix uchun qoladi, optovik kabinetidan yo‘qoladi. Audit `product.certificate.delete`.",
+        "operationId": "AdminProductCertificateController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductWithCertificateDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Mahsulot topilmadi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mahsulot sertifikatini olib tashlash",
+        "tags": [
+          "admin-products"
+        ]
+      }
+    },
     "/api/v1/admin/repeat-campaigns/preview": {
       "post": {
         "description": "Segment — oxirgi yetkazilgan xarid kategoriyasi va kuni bo‘yicha. Yuborish o‘chiq bo‘lsa ham ishlaydi.",
@@ -42595,6 +42740,328 @@
           "limit",
           "totalPages",
           "unavailable"
+        ]
+      },
+      "ProductCertificateDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "sertifikat.pdf"
+          },
+          "url": {
+            "type": "string",
+            "example": "/api/v1/signed-files/eyJ0IjoiZG9jIn0.abc",
+            "description": "10 daqiqalik imzolangan havola (BE-30)"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name",
+          "url",
+          "uploadedAt"
+        ]
+      },
+      "ProductWithCertificateDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "12"
+          },
+          "shopId": {
+            "type": "string",
+            "example": "5"
+          },
+          "ownerUserId": {
+            "type": "string",
+            "example": "42",
+            "nullable": true
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "1",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "example": "iPhone 16 Pro"
+          },
+          "slug": {
+            "type": "string",
+            "example": "iphone-16-pro"
+          },
+          "description": {
+            "type": "string",
+            "example": "Titanium, 256 GB",
+            "nullable": true
+          },
+          "price": {
+            "type": "number",
+            "example": 14999000
+          },
+          "oldPrice": {
+            "type": "number",
+            "example": 15999000,
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attributes": {
+            "type": "object",
+            "additionalProperties": true,
+            "example": {
+              "brand": "Apple"
+            }
+          },
+          "hasVariants": {
+            "type": "boolean",
+            "example": false
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING_REVIEW",
+              "ACTIVE",
+              "REJECTED",
+              "ARCHIVED",
+              "OUT_OF_STOCK"
+            ]
+          },
+          "moderationNote": {
+            "type": "string",
+            "example": null,
+            "nullable": true
+          },
+          "basePrice": {
+            "type": "number",
+            "example": 140000,
+            "nullable": true
+          },
+          "affiliateFee": {
+            "type": "number",
+            "example": 65000,
+            "nullable": true
+          },
+          "upsellProductId": {
+            "type": "string",
+            "example": "512",
+            "nullable": true,
+            "description": "BE-45: upsell juftligi — operator qo‘ng‘iroqda taklif qiladigan mahsulot (admin-offer); bo‘sh — yo‘q"
+          },
+          "weightGrams": {
+            "type": "number",
+            "example": 450,
+            "nullable": true
+          },
+          "lengthMm": {
+            "type": "number",
+            "example": 200,
+            "nullable": true
+          },
+          "widthMm": {
+            "type": "number",
+            "example": 120,
+            "nullable": true
+          },
+          "heightMm": {
+            "type": "number",
+            "example": 80,
+            "nullable": true
+          },
+          "approvedPrice": {
+            "type": "number",
+            "example": 262000,
+            "nullable": true,
+            "description": "BE-09: tasdiqlangan narx"
+          },
+          "priceStatus": {
+            "type": "string",
+            "example": "GREEN",
+            "nullable": true,
+            "description": "BE-09: oxirgi narx qarori holati"
+          },
+          "marketTotal": {
+            "type": "number",
+            "example": null,
+            "nullable": true,
+            "description": "BE-09: raqobatchida mijoz jami (NRX-5)"
+          },
+          "cpaEnabled": {
+            "type": "boolean",
+            "example": true
+          },
+          "isBad": {
+            "type": "boolean",
+            "example": false
+          },
+          "expiryTracked": {
+            "type": "boolean",
+            "example": false,
+            "description": "BE-25: postavkada muddat kuzatiladi (OMB-3) — BAD mahsulot yoki toifa belgisi. Faqat admin ro‘yxati va kartasida"
+          },
+          "badByCategory": {
+            "type": "boolean",
+            "example": false,
+            "description": "BE-25 (TZ 8): toifasi BAD — o‘z `isBad` belgisi bo‘lmasa ham sahifada «Dori vositasi emas». Faqat admin ro‘yxati va kartasida"
+          },
+          "banned": {
+            "nullable": true,
+            "description": "BE-64 (TC4): mahsulot toifasi (yoki uning otasi) taqiqlangan ro‘yxatda — moderatsiyada belgi; yo‘q — null. Faqat admin ro‘yxati va kartasida",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductBannedMarkDto"
+              }
+            ]
+          },
+          "isBlocked": {
+            "type": "boolean",
+            "example": false
+          },
+          "blockReason": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "description": "BE-27: yashirish sababi"
+          },
+          "mxikCode": {
+            "type": "string",
+            "example": "03304001001000000",
+            "nullable": true,
+            "description": "BE-41: MXIK (IKPU) kodi — fiskal chek qatori"
+          },
+          "packageCode": {
+            "type": "string",
+            "example": "1500012",
+            "nullable": true,
+            "description": "BE-41: qadoq kodi — fiskal chek qatori"
+          },
+          "rating": {
+            "type": "number",
+            "example": 4.75
+          },
+          "submittedAt": {
+            "type": "string",
+            "example": "2026-08-14T10:00:00.000Z",
+            "nullable": true,
+            "description": "BE-25 (FE-12 §1, FE-23 §4): moderatsiyaga yuborilgan vaqt (`PENDING_REVIEW` ga kirgan); qoralamada — null. Eski yozuvlarda — yaratilgan vaqt"
+          },
+          "statusChangedAt": {
+            "type": "string",
+            "example": "2026-08-15T09:30:00.000Z",
+            "nullable": true,
+            "description": "BE-25 (FE-12 §1, FE-23 §4): joriy holatga o‘tgan vaqt — holat yoki to‘xtatish (`isBlocked`) o‘zgarganda; oddiy tahrirda o‘zgarmaydi. Eski yozuvlarda — `updatedAt`"
+          },
+          "createdByRole": {
+            "type": "string",
+            "enum": [
+              "AFFILIATE",
+              "WHOLESALER",
+              "OPERATOR_LEAD",
+              "SUPERVISOR",
+              "WAREHOUSE",
+              "FINANCE",
+              "ADMIN",
+              "SUPERADMIN"
+            ],
+            "example": "ADMIN",
+            "nullable": true,
+            "description": "BE-25 (FE-23 §4, FE-25 §9): kim kiritgan — optovikning o‘zi (`WHOLESALER`) yoki xodim (`ADMIN`, `SUPERADMIN`); eski yozuvlarda — null"
+          },
+          "statusChangedById": {
+            "type": "string",
+            "example": "9",
+            "nullable": true,
+            "description": "BE-25: holatni o‘zgartirgan foydalanuvchi ID si (tizim — null). Faqat admin javoblarida; optovik kabinetida yo‘q"
+          },
+          "createdById": {
+            "type": "string",
+            "example": "9",
+            "nullable": true,
+            "description": "BE-25: kiritgan foydalanuvchi ID si (eski yozuvlarda — null). Faqat admin javoblarida; optovik kabinetida yo‘q"
+          },
+          "statusChangedBy": {
+            "type": "string",
+            "example": "Nodira Karimova",
+            "nullable": true,
+            "description": "BE-25 (FE-12 §1): holatni o‘zgartirgan xodim ismi — faqat `GET /admin/products` va `GET /admin/products/{id}`; identity javob bermasa yoki tizim o‘zgartirgan bo‘lsa — null"
+          },
+          "createdByName": {
+            "type": "string",
+            "example": "Nodira Karimova",
+            "nullable": true,
+            "description": "BE-25 (FE-25 §9): kiritgan foydalanuvchi ismi — faqat `GET /admin/products` va `GET /admin/products/{id}`; identity javob bermasa yoki eski yozuv — null"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-08-14T10:00:00.000Z"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-08-14T10:00:00.000Z"
+          },
+          "certificate": {
+            "nullable": true,
+            "description": "BE-144: joriy sertifikat (yopiq fayl) yoki null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductCertificateDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "shopId",
+          "ownerUserId",
+          "categoryId",
+          "name",
+          "slug",
+          "description",
+          "price",
+          "oldPrice",
+          "imageUrl",
+          "images",
+          "attributes",
+          "hasVariants",
+          "status",
+          "moderationNote",
+          "basePrice",
+          "affiliateFee",
+          "weightGrams",
+          "lengthMm",
+          "widthMm",
+          "heightMm",
+          "approvedPrice",
+          "priceStatus",
+          "marketTotal",
+          "cpaEnabled",
+          "isBad",
+          "isBlocked",
+          "blockReason",
+          "mxikCode",
+          "packageCode",
+          "rating",
+          "createdAt",
+          "updatedAt",
+          "certificate"
         ]
       },
       "HideProductDto": {

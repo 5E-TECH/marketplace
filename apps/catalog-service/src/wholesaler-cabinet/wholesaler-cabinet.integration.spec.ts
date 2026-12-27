@@ -32,6 +32,7 @@ import {
 } from '../entities/moderation-rules.entity';
 import { WholesalerService } from '../wholesaler.service';
 import { WholesalerCabinetService } from './wholesaler-cabinet.service';
+import { ProductCertificateService } from '../product-certificate/product-certificate.service';
 import { wholesalerContractPdf } from './wholesaler-contract-pdf';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -566,6 +567,92 @@ describeWithPostgres('BE-30 optovik kabineti — catalog (PostgreSQL)', () => {
     await expect(cabinet.getDocument(kyc.id)).resolves.toMatchObject({
       objectKey: `private/wholesaler/${own.id}/00000000-0000-0000-0000-000000000002.pdf`,
     });
+  });
+
+  it('BE-144: admin sertifikati — optovik papkasidan; yangisi eskisining o‘rniga; olib tashlash; optovik ro‘yxatida faqat joriysi', async () => {
+    const own = await cabinet.selfRegister({
+      ...PROFILE,
+      tin: '305999044',
+      ownerUserId: '7044',
+      phone: '+998901117044',
+      contractVersion: '1.0',
+    });
+    const product = await cabinet.createProduct('7044', PRODUCT);
+    const certs = new ProductCertificateService(ds);
+    const productId = String(product.id);
+    const file = (n: number) => ({
+      productId,
+      actorId: '1',
+      objectKey: `private/wholesaler/${own.id}/00000000-0000-0000-0000-00000000044${n}.pdf`,
+      fileName: `sertifikat-${n}.pdf`,
+      contentType: 'application/pdf',
+      size: 2048,
+    });
+    await expect(certs.owner({ productId })).resolves.toEqual({
+      productId,
+      wholesalerId: own.id,
+    });
+    await expect(certs.owner({ productId: '999999' })).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(certs.owner({ productId: 'x' })).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(certs.current({ productId })).resolves.toBeNull();
+    // boshqa optovik papkasidagi fayl — 403
+    await expect(
+      certs.set({
+        ...file(1),
+        objectKey: `private/wholesaler/999/00000000-0000-0000-0000-000000000441.pdf`,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    const first = await certs.set(file(1));
+    expect(first).toMatchObject({
+      replaced: 0,
+      certificate: {
+        productId,
+        wholesalerId: own.id,
+        fileName: 'sertifikat-1.pdf',
+        size: 2048,
+      },
+    });
+    // optovik ham ko‘radi (BE-30 hujjatlar ro‘yxati)
+    expect(
+      (await cabinet.listDocuments(own.id)).map((d) => d.fileName),
+    ).toEqual(['sertifikat-1.pdf']);
+
+    const second = await certs.set(file(2));
+    expect(second.replaced).toBe(1);
+    await expect(certs.current({ productId })).resolves.toMatchObject({
+      documentId: second.certificate.documentId,
+      fileName: 'sertifikat-2.pdf',
+    });
+    expect(
+      (await cabinet.listDocuments(own.id)).map((d) => d.fileName),
+    ).toEqual(['sertifikat-2.pdf']);
+    // eski yozuv tarix uchun qoladi (o‘chirilmaydi)
+    await expect(
+      cabinet.getDocument(first.certificate.documentId),
+    ).resolves.toMatchObject({ fileName: 'sertifikat-1.pdf' });
+
+    await expect(certs.remove({ productId, actorId: '1' })).resolves.toEqual({
+      removed: 1,
+      fileName: 'sertifikat-2.pdf',
+    });
+    await expect(certs.current({ productId })).resolves.toBeNull();
+    expect(await cabinet.listDocuments(own.id)).toEqual([]);
+    // yo‘q bo‘lsa — xato emas
+    await expect(certs.remove({ productId, actorId: '1' })).resolves.toEqual({
+      removed: 0,
+      fileName: null,
+    });
+    const [audit] = (await ds.query(
+      `SELECT count(*)::int AS n FROM catalog.wholesaler_document
+        WHERE product_id = $1 AND removed_by = 1`,
+      [productId],
+    )) as Array<{ n: number }>;
+    expect(audit.n).toBe(2);
   });
 
   /** Servis bergan 400 javobi: `details` maydonlari (RPC orqali gateway javobigacha yetadi). */
