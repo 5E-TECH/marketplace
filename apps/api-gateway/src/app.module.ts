@@ -39,7 +39,6 @@ import { SupervisorTeamController } from './leads/supervisor-team.controller';
 import { LandingRevalidateService } from './leads/landing-revalidate.service';
 import { AdminOrdersController } from './admin/admin-orders.controller';
 import { PaymentsController } from './payments/payments.controller';
-import { SupportController } from './support/support.controller';
 import { ElchiWebhookController } from './webhooks/elchi-webhook.controller';
 import { AdminFinanceController } from './admin/admin-finance.controller';
 import { AdminFinanceAccountsController } from './admin/admin-finance-accounts.controller';
@@ -304,7 +303,6 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     SupervisorTeamController,
     AdminOrdersController,
     PaymentsController,
-    SupportController,
     ElchiWebhookController,
     AdminFinanceController,
     AdminProductsController,
