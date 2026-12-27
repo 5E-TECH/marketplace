@@ -28,6 +28,7 @@ export * from './dto/seller.dto';
 export * from './dto/category.dto';
 export * from './dto/banner.dto';
 export * from './dto/product.dto';
+export * from './dto/product-certificate.dto'; // BE-144
 export * from './dto/storefront.dto';
 export * from './dto/cart.dto';
 export * from './dto/order-events.dto';

@@ -50,6 +50,7 @@ import { Banner } from './entities/banner.entity';
 import { DropLegacyFavoriteReview1800000011702 } from './migrations/1800000011702-drop-legacy-favorite-review';
 // BE-136: asosiy sayt to‘plamlari
 import { Be136Collections1800000136000 } from './migrations/1800000136000-be136-collections';
+import { Be144CertificateRemoved1800000144000 } from './migrations/1800000144000-be144-certificate-removed'; // BE-144
 import { Collection } from './entities/collection.entity';
 import { CollectionItem } from './entities/collection-item.entity';
 
@@ -115,5 +116,6 @@ export const CATALOG_DB: DatabaseDefinition = {
     // BE-70
     DropLegacyFavoriteReview1800000011702,
     Be136Collections1800000136000, // BE-136
+    Be144CertificateRemoved1800000144000, // BE-144
   ],
 };

@@ -199,6 +199,7 @@ import { AdminCollectionsController } from './admin/admin-collections.controller
 import { StorefrontCollectionsController } from './storefront/storefront-collections.controller';
 import { BackInStockController } from './storefront/back-in-stock.controller';
 import { OrderSupportController } from './storefront/order-support.controller'; // BE-137
+import { AdminProductCertificateController } from './admin/admin-product-certificate.controller'; // BE-144
 // BE-109
 import { AdminRepeatCampaignsController } from './leads/admin-repeat-campaigns.controller';
 import { RepeatOfferController } from './storefront/repeat-offer.controller';
@@ -461,6 +462,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     BackInStockController,
     // BE-137
     OrderSupportController,
+    AdminProductCertificateController, // BE-144
     // BE-109
     AdminRepeatCampaignsController,
     RepeatOfferController,
