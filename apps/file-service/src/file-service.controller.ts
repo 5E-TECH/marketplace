@@ -7,6 +7,7 @@ import {
   CreativeType,
   INBOUND_DISPUTE_RPC,
   OPERATOR_APPLICATION_RPC,
+  PRODUCT_CERTIFICATE_RPC,
   RETURN_INSPECTION_RPC,
   RETURN_PHOTO_RPC,
   RpcHttpExceptionFilter,
@@ -212,5 +213,24 @@ export class FileServiceController {
     @Payload() data: { affiliateId: string; objectKey: string },
   ) {
     return this.privateFiles.removeAffiliateDocument(data);
+  }
+
+  /** BE-144: admin yuklagan mahsulot sertifikati (yopiq, optovik papkasida). */
+  @MessagePattern({ cmd: PRODUCT_CERTIFICATE_RPC.STORE_FILE })
+  storeProductCertificate(
+    @Payload()
+    data: {
+      wholesalerId: string;
+      fileName: string;
+      base64: string;
+      deadline: number;
+    },
+  ) {
+    return this.privateFiles.storeProductCertificate(data);
+  }
+
+  @MessagePattern({ cmd: PRODUCT_CERTIFICATE_RPC.REMOVE_FILE })
+  removeProductCertificate(@Payload() data: { objectKey: string }) {
+    return this.privateFiles.removeProductCertificate(data);
   }
 }

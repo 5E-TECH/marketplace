@@ -70,6 +70,10 @@ const DOCUMENT_KEY = new RegExp(
   `^(?:${PRIVATE_FOLDER}|${AFFILIATE_FOLDER})/\\d{1,19}/[0-9a-f-]{36}\\.(?:pdf|jpg|png)$`,
 );
 const DOCUMENT_ID = /^[0-9a-f-]{36}\.(?:pdf|jpg|png)$/;
+/** BE-144: admin yuklagan sertifikat — `private/wholesaler/<optovik>/<uuid>.<pdf|jpg|png>`. */
+const PRODUCT_CERTIFICATE_KEY = new RegExp(
+  `^${PRIVATE_FOLDER}/[1-9]\\d{0,18}/[0-9a-f-]{36}\\.(?:pdf|jpg|png)$`,
+);
 /** Fayl nomi MinIO metama’lumotida — header faqat ASCII, shuning uchun base64url. */
 const NAME_META = 'elchi-name';
 
@@ -532,6 +536,27 @@ export class PrivateFileService {
     objectKey: string;
   }): Promise<{ removed: boolean }> {
     return this.removeDocument(input?.objectKey, OPERATOR_DOCUMENT_KEY);
+  }
+  /** BE-144: admin optovik tovariga sertifikat yuklaydi — optovikning yopiq papkasiga (`private/wholesaler/<optovik>/`). */
+  storeProductCertificate(input: {
+    wholesalerId: string;
+    fileName: string;
+    base64: string;
+    deadline: number;
+  }): Promise<StoredInboundDisputeFile> {
+    return this.storeDocument(
+      PRIVATE_FOLDER,
+      input?.wholesalerId,
+      'Optovik ID si noto‘g‘ri',
+      input,
+    );
+  }
+
+  /** BE-144: catalog yozuvi saqlanmasa — yuklangan sertifikat qolmasin. Faqat optovik yopiq papkasi. */
+  removeProductCertificate(input: {
+    objectKey: string;
+  }): Promise<{ removed: boolean }> {
+    return this.removeDocument(input?.objectKey, PRODUCT_CERTIFICATE_KEY);
   }
 
   /**

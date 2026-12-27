@@ -45,6 +45,8 @@ import { WholesalerCabinetController } from './wholesaler-cabinet/wholesaler-cab
 import { WholesalerCabinetService } from './wholesaler-cabinet/wholesaler-cabinet.service';
 import { WholesalerChangeRequestController } from './wholesaler-cabinet/wholesaler-change-request.controller';
 import { WholesalerChangeRequestService } from './wholesaler-cabinet/wholesaler-change-request.service';
+import { ProductCertificateController } from './product-certificate/product-certificate.controller'; // BE-144
+import { ProductCertificateService } from './product-certificate/product-certificate.service'; // BE-144
 import { ModerationRulesController } from './moderation-rules.controller';
 import { ModerationRulesService } from './moderation-rules.service';
 // BE-68: hodisalar outbox orqali
@@ -129,6 +131,7 @@ const entities = CATALOG_DB.entities;
     BannerController,
     WholesalerController,
     WholesalerCabinetController,
+    ProductCertificateController, // BE-144
     WholesalerChangeRequestController,
     CatalogOfferController,
     CreativeController,
@@ -153,6 +156,7 @@ const entities = CATALOG_DB.entities;
     CatalogOfferService,
     PricingService,
     WholesalerCabinetService,
+    ProductCertificateService, // BE-144
     WholesalerChangeRequestService,
     CreativeService,
     ModerationRulesService, // BE-64

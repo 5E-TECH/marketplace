@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Inject,
   Ip,
+  Optional,
   Param,
   Patch,
   Post,
@@ -51,7 +52,12 @@ import {
   sendRpc,
   SetUpsellPairDto,
   UserNamesClient,
+  PRODUCT_CERTIFICATE_RPC,
+  ProductCertificateRecord,
+  ProductWithCertificateDto,
 } from '@app/common';
+import { SignedLinkService } from '../wholesaler-cabinet/signed-link';
+import { certificateView } from './admin-product-certificate.controller';
 
 import { FileTooLargeInterceptor } from '../affiliate-account/affiliate-self-employed.controller';
 import { ParseLeadIdPipe } from '../leads/lead-id.pipe';
@@ -79,6 +85,8 @@ export class AdminProductsController {
     @Inject(RmqClient.FILE) private readonly files: ClientProxy,
     // BE-25 (FE-12): ro‘yxatdagi «Natijalar» (lid statistikasi)
     @Inject(RmqClient.LEAD) private readonly lead: ClientProxy,
+    // BE-144: kartada joriy sertifikat (imzolangan havola)
+    @Optional() private readonly links?: SignedLinkService,
   ) {
     this.results = new ProductResultsCache(this.lead);
     this.names = new UserNamesClient(this.identity);
@@ -261,9 +269,10 @@ export class AdminProductsController {
 
   @Get(':id')
   @ApiOkResponse({
-    type: ProductDto,
+    type: ProductWithCertificateDto,
     description:
-      'BE-25 (FE-12 §1, FE-25 §9): `statusChangedBy`, `createdByName` — xodim ismi (identity javob bermasa — null)',
+      'BE-25 (FE-12 §1, FE-25 §9): `statusChangedBy`, `createdByName` — xodim ismi (identity javob bermasa — null). ' +
+      'BE-144: `certificate` — joriy sertifikat (10 daqiqalik havola) yoki null',
   })
   async get(@Param('id') id: string) {
     const product = await sendRpc<ProductDto>(
@@ -272,7 +281,14 @@ export class AdminProductsController {
       { productId: id },
     );
     const [view] = await withProductPeople(this.names, [product]);
-    return view;
+    if (!this.links) return view;
+    // BE-144: joriy sertifikat — o‘qilmasa karta baribir ochiladi (null)
+    const record = await sendRpc<ProductCertificateRecord | null>(
+      this.catalog,
+      { cmd: PRODUCT_CERTIFICATE_RPC.GET },
+      { productId: id },
+    ).catch(() => null);
+    return { ...view, certificate: certificateView(this.links, record) };
   }
 
   @Post(':id/suspend')
