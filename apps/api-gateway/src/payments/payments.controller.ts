@@ -1,6 +1,5 @@
 import {
   Body,
-  BadRequestException,
   Controller,
   Headers,
   Get,
@@ -10,21 +9,11 @@ import {
   Post,
   Put,
   Res,
-  Req,
 } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
-import { ConfigService } from '@nestjs/config';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-  ApiBearerAuth,
-  ApiCreatedResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
-import {
-  CreatePaymentDto,
-  LegacyRole,
   PaymentProvider,
-  PaymentResultDto,
   ProviderCallback,
   Role,
   Roles,
@@ -32,7 +21,7 @@ import {
   sendRpc,
   UpsertProviderConfigDto,
 } from '@app/common';
-import { Request, Response } from 'express';
+import { Response } from 'express';
 
 @ApiTags('payments')
 @ApiBearerAuth()
@@ -40,64 +29,7 @@ import { Request, Response } from 'express';
 export class PaymentsController {
   constructor(
     @Inject(RmqClient.PAYMENT) private readonly payment: ClientProxy,
-    @Inject(RmqClient.CHECKOUT) private readonly checkout: ClientProxy,
-    private readonly config: ConfigService,
   ) {}
-
-  @Post('payments')
-  // BE-05: mijoz foydalanuvchi emas — eski xaridor yo‘li hech kimga ochilmaydi (BE-29 da o‘chiriladi)
-  @Roles(LegacyRole.BUYER)
-  @ApiOperation({ summary: 'Online to‘lov yozuvini yaratish' })
-  @ApiCreatedResponse({ type: PaymentResultDto })
-  async create(
-    @Body() dto: CreatePaymentDto,
-    @Req() request: Request & { user: { sub: string } },
-  ) {
-    const context = await sendRpc<{ amount: number }>(
-      this.checkout,
-      { cmd: 'checkout.payment-context' },
-      {
-        orderId: dto.salesOrderId,
-        customerId: request.user.sub,
-      },
-    );
-    if (dto.amount !== context.amount)
-      throw new BadRequestException('To‘lov summasi buyurtmaga mos emas');
-    return sendRpc<PaymentResultDto>(
-      this.payment,
-      { cmd: 'payment.create' },
-      {
-        ...dto,
-        amount: context.amount,
-        returnUrl: this.returnUrl(dto.returnUrl),
-      },
-    );
-  }
-
-  /**
-   * `returnUrl` provayder sahifasidan brauzerni qaytaradi — ya'ni ochiq
-   * redirect vektori. Shu bois faqat CORS_ORIGINS da e'lon qilingan frontend
-   * origin'lariga ruxsat. CORS_ORIGINS bo'sh bo'lsa (lokal ishlab chiqish)
-   * tekshiruv o'tkazib yuboriladi.
-   */
-  private returnUrl(candidate?: string): string | undefined {
-    if (!candidate) return undefined;
-    const allowed = this.config
-      .get<string>('CORS_ORIGINS', '')
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean);
-    if (!allowed.length) return candidate;
-    let origin: string;
-    try {
-      origin = new URL(candidate).origin;
-    } catch {
-      throw new BadRequestException('returnUrl formati noto‘g‘ri');
-    }
-    if (!allowed.includes(origin))
-      throw new BadRequestException('returnUrl ruxsat etilgan domenda emas');
-    return candidate;
-  }
 
   @ProviderCallback()
   @Post('payments/payme/callback')

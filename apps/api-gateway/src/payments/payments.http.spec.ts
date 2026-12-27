@@ -5,13 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { of } from 'rxjs';
 import { request } from 'http';
-import {
-  JwtAuthGuard,
-  LegacyRole,
-  RmqClient,
-  Role,
-  RolesGuard,
-} from '@app/common';
+import { JwtAuthGuard, RmqClient, Role, RolesGuard } from '@app/common';
 import { PaymentsController } from './payments.controller';
 
 // Opt in where local listening sockets are allowed; no external provider used.
@@ -51,8 +45,7 @@ httpTests('Payment HTTP contract', () => {
     payment.send.mockReset();
     checkout.send.mockReset();
   });
-  const token = (role: Role | LegacyRole) =>
-    `Bearer ${jwt.sign({ sub: '7', role })}`;
+  const token = (role: Role) => `Bearer ${jwt.sign({ sub: '7', role })}`;
   const call = (
     path: string,
     body?: object | string,
@@ -117,7 +110,7 @@ httpTests('Payment HTTP contract', () => {
       { body: { amount: '125000.00', action: '0', sign_string: 'abc' } },
     );
   });
-  it.each([Role.ADMIN, LegacyRole.BUYER, LegacyRole.SELLER])(
+  it.each([Role.ADMIN, Role.AFFILIATE, Role.FINANCE])(
     'provider configuration rejects %s',
     async (role) => {
       expect(
@@ -168,32 +161,5 @@ httpTests('Payment HTTP contract', () => {
       ).status,
     ).toBe(400);
     expect(payment.send).not.toHaveBeenCalled();
-  });
-  it('payment amount is verified against owned checkout order', async () => {
-    checkout.send.mockReturnValue(of({ amount: 500 }));
-    expect(
-      (
-        await call(
-          'payments',
-          { salesOrderId: '42', provider: 'PAYME', amount: 1 },
-          token(LegacyRole.BUYER),
-        )
-      ).status,
-    ).toBe(400);
-    expect(checkout.send).toHaveBeenCalledWith(
-      { cmd: 'checkout.payment-context' },
-      { orderId: '42', customerId: '7' },
-    );
-    expect(payment.send).not.toHaveBeenCalled();
-    payment.send.mockReturnValue(of({ id: '1' }));
-    expect(
-      (
-        await call(
-          'payments',
-          { salesOrderId: '42', provider: 'PAYME', amount: 500 },
-          token(LegacyRole.BUYER),
-        )
-      ).status,
-    ).toBe(201);
   });
 });

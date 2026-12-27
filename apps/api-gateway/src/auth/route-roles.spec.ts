@@ -9,7 +9,6 @@ import {
   AccountGate,
   IS_PUBLIC_KEY,
   JwtAuthGuard,
-  LegacyRole,
   Role,
   ROLES_KEY,
   RolesGuard,
@@ -27,7 +26,7 @@ interface RouteInfo {
   cls: object;
   handler: object;
   isPublic: boolean;
-  roles: Array<Role | LegacyRole> | undefined;
+  roles: Role[] | undefined;
 }
 
 const controllerFiles = (dir: string): string[] =>
@@ -70,9 +69,10 @@ function collectRoutes(): RouteInfo[] {
           handler,
           cls,
         ]);
-        const roles = reflector.getAllAndOverride<
-          Array<Role | LegacyRole> | undefined
-        >(ROLES_KEY, [handler, cls]);
+        const roles = reflector.getAllAndOverride<Role[] | undefined>(
+          ROLES_KEY,
+          [handler, cls],
+        );
         for (const b of bases)
           for (const p of paths)
             routes.push({
@@ -91,14 +91,12 @@ function collectRoutes(): RouteInfo[] {
 const routes = collectRoutes();
 const routeKeys = routes.map((route) => route.key);
 
-/** Tizimga kirgan har kimga ochiq: o‘z profili, sessiyalari, bildirishnomalari va murojaatlari. */
+/** Tizimga kirgan har kimga ochiq: o‘z profili, sessiyalari va bildirishnomalari (eski murojaatlar BE-70 da o‘chirildi). */
 const ANY_SIGNED_IN = [
   'DELETE /auth/sessions/:id',
   'GET /auth/me',
   'GET /auth/sessions',
   'GET /notifications',
-  'GET /support/tickets',
-  'GET /support/tickets/:id',
   'GET /whoami',
   'PATCH /auth/profile',
   'PATCH /notifications/:id/read',
@@ -108,8 +106,6 @@ const ANY_SIGNED_IN = [
   'POST /auth/password/change',
   // BE-15 (TEL-7): guard’siz — har rolning urinishi auditga tushsin; ruxsatni lead-service hal qiladi (`recordingAccess`)
   'POST /calls/:id/recording-link',
-  'POST /support/tickets',
-  'POST /support/tickets/:id/messages',
 ];
 
 /** BE-84 (SOT-10): Telegram botni ulash — sotuvchi va optovik. */
@@ -559,26 +555,14 @@ describe('BE-05: gateway yo‘llari va rollar', () => {
     ).toEqual([]);
   });
 
-  it('TC6: eski do‘kon yo‘llari (LegacyRole) yangi rollarning hech biriga ochilmaydi — 403', async () => {
-    const legacy = routes.filter(
-      (route) =>
-        !route.isPublic &&
-        route.roles?.length &&
-        route.roles.every((role) =>
-          Object.values(LegacyRole).includes(role as LegacyRole),
-        ),
-    );
-    // BE-29: eski do‘kon yo‘llari o‘chirildi; onlayn to‘lov (eski xaridor) qoldi
-    expect(legacy.map((route) => route.key)).toEqual(
-      expect.arrayContaining(['POST /payments']),
-    );
-    for (const route of legacy)
-      for (const role of Object.values(Role))
-        expect([
-          route.key,
-          role,
-          await statusOf(route, { sub: '7', role }),
-        ]).toEqual([route.key, role, 403]);
+  it('TC6 / BE-70: eski do‘kon rollari yo‘q — har yo‘l faqat amaldagi rollarga ochiladi; POST /payments o‘chirilgan', () => {
+    const known = new Set<string>(Object.values(Role));
+    expect(
+      routes
+        .filter((route) => route.roles?.some((role) => !known.has(role)))
+        .map((route) => route.key),
+    ).toEqual([]);
+    expect(routes.map((route) => route.key)).not.toContain('POST /payments');
   });
 
   it('BE-18 TC7/TC10: eski ochiq mijoz yo‘llari va ochiq storefront API ro‘yxatdan o‘chirilgan (404)', () => {

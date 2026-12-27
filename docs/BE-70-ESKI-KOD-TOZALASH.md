@@ -155,3 +155,19 @@ Natijalar PR tavsifida va yakuniy hisobotda.
 | TC6 | toza bazada `catalog.favorite`, `catalog.review`, `finance.payout` va boshqa eski jadvallar yo‘q (`to_regclass` → NULL) |
 | TC7 | `migrate.mjs run` qayta — «yangi migratsiya yo‘q»; revert → run dan keyin `pg_dump -s` farqsiz |
 | TC8 | `route-roles.spec.ts` «BE-70 TC8» — `GET /admin/finance/ledger` ro‘yxatda yo‘q (404) |
+
+## 2026-12-27: QA qaytargan qism (EQ-19 «hozir yo‘q, faqat naqd», ega 2026-12-22)
+
+Yuqoridagi «Qoldi» jadvalidagi uch qator endi o‘chirildi:
+
+- `POST /payments` (`@Roles(LegacyRole.BUYER)`) va uning `returnUrl` tekshiruvi, testlari (`payments.return-url.spec.ts`,
+  `payments.http.spec.ts` dagi summa testi). Payme va Click callback lari hamda admin provayder sozlamasi qoldi.
+- `LegacyRole` enum — `libs/common/src/enums`, `roles.decorator`, `roles.guard`, testlar. `git grep LegacyRole` — natija yo‘q
+  (TC2). `route-roles.spec.ts` TC6 endi har yo‘lning roli amaldagi `Role` ekanini va `POST /payments` yo‘qligini tekshiradi.
+- `support/tickets` (gateway `SupportController`, identity `support.ticket.*` RPC lari, `support.dto.ts`) va jadvallar —
+  migratsiya `1800000140700-be70-drop-support-ticket`. [taklif] Jadvallarda qator bo‘lsa o‘chirilmaydi (NOTICE), ma’lumot
+  yo‘qolmasin; bo‘sh bo‘lsa DROP. `down` jadvallarni bo‘sh holda qayta yaratadi.
+
+Qoldi (QA so‘ramagan, EQ-19 zanjirining ichki qismi): checkout `checkout.payment-context`, `payment.paid` →
+`confirm-sales-order`, payment-service `payment.create` — gateway yo‘lisiz endi chaqirilmaydi; keyingi tozalashda.
+`docs/openapi.json` — `npm run contract:export` (TC5: eski yo‘llar yo‘q).

@@ -31,17 +31,6 @@ export const STAFF_ROLES: readonly Role[] = [
   Role.SUPERADMIN,
 ];
 
-/**
- * Eski do‘kon rollari (BE-05 da bekor qilindi). BE-70: faqat `payments.controller.ts` (`POST /payments`) `@Roles` ida
- * qoldi — u fayl EQ-19 qarorini kutadi («yo‘q» — o‘chiriladi, «ha» — BE-72 da qayta yoziladi), shu bilan birga bu enum
- * ham o‘chadi. Bazadagi `chk_identity_users_role` ularni qabul qilmaydi: yo‘l hech kimga ochilmaydi (401/403).
- */
-export enum LegacyRole {
-  SELLER = 'SELLER',
-  OPERATOR = 'OPERATOR',
-  BUYER = 'BUYER',
-}
-
 export enum ShopStatus {
   PENDING = 'PENDING',
   ACTIVE = 'ACTIVE',

@@ -18,7 +18,6 @@ import { createHash, randomUUID } from 'crypto';
 import {
   ActivityLog,
   BusinessException,
-  CreateSupportTicketDto,
   ForgotPasswordDto,
   LoginDto,
   PHONE_CHANGE_MESSAGES,
@@ -755,73 +754,6 @@ export class AuthService {
     );
     if (!result.affected) throw new BadRequestException('Sessiya topilmadi');
     return { id, revoked: true };
-  }
-
-  async createTicket(userId: string, dto: CreateSupportTicketDto) {
-    return this.dataSource.transaction(async (m) => {
-      const [ticket] = await m.query(
-        `INSERT INTO identity.support_ticket(user_id,subject,order_id) VALUES($1,$2,$3) RETURNING id,subject,order_id AS "orderId",status,created_at AS "createdAt",updated_at AS "updatedAt"`,
-        [userId, dto.subject.trim(), dto.orderId ?? null],
-      );
-      const [message] = await m.query(
-        `INSERT INTO identity.support_message(ticket_id,sender_user_id,message) VALUES($1,$2,$3) RETURNING id,message,created_at AS "createdAt"`,
-        [ticket.id, userId, dto.message.trim()],
-      );
-      return { ...ticket, message };
-    });
-  }
-  async listTickets(
-    userId: string,
-    query: { status?: string; page?: number; limit?: number },
-  ) {
-    const page = query.page ?? 1,
-      limit = query.limit ?? 20,
-      params: unknown[] = [userId];
-    let where = 'user_id=$1';
-    if (query.status) {
-      params.push(query.status);
-      where += ` AND status=$${params.length}`;
-    }
-    const [count] = await this.dataSource.query(
-      `SELECT COUNT(*)::int total FROM identity.support_ticket WHERE ${where}`,
-      params,
-    );
-    const rows = await this.dataSource.query(
-      `SELECT id,subject,order_id AS "orderId",status,created_at AS "createdAt",updated_at AS "updatedAt" FROM identity.support_ticket WHERE ${where} ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      [...params, limit, (page - 1) * limit],
-    );
-    const total = Number(count?.total ?? 0);
-    return {
-      items: rows,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
-  }
-  async getTicket(userId: string, id: string) {
-    const [ticket] = await this.dataSource.query(
-      `SELECT id,subject,order_id AS "orderId",status,created_at AS "createdAt",updated_at AS "updatedAt" FROM identity.support_ticket WHERE id=$1 AND user_id=$2`,
-      [id, userId],
-    );
-    if (!ticket) throw new BadRequestException('Murojaat topilmadi');
-    ticket.messages = await this.dataSource.query(
-      `SELECT id,sender_user_id AS "senderUserId",message,created_at AS "createdAt" FROM identity.support_message WHERE ticket_id=$1 ORDER BY created_at`,
-      [id],
-    );
-    return ticket;
-  }
-  async addTicketMessage(userId: string, id: string, message: string) {
-    await this.getTicket(userId, id);
-    const [row] = await this.dataSource.query(
-      `INSERT INTO identity.support_message(ticket_id,sender_user_id,message) VALUES($1,$2,$3) RETURNING id,message,created_at AS "createdAt"`,
-      [id, userId, message.trim()],
-    );
-    await this.dataSource.query(
-      `UPDATE identity.support_ticket SET updated_at=now() WHERE id=$1`,
-      [id],
-    );
-    return row;
   }
 
   /** BE-06: SMS kod bilan kirish va ro‘yxat ham shu sessiyani ochadi (`AffiliateAuthService`); BE-26: 2FA tasdig‘idan

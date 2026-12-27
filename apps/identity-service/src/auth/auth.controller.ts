@@ -3,7 +3,6 @@ import { MessagePattern, Payload } from '@nestjs/microservices';
 import {
   AuthClientInfo,
   BusinessException,
-  CreateSupportTicketDto,
   ErrorCode,
   ForgotPasswordDto,
   IDENTITY_USER_NAMES,
@@ -83,27 +82,6 @@ export class AuthController {
   ) {
     return this.authService.revokeSession(d.userId, d.sessionId);
   }
-  @MessagePattern({ cmd: 'support.ticket.create' }) createTicket(
-    @Payload() d: { userId: string; dto: CreateSupportTicketDto },
-  ) {
-    return this.authService.createTicket(d.userId, d.dto);
-  }
-  @MessagePattern({ cmd: 'support.ticket.list' }) listTickets(
-    @Payload() d: { userId: string; query: any },
-  ) {
-    return this.authService.listTickets(d.userId, d.query);
-  }
-  @MessagePattern({ cmd: 'support.ticket.get' }) getTicket(
-    @Payload() d: { userId: string; id: string },
-  ) {
-    return this.authService.getTicket(d.userId, d.id);
-  }
-  @MessagePattern({ cmd: 'support.ticket.message' }) addMessage(
-    @Payload() d: { userId: string; id: string; message: string },
-  ) {
-    return this.authService.addTicketMessage(d.userId, d.id, d.message);
-  }
-
   @MessagePattern({ cmd: 'auth.logout' })
   logout(@Payload() data: { userId: string }) {
     return this.authService.logout(data.userId);
