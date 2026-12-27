@@ -199,7 +199,7 @@ describeWithPostgres('BE-123 darvozalar kuzatuvi (PostgreSQL)', () => {
     expect(Object.fromEntries(b.criteria.map((c) => [c.key, c.value]))).toEqual(
       {
         B_SALES_PER_DAY: 310,
-        B_APPROVE_RATE: 46,
+        B_SALE_RATE: 71, // sotilish foizi (TZ 01:521)
         B_FIRST_CALL: null, // urinish yo‘q
         B_REPEAT_PURCHASE: 0, // telefonlar har xil
         B_OPERATING_PROFIT: null,

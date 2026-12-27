@@ -26,13 +26,14 @@ Yo‘l: gateway `AdminGatesController` → RMQ `lead.stats.gates` → lead-servi
 | `A_CONTRIBUTION` | A | Hissa | > 0 — hozir `NO_DATA` (EQ-21) |
 | `A_ACTIVE_AFFILIATES` | A | Faol sotuvchilar ulushi (4 haftadan keyin) | ≥ 40% |
 | `B_SALES_PER_DAY` | B | Sotuv/kun | ≥ 2 500 |
-| `B_APPROVE_RATE` | B | Tasdiq % | ≥ 74 |
+| `B_SALE_RATE` | B | Sotilish % | ≥ 74 |
 | `B_FIRST_CALL` | B | Birinchi qo‘ng‘iroq, median | ≤ 5 daq |
 | `B_REPEAT_PURCHASE` | B | Takroriy xarid ulushi | ≥ 10% |
 | `B_OPERATING_PROFIT` | B | Oylik operatsion foyda | > 0 — hozir `NO_DATA` (EQ-21) |
 
 Eslatma: qiymatlar karta matnidan (TZ 10 ko‘chirmasi) olindi — repo’dagi `docs/archive/TZ.md` 10-bo‘limi «Non-funksional
-talablar», «01:511» manbasi repo’da yo‘q. Karta bo‘yicha B ro‘yxatida sotilish % yo‘q — qo‘shilmadi.
+talablar», «01:511» manbasi repo’da yo‘q. B dagi «≥ 74%» — sotilish foizi (TZ 01:521 «Sotilish ≥ 74%»; QA 2026-12-26 tuzatishi,
+avval xato bilan tasdiq % edi).
 
 ## Ta’riflar (koddagi hisob)
 
