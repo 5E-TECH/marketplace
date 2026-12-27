@@ -23,6 +23,7 @@ import { UserRemoteAllowed1800000010780 } from './migrations/1800000010780-user-
 import { Academy1800000010850 } from './migrations/1800000010850-academy';
 import { PasswordLogin1800000140000 } from './migrations/1800000140000-be140-password-login';
 import { YattOperator1800000140080 } from './migrations/1800000140080-be80-yatt-operator';
+import { Be70DropSupportTicket1800000140700 } from './migrations/1800000140700-be70-drop-support-ticket'; // BE-70
 import { User } from './entities/user.entity';
 import { AuthSession } from './entities/auth-session.entity';
 import { ActivityLog, OutboxEvent } from '@app/common';
@@ -69,5 +70,6 @@ export const IDENTITY_DB: DatabaseDefinition = {
     Academy1800000010850, // BE-85 (SOT-11)
     PasswordLogin1800000140000, // BE-140
     YattOperator1800000140080, // BE-80
+    Be70DropSupportTicket1800000140700, // BE-70
   ],
 };

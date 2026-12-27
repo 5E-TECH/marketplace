@@ -48,7 +48,6 @@ export * from './dto/admin-audit.dto';
 export * from './dto/admin-team.dto';
 export * from './dto/admin-settings.dto';
 export * from './dto/payment.dto';
-export * from './dto/support.dto';
 export * from './dto/elchi-webhook.dto';
 export * from './dto/cod-daily-check.dto';
 export * from './dto/balance-check.dto';
