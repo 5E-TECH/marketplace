@@ -54,6 +54,7 @@ export class AdminIntegrationQueryService {
               s.shop_id::text AS "shopId",
               s.elchi_market_id::text AS "elchiMarketId",
               s.elchi_shipment_id::text AS "shipmentId",
+              s.parcel_seq AS "parcelSeq",
               s.tracking_url AS "trackingUrl",
               s.status,
               s.subtotal,

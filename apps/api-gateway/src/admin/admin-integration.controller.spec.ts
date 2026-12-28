@@ -1,5 +1,5 @@
-import { of } from 'rxjs';
-import { Role, ROLES_KEY } from '@app/common';
+import { of, throwError } from 'rxjs';
+import { PARCEL_QUEUE_RPC, Role, ROLES_KEY } from '@app/common';
 import { AdminIntegrationController } from './admin-integration.controller';
 
 describe('AdminIntegrationController (C1.44)', () => {
@@ -60,5 +60,78 @@ describe('AdminIntegrationController (C1.44)', () => {
       { cmd: 'checkout.admin.integration.webhooks-list' },
       { query: { page: 2, limit: 10 } },
     );
+  });
+
+  describe('BE-142 (FE-37 §1.4): qatorda `queue`', () => {
+    const page = {
+      items: [
+        { id: '11', salesOrderId: '701', parcelSeq: 1 },
+        { id: '12', salesOrderId: '702', parcelSeq: 2 },
+        { id: '13', salesOrderId: '703', parcelSeq: 1 },
+      ],
+      total: 3,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    };
+    const state = {
+      status: 'PENDING',
+      attempts: 4,
+      lastError: 'Elchi API POST /partner/orders → 503: x',
+      lastErrorCode: '503',
+      lastAttemptAt: '2026-12-28T10:00:00.000Z',
+      nextAttemptAt: '2026-12-28T10:05:00.000Z',
+    };
+
+    it('sahifa uchun bitta RPC; navbatda yo‘q posilkada null', async () => {
+      const integration = jest.fn(() =>
+        of([
+          { orderId: '701', parcelSeq: 1, ...state },
+          { orderId: '702', parcelSeq: 2, ...state, status: 'FAILED' },
+        ]),
+      );
+      const controller = new AdminIntegrationController(
+        { send: integration } as never,
+        { send: jest.fn() } as never,
+        { send: jest.fn(() => of(page)) } as never,
+      );
+      const result = (await controller.shipments({
+        page: 1,
+        limit: 20,
+      })) as unknown as { total: number; items: Array<{ queue: unknown }> };
+      expect(integration).toHaveBeenCalledTimes(1);
+      expect(integration).toHaveBeenCalledWith(
+        { cmd: PARCEL_QUEUE_RPC.STATE },
+        {
+          parcels: [
+            { orderId: '701', parcelSeq: 1 },
+            { orderId: '702', parcelSeq: 2 },
+            { orderId: '703', parcelSeq: 1 },
+          ],
+        },
+      );
+      expect(result.items.map((i) => i.queue)).toEqual([
+        state,
+        { ...state, status: 'FAILED' },
+        null,
+      ]);
+      expect(result.total).toBe(3);
+    });
+
+    it('integratsiya javob bermasa ro‘yxat ochiladi, `queue` null', async () => {
+      const controller = new AdminIntegrationController(
+        { send: jest.fn(() => throwError(() => new Error('down'))) } as never,
+        { send: jest.fn() } as never,
+        { send: jest.fn(() => of(page)) } as never,
+      );
+      const result = (await controller.shipments({ page: 1, limit: 20 })) as {
+        items: Array<{ id: string; queue: unknown }>;
+      };
+      expect(result.items.map((i) => [i.id, i.queue])).toEqual([
+        ['11', null],
+        ['12', null],
+        ['13', null],
+      ]);
+    });
   });
 });

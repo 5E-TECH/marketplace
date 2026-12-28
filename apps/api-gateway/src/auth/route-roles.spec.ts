@@ -392,6 +392,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/finance/elchi-account',
     'GET /admin/finance/elchi-account/parcels',
     'GET /admin/finance/elchi-account/tariff-gaps',
+    // BE-142: buyurtma pul izi — FINANCE, ADMIN va SUPERADMIN (karta ADMIN ni ham so‘raydi)
+    'GET /admin/finance/orders/:number/trail',
     // BE-125: yuridik va soliq hujjatlari — faqat FINANCE va SUPERADMIN
     'GET /admin/finance/legal/commission-report',
     'GET /admin/finance/legal/commission-report/pdf',
