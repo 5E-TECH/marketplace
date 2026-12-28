@@ -71,6 +71,12 @@ describeWithPostgres('AdminIntegrationQueryService PostgreSQL (C6.7)', () => {
     const page = await service.shipments({ page: 1, limit: 20 });
     expect(page.total).toBe(5);
     expect(page.items).toHaveLength(5);
+    // BE-142: navbat holatini bog‘lash uchun posilka tartib raqami (bo‘linmagan — 1)
+    expect(
+      (page.items as Array<{ parcelSeq: number }>).every(
+        (i) => i.parcelSeq === 1,
+      ),
+    ).toBe(true);
   });
 
   it('BE-01: pul ustunlari BIGINT, javobda son', async () => {

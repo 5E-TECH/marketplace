@@ -20,6 +20,8 @@ import {
 import { SellerOrdersController } from './seller-orders.controller';
 import { SellerOrdersService } from './seller-orders.service';
 import { AdminOrdersRpcController } from './admin-orders.controller';
+import { AdminOrderTrailRpcController } from './admin-order-trail.controller';
+import { AdminOrderTrailService } from './admin-order-trail.service';
 import { AdminOrdersService } from './admin-orders.service';
 import { CartController } from './cart.controller';
 import { CartService } from './cart.service';
@@ -156,6 +158,7 @@ import { CustomerOrdersService } from './customer-orders.service';
   ],
   controllers: [
     AdminOrdersRpcController,
+    AdminOrderTrailRpcController, // BE-142
     SellerOrdersController,
     CartController,
     CheckoutController,
@@ -182,6 +185,7 @@ import { CustomerOrdersService } from './customer-orders.service';
     ReturnReceiptService,
     ReturnReceiptViews,
     AdminOrdersService,
+    AdminOrderTrailService, // BE-142
     UserNamesClient,
     SellerOrdersService,
     CartService,

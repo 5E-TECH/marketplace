@@ -21,6 +21,8 @@ import { ElchiIntegrationService } from './elchi-integration.service';
 import { GeoLookupController } from './geo-lookup.controller';
 import { GeoLookupService } from './geo-lookup.service';
 import { ParcelService } from './parcel.service';
+import { ParcelQueueController } from './parcel-queue.controller';
+import { ParcelQueueService } from './parcel-queue.service';
 import { ElchiOutboxRelayService } from './elchi-outbox-relay.service';
 
 const entities = INTEGRATION_DB.entities;
@@ -56,13 +58,18 @@ const entities = INTEGRATION_DB.entities;
     }),
     TypeOrmModule.forFeature(entities),
   ],
-  controllers: [ElchiIntegrationController, GeoLookupController],
+  controllers: [
+    ElchiIntegrationController,
+    GeoLookupController,
+    ParcelQueueController, // BE-142
+  ],
   providers: [
     ElchiIntegrationService,
     ElchiApiClient,
     GeoLookupService,
     OutboxService,
     ParcelService,
+    ParcelQueueService, // BE-142
     ElchiOutboxRelayService,
   ],
 })

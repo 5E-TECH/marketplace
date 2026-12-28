@@ -48,6 +48,8 @@ import { BalanceCheckService } from './ledger/balance-check.service';
 import { CodDailyCheckService } from './ledger/cod-daily-check.service';
 // BE-62: moliya hisoblari va Elchi hisobi (faqat o‘qish)
 import { FinanceAccountsController } from './ledger/finance-accounts.controller';
+import { OrderTrailController } from './ledger/order-trail.controller';
+import { OrderTrailService } from './ledger/order-trail.service';
 import { FinanceAccountsService } from './ledger/finance-accounts.service';
 import { ElchiAccountService } from './ledger/elchi-account.service';
 
@@ -157,6 +159,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     FinanceSettingsController,
     PayoutController,
     FinanceAccountsController, // BE-62
+    OrderTrailController, // BE-142
     BalanceMovementsController, // BE-25 / FE-07
     WholesalerMoneyController, // BE-133
     TaxWithholdingController, // BE-63
@@ -190,6 +193,7 @@ import { TaxWithholdingService } from './ledger/tax-withholding.service';
     PayoutService,
     // BE-62
     FinanceAccountsService,
+    OrderTrailService, // BE-142
     ElchiAccountService,
     // BE-68
     OutboxService,
