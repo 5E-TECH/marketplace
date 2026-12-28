@@ -43,6 +43,7 @@ import { SupportController } from './support/support.controller';
 import { ElchiWebhookController } from './webhooks/elchi-webhook.controller';
 import { AdminFinanceController } from './admin/admin-finance.controller';
 import { AdminFinanceAccountsController } from './admin/admin-finance-accounts.controller';
+import { AdminOrderTrailController } from './admin/admin-order-trail.controller';
 import { AdminProductsController } from './admin/admin-products.controller';
 import { AdminCreativesController } from './admin/admin-creatives.controller';
 import { AdminWholesalersController } from './admin/admin-wholesalers.controller';
@@ -352,6 +353,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminActResponsesController,
     // BE-62: moliya hisoblari va Elchi hisobi
     AdminFinanceAccountsController,
+    AdminOrderTrailController, // BE-142
     AdminLegalDocumentsController, // BE-125: Elchi akti, komissioner hisoboti, ESF ma’lumoti
     // BE-63: 1% soliq reestri va daromad ma’lumotnomasi
     AdminTaxWithholdingController,
