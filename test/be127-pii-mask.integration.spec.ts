@@ -1392,13 +1392,14 @@ describeWithPostgres('BE-127: muddati o‘tgan shaxsiy ma’lumot', () => {
     await lead.undoLastMigration(); // bonus egasining ish turi (BE-81)
     await lead.undoLastMigration(); // saytdan shikoyat (BE-137)
     await expect(lead.undoLastMigration()).rejects.toThrow(/niqoblangan lid/);
+    await checkout.undoLastMigration(); // takroriy webhook jurnali (BE-142)
     await expect(checkout.undoLastMigration()).rejects.toThrow(
       /niqoblangan buyurtma/,
     );
     expect((await orderRow(orderId)).pii_masked_at).not.toBeNull();
     for (const [db, schema, undone] of [
       [lead, 'lead', 4], // BE-141, BE-81 va BE-137 yuqorida qaytarilgan
-      [checkout, 'checkout', 1],
+      [checkout, 'checkout', 2], // BE-142 yuqorida qaytarilgan
     ] as const) {
       await db.query(
         `TRUNCATE ${(await tablesOf(db, schema)).join(', ')} RESTART IDENTITY CASCADE`,

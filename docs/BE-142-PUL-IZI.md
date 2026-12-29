@@ -25,3 +25,13 @@ Holat: 2026-12-28. Baza o‘zgarmaydi (migratsiya yo‘q), faqat o‘qish.
 - `lastAttemptAt` — qator oxirgi o‘zgargan vaqt (urinish bo‘lgan bo‘lsa) [taklif]; `nextAttemptAt` faqat navbatda turgan so‘rovda.
 - Integratsiya 3 s da javob bermasa ro‘yxat ochiladi, `queue` null.
 - Qatorga `parcelSeq` ham qo‘shildi.
+
+# BE-142 (2-qism): takroriy webhook jurnali
+
+Holat: 2026-12-29. PR 255 ustiga qurilgan, undan keyin merge qilinadi.
+
+- Migratsiya `1800000142100`: `checkout.elchi_webhook_duplicate`. Asosiy jadvaldagi `event_id` himoyasi o‘zgarmaydi; takror holatga ham, pulga ham tegmaydi.
+- Takror asl hodisa qulfi ostida yoziladi, bitta hodisaga ko‘pi bilan 20 qator [taklif].
+- `GET /admin/integration/webhooks`: `result=DUPLICATE` filtri, qatorda `id` (asl — `event_id`, takror — `dup:<id>`) va `duplicateOf` (asl yozuv vaqti), javobda `counts` (ALL, APPLIED, NOOP, REJECTED, IGNORED, DUPLICATE; natija filtrisiz).
+- Noma’lum posilka (`UNKNOWN_PARCEL`) hali yozilmaydi: so‘rov 400/404 bilan qaytadi, `counts` da yo‘q.
+- Pul izida `duplicates` shu jadvaldan, eskisi birinchi.

@@ -83,8 +83,8 @@ export class AdminOrderTrailController {
       'REVERSED bo‘ladi va ko‘zgu yozuv `reversesEntryId` bilan keladi. `entriesTotal` — hamma yozuvlar yig‘indisi ' +
       'COD_CLEARING bilan (to‘g‘ri buyurtmada doim 0, TC4) [taklif]. `cash` — Elchi o‘tkazmasi kelgandagina (yig‘ishda, ' +
       'yo‘lda — null). `balances` — shu buyurtma yozuvi bor sotuvchi, optovik va operator hisoblari, hozirgi mavjud qoldiq. ' +
-      'Yozuvi hali yo‘q buyurtma — 200, `entries` bo‘sh. `duplicates` hozircha bo‘sh (takroriy webhook yozilishi — ' +
-      'BE-142 ning 2-qismi), `receipt` — null (chek backendda saqlanmaydi). Ismlar kelmasa — null.',
+      'Yozuvi hali yo‘q buyurtma — 200, `entries` bo‘sh. `duplicates` — takroriy Elchi webhooklari (holatga va pulga ' +
+      'ta’siri yo‘q), `receipt` — null (chek backendda saqlanmaydi). Ismlar kelmasa — null.',
   })
   @ApiParam({
     name: 'number',
@@ -168,7 +168,7 @@ export class AdminOrderTrailController {
               : null,
         })),
       entriesTotal: total,
-      duplicates: [],
+      duplicates: facts.duplicates ?? [],
       balances: (ledger.balances ?? []).map((b) => ({
         ...b,
         ownerName: nameOf(b.account, b.ownerId),

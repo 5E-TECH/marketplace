@@ -9845,7 +9845,8 @@
                 "APPLIED",
                 "NOOP",
                 "REJECTED",
-                "IGNORED"
+                "IGNORED",
+                "DUPLICATE"
               ]
             }
           },
@@ -9870,13 +9871,14 @@
         ],
         "responses": {
           "200": {
-            "description": "`result`: APPLIED, NOOP, REJECTED, IGNORED (webhook javobidagi kabi); `payload` — Elchi yuborgan xabar",
+            "description": "`result`: APPLIED, NOOP, REJECTED, IGNORED (webhook javobidagi kabi), DUPLICATE — takroriy hodisa (holatga ta’siri yo‘q, `duplicateOf` — asl yozuv qayta ishlangan vaqt); `id` — qator kaliti; `payload` — Elchi yuborgan xabar; `counts` — natija bo‘yicha sonlar (natija filtrisiz)",
             "content": {
               "application/json": {
                 "schema": {
                   "example": {
                     "items": [
                       {
+                        "id": "evt_123",
                         "eventId": "evt_123",
                         "shipmentId": "880113",
                         "sellerOrderId": "2051",
@@ -9886,6 +9888,7 @@
                         "result": "APPLIED",
                         "detail": null,
                         "orderId": "1042",
+                        "duplicateOf": null,
                         "payload": {
                           "eventId": "evt_123",
                           "type": "shipment.status_changed",
@@ -9899,7 +9902,15 @@
                     "total": 1,
                     "page": 1,
                     "limit": 20,
-                    "totalPages": 1
+                    "totalPages": 1,
+                    "counts": {
+                      "ALL": 1,
+                      "APPLIED": 1,
+                      "NOOP": 0,
+                      "REJECTED": 0,
+                      "IGNORED": 0,
+                      "DUPLICATE": 0
+                    }
                   }
                 }
               }
@@ -18097,7 +18108,7 @@
     },
     "/api/v1/admin/finance/orders/{number}/trail": {
       "get": {
-        "description": "Raqam `L-1071` yoki `1071`. `entries` — vaqt tartibida, texnik COD_CLEARING hisobisiz; asl yozuv qaytarishda REVERSED bo‘ladi va ko‘zgu yozuv `reversesEntryId` bilan keladi. `entriesTotal` — hamma yozuvlar yig‘indisi COD_CLEARING bilan (to‘g‘ri buyurtmada doim 0, TC4) [taklif]. `cash` — Elchi o‘tkazmasi kelgandagina (yig‘ishda, yo‘lda — null). `balances` — shu buyurtma yozuvi bor sotuvchi, optovik va operator hisoblari, hozirgi mavjud qoldiq. Yozuvi hali yo‘q buyurtma — 200, `entries` bo‘sh. `duplicates` hozircha bo‘sh (takroriy webhook yozilishi — BE-142 ning 2-qismi), `receipt` — null (chek backendda saqlanmaydi). Ismlar kelmasa — null.",
+        "description": "Raqam `L-1071` yoki `1071`. `entries` — vaqt tartibida, texnik COD_CLEARING hisobisiz; asl yozuv qaytarishda REVERSED bo‘ladi va ko‘zgu yozuv `reversesEntryId` bilan keladi. `entriesTotal` — hamma yozuvlar yig‘indisi COD_CLEARING bilan (to‘g‘ri buyurtmada doim 0, TC4) [taklif]. `cash` — Elchi o‘tkazmasi kelgandagina (yig‘ishda, yo‘lda — null). `balances` — shu buyurtma yozuvi bor sotuvchi, optovik va operator hisoblari, hozirgi mavjud qoldiq. Yozuvi hali yo‘q buyurtma — 200, `entries` bo‘sh. `duplicates` — takroriy Elchi webhooklari (holatga va pulga ta’siri yo‘q), `receipt` — null (chek backendda saqlanmaydi). Ismlar kelmasa — null.",
         "operationId": "AdminOrderTrailController_trail",
         "parameters": [
           {

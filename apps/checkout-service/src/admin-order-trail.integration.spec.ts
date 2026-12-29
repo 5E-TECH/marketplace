@@ -101,7 +101,24 @@ describePostgres('BE-142 pul izi: buyurtma faktlari (PostgreSQL)', () => {
     await history(id, 'DELIVERED', '2027-01-16T12:00:00Z');
     await history(id, 'DELIVERED', '2027-01-16T12:30:00Z');
     await history(id, 'REFUSED', '2027-01-16T12:10:00Z', false);
+    await db.query(
+      `INSERT INTO checkout.elchi_webhook_event (event_id, shipment_id, parcel_id, status, occurred_at, payload, result, order_id)
+       SELECT 'elchi:sold:' || $1, 7001, p.id, 'sold', '2027-01-16T12:00:00Z', '{}', 'APPLIED', $1::bigint
+         FROM checkout.parcel p WHERE p.sales_order_id = $1::bigint`,
+      [id],
+    );
+    for (const at of ['2027-01-16T12:20:00Z', '2027-01-16T12:05:00Z'])
+      await db.query(
+        `INSERT INTO checkout.elchi_webhook_duplicate (event_id, order_id, status, payload, received_at)
+         VALUES ('elchi:sold:' || $1, $1::bigint, 'sold', '{}', $2)`,
+        [id, at],
+      );
     const f = await service.facts(id);
+    // BE-142 TC2: takrorlar — eskisi birinchi
+    expect(f.duplicates).toEqual([
+      { at: '2027-01-16T12:05:00.000Z', eventId: `elchi:sold:${id}` },
+      { at: '2027-01-16T12:20:00.000Z', eventId: `elchi:sold:${id}` },
+    ]);
     expect(f.order).toEqual({
       id,
       number: `L-${id}`,

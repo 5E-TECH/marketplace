@@ -36,6 +36,7 @@ const facts: OrderTrailFacts = {
   streamId: '31',
   visibleDelivery: 30000,
   hiddenDelivery: 10000,
+  duplicates: [{ at: '2026-12-21T09:05:00.000Z', eventId: 'elchi:sold:1071' }],
 };
 
 const entry = (
@@ -189,7 +190,9 @@ describe('AdminOrderTrailController (BE-142, FE-42 §5)', () => {
       'Operator Dilnoza',
       'Namuna Savdo MChJ',
     ]);
-    expect(t.duplicates).toEqual([]);
+    expect(t.duplicates).toEqual([
+      { at: '2026-12-21T09:05:00.000Z', eventId: 'elchi:sold:1071' },
+    ]);
     expect(t.receipt).toBeNull();
   });
 

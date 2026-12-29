@@ -49,6 +49,8 @@ export interface OrderTrailFacts {
   /** Mijozga ko‘ringan yetkazish va narxga yashirilgan qism (`cash` uchun). */
   visibleDelivery: number;
   hiddenDelivery: number;
+  /** BE-142: takroriy Elchi hodisalari (yozuv qo‘shilmagan), eskisi birinchi. */
+  duplicates?: Array<{ at: string; eventId: string }>;
 }
 
 export interface OrderTrailLedgerEntry {

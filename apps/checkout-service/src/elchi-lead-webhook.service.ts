@@ -84,6 +84,40 @@ const ELCHI_ACTOR: LeadOrderActor = {
   id: null,
 };
 
+/** BE-142: bitta hodisaning takrorlari jurnalga ko‘pi bilan shuncha (Elchi qayta-qayta yuborsa jadval to‘lmasin). */
+export const DUPLICATE_LOG_MAX = 20;
+
+/**
+ * BE-142 (FE-37 §2.2): takroriy webhook alohida jadvalga yoziladi — holat, pul va asosiy jurnal o‘zgarmaydi.
+ * Asl hodisa qulfi ostida (`pg_advisory_xact_lock(event_id)`), shuning uchun sanash va yozish poygasiz.
+ */
+async function recordDuplicate(
+  manager: EntityManager,
+  event: ElchiWebhookDto,
+  orderId: string,
+): Promise<void> {
+  await manager.query(
+    `INSERT INTO checkout.elchi_webhook_duplicate (event_id, order_id, shipment_id, status, occurred_at, payload)
+     SELECT $1::varchar, o.id, $3::bigint, $4::varchar, $5::timestamptz, $6::jsonb
+       FROM (SELECT 1) one
+       LEFT JOIN checkout.sales_order o ON o.id = $2::bigint
+      WHERE (SELECT count(*) FROM checkout.elchi_webhook_duplicate WHERE event_id = $1::varchar) < $7::int`,
+    [
+      event.eventId,
+      orderId,
+      /^\d{1,18}$/.test(String(event.shipmentId ?? ''))
+        ? String(event.shipmentId)
+        : null,
+      String(event.status ?? '').slice(0, 20),
+      event.occurredAt && !Number.isNaN(Date.parse(String(event.occurredAt)))
+        ? event.occurredAt
+        : null,
+      JSON.stringify(event),
+      DUPLICATE_LOG_MAX,
+    ],
+  );
+}
+
 /**
  * Elchi webhooki lid buyurtmasi uchun (BE-21; TZ ELC-3, ELC-4, ELC-5, T9-6, T9-7).
  *
@@ -122,7 +156,10 @@ export class ElchiLeadWebhookService {
         'SELECT 1 FROM checkout.elchi_webhook_event WHERE event_id = $1',
         [event.eventId],
       )) as unknown[];
-      if (duplicate.length) return { received: true as const, duplicate: true };
+      if (duplicate.length) {
+        await recordDuplicate(manager, event, orderId);
+        return { received: true as const, duplicate: true };
+      }
 
       // buyurtma qatori qulflanadi (tartib: buyurtma, keyin vazifa — topshirish akti bilan bir xil)
       const [order] = (await manager.query(
