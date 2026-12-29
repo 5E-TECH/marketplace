@@ -252,10 +252,15 @@ export class AdminWebhooksQueryDto extends AdminPageQueryDto {
   @Matches(/^[A-Za-z_]{1,20}$/)
   status?: string;
 
-  /** BE-21: webhook natijasi — REJECTED (orqaga yoki ruxsatsiz), NOOP, IGNORED, APPLIED. */
-  @ApiPropertyOptional({ enum: ['APPLIED', 'NOOP', 'REJECTED', 'IGNORED'] })
+  /**
+   * BE-21: webhook natijasi — REJECTED (orqaga yoki ruxsatsiz), NOOP, IGNORED, APPLIED.
+   * BE-142: DUPLICATE — takroriy hodisa (holatga ta’siri yo‘q).
+   */
+  @ApiPropertyOptional({
+    enum: ['APPLIED', 'NOOP', 'REJECTED', 'IGNORED', 'DUPLICATE'],
+  })
   @IsOptional()
-  @IsIn(['APPLIED', 'NOOP', 'REJECTED', 'IGNORED'])
+  @IsIn(['APPLIED', 'NOOP', 'REJECTED', 'IGNORED', 'DUPLICATE'])
   result?: string;
 
   @ApiPropertyOptional({ example: '2026-09-01T00:00:00.000Z' })

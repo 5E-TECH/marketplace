@@ -117,7 +117,7 @@ describe('AdminIntegrationQueryService (C6.7)', () => {
     const query = jest
       .fn()
       .mockResolvedValueOnce([{ eventId: 'evt_1', payload: { ok: true } }])
-      .mockResolvedValueOnce([{ total: 1 }]);
+      .mockResolvedValueOnce([{ result: 'APPLIED', n: 1 }]);
     const service = new AdminIntegrationQueryService({ query } as never);
     await expect(
       service.webhooks({ eventId: 'evt_1', page: 1, limit: 10 }),
@@ -126,5 +126,38 @@ describe('AdminIntegrationQueryService (C6.7)', () => {
       items: [{ eventId: 'evt_1', payload: { ok: true } }],
     });
     expect(query.mock.calls[0][1]).toEqual(['evt_1', 10, 0]);
+  });
+
+  it('BE-142: natija filtri faqat ro‘yxatga, `counts` — natijalar bo‘yicha (filtrsiz)', async () => {
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce([{ id: 'dup:3', result: 'DUPLICATE' }])
+      .mockResolvedValueOnce([
+        { result: 'APPLIED', n: 4 },
+        { result: 'DUPLICATE', n: 2 },
+      ]);
+    const service = new AdminIntegrationQueryService({ query } as never);
+    const page = await service.webhooks({
+      orderId: '55',
+      result: 'DUPLICATE',
+      page: 1,
+      limit: 10,
+    });
+    expect(page).toMatchObject({
+      total: 2,
+      counts: {
+        ALL: 6,
+        APPLIED: 4,
+        NOOP: 0,
+        REJECTED: 0,
+        IGNORED: 0,
+        DUPLICATE: 2,
+      },
+    });
+    expect(query.mock.calls[0][1]).toEqual(['55', 'DUPLICATE', 10, 0]);
+    expect(query.mock.calls[1][1]).toEqual(['55']);
+    expect(query.mock.calls[0][0]).toContain(
+      'checkout.elchi_webhook_duplicate',
+    );
   });
 });

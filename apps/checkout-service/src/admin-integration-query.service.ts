@@ -90,6 +90,11 @@ export class AdminIntegrationQueryService {
     return this.page(items, Number(count?.total ?? 0), page, limit);
   }
 
+  /**
+   * Webhook jurnali. BE-142 (FE-37 §2.2, §2.3): takroriy hodisalar ham (`result=DUPLICATE`, `duplicateOf` — asl yozuv
+   * qayta ishlangan vaqt), `id` — qator kaliti (asl — `event_id`, takror — `dup:<id>`), `counts` — natija bo‘yicha
+   * sonlar (natija filtrisiz, qolgan filtrlar bilan).
+   */
   async webhooks(query: AdminWebhooksQueryDto) {
     const params: unknown[] = [];
     const where = ['TRUE'];
@@ -98,32 +103,61 @@ export class AdminIntegrationQueryService {
     this.add(where, params, 'parcel_id', query.sellerOrderId);
     this.add(where, params, 'status', query.status);
     this.add(where, params, 'order_id', query.orderId);
-    this.add(where, params, 'result', query.result);
     this.add(where, params, 'processed_at', query.dateFrom, '>=');
     this.add(where, params, 'processed_at', query.dateTo, '<=');
-    const condition = `WHERE ${where.join(' AND ')}`;
+    const base = `WHERE ${where.join(' AND ')}`;
+    const withResult = [...where];
+    const listParams = [...params];
+    if (query.result) {
+      listParams.push(query.result);
+      withResult.push(`result = $${listParams.length}`);
+    }
+    const condition = `WHERE ${withResult.join(' AND ')}`;
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
+    const journal = `(
+      SELECT e.event_id AS id, e.event_id, e.shipment_id, e.parcel_id, e.status, e.occurred_at, e.processed_at,
+             e.result, e.detail, e.order_id, e.payload, NULL::timestamptz AS duplicate_of
+        FROM checkout.elchi_webhook_event e
+      UNION ALL
+      SELECT 'dup:' || d.id, d.event_id, COALESCE(d.shipment_id, e.shipment_id), e.parcel_id, d.status,
+             d.occurred_at, d.received_at, 'DUPLICATE', NULL, COALESCE(d.order_id, e.order_id), d.payload,
+             e.processed_at
+        FROM checkout.elchi_webhook_duplicate d
+        JOIN checkout.elchi_webhook_event e ON e.event_id = d.event_id
+    ) w`;
     const rows = await this.dataSource.query(
-      `SELECT event_id AS "eventId",
+      `SELECT id, event_id AS "eventId",
               shipment_id::text AS "shipmentId",
               parcel_id::text AS "sellerOrderId",
               status,occurred_at AS "occurredAt",processed_at AS "processedAt",
               result,detail,order_id::text AS "orderId",
+              duplicate_of AS "duplicateOf",
               payload
-         FROM checkout.elchi_webhook_event
+         FROM ${journal}
          ${condition}
-        ORDER BY processed_at DESC,event_id DESC
-        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      [...params, limit, (page - 1) * limit],
+        ORDER BY processed_at DESC,id DESC
+        LIMIT $${listParams.length + 1} OFFSET $${listParams.length + 2}`,
+      [...listParams, limit, (page - 1) * limit],
     );
-    const [count] = await this.dataSource.query(
-      `SELECT count(*)::int AS total
-         FROM checkout.elchi_webhook_event
-         ${condition}`,
+    const counted = (await this.dataSource.query(
+      `SELECT result, count(*)::int AS n FROM ${journal} ${base} GROUP BY result`,
       params,
-    );
-    return this.page(rows, Number(count?.total ?? 0), page, limit);
+    )) as Array<{ result: string; n: number }>;
+    const counts: Record<string, number> = {
+      ALL: 0,
+      APPLIED: 0,
+      NOOP: 0,
+      REJECTED: 0,
+      IGNORED: 0,
+      DUPLICATE: 0,
+    };
+    for (const { result, n } of counted) {
+      counts[result] = Number(n);
+      counts.ALL += Number(n);
+    }
+    const total = query.result ? (counts[query.result] ?? 0) : counts.ALL;
+    return { ...this.page(rows, total, page, limit), counts };
   }
 
   private add(

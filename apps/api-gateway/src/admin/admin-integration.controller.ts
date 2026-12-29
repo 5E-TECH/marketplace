@@ -163,7 +163,9 @@ export class AdminIntegrationController {
   @ApiOperation({ summary: 'Elchi webhook xabarlari tarixi' })
   @ApiOkResponse({
     description:
-      '`result`: APPLIED, NOOP, REJECTED, IGNORED (webhook javobidagi kabi); `payload` — Elchi yuborgan xabar',
+      '`result`: APPLIED, NOOP, REJECTED, IGNORED (webhook javobidagi kabi), DUPLICATE — takroriy hodisa (holatga ta’siri ' +
+      'yo‘q, `duplicateOf` — asl yozuv qayta ishlangan vaqt); `id` — qator kaliti; `payload` — Elchi yuborgan xabar; ' +
+      '`counts` — natija bo‘yicha sonlar (natija filtrisiz)',
     schema: { example: ADMIN_INTEGRATION_WEBHOOKS_PAGE_EXAMPLE },
   })
   webhooks(@Query() query: AdminWebhooksQueryDto) {

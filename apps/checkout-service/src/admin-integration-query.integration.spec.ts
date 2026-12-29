@@ -124,4 +124,45 @@ describeWithPostgres('AdminIntegrationQueryService PostgreSQL (C6.7)', () => {
       expect.objectContaining({ id: '13', orderStatus: 'CONFIRMED' }),
     ]);
   });
+
+  it('BE-142 (FE-37 §2.2): takroriy webhook jurnalda DUPLICATE, asl yozuv vaqti bilan; counts', async () => {
+    await dataSource.query(
+      `INSERT INTO checkout.elchi_webhook_event
+         (event_id, shipment_id, parcel_id, status, occurred_at, payload, result, order_id, processed_at)
+       VALUES ('elchi:sold:1', 1251131, 11, 'sold', '2026-12-28T10:00:00Z', '{}', 'APPLIED', 1, '2026-12-28T10:00:01Z')`,
+    );
+    await dataSource.query(
+      `INSERT INTO checkout.elchi_webhook_duplicate (event_id, order_id, shipment_id, status, occurred_at, payload, received_at)
+       VALUES ('elchi:sold:1', 1, 1251131, 'sold', '2026-12-28T10:00:00Z', '{}', '2026-12-28T10:05:00Z')`,
+    );
+    const all = await service.webhooks({ page: 1, limit: 20 });
+    expect(all.counts).toMatchObject({ ALL: 2, APPLIED: 1, DUPLICATE: 1 });
+    expect(all.items.map((i: Record<string, unknown>) => i.result)).toEqual([
+      'DUPLICATE',
+      'APPLIED',
+    ]);
+    const dups = await service.webhooks({
+      result: 'DUPLICATE',
+      page: 1,
+      limit: 20,
+    });
+    expect(dups.total).toBe(1);
+    expect(dups.items[0]).toMatchObject({
+      eventId: 'elchi:sold:1',
+      orderId: '1',
+      sellerOrderId: '11',
+      result: 'DUPLICATE',
+      duplicateOf: new Date('2026-12-28T10:00:01Z'),
+    });
+    expect(String((dups.items[0] as { id: string }).id)).toMatch(/^dup:\d+$/);
+    const applied = await service.webhooks({
+      result: 'APPLIED',
+      orderId: '1',
+      page: 1,
+      limit: 20,
+    });
+    expect(applied.items).toEqual([
+      expect.objectContaining({ id: 'elchi:sold:1', duplicateOf: null }),
+    ]);
+  });
 });

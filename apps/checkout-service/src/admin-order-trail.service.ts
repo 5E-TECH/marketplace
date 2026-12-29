@@ -108,6 +108,13 @@ export class AdminOrderTrailService {
       [id],
     )) as Array<{ status: string; first: Date; last: Date }>;
     const at = new Map(history.map((h) => [h.status, h]));
+    const duplicates = (await this.dataSource.query(
+      `SELECT received_at AS at, event_id AS "eventId"
+         FROM checkout.elchi_webhook_duplicate
+        WHERE order_id = $1
+        ORDER BY received_at, id`,
+      [id],
+    )) as Array<{ at: Date; eventId: string }>;
 
     const [sellerName, streamCode] = await Promise.all([
       this.sellerName(row.affiliateId),
@@ -146,6 +153,10 @@ export class AdminOrderTrailService {
       streamId: row.streamId,
       visibleDelivery: shown,
       hiddenDelivery: cost == null ? 0 : Math.max(0, cost - shown),
+      duplicates: duplicates.map((d) => ({
+        at: iso(d.at)!,
+        eventId: d.eventId,
+      })),
     };
   }
 
