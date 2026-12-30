@@ -102,6 +102,8 @@ export * from './dto/legal-documents.dto'; // BE-125: Elchi oylik akti, komissio
 // BE-25 14-tur (FE-19): posilka tavsifi — birinchi tovar « +N» (checkout va finance bir qoida)
 export * from './dto/product-label';
 export * from './dto/elchi-check.dto';
+// BE-142: yuborishlar jurnali
+export * from './dto/integration-deliveries.dto';
 // BE-142: pul izi va posilka navbati
 export * from './dto/order-trail.dto';
 export * from './dto/parcel-queue.dto';

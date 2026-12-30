@@ -18106,6 +18106,129 @@
         ]
       }
     },
+    "/api/v1/admin/integration/deliveries": {
+      "get": {
+        "description": "Filtrlar: `channel`, `status` (PENDING, FAILED, SKIPPED, SENT), `event`, `search` — buyurtma yoki lid raqami (L-1071 ham), `from`/`to` — Toshkent kuni. Tartib: muammolilar tepada, keyin yangisi. `counts` — holat filtrisiz. Qabul qiluvchi sirsiz: postback — domen, SMS — oxirgi 4 raqam; token, imzo, matn yo‘q. SMS da `responseCode` null. Manba javob bermasa — `unavailable` da, qolgan kanallar ko‘rsatiladi. Chuqurlik: sahifa × hajm ≤ 2000.",
+        "operationId": "AdminIntegrationDeliveriesController_deliveries",
+        "parameters": [
+          {
+            "name": "channel",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "POSTBACK",
+                "CAPI",
+                "TIKTOK",
+                "SMS"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "PENDING — navbatda; FAILED — urinishlar tugadi; SKIPPED — umuman yuborilmagan; SENT — yuborildi",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "FAILED",
+                "SKIPPED",
+                "SENT"
+              ]
+            }
+          },
+          {
+            "name": "event",
+            "required": false,
+            "in": "query",
+            "description": "Hodisa yoki SMS turi (aniq)",
+            "schema": {
+              "example": "confirmed",
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Buyurtma yoki lid raqami (L-1071 ham)",
+            "schema": {
+              "example": "1071",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni, kiradi",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Toshkent kuni, kiradi",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationDeliveriesPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtr noto‘g‘ri yoki sahifa juda chuqur"
+          },
+          "403": {
+            "description": "ADMIN va SUPERADMIN dan boshqa rol"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Yuborishlar jurnali: postback, Meta CAPI, TikTok va SMS",
+        "tags": [
+          "admin-integration"
+        ]
+      }
+    },
     "/api/v1/admin/finance/orders/{number}/trail": {
       "get": {
         "description": "Raqam `L-1071` yoki `1071`. `entries` — vaqt tartibida, texnik COD_CLEARING hisobisiz; asl yozuv qaytarishda REVERSED bo‘ladi va ko‘zgu yozuv `reversesEntryId` bilan keladi. `entriesTotal` — hamma yozuvlar yig‘indisi COD_CLEARING bilan (to‘g‘ri buyurtmada doim 0, TC4) [taklif]. `cash` — Elchi o‘tkazmasi kelgandagina (yig‘ishda, yo‘lda — null). `balances` — shu buyurtma yozuvi bor sotuvchi, optovik va operator hisoblari, hozirgi mavjud qoldiq. Yozuvi hali yo‘q buyurtma — 200, `entries` bo‘sh. `duplicates` — takroriy Elchi webhooklari (holatga va pulga ta’siri yo‘q), `receipt` — null (chek backendda saqlanmaydi). Ismlar kelmasa — null.",
@@ -55230,6 +55353,183 @@
           "page",
           "limit",
           "totalPages"
+        ]
+      },
+      "IntegrationDeliveryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "POSTBACK:812",
+            "description": "Qator kaliti: kanal va manbadagi ID"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "POSTBACK",
+              "CAPI",
+              "TIKTOK",
+              "SMS"
+            ]
+          },
+          "event": {
+            "type": "string",
+            "example": "confirmed"
+          },
+          "orderId": {
+            "type": "string",
+            "nullable": true,
+            "example": "1071"
+          },
+          "leadId": {
+            "type": "string",
+            "nullable": true,
+            "example": "55012"
+          },
+          "streamCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "m5t8kd"
+          },
+          "sellerName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Sherzod A."
+          },
+          "recipient": {
+            "type": "string",
+            "nullable": true,
+            "example": "tracker.example.com",
+            "description": "Postback — faqat domen; CAPI — Meta; TikTok — TikTok; SMS — yashirin raqam. Token, imzo, to‘liq raqam yo‘q"
+          },
+          "attempts": {
+            "type": "number",
+            "example": 3
+          },
+          "maxAttempts": {
+            "type": "number",
+            "example": 5
+          },
+          "responseCode": {
+            "type": "number",
+            "nullable": true,
+            "example": 500,
+            "description": "SMS da — null"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true,
+            "example": "HTTP 500"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "FAILED",
+              "SKIPPED",
+              "SENT"
+            ]
+          },
+          "nextAttemptAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "channel",
+          "event",
+          "orderId",
+          "leadId",
+          "streamCode",
+          "sellerName",
+          "recipient",
+          "attempts",
+          "maxAttempts",
+          "responseCode",
+          "error",
+          "status",
+          "nextAttemptAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "IntegrationDeliveryCountsDto": {
+        "type": "object",
+        "properties": {
+          "ALL": {
+            "type": "number"
+          },
+          "PENDING": {
+            "type": "number"
+          },
+          "FAILED": {
+            "type": "number"
+          },
+          "SKIPPED": {
+            "type": "number"
+          },
+          "SENT": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ALL",
+          "PENDING",
+          "FAILED",
+          "SKIPPED",
+          "SENT"
+        ]
+      },
+      "IntegrationDeliveriesPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrationDeliveryDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/IntegrationDeliveryCountsDto"
+          },
+          "unavailable": {
+            "description": "Javob bermagan manbalar (LEAD — postback/CAPI/TikTok, SMS); bo‘sh bo‘lsa — hammasi bor",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages",
+          "counts",
+          "unavailable"
         ]
       },
       "OrderTrailOrderDto": {
