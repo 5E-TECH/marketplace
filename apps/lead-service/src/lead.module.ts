@@ -25,6 +25,8 @@ import { CatalogOfferClient } from './catalog-offer.client';
 import { LandingService } from './landing.service';
 import { LeadAddressController } from './lead-address.controller';
 import { LeadAdminController } from './lead-admin.controller';
+import { AdminDeliveriesController } from './admin-deliveries.controller';
+import { AdminDeliveriesService } from './admin-deliveries.service';
 import { LeadAdminService } from './lead-admin.service';
 import { LeadAddressService } from './lead-address.service';
 import { LeadCardService } from './lead-card.service';
@@ -225,6 +227,7 @@ import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // 
     LeadDistributionController, // BE-82
     LeadUpsellController,
     LeadAdminController,
+    AdminDeliveriesController, // BE-142
     LeadStatsController,
     LeadSupervisorController,
     CallController,
@@ -272,6 +275,7 @@ import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // 
     LeadQueueScheduler,
     LeadOutboxRelayService,
     LeadAdminService,
+    AdminDeliveriesService, // BE-142
     PostbackService,
     ApiKeyService,
     // BE-36: lid API kaliti chegarasi — REDIS_URL bilan hamma nusxada umumiy
