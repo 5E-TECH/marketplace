@@ -9707,7 +9707,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Posilka (`shipmentId` — Elchi raqami, yaratilmagan bo‘lsa null) va buyurtma holati; summa butun so‘m",
+            "description": "Posilka (`shipmentId` — Elchi raqami, yaratilmagan bo‘lsa null) va buyurtma holati; summa butun so‘m. `parcelSeq` — bo‘lingan buyurtmada posilka tartib raqami. `queue` — Elchi’ga yuborish navbatidagi so‘rov (holat, urinishlar, oxirgi xato va uning kodi, oxirgi va keyingi urinish vaqti); navbatda yo‘q yoki integratsiya javob bermasa — null",
             "content": {
               "application/json": {
                 "schema": {
@@ -9719,6 +9719,7 @@
                         "shopId": "12",
                         "elchiMarketId": "301",
                         "shipmentId": "880113",
+                        "parcelSeq": 1,
                         "trackingUrl": null,
                         "status": "PENDING",
                         "subtotal": 262000,
@@ -9730,7 +9731,15 @@
                         "deliveryAddress": "Yunusobod tumani, 4-mavze, 12-uy",
                         "whereDeliver": "ADDRESS",
                         "createdAt": "2026-12-01T09:14:00.000Z",
-                        "updatedAt": "2026-12-01T11:02:00.000Z"
+                        "updatedAt": "2026-12-01T11:02:00.000Z",
+                        "queue": {
+                          "status": "CREATED",
+                          "attempts": 2,
+                          "lastError": null,
+                          "lastErrorCode": null,
+                          "lastAttemptAt": "2026-12-01T09:16:30.000Z",
+                          "nextAttemptAt": null
+                        }
                       }
                     ],
                     "total": 1,
@@ -9836,7 +9845,8 @@
                 "APPLIED",
                 "NOOP",
                 "REJECTED",
-                "IGNORED"
+                "IGNORED",
+                "DUPLICATE"
               ]
             }
           },
@@ -9861,13 +9871,14 @@
         ],
         "responses": {
           "200": {
-            "description": "`result`: APPLIED, NOOP, REJECTED, IGNORED (webhook javobidagi kabi); `payload` — Elchi yuborgan xabar",
+            "description": "`result`: APPLIED, NOOP, REJECTED, IGNORED (webhook javobidagi kabi), DUPLICATE — takroriy hodisa (holatga ta’siri yo‘q, `duplicateOf` — asl yozuv qayta ishlangan vaqt); `id` — qator kaliti; `payload` — Elchi yuborgan xabar; `counts` — natija bo‘yicha sonlar (natija filtrisiz)",
             "content": {
               "application/json": {
                 "schema": {
                   "example": {
                     "items": [
                       {
+                        "id": "evt_123",
                         "eventId": "evt_123",
                         "shipmentId": "880113",
                         "sellerOrderId": "2051",
@@ -9877,6 +9888,7 @@
                         "result": "APPLIED",
                         "detail": null,
                         "orderId": "1042",
+                        "duplicateOf": null,
                         "payload": {
                           "eventId": "evt_123",
                           "type": "shipment.status_changed",
@@ -9890,7 +9902,15 @@
                     "total": 1,
                     "page": 1,
                     "limit": 20,
-                    "totalPages": 1
+                    "totalPages": 1,
+                    "counts": {
+                      "ALL": 1,
+                      "APPLIED": 1,
+                      "NOOP": 0,
+                      "REJECTED": 0,
+                      "IGNORED": 0,
+                      "DUPLICATE": 0
+                    }
                   }
                 }
               }
@@ -18206,6 +18226,57 @@
         "summary": "Yuborishlar jurnali: postback, Meta CAPI, TikTok va SMS",
         "tags": [
           "admin-integration"
+        ]
+      }
+    },
+    "/api/v1/admin/finance/orders/{number}/trail": {
+      "get": {
+        "description": "Raqam `L-1071` yoki `1071`. `entries` — vaqt tartibida, texnik COD_CLEARING hisobisiz; asl yozuv qaytarishda REVERSED bo‘ladi va ko‘zgu yozuv `reversesEntryId` bilan keladi. `entriesTotal` — hamma yozuvlar yig‘indisi COD_CLEARING bilan (to‘g‘ri buyurtmada doim 0, TC4) [taklif]. `cash` — Elchi o‘tkazmasi kelgandagina (yig‘ishda, yo‘lda — null). `balances` — shu buyurtma yozuvi bor sotuvchi, optovik va operator hisoblari, hozirgi mavjud qoldiq. Yozuvi hali yo‘q buyurtma — 200, `entries` bo‘sh. `duplicates` — takroriy Elchi webhooklari (holatga va pulga ta’siri yo‘q), `receipt` — null (chek backendda saqlanmaydi). Ismlar kelmasa — null.",
+        "operationId": "AdminOrderTrailController_trail",
+        "parameters": [
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "description": "`L-1071` yoki `1071`",
+            "schema": {
+              "example": "L-1071",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderTrailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Buyurtma raqami noto‘g‘ri: L-1071 yoki 1071 shaklida bo‘lsin"
+          },
+          "403": {
+            "description": "FINANCE, ADMIN va SUPERADMIN dan boshqa rol — «Bu amal uchun ruxsat yetarli emas»"
+          },
+          "404": {
+            "description": "errorCode ORDER_NOT_FOUND — bunday buyurtma yo‘q"
+          },
+          "503": {
+            "description": "errorCode RECONCILIATION_TIMEOUT — moliya o‘qishi muddatdan (8 s) oshdi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Buyurtma pul izi: buyurtma, Elchi puli, ledger yozuvlari va hisoblar qoldig‘i",
+        "tags": [
+          "admin-finance"
         ]
       }
     },
@@ -55459,6 +55530,400 @@
           "totalPages",
           "counts",
           "unavailable"
+        ]
+      },
+      "OrderTrailOrderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "1071"
+          },
+          "number": {
+            "type": "string",
+            "example": "L-1071"
+          },
+          "status": {
+            "type": "string",
+            "example": "SETTLED"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Elektr choynak",
+            "description": "Birinchi tovar nomi; bir nechta bo‘lsa «… va yana N ta»"
+          },
+          "goodsAmount": {
+            "type": "number",
+            "example": 299000,
+            "description": "Tovarlar summasi (yetkazishsiz), so‘m"
+          },
+          "markup": {
+            "type": "number",
+            "example": 0,
+            "description": "Sotuvchi ustamasi (jami), so‘m"
+          },
+          "deliveryFee": {
+            "type": "number",
+            "example": 30000,
+            "description": "Mijoz to‘laydigan yetkazish, so‘m"
+          },
+          "sellerName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Sherzod A."
+          },
+          "streamCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "m5t8kd"
+          },
+          "wholesalerName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Namuna Savdo MChJ"
+          },
+          "deliveryMode": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "FULL",
+              "PARTIAL",
+              "FREE"
+            ],
+            "example": "PARTIAL",
+            "description": "SEPARATE (yetkazish alohida) — FULL"
+          },
+          "deliveryPoint": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "CENTER",
+              "DOOR"
+            ],
+            "example": "CENTER"
+          },
+          "weightGrams": {
+            "type": "number",
+            "nullable": true,
+            "example": 1800
+          },
+          "createdAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "deliveredAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "refusedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "returnedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Qaytgan tovar omborda baholangan vaqt"
+          },
+          "remittedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Elchi o‘tkazmasi kelgan vaqt"
+          },
+          "statusAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Hozirgi holatga o‘tgan vaqt"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "productName",
+          "goodsAmount",
+          "markup",
+          "deliveryFee",
+          "sellerName",
+          "streamCode",
+          "wholesalerName",
+          "deliveryMode",
+          "deliveryPoint",
+          "weightGrams",
+          "createdAt",
+          "deliveredAt",
+          "refusedAt",
+          "returnedAt",
+          "remittedAt",
+          "statusAt"
+        ]
+      },
+      "OrderTrailCashDto": {
+        "type": "object",
+        "properties": {
+          "collected": {
+            "type": "number",
+            "example": 329000,
+            "description": "Elchi mijozdan yig‘gan"
+          },
+          "elchiFee": {
+            "type": "number",
+            "example": 40000
+          },
+          "visibleDelivery": {
+            "type": "number",
+            "example": 30000
+          },
+          "hiddenDelivery": {
+            "type": "number",
+            "example": 10000
+          },
+          "refusalFee": {
+            "type": "number",
+            "example": 0
+          },
+          "remittance": {
+            "type": "number",
+            "example": 289000,
+            "description": "Elchi bizga o‘tkazgan"
+          }
+        },
+        "required": [
+          "collected",
+          "elchiFee",
+          "visibleDelivery",
+          "hiddenDelivery",
+          "refusalFee",
+          "remittance"
+        ]
+      },
+      "OrderTrailEntryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "5521"
+          },
+          "journalKind": {
+            "type": "string",
+            "example": "ORDER_DELIVERED"
+          },
+          "account": {
+            "type": "string",
+            "example": "AFFILIATE"
+          },
+          "ownerId": {
+            "type": "string",
+            "nullable": true,
+            "example": "42"
+          },
+          "ownerName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Sherzod A."
+          },
+          "streamCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "m5t8kd"
+          },
+          "lineKind": {
+            "type": "string",
+            "example": "AFFILIATE_FEE"
+          },
+          "amount": {
+            "type": "number",
+            "example": 45000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "HOLD",
+              "AVAILABLE",
+              "REVERSED"
+            ],
+            "example": "AVAILABLE"
+          },
+          "reversesEntryId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "availableAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "reversedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "journalKind",
+          "account",
+          "ownerId",
+          "ownerName",
+          "streamCode",
+          "lineKind",
+          "amount",
+          "state",
+          "reversesEntryId",
+          "createdAt",
+          "availableAt",
+          "reversedAt"
+        ]
+      },
+      "OrderTrailDuplicateDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "eventId": {
+            "type": "string",
+            "example": "elchi:sold:1071"
+          }
+        },
+        "required": [
+          "at",
+          "eventId"
+        ]
+      },
+      "OrderTrailBalanceDto": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "example": "AFFILIATE"
+          },
+          "ownerId": {
+            "type": "string",
+            "nullable": true,
+            "example": "42"
+          },
+          "ownerName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Sherzod A."
+          },
+          "available": {
+            "type": "number",
+            "example": 120000,
+            "description": "Hisobning hozirgi mavjud qoldig‘i"
+          }
+        },
+        "required": [
+          "account",
+          "ownerId",
+          "ownerName",
+          "available"
+        ]
+      },
+      "OrderTrailReceiptDto": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "example": "CH-0161"
+          },
+          "amount": {
+            "type": "number",
+            "example": 329000
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issuer": {
+            "type": "string",
+            "nullable": true
+          },
+          "fiscalSign": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "number",
+          "amount",
+          "issuedAt",
+          "issuer",
+          "fiscalSign"
+        ]
+      },
+      "OrderTrailDto": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderTrailOrderDto"
+          },
+          "cash": {
+            "nullable": true,
+            "description": "Elchi o‘tkazmasi kelmagan bo‘lsa (yig‘ishda, yo‘lda) — null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderTrailCashDto"
+              }
+            ]
+          },
+          "entries": {
+            "description": "Vaqt tartibida; texnik COD hisobi (COD_CLEARING) kirmaydi",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderTrailEntryDto"
+            }
+          },
+          "entriesTotal": {
+            "type": "number",
+            "example": 0,
+            "description": "Hamma yozuvlar yig‘indisi, COD_CLEARING bilan (TC4: doim 0)"
+          },
+          "duplicates": {
+            "description": "Takroriy Elchi hodisalari — hozircha doim bo‘sh (BE-142 ning 2-qismi)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderTrailDuplicateDto"
+            }
+          },
+          "balances": {
+            "description": "Shu buyurtma yozuvi bor egali hisoblar (sotuvchi, optovik, operator)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderTrailBalanceDto"
+            }
+          },
+          "receipt": {
+            "nullable": true,
+            "description": "Chek ma’lumoti backendda saqlanmaydi — hozircha null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderTrailReceiptDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "order",
+          "cash",
+          "entries",
+          "entriesTotal",
+          "duplicates",
+          "balances"
         ]
       },
       "ElchiActLineDto": {

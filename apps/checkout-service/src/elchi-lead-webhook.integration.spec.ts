@@ -15,7 +15,10 @@ import {
   OutboxService,
 } from '@app/common';
 import { CHECKOUT_DB } from './database';
-import { ElchiLeadWebhookService } from './elchi-lead-webhook.service';
+import {
+  DUPLICATE_LOG_MAX,
+  ElchiLeadWebhookService,
+} from './elchi-lead-webhook.service';
 import { ElchiParcelEventsService } from './elchi-parcel-events.service';
 import { LeadOrderService } from './lead-order.service';
 import { LeadOrderStatusService } from './lead-order-status.service';
@@ -349,6 +352,41 @@ describeWithPostgres(
         (r) => r.actor === 'ELCHI',
       );
       expect(rows).toHaveLength(1);
+    });
+
+    it('BE-142 TC2: takror alohida jurnalga yoziladi (holat va pul o‘zgarmaydi), bitta hodisaga ko‘pi bilan 20 qator', async () => {
+      const target = await order('8113');
+      const once = hook(target, 'on_the_road');
+      await webhook.process(once);
+      const outboxBefore = await checkoutDs.query(
+        `SELECT count(*)::int AS n FROM checkout.outbox_event WHERE aggregate_id = $1`,
+        [target.id],
+      );
+      for (let i = 0; i < DUPLICATE_LOG_MAX + 3; i++)
+        await expect(webhook.process(once)).resolves.toEqual({
+          received: true,
+          duplicate: true,
+        });
+      const dups = (await checkoutDs.query(
+        `SELECT event_id AS "eventId", order_id::text AS "orderId", status
+           FROM checkout.elchi_webhook_duplicate WHERE event_id = $1`,
+        [once.eventId],
+      )) as Array<{ eventId: string; orderId: string; status: string }>;
+      expect(dups).toHaveLength(DUPLICATE_LOG_MAX);
+      expect(dups[0]).toEqual({
+        eventId: once.eventId,
+        orderId: target.id,
+        status: 'on_the_road',
+      });
+      await expect(
+        checkoutDs.query(
+          `SELECT count(*)::int AS n FROM checkout.outbox_event WHERE aggregate_id = $1`,
+          [target.id],
+        ),
+      ).resolves.toEqual(outboxBefore);
+      expect(
+        (await journal(target.id)).filter((r) => r.actor === 'ELCHI'),
+      ).toHaveLength(1);
     });
 
     it('rad etilgan posilka: «bekor» topshirilgandan keyin → Rad etildi (20 000 moliyada), rad to‘lovi moliyaga; qaytdi → Qaytmoqda', async () => {

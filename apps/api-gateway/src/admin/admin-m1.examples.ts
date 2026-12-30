@@ -390,6 +390,7 @@ export const ADMIN_INTEGRATION_SHIPMENTS_PAGE_EXAMPLE = {
       shopId: '12',
       elchiMarketId: '301',
       shipmentId: '880113',
+      parcelSeq: 1,
       trackingUrl: null,
       status: 'PENDING',
       subtotal: 262000,
@@ -402,6 +403,14 @@ export const ADMIN_INTEGRATION_SHIPMENTS_PAGE_EXAMPLE = {
       whereDeliver: 'ADDRESS',
       createdAt: '2026-12-01T09:14:00.000Z',
       updatedAt: '2026-12-01T11:02:00.000Z',
+      queue: {
+        status: 'CREATED',
+        attempts: 2,
+        lastError: null,
+        lastErrorCode: null,
+        lastAttemptAt: '2026-12-01T09:16:30.000Z',
+        nextAttemptAt: null,
+      },
     },
   ],
   total: 1,
@@ -414,6 +423,7 @@ export const ADMIN_INTEGRATION_SHIPMENTS_PAGE_EXAMPLE = {
 export const ADMIN_INTEGRATION_WEBHOOKS_PAGE_EXAMPLE = {
   items: [
     {
+      id: 'evt_123',
       eventId: 'evt_123',
       shipmentId: '880113',
       sellerOrderId: '2051',
@@ -423,6 +433,7 @@ export const ADMIN_INTEGRATION_WEBHOOKS_PAGE_EXAMPLE = {
       result: 'APPLIED',
       detail: null,
       orderId: '1042',
+      duplicateOf: null,
       payload: {
         eventId: 'evt_123',
         type: 'shipment.status_changed',
@@ -437,6 +448,14 @@ export const ADMIN_INTEGRATION_WEBHOOKS_PAGE_EXAMPLE = {
   page: 1,
   limit: 20,
   totalPages: 1,
+  counts: {
+    ALL: 1,
+    APPLIED: 1,
+    NOOP: 0,
+    REJECTED: 0,
+    IGNORED: 0,
+    DUPLICATE: 0,
+  },
 };
 
 /**

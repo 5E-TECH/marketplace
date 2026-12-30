@@ -104,6 +104,9 @@ export * from './dto/product-label';
 export * from './dto/elchi-check.dto';
 // BE-142: yuborishlar jurnali
 export * from './dto/integration-deliveries.dto';
+// BE-142: pul izi va posilka navbati
+export * from './dto/order-trail.dto';
+export * from './dto/parcel-queue.dto';
 export * from './dto/user-names.dto';
 // BE-25 (FE-15 §5–§7, §9): admin — xodim sessiyalari, kirishlar tarixi, parolni tiklash
 export * from './dto/admin-user-security.dto';

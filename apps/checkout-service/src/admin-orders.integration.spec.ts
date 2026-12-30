@@ -303,6 +303,12 @@ describeWithPostgres('BE-25 (FE-26): buyurtmalar PostgreSQL da', () => {
   });
 
   it('migratsiyalar qaytariladi va qayta o‘tadi', async () => {
+    await db.undoLastMigration(); // BE-142 (takroriy webhook jurnali)
+    expect(
+      await db.query(
+        `SELECT to_regclass('checkout.elchi_webhook_duplicate') AS t`,
+      ),
+    ).toEqual([{ t: null }]);
     await db.undoLastMigration(); // BE-127
     await db.undoLastMigration(); // ikki posilka (BE-95)
     expect(
