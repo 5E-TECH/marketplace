@@ -224,6 +224,8 @@ export * from './dto/moderation-lists.dto';
 export * from './dto/lead-blacklist.dto';
 export * from './dto/marketing-consent-fields'; // BE-108
 export * from './dto/marketing-consent.dto'; // BE-108
+// BE-143: sotuvchilar reytingi
+export * from './dto/seller-ratings.dto';
 // BE-48: lid qoidalari va qo‘ng‘iroq vaqti sozlamalari (lead)
 export * from './dto/lead-rule-settings.dto';
 // BE-82: lid taqsimlash rejimlari (16-qoida) — sahifa ↔ operator

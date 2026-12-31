@@ -33,6 +33,7 @@ import { AdminUserAccountsController } from './admin/admin-user-accounts.control
 import { OperatorApplicationController } from './operator-application/operator-application.controller';
 import { AdminOperatorApplicationsController } from './operator-application/admin-operator-applications.controller';
 import { AdminSellersController } from './admin/admin-sellers.controller';
+import { AdminSellerRatingsController } from './admin/admin-seller-ratings.controller';
 import { AdminStreamsController } from './leads/admin-streams.controller';
 import { AdminOperatorTeamsController } from './admin/admin-operator-teams.controller';
 import { SupervisorTeamController } from './leads/supervisor-team.controller';
@@ -299,6 +300,7 @@ import { HttpMetricsModule } from './http-metrics/http-metrics.module'; // BE-74
     AdminOperatorApplicationsController, // BE-80
     // BE-55: sotuvchilar, sahifalarni to‘xtatish/qayta ochish, operatorlar jamoasi va nazoratchi ko‘rsatkichlari
     AdminSellersController,
+    AdminSellerRatingsController, // BE-143
     AdminStreamsController,
     AdminOperatorTeamsController,
     SupervisorTeamController,

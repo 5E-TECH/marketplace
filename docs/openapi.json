@@ -3966,6 +3966,126 @@
         ]
       }
     },
+    "/api/v1/admin/seller-ratings": {
+      "get": {
+        "description": "`day` — sukut: oxirgi hisoblangan kun; kelajak — 400; hali hisoblanmagan kun — bo‘sh ro‘yxat, `computedAt` null. `counts` — qidiruvdan keyin, `quality`/`sanction` filtridan oldin. `previous` — oldingi kun qatori, `lowDays` — shu kun bilan tugaydigan ketma-ket LOW kunlar. `rules` — hisob paytidagi chegaralar. Qidiruv: ism, telefon (≥ 4 raqam) yoki ID. Raqamlar qayta hisoblanmaydi — sotuvchi `GET /affiliate/quality` da ko‘rgani bilan bir xil.",
+        "operationId": "AdminSellerRatingsController_list",
+        "parameters": [
+          {
+            "name": "day",
+            "required": false,
+            "in": "query",
+            "description": "Sukut — oxirgi hisoblangan kun; kelajak — 400",
+            "schema": {
+              "example": "2027-01-13",
+              "type": "string"
+            }
+          },
+          {
+            "name": "quality",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OK",
+                "LOW",
+                "NOT_RATED"
+              ]
+            }
+          },
+          {
+            "name": "sanction",
+            "required": false,
+            "in": "query",
+            "description": "NONE — jazosiz",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "WARNING",
+                "HOLD",
+                "BLOCKED",
+                "NONE"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Ism, telefon (≥ 4 raqam) yoki ID (U-123 yoki 123)",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "quality — past, hisoblanmagan, me’yorda (ichida yaroqli % o‘sishi); foizlar — pasti tepada; lidlar va past kunlar — ko‘pi tepada",
+            "schema": {
+              "default": "quality",
+              "type": "string",
+              "enum": [
+                "quality",
+                "leads",
+                "validRate",
+                "confirmRate",
+                "saleRate",
+                "lowDays"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerRatingsPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parametr noto‘g‘ri, kelajakdagi kun yoki ortiqcha parametr"
+          },
+          "403": {
+            "description": "ADMIN va SUPERADMIN dan boshqa rol"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sotuvchilar kunlik sifat reytingi (hamma sotuvchilar)",
+        "tags": [
+          "admin-sellers"
+        ]
+      }
+    },
     "/api/v1/admin/streams": {
       "get": {
         "description": "Yangilari oldin, o‘chirilganlar kirmaydi. `stop` — nima sababdan yopiq: ADMIN (to‘xtatgan, sabab), FRAUD (firibgarlik qarori) yoki SELLER_BLOCKED (sotuvchi bloklangan); faol sahifada null.",
@@ -40042,6 +40162,284 @@
           "unavailable"
         ]
       },
+      "AffiliateQualityRulesDto": {
+        "type": "object",
+        "properties": {
+          "windowDays": {
+            "type": "number",
+            "example": 7
+          },
+          "minLeads": {
+            "type": "number",
+            "example": 50
+          },
+          "validPercent": {
+            "type": "number",
+            "example": 60
+          },
+          "confirmPercent": {
+            "type": "number",
+            "example": 25
+          },
+          "salePercent": {
+            "type": "number",
+            "example": null,
+            "nullable": true,
+            "description": "BE-83: sotilish % chegarasi; null — chegara yo‘q (sukut, superadmin kiritsagina ishlaydi)"
+          }
+        },
+        "required": [
+          "windowDays",
+          "minLeads",
+          "validPercent",
+          "confirmPercent",
+          "salePercent"
+        ]
+      },
+      "SellerRatingCountsDto": {
+        "type": "object",
+        "properties": {
+          "ALL": {
+            "type": "number"
+          },
+          "OK": {
+            "type": "number"
+          },
+          "LOW": {
+            "type": "number"
+          },
+          "NOT_RATED": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ALL",
+          "OK",
+          "LOW",
+          "NOT_RATED"
+        ]
+      },
+      "SellerRatingPreviousDto": {
+        "type": "object",
+        "properties": {
+          "validRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "confirmRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "saleRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "LOW",
+              "NOT_RATED"
+            ]
+          }
+        },
+        "required": [
+          "validRate",
+          "confirmRate",
+          "saleRate",
+          "quality"
+        ]
+      },
+      "SellerRatingRowDto": {
+        "type": "object",
+        "properties": {
+          "affiliateId": {
+            "type": "string",
+            "example": "107"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true,
+            "example": "Diyor Saidov"
+          },
+          "phoneMasked": {
+            "type": "string",
+            "nullable": true,
+            "example": "****0107"
+          },
+          "day": {
+            "type": "string",
+            "example": "2027-01-13"
+          },
+          "leads": {
+            "type": "number",
+            "example": 64
+          },
+          "validLeads": {
+            "type": "number",
+            "example": 34
+          },
+          "confirmed": {
+            "type": "number",
+            "example": 11
+          },
+          "delivered": {
+            "type": "number",
+            "example": 6
+          },
+          "refused": {
+            "type": "number",
+            "example": 3
+          },
+          "validRate": {
+            "type": "number",
+            "nullable": true,
+            "example": 53
+          },
+          "confirmRate": {
+            "type": "number",
+            "nullable": true,
+            "example": 32
+          },
+          "saleRate": {
+            "type": "number",
+            "nullable": true,
+            "example": 67
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "LOW",
+              "NOT_RATED"
+            ]
+          },
+          "lowReasons": {
+            "example": [
+              "VALID"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "incidentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "41"
+          },
+          "sanction": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "WARNING",
+              "HOLD",
+              "BLOCKED"
+            ],
+            "description": "BLOCKED > HOLD > WARNING"
+          },
+          "previous": {
+            "nullable": true,
+            "description": "day − 1 qatori",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SellerRatingPreviousDto"
+              }
+            ]
+          },
+          "lowDays": {
+            "type": "number",
+            "example": 6,
+            "description": "`day` bilan tugaydigan ketma-ket LOW kunlar"
+          }
+        },
+        "required": [
+          "affiliateId",
+          "name",
+          "phoneMasked",
+          "day",
+          "leads",
+          "validLeads",
+          "confirmed",
+          "delivered",
+          "refused",
+          "validRate",
+          "confirmRate",
+          "saleRate",
+          "quality",
+          "lowReasons",
+          "incidentId",
+          "sanction",
+          "previous",
+          "lowDays"
+        ]
+      },
+      "SellerRatingsPageDto": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "nullable": true
+          },
+          "latest": {
+            "type": "string",
+            "nullable": true,
+            "description": "Oxirgi hisoblangan kun"
+          },
+          "computedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "rules": {
+            "description": "Hisob paytidagi chegaralar (hisob yo‘q kunda — hozirgi)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AffiliateQualityRulesDto"
+              }
+            ]
+          },
+          "counts": {
+            "description": "Qidiruvdan keyin, sifat va jazo filtridan oldin",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SellerRatingCountsDto"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SellerRatingRowDto"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "day",
+          "latest",
+          "computedAt",
+          "rules",
+          "counts",
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ]
+      },
       "AdminStreamsPageDto": {
         "type": "object",
         "properties": {
@@ -50620,40 +51018,6 @@
           "confirmRate",
           "quality",
           "warnedAt"
-        ]
-      },
-      "AffiliateQualityRulesDto": {
-        "type": "object",
-        "properties": {
-          "windowDays": {
-            "type": "number",
-            "example": 7
-          },
-          "minLeads": {
-            "type": "number",
-            "example": 50
-          },
-          "validPercent": {
-            "type": "number",
-            "example": 60
-          },
-          "confirmPercent": {
-            "type": "number",
-            "example": 25
-          },
-          "salePercent": {
-            "type": "number",
-            "example": null,
-            "nullable": true,
-            "description": "BE-83: sotilish % chegarasi; null — chegara yo‘q (sukut, superadmin kiritsagina ishlaydi)"
-          }
-        },
-        "required": [
-          "windowDays",
-          "minLeads",
-          "validPercent",
-          "confirmPercent",
-          "salePercent"
         ]
       },
       "AffiliateMeasuresOverviewDto": {

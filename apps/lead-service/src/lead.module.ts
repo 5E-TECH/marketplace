@@ -58,6 +58,8 @@ import { GateStatsController } from './gate-stats.controller'; // BE-123
 import { GateStatsService } from './gate-stats.service'; // BE-123
 import { AdminSellerController } from './admin-seller.controller';
 import { AdminSellerService } from './admin-seller.service';
+import { SellerRatingsController } from './seller-ratings.controller';
+import { SellerRatingsService } from './seller-ratings.service';
 import { SellerSegmentController } from './seller-segment.controller';
 import { SellerSegmentService } from './seller-segment.service';
 import { AffiliateMeasuresController } from './affiliate-measures.controller';
@@ -207,6 +209,7 @@ import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // 
     CallReviewModule, // BE-89 (TEL-12): qo‘ng‘iroq sifatini baholash va haftalik kvota
   ],
   controllers: [
+    SellerRatingsController, // BE-143
     PlatformStatsController,
     GateStatsController, // BE-123
     AdminSellerController,
@@ -289,6 +292,7 @@ import { RepeatOfferService } from './repeat-campaign/repeat-offer.service'; // 
     PlatformStatsService,
     GateStatsService, // BE-123
     AdminSellerService,
+    SellerRatingsService, // BE-143
     SellerSegmentService,
     AffiliateMeasuresService, // BE-66
     LeadOrderService,
