@@ -217,6 +217,8 @@ const EXPECTED: Partial<Record<Role, string[]>> = {
     'GET /admin/leads/:id',
     'GET /admin/orders',
     'GET /admin/orders/:id',
+    // BE-143 (FE-74): manzilni topshirilgunga qadar tuzatish
+    'PATCH /admin/orders/:id/address',
     'POST /admin/orders/:id/cancel',
     'POST /admin/orders/:id/returns',
     'POST /operator/orders/:id/cancel',
