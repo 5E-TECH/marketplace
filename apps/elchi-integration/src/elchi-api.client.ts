@@ -56,6 +56,8 @@ export interface CreateElchiShipmentInput {
 
 /** Posilka yaratish kutishi: Elchi gateway ning 65 s chegarasidan uzunroq. */
 const SHIPMENT_CREATE_TIMEOUT_MS = 70_000;
+/** BE-143: manzilni yangilash — admin javob kutadi, shuning uchun qisqa [taklif]. */
+const SHIPMENT_UPDATE_TIMEOUT_MS = 8_000;
 /**
  * Ko‘p posilka holati: Elchi har posilkani alohida o‘qiydi (10 ta parallel, har biri 8 s gacha) va javobni gateway
  * 65 s gacha kutadi (Elchi-Backend `PARTNER_SHIPMENT_TIMEOUT_MS`) — undan uzunroq kutiladi.
@@ -352,6 +354,23 @@ export class ElchiApiClient {
     await this.request(
       'POST',
       `/partner/shipments/${encodeURIComponent(shipmentId)}/cancel`,
+    );
+  }
+
+  /**
+   * PATCH /partner/shipments/:id — posilka manzilini yangilash (BE-143). Elchi manzilni posilka filialga
+   * jo‘natilguncha o‘zgartiradi, keyin 409 (Elchi-Backend `partner-gateway.controller.ts`, `updateShipment`).
+   * Faqat manzil maydonlari yuboriladi: narx va tovarlar o‘zgarmaydi.
+   */
+  async updateShipmentAddress(
+    shipmentId: string,
+    body: { address: string; region_id: string; district_id: string },
+  ): Promise<void> {
+    await this.request(
+      'PATCH',
+      `/partner/shipments/${encodeURIComponent(shipmentId)}`,
+      body,
+      SHIPMENT_UPDATE_TIMEOUT_MS,
     );
   }
 

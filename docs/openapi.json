@@ -5780,6 +5780,81 @@
         ]
       }
     },
+    "/api/v1/admin/orders/{id}/address": {
+      "patch": {
+        "description": "Viloyat, tuman va ko‘cha; sabab majburiy. Holat: tasdiqlangan, yig‘ilayotgan yoki qadoqlangan. Posilka Elchi’ga yuborilmagan — navbatdagi so‘rov yangilanadi; Elchi’da yaratilgan — Elchi’da ham yangilanadi (Elchi rad etsa bizda ham o‘zgarmaydi); rad etilgan — yangi manzil bilan qayta yuboriladi. Ochiq «Manzil noto‘g‘ri» belgisi «Hal qilindi» bilan yopiladi.",
+        "operationId": "AdminOrderAddressController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrderAddressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Buyurtma kartasi (`GET admin/orders/{id}` bilan bir xil) va `addressUpdate` — nima qilingani.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "addressUpdate": {
+                      "$ref": "#/components/schemas/OrderAddressUpdateDto"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Maydon xatosi yoki viloyat/tuman Elchi ro‘yxatida yo‘q"
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Buyurtma topilmadi"
+          },
+          "409": {
+            "description": "INVALID_STATE — topshirilgan; yetkazish turini o‘zgartirish; posilka hozir yuborilmoqda yoki bekor qilingan; Elchi o‘zgartirishni rad etdi (`details[0].code`)"
+          },
+          "503": {
+            "description": "Elchi yoki navbat javob bermadi — manzil o‘zgarmadi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Buyurtma manzilini tuzatish (Elchi’ga topshirilgunga qadar)",
+        "tags": [
+          "admin-orders"
+        ]
+      }
+    },
     "/api/v1/payments": {
       "post": {
         "operationId": "PaymentsController_create",
@@ -41112,6 +41187,131 @@
           }
         },
         "required": [
+          "reason"
+        ]
+      },
+      "OrderAddressValueDto": {
+        "type": "object",
+        "properties": {
+          "regionSoato": {
+            "type": "string",
+            "example": "1726"
+          },
+          "districtSoato": {
+            "type": "string",
+            "example": "1726266"
+          },
+          "addressLine": {
+            "type": "string",
+            "example": "Turkiston ko‘chasi, 27-uy"
+          }
+        },
+        "required": [
+          "regionSoato",
+          "districtSoato",
+          "addressLine"
+        ]
+      },
+      "OrderAddressParcelDto": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "number",
+            "example": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "QUEUED",
+              "ELCHI_UPDATED",
+              "RESENT"
+            ],
+            "example": "ELCHI_UPDATED"
+          }
+        },
+        "required": [
+          "seq",
+          "action"
+        ]
+      },
+      "OrderAddressUpdateDto": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string",
+            "example": "7001"
+          },
+          "changed": {
+            "type": "boolean",
+            "example": true,
+            "description": "false — yangi manzil eskisi bilan bir xil, hech narsa o‘zgarmadi"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/OrderAddressValueDto"
+          },
+          "current": {
+            "$ref": "#/components/schemas/OrderAddressValueDto"
+          },
+          "parcels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderAddressParcelDto"
+            }
+          },
+          "reprintLabel": {
+            "type": "boolean",
+            "example": false,
+            "description": "Buyurtma qadoqlangan: yorliqda eski manzil qolgan bo‘lishi mumkin — qayta chop eting [taklif]"
+          },
+          "problemResolved": {
+            "type": "boolean",
+            "example": true,
+            "description": "«Manzil noto‘g‘ri» belgisi «Hal qilindi» deb yopildi (FE-74 §2)"
+          }
+        },
+        "required": [
+          "orderId",
+          "changed",
+          "previous",
+          "current",
+          "parcels",
+          "reprintLabel",
+          "problemResolved"
+        ]
+      },
+      "UpdateOrderAddressDto": {
+        "type": "object",
+        "properties": {
+          "regionSoato": {
+            "type": "string",
+            "example": "1726"
+          },
+          "districtSoato": {
+            "type": "string",
+            "example": "1726266"
+          },
+          "addressLine": {
+            "type": "string",
+            "example": "Turkiston ko‘chasi, 27-uy"
+          },
+          "whereDeliver": {
+            "type": "string",
+            "enum": [
+              "ADDRESS",
+              "CENTER"
+            ],
+            "description": "Yetkazish turi. Buyurtmadagidan farq qilsa — 409: tur narxni o‘zgartiradi, mijoz eski summaga rozi bo‘lgan [taklif]"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Mijoz qo‘ng‘iroq qilib tumanni to‘g‘riladi",
+            "description": "Sabab — majburiy, auditga yoziladi"
+          }
+        },
+        "required": [
+          "regionSoato",
+          "districtSoato",
+          "addressLine",
           "reason"
         ]
       },
