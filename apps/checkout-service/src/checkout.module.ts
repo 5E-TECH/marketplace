@@ -21,6 +21,8 @@ import { SellerOrdersController } from './seller-orders.controller';
 import { SellerOrdersService } from './seller-orders.service';
 import { AdminOrdersRpcController } from './admin-orders.controller';
 import { AdminOrdersService } from './admin-orders.service';
+import { AdminOrderAddressController } from './admin-order-address.controller';
+import { AdminOrderAddressService } from './admin-order-address.service';
 import { CartController } from './cart.controller';
 import { CartService } from './cart.service';
 import { CheckoutController } from './checkout.controller';
@@ -156,6 +158,7 @@ import { CustomerOrdersService } from './customer-orders.service';
   ],
   controllers: [
     AdminOrdersRpcController,
+    AdminOrderAddressController, // BE-143
     SellerOrdersController,
     CartController,
     CheckoutController,
@@ -182,6 +185,7 @@ import { CustomerOrdersService } from './customer-orders.service';
     ReturnReceiptService,
     ReturnReceiptViews,
     AdminOrdersService,
+    AdminOrderAddressService, // BE-143
     UserNamesClient,
     SellerOrdersService,
     CartService,
